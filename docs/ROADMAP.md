@@ -201,45 +201,28 @@ drain. Warm lookup and transformed case medians pass. Exact-master memory
 and complete isolated device memory evidence still gate promotion. Dense stays the default and
 sparse remains opt-in. [Phase 9.7 evidence](PHASE_9_7_SPARSE_READINESS.md)
 
-Only outstanding 8.3c work moved here on 2026-11-15. Completed 8.3a/b research
-and the implemented Undo cache stay in Phase 8. An adaptive brush candidate
-needs to preserve frame pacing before integration. Measure peak memory with
-the live Undo cache on larger scenes and repeat immersive measurements before
-expanding the current trial.
+**Phase 9 closure · Sparse by default.** Fresh sculpt projects and new clay
+layers now start sparse. Dense creation stays available, and existing files,
+duplicates and exact masters keep their backend. Editing prioritizes relevant
+chunks with age-ordered fallback. Released work adapts to frame headroom.
+The original exact-master memory savings target and complete paired device
+memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLOSURE.md)
 
-The 8.3b.1 feasibility results gate any production trial. Once the exact-storage and
-transaction gates pass in isolation, use the compact Quest 3 replay and the
-8.3b.1 halo prototype as starting points for tests under Centra's normal
-frame scheduling. The earlier device replay measured 198.9 ms sparse
-versus 45.8 ms dense for median synchronous Smooth remeshing.
+## Phase 10 — Sculpt storage and rendering performance
 
-1. **Speed up dirty remeshing.** Profile brick lookup, sample gathering,
-   gradient stencils and extraction separately. Prototype gathering a dirty
-   chunk and its halo into reusable contiguous Float32 scratch once per
-   rebuild. Reuse those reads for crossings and normals, skip chunks proven
-   to contain no crossings, and compare each change with the dense mesher
-   on identical fields and dirty regions.
-2. **Keep meshes current during continuous strokes.** Compare both backends
-   with the same in-app mesh budget. Coalesce repeated invalidations, prioritize
-   chunks under the brush, and bound queued work and scratch. Check Undo,
-   Redo and cancellation while rebuilds are pending. Measure stroke-to-visible
-   mesh latency and time to clear the queue after release.
-3. **Verify on Quest 3.** Alternate backend order in repeated compact-bust
-   runs with Clay, Smooth and Undo. Repeat at 1 mm spacing across
-   100/500/1,000 mm using a connected sculpt, a branch and separated pieces.
-   Record p50/p95/p99 stroke-to-visible latency, frame times, missed frames
-   and peak memory over sustained sculpting. At the same detail and refresh
-   rate, require sparse to match dense p95/p99 stroke-to-visible latency
-   and missed-frame rate on the compact workloads, with a bounded mesh queue.
-   At sizes beyond dense admission, verify sustained latency, quality and
-   safe budget refusal directly on sparse.
-4. **Gate a default switch.** Verify the Phase 8.3b savings thresholds with
-   measured retained and peak memory, including histories, masks, paint,
-   source snapshots, staging, CPU meshes and GPU allocations. Pass the
-   existing geometry, sampling, transaction, Boolean, Stamp and exact
-   save/recovery/backup gates. Trial sparse as an opt-in backend for new
-   sculpts before considering it as the default. Keep the dense open path
-   for existing projects until lossless compatibility is demonstrated.
+- Develop hybrid storage and compression for highly occupied exact masters.
+  Keep exact Float32 reconstruction and preserve signed page addresses and
+  independent native records.
+- Phase 10.1 adds an opt-in desktop OPFS paging slice for fixed-lattice Clay,
+  history, checkpoint recovery, portable save and export. The regular
+  editor retains resident sparse storage. [Reproduction and results](PHASE_10_1_SPARSE_PAGING.md)
+- Measure isolated paired device peaks including CPU and GPU geometry,
+  workers, Undo, masks, paint, previews and saves. Repeat compact and
+  sustained 1 mm large-space immersive replays. Capture compositor timing
+  and tracked-controller latency.
+- Evaluate indexed live geometry, expanded background meshing and hardware
+  acceleration. Keep field and surface parity and existing admission
+  guarantees.
 
 ## Phase 8.4 — VR Sculpting Experience Polish (2026-11-12)
 

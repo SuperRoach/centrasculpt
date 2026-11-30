@@ -1206,9 +1206,9 @@ test("empty deletion detection uses authoritative field, not pending triangle co
     assert.equal(l.isEmpty(empty.id), true);
     empty.volume.writeVoxel(0, -0.1);
     assert.equal(l.isEmpty(empty.id), false);
-    empty.volume.getDenseView().fill(-1);
+    empty.volume.writeVoxel(0, -1);
     assert.equal(l.isEmpty(empty.id), false);
-    empty.volume.getDenseView().fill(1);
+    empty.volume.writeVoxel(0, 1);
     assert.equal(l.isEmpty(empty.id), true);
   } finally {
     l.dispose();

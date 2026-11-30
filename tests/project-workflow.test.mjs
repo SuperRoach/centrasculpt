@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openSculptProject } from "../work/test-build/project.mjs";
 import { leaveForProject, newProjectData } from "../work/test-build/project-workflow.mjs";
+import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
 const settings = {
   mode: "paint",
@@ -20,10 +21,10 @@ for (const resolution of [64, 128, 192])
       assert(layer.editable);
       assert.equal(project.settings.mode, "add");
       assert.equal(settings.mode, "paint");
-      assert.equal(
-        layer.volume.values.some((v) => v < 0),
-        contents === "sphere",
-      );
+      assert(layer.volume instanceof SparseSDFVolume);
+      assert.equal(layer.volume.step, 3.2 / (resolution - 1));
+      assert.equal(layer.volume.sampleLocal({ x: 0, y: 0, z: 0 }) < 0, contents === "sphere");
+      assert.equal(layer.volume.readVoxel(0), layer.volume.defaultValue);
       assert.equal(layer.procedural, undefined);
     });
 test("New Project rejects malformed choices before allocating", () => {

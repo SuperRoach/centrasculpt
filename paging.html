@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Centra Sculpt · Sparse paging</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Sparse paging</h1>
+        <a href="./">Open regular editor</a>
+      </header>
+      <p>Click the viewport to add a Clay dab at the centre plane. The controls below place a dab at exact coordinates.</p>
+      <div id="paging-view" aria-label="Clay viewport"></div>
+      <form id="paging-dab">
+        <label>X (mm) <input id="paging-x" type="number" value="-70" required step="1"></label>
+        <label>Y (mm) <input id="paging-y" type="number" value="5" required step="1"></label>
+        <label>Radius (mm) <input id="paging-radius" type="number" value="6" min="2" max="12" required step="1"></label>
+        <button data-action="dab" disabled>Apply Clay dab</button>
+      </form>
+      <div id="paging-actions">
+        <button data-action="undo" disabled>Undo</button>
+        <button data-action="redo" disabled>Redo</button>
+        <button data-action="cancel" disabled>Cancel current operation</button>
+        <button data-action="checkpoint" disabled>Checkpoint to browser</button>
+        <button data-action="native" disabled>Download .form</button>
+        <button data-action="library" disabled>Save in Project Library</button>
+        <button data-action="glb" disabled>Export GLB</button>
+      </div>
+      <p id="paging-status" role="status">Opening sparse workspace…</p>
+      <details open><summary>Paging measurements</summary><pre id="paging-metrics"></pre></details>
+    </main>
+    <script type="module" src="/src/paging-experiment.ts"></script>
+  </body>
+</html>

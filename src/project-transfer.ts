@@ -30,42 +30,31 @@ export function projectTransfer(p: SculptProject): ProjectSnapshot {
     })),
   };
 }
-export function hydrateProject(s: ProjectSnapshot, newSparse = false): SculptProject {
-  if (newSparse && s.layers.length !== 1)
-    throw new Error("A new sparse project requires a single empty layer.");
+export function hydrateProject(s: ProjectSnapshot): SculptProject {
   const layers = s.layers.map((l) => {
     let first = true;
-    if (
-      newSparse &&
-      (!l.latticeMin.every((value) => value === 0) ||
-        !l.dimensions.every((value) => value === l.resolution) ||
-        !l.values?.every((value) => value === Math.fround(l.extent * 4)))
-    )
-      throw new Error("A new sparse project requires an empty, unexpanded lattice.");
-    const v = newSparse
-      ? new SparseSDFVolume(l.resolution, l.extent)
-      : l.sparse
-        ? new SparseSDFVolume(
-            l.resolution,
-            l.extent,
-            MAX_SDF_PAGES,
-            { dimensions: l.dimensions, latticeMin: l.latticeMin },
-            l.sparse,
-          )
-        : new SDFVolume(
-            l.resolution,
-            l.extent,
-            false,
-            { dimensions: l.dimensions, latticeMin: l.latticeMin },
-            (n) => {
-              if (first) {
-                first = false;
-                if (!l.values) throw new Error("Missing snapshot voxel values.");
-                return l.values;
-              }
-              return new Float32Array(n);
-            },
-          );
+    const v = l.sparse
+      ? new SparseSDFVolume(
+          l.resolution,
+          l.extent,
+          MAX_SDF_PAGES,
+          { dimensions: l.dimensions, latticeMin: l.latticeMin },
+          l.sparse,
+        )
+      : new SDFVolume(
+          l.resolution,
+          l.extent,
+          false,
+          { dimensions: l.dimensions, latticeMin: l.latticeMin },
+          (n) => {
+            if (first) {
+              first = false;
+              if (!l.values) throw new Error("Missing snapshot voxel values.");
+              return l.values;
+            }
+            return new Float32Array(n);
+          },
+        );
     if (l.mask) sculptMask(v).restore(l.mask);
     if (l.paint) sculptPaint(v).restore(l.paint);
     return new SdfLayer(v, l.metadata);

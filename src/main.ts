@@ -3,6 +3,7 @@ import { partOwner } from "./assembly";
 import { partBounds, restoreAssemblyPreview, withExportMemory } from "./assembly-tools";
 import { assemblyUI } from "./assembly-ui";
 import { exportNeedsEvaluation, exportResolution, prepareBooleanExport } from "./boolean-export";
+import { clayCreationOptions, newClayVolume } from "./clay-volume";
 import { ComponentTransformTool } from "./component-transform";
 import { componentUI } from "./component-ui";
 import { ComponentView } from "./component-view";
@@ -75,7 +76,7 @@ import { ReferenceView } from "./reference-view";
 import { RENDER_STYLES, type RenderStyle, validateRenderStyle } from "./render-style";
 import { DEFAULT_RESOLUTION } from "./resolution";
 import { SAVE_LABELS, saveState } from "./save-status";
-import { reflectPoint, SDFVolume } from "./sdf";
+import { reflectPoint } from "./sdf";
 import { applyKeyShadowState, fitKeyShadowFrustum, shouldCastKeyShadow } from "./shadows";
 import { placeShapeOnSurface, StampClickGesture } from "./shape-placement";
 import { ShapeGhost } from "./shape-preview";
@@ -141,7 +142,7 @@ for (const panel of document.querySelectorAll<HTMLElement>("main > aside")) {
 }
 let display = new LayerDisplayPreferences();
 let layers = new IndependentLayers(
-  createBaseProject(new SDFVolume(DEFAULT_RESOLUTION), {
+  createBaseProject(newClayVolume(DEFAULT_RESOLUTION), {
     mode: "add",
     radius: 0.22,
     strength: 0.35,
@@ -414,7 +415,7 @@ function syncStats() {
     const volume = runtime.layer.volume;
     ui.meshInfo(
       triangles,
-      volumeLabel(volume) + (volume instanceof SparseSDFVolume ? " · Sparse trial" : ""),
+      volumeLabel(volume) + (volume instanceof SparseSDFVolume ? " · Sparse" : ""),
     );
     if (volume instanceof SparseSDFVolume) {
       if (performance.now() - lastSparseStats >= 200) syncSparseStats();
@@ -1312,13 +1313,10 @@ ui.onLayerAction(async (action, id, value) => {
   componentsUI?.deselect();
   stop();
   try {
-    if (action === "new" || action === "new-empty" || action === "new-sparse")
+    if (action === "new")
       return await heavy("Creating independent layer…", () => {
-        layers.create(
-          Number(value),
-          action !== "new",
-          action === "new-sparse" ? "sparse" : "dense",
-        );
+        const { empty, backend } = clayCreationOptions(id);
+        layers.create(Number(value), empty, backend);
         ui.projectMessage("Independent layer created. Overlapping volumes remain separate.");
       });
     if (action === "duplicate") {
@@ -1654,7 +1652,6 @@ async function openProjectFile(
   expectedProjectId?: string,
   libraryOpen = false,
   replacementConfirmed = false,
-  newSparse = false,
 ): Promise<boolean> {
   if (loadingProject || projectLoadAbort || (!libraryOpen && xrBlocked()) || !layers.recoveryReady)
     return false;
@@ -1714,7 +1711,7 @@ async function openProjectFile(
           0,
         ),
       );
-    const project = hydrateProject(snapshot, newSparse);
+    const project = hydrateProject(snapshot);
     if (libraryOpen) project.name = file.name.replace(/\.form$/i, "");
     candidate = new IndependentLayers(project, new LayerDisplayPreferences(), true);
     const checkStaging = () => {
@@ -3382,15 +3379,8 @@ const projectBrowser = new ProjectBrowser(
       }
       return captureProjectThumbnail(renderer, layers.group);
     },
-    open: async (data, name, newSparse) => {
-      const opened = await openProjectFile(
-        new File([], `${name}.form`),
-        data,
-        undefined,
-        true,
-        false,
-        newSparse,
-      );
+    open: async (data, name) => {
+      const opened = await openProjectFile(new File([], `${name}.form`), data, undefined, true);
       if (opened) libraryDialog.close();
       return opened;
     },
@@ -4134,7 +4124,6 @@ renderer.setAnimationLoop((now, frame) => {
   if (exportAbort && !frame && document.querySelector<HTMLDialogElement>("#export-dialog")!.open)
     return;
   const cpuStart = performance.now();
-  const strokeWasActive = layers.drawing;
   precision?.sync();
   primitivePreview?.sync();
   if (primitivePreview?.active) transformTools?.sync();
@@ -4188,7 +4177,12 @@ renderer.setAnimationLoop((now, frame) => {
     desktopPaths.visible = false;
     if (desktopStroke.active) desktopStroke.cancel();
     if (frame && renderer.xr.isPresenting) xrExperience!.frame(now, frame);
-    if (!loadingProject && !strokeWasActive) layers.drainSparseMeshes();
+    if (!loadingProject) {
+      const hz = (frame?.session as (XRSession & { frameRate?: number }) | undefined)?.frameRate;
+      layers.drainSparseMeshes(
+        Math.min(5.5, 1000 / (hz || 90) - 5 - (performance.now() - cpuStart)),
+      );
+    }
     if (!xrExperience!.controllers.grab?.active && !xrExperience!.controllers.layerGrab?.active)
       pollComposite(now);
     transformPreview.sync(layers, !xrBlocked());
@@ -4282,7 +4276,11 @@ renderer.setAnimationLoop((now, frame) => {
     else layers.breakStrokePath();
   }
   if (!loadingProject) {
-    if (!strokeWasActive && layers.drainSparseMeshes() && !booleanPreview) syncStats();
+    if (
+      layers.drainSparseMeshes(Math.min(8, 12 - (performance.now() - cpuStart))) &&
+      !booleanPreview
+    )
+      syncStats();
     if (
       !booleanPreview &&
       runtime.volume instanceof SparseSDFVolume &&

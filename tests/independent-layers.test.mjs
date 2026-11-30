@@ -33,7 +33,7 @@ test("overlapping layers stay independent and every brush changes only its activ
     a = c.active.layer,
     aBefore = a.volume.values.slice(),
     aMeshes = c.active.surface.group.children.map((m) => m.geometry),
-    b = c.create(64),
+    b = c.create(64, false, "dense"),
     bBefore = b.volume.values.slice();
   assert.deepEqual(a.transform, b.transform);
   assert.notEqual(a.volume, b.volume);
@@ -56,7 +56,7 @@ test("overlapping layers stay independent and every brush changes only its activ
 test("selection and hidden/locked policies prevent edits without mutating any layer", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   stroke(c, b.id);
   const edited = b.volume.values.slice();
   c.setFlag(b.id, "locked", true);
@@ -76,7 +76,7 @@ test("selection and hidden/locked policies prevent edits without mutating any la
 test("project-wide history restores the original target despite active selection and clears redo after a new stroke elsewhere", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64),
+    b = c.create(64, false, "dense"),
     aBefore = a.volume.values.slice(),
     bBefore = b.volume.values.slice();
   stroke(c, a.id);
@@ -166,7 +166,7 @@ test("deletion discards only deleted-layer history, resolves active selection, a
 test("rename and reorder retain stable IDs, colours, voxels and history", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   const colour = c.display.colour(c.project.id, b.id, b.order),
     before = b.volume.values.slice();
   stroke(c, a.id);
@@ -249,7 +249,7 @@ test("legacy single-volume files remain editable Base projects in the independen
 test("layer transforms remain unbaked in SDF storage and target world-space brushes correctly", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   b.transform = { position: [1, 2, 0], rotation: [0.1, 0.2, 0.3], scale: [1.5, 1.5, 1.5] };
   const before = b.volume.values.slice(),
     aData = a.volume.values.slice();

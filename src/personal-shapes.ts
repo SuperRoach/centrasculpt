@@ -1,13 +1,18 @@
-import { type BakePlan, bakeSources, sampleBake } from "./bake";
+import { type BakePlan, bakeSources, sampleBake, yieldBake } from "./bake";
 import { compositeLayout } from "./compositor";
 import { LayerStack, newId, SculptProject, SdfLayer } from "./layers";
-import { openSculptProject, PROJECT_VERSION, saveSculptProject } from "./project";
+import {
+  openSculptProject,
+  PROJECT_VERSION,
+  SPARSE_PROJECT_VERSION,
+  saveSculptProject,
+} from "./project";
 import { LIBRARY_COUNT, LibraryError, ProjectLibrary, type ProjectRecord } from "./project-library";
 import { SDFVolume } from "./sdf";
 import { type ShapeBackupPreview, shapeMerge } from "./shape-backup";
 import { SparseSDFVolume } from "./sparse-sdf";
 import { copyTransform } from "./transform";
-import { isLegacyCubicGrid, volumeSampleCount } from "./volume-store";
+import { volumeSampleCount } from "./volume-store";
 export type PersonalShapeRecord = ProjectRecord & {
   backupFingerprint?: string;
   shapeVersion: 1;
@@ -126,7 +131,7 @@ export class PersonalShapeLibrary extends ProjectLibrary {
     return { record, layer };
   }
 }
-/** Exact dense copy for a sculpt; evaluated Booleans are admitted only at source detail. */
+/** Exact backend-preserving copy for a sculpt; evaluated Booleans are admitted only at source detail. */
 export async function capturePersonalShape(
   project: SculptProject,
   id: string,
@@ -148,10 +153,21 @@ export async function capturePersonalShape(
     );
   if (!source.booleanModifiers?.length && !source.array?.enabled) {
     const original = source.volume;
-    if (original instanceof SparseSDFVolume && !isLegacyCubicGrid(original))
-      throw new Error(
-        "Save an expanded sparse sculpt as a native .form project. Personal Shape masters still use a bounded dense lattice.",
-      );
+    if (original instanceof SparseSDFVolume) {
+      if (original.pageMemoryBytes * 3 > 128 * 1024 ** 2)
+        throw new Error(
+          "Shape exceeds the 128 MiB staging limit. Save a .form backup or split the sculpt.",
+        );
+      const volume = await original.copyResidentAsync(async () => {
+        await yieldBake();
+        if (signal.aborted) throw new Error("Save as Shape cancelled.");
+      });
+      if (signal.aborted) throw new Error("Save as Shape cancelled.");
+      return new SdfLayer(volume, {
+        name: source.name,
+        transform: copyTransform(source.transform),
+      });
+    }
     if (volumeSampleCount(original) * 12 > 128 * 1024 ** 2)
       throw new Error(
         "Shape exceeds the 128 MiB staging limit. Save a .form backup or split the sculpt; detail was not reduced.",
@@ -210,6 +226,7 @@ export function encodePersonalShape(
   layer.name = name;
   const master = new SculptProject(new LayerStack([layer]), project.settings, name);
   const data = saveSculptProject(master),
+    version = layer.volume instanceof SparseSDFVolume ? SPARSE_PROJECT_VERSION : PROJECT_VERSION,
     now = Date.now();
   const record: PersonalShapeRecord = {
     id: newId(),
@@ -219,8 +236,8 @@ export function encodePersonalShape(
     created: now,
     revision: 0,
     bytes: data.byteLength,
-    version: PROJECT_VERSION,
-    sourceVersion: PROJECT_VERSION,
+    version,
+    sourceVersion: version,
     resolutions: [layer.volume.resolution],
     layers: 1,
     thumbnail,

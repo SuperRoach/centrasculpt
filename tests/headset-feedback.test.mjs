@@ -317,7 +317,7 @@ test("pair merge unions exactly two chosen layers regardless of their Boolean fl
   const f = fixture();
   try {
     const a = f.layers.active.layer,
-      b = f.layers.create(64);
+      b = f.layers.create(64, false, "dense");
     f.layers.setActiveTransform({
       position: [0.65, 0, 0],
       rotation: [0, 0.2, 0],
@@ -325,7 +325,7 @@ test("pair merge unions exactly two chosen layers regardless of their Boolean fl
     });
     f.layers.setOperation(b.id, "difference");
     f.layers.setFlag(b.id, "visible", false);
-    const third = f.layers.create(64);
+    const third = f.layers.create(64, false, "dense");
     f.layers.setActiveTransform({ position: [0, 2, 0], rotation: [0, 0, 0], scale: [1, 1, 1] });
     f.layers.select(a.id);
     const before = f.layers.project.layerStack.layers.map((l) => ({

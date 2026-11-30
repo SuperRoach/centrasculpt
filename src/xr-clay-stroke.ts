@@ -20,6 +20,7 @@ import {
 import type { IndependentLayers } from "./independent-layers";
 import { reflectPoint } from "./sdf";
 import { sdfSurfaceHit } from "./sdf-surface-hit";
+import { SparseSDFVolume } from "./sparse-sdf";
 import { uniformScale } from "./transform";
 import {
   hasTurntable,
@@ -285,7 +286,7 @@ export class XRClayStroke implements XRStrokeInteraction {
           true,
           this.tools.port.settings().mode === "subtract",
         );
-        this.session.pump();
+        this.session.pump(runtime.volume instanceof SparseSDFVolume ? 5.5 : 4);
         if (mode === "paint") {
           this.cursor.hide();
           this.mirrorCursor.hide();
@@ -407,6 +408,7 @@ export class XRClayStroke implements XRStrokeInteraction {
           this.session.sample(this.local, time);
         }
         this.session.end();
+        if (runtime.volume instanceof SparseSDFVolume) this.session.pump(3);
         this.pausedForNavigation = false;
         this.armed = true;
         this.paint();

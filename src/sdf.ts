@@ -259,6 +259,9 @@ export abstract class LatticeVolume implements VolumeStore {
         }
     return { min, max };
   }
+  protected get starterSphereRadius(): number {
+    return Math.min(0.85, this.extent * 0.55);
+  }
   reset(record?: VoxelChangeListener): void {
     const [nx, ny, nz] = this.shape;
     this.reserveWrites({ min: [0, 0, 0], max: [nx - 1, ny - 1, nz - 1] });
@@ -270,7 +273,7 @@ export abstract class LatticeVolume implements VolumeStore {
             Math.min(
               this.extent * 4,
               Math.hypot(this.coordinate(x, 0), this.coordinate(y, 1), this.coordinate(z, 2)) -
-                Math.min(0.85, this.extent * 0.55),
+                this.starterSphereRadius,
             ),
           );
           if (next !== this.readVoxel(i)) record?.(i, this.readVoxel(i), next);

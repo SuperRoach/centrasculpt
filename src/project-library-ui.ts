@@ -1,4 +1,5 @@
 import { activityLogo } from "./activity-logo";
+import { NEW_CLAY_CONTENTS, type NewClayContents } from "./clay-volume";
 import type { ProjectBrowser } from "./project-browser";
 import { libraryModifiedLabel } from "./project-library";
 import type { MenuButton } from "./xr-menu-model";
@@ -134,11 +135,7 @@ export function renderProjectLibrary(dialog: HTMLDialogElement, browser: Project
         select.setAttribute("aria-label", label.textContent);
         const choices =
           kind === "contents"
-            ? [
-                ["sphere", "Starter sphere"],
-                ["empty", "Empty scene"],
-                ["sparse", "Empty scene (experimental sparse)"],
-              ]
+            ? Object.entries(NEW_CLAY_CONTENTS)
             : [
                 ["64", "64³ · Default"],
                 ["128", "128³ · Fine"],
@@ -149,8 +146,8 @@ export function renderProjectLibrary(dialog: HTMLDialogElement, browser: Project
         select.onchange = () => {
           const value = select.value;
           if (kind === "resolution") browser.resolution = Number(value);
-          else if (value === "sphere" || value === "empty" || value === "sparse")
-            browser.contents = value;
+          else if (Object.hasOwn(NEW_CLAY_CONTENTS, value))
+            browser.contents = value as NewClayContents;
         };
         label.append(select);
         options.append(label);

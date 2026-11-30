@@ -1,3 +1,41 @@
+# Phase 10.1 — Experimental sparse paging
+
+The opt-in desktop workspace at `/paging.html?cache=16` supports a single
+fixed-lattice Clay layer, exact signed Float32 pages in worker-backed OPFS,
+Undo/Redo, portable v25 saves, Project Library save, GLB export and checkpoint
+recovery. The regular editor uses the Phase 9 storage policy. Browsers without
+OPFS can use the in-memory workspace.
+
+On the 48-edit wide Chromium trace, peak resident field memory fell from
+2,344 to 1,138 KiB and the tracked peak including portable save fell from
+24.04 to 21.92 MiB. First-visible p95 rose from 17 to 49 ms, and Undo/Redo
+p95 rose from about 18 to 51 ms. The optional `&warm=64` reserve improved
+median first-visible latency from 33 to 17 ms in the repeated-region trace.
+Equal-capacity LRU performed similarly, and the wide trace saw no material
+latency gain. The reserve stays off by default.
+
+Production Chromium matched exact Float32 fields, ordered mesh positions and
+normals, and GLB bytes. The smokes covered evicted-page saves and replay,
+Library reopen, interrupted and quota-rejected checkpoints, corrupt-record
+fallback and stale-tab reads during record cleanup. The final
+`npm run check` passed all 1,868 tests. Save duration, cold-page latency
+improvements, broader tool coverage and physical device measurements remain
+open. Hybrid compression, indexed geometry and background meshing have
+separate handoffs. [Measurements and reproduction](PHASE_10_1_SPARSE_PAGING.md)
+
+# Phase 9 — Sparse clay default
+
+Sparse is the default for fresh sculpt projects and new clay layers. Dense
+creation is available in Project Library and desktop Layers. Duplicates, saved
+projects and exact Personal Shape masters keep their original backend. Native
+v25 holds signed sparse pages, and dense and analytic projects still write v24.
+
+The live mesher prioritizes brush-local work with age-ordered service for older
+chunks. The release drain adapts to queue depth and frame headroom. Dense
+compatibility, history and memory admission remain in place. Phase 10 owns
+exact-master storage efficiency and full device memory measurements.
+[Phase 9 closure report](PHASE_9_CLOSURE.md)
+
 # Phase 9.7 — Experimental sparse readiness
 
 Sparse clay now allocates its mesh directory on demand and completes the

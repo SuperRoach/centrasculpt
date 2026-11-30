@@ -456,7 +456,7 @@ test("aggregate allocation budget includes hidden expanded-independent sources b
     draw(l, [{ x: 3, y: 0, z: 0 }]);
     const id = l.project.activeLayerId,
       source = l.active.volume,
-      other = l.create(192, true);
+      other = l.create(192, true, "dense");
     l.setFlag(other.id, "visible", false);
     l.select(id);
     const before = source.values.slice();

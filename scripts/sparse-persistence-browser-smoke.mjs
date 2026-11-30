@@ -7,6 +7,7 @@ import { chromium } from "@playwright/test";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
 const source = new IndependentLayers(
@@ -58,15 +59,86 @@ try {
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
+  page.on("dialog", (dialog) => void dialog.accept());
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
+  const mesh = page.locator("#mesh-info"),
+    message = page.locator("#project-message");
+  const menuAction = async (name) => {
+    await page.locator("#project-menu-toggle").click();
+    await page.locator("#project-menu").getByRole("button", { name, exact: true }).click();
+  };
+  const downloadNative = async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      menuAction("Download .form"),
+    ]);
+    return readFile(await download.path());
+  };
+  const assertBackend = async (version, Backend) => {
+    const bytes = await downloadNative();
+    assert.equal(bytes.readUInt32LE(8), version);
+    const project = openSculptProject(Uint8Array.from(bytes).buffer);
+    assert(project.activeLayer.volume instanceof Backend);
+    return project;
+  };
+  await mesh.filter({ hasText: "Sparse" }).waitFor();
+  assert((await assertBackend(25, SparseSDFVolume)).activeLayer.volume.readVoxel(0) > 0);
+  await page.locator("#open-export").click();
+  await page.locator("#export-format").selectOption("glb");
+  await page.locator("#export-selected").click();
+  const exportButton = page.locator("#export-download");
+  await exportButton.waitFor();
+  const [glb] = await Promise.all([page.waitForEvent("download"), exportButton.click()]);
+  const glbBytes = await readFile(await glb.path());
+  assert.equal(glbBytes.readUInt32LE(0), 0x46546c67);
+  assert.equal(glbBytes.readUInt32LE(8), glbBytes.byteLength);
+  await page.locator("#close-export").click();
+  const create = async (name, choice) => {
+    await menuAction("New Project");
+    await page.locator('[data-library-action="project-name"]').fill(name);
+    const contents = page.getByRole("combobox", { name: "Start with", exact: true });
+    assert.equal(await contents.inputValue(), "sphere");
+    if (choice) await contents.selectOption(choice);
+    await page.getByRole("button", { name: "Create Project", exact: true }).click();
+    const discard = page.locator('[data-library-action="library:discard-replace"]');
+    const library = page.getByRole("dialog", { name: "Project library", exact: true });
+    await Promise.race([discard.waitFor(), library.waitFor({ state: "hidden" })]);
+    if (await discard.isVisible()) await discard.click();
+    await library.waitFor({ state: "hidden" });
+    await message.filter({ hasText: "New project · save to keep it" }).waitFor();
+  };
+  await create("Default sparse starter");
+  assert.equal((await assertBackend(25, SparseSDFVolume)).name, "Default sparse starter");
+  await create("Explicit dense", "dense-empty");
+  const dense = await assertBackend(24, SDFVolume);
+  assert.equal(dense.name, "Explicit dense");
+  assert(dense.activeLayer.volume.values.every((value) => value > 0));
+  await page.locator("#new-layer-contents").selectOption("dense-sphere");
+  await page.locator("#new-layer").click();
+  await message.filter({ hasText: "Independent layer created." }).waitFor();
+  await assertBackend(24, SDFVolume);
+  await page.locator("#new-layer-contents").selectOption("empty");
+  await page.reload();
+  const legacy = saveSculptProject(createBaseProject(new SDFVolume(64), dense.settings));
+  await page.locator("#project-file").setInputFiles({
+    name: "Dense compatibility fixture.form",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(legacy),
+  });
+  await page.locator('[data-library-action="library:open"]').click();
+  await message.filter({ hasText: /^Opened / }).waitFor();
+  await assertBackend(24, SDFVolume);
+  console.log(
+    "PASS: fresh sparse starter and New Project, explicit dense creation and dense native reopen",
+  );
+  await page.reload();
   await page.locator("#project-file").setInputFiles({
     name: "Signed sparse fixture.form",
     mimeType: "application/octet-stream",
     buffer: Buffer.from(data),
   });
   await page.locator('[data-library-action="library:open"]').click();
-  const message = page.locator("#project-message");
   await message.filter({ hasText: /^Opened / }).waitFor();
   await page
     .locator("#rebuild-info")
@@ -74,16 +146,8 @@ try {
     .waitFor();
   console.log("PASS: production Library import and sparse worker reopen");
 
-  const menuAction = async (name) => {
-    await page.locator("#project-menu-toggle").click();
-    await page.locator("#project-menu").getByRole("button", { name, exact: true }).click();
-  };
   const verifyDownload = async () => {
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      menuAction("Download .form"),
-    ]);
-    const bytes = await readFile(await download.path());
+    const bytes = await downloadNative();
     assert.equal(bytes.readUInt32LE(8), 25);
     const project = openSculptProject(Uint8Array.from(bytes).buffer);
     const reopened = project.layerStack.layers.find(
@@ -96,7 +160,7 @@ try {
     return project;
   };
   const imported = await verifyDownload();
-  await page.locator("#new-layer-contents").selectOption("sparse");
+  assert.equal(await page.locator("#new-layer-contents").inputValue(), "empty");
   await page.locator("#new-layer").click();
   await page.locator("#rebuild-info").filter({ hasText: "Sparse · 0 pages" }).waitFor();
   await menuAction("Save in Browser");

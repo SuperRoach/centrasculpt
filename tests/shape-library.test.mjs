@@ -230,7 +230,7 @@ test("prepared shapes own validated parameter snapshots rather than mutable inpu
 });
 test("preview updates, operation switches and dimensions never touch voxels, chunk geometry or project history", () => {
   const c = create(),
-    b = c.create(64),
+    b = c.create(64, false, "dense"),
     before = snapshot(c),
     ghost = new ShapeGhost(() => c.project.layerStack);
   ghost.model.enabled = true;
@@ -408,7 +408,7 @@ test("preview reset and future stamp intent are data-only and never implement a 
 test("Boolean preview, Bake, native project round trips and both GLB exports exclude shape ghost data", async () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   c.setActiveTransform({ ...identityTransform(), position: [0.5, 0, 0] });
   c.setOperation(b.id, "difference");
   const ghost = new ShapeGhost(() => c.project.layerStack);

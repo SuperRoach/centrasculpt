@@ -4,6 +4,7 @@ import { compositeLayout, prepareLayerSampler } from "../work/test-build/composi
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject, SdfLayer } from "../work/test-build/layers.mjs";
 import { IncrementalMesher } from "../work/test-build/mesh.mjs";
+import { capturePersonalShape, encodePersonalShape } from "../work/test-build/personal-shapes.mjs";
 import { createPersonalStamp } from "../work/test-build/personal-stamp.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { captureProject } from "../work/test-build/project-snapshot.mjs";
@@ -41,7 +42,7 @@ function drain(editor) {
     const before = editor.pendingChunks;
     editor.drainSparseMeshes();
     assert(editor.pendingChunks < before);
-    assert(before - editor.pendingChunks <= 4);
+    assert(before - editor.pendingChunks <= 12);
     slices++;
   }
   return slices;
@@ -58,10 +59,10 @@ function sample(editor, mode, point = center) {
   );
 }
 
-test("sparse layers opt in and match the dense editor, cached Undo, Redo and native reopen", async () => {
+test("sparse layers match the dense editor, cached Undo, Redo and native reopen", async () => {
   const editor = new IndependentLayers(createBaseProject(new SDFVolume(33), settings));
   try {
-    const dense = editor.create(64, true);
+    const dense = editor.create(64, true, "dense");
     assert(dense.volume instanceof SDFVolume);
     const sparse = editor.create(64, true, "sparse");
     assert(sparse.volume instanceof SparseSDFVolume);
@@ -151,17 +152,126 @@ test("sparse page and scratch refusal leaves the field and history listener unto
   }
 });
 
-test("only the explicit new-project trial hydrates an empty snapshot into sparse pages", () => {
-  const project = openSculptProject(newProjectData(64, "empty", settings));
-  const snapshot = projectTransfer(project);
-  const active = (project) => project.layerStack.get(project.activeLayerId).volume;
-  assert(active(hydrateProject(snapshot)) instanceof SDFVolume);
-  const trial = active(hydrateProject(snapshot, true));
-  assert(trial instanceof SparseSDFVolume);
-  assert.equal(trial.residentBytes, 0);
-  assert.deepEqual(bits(trial), bits(active(project)));
-  snapshot.layers[0].values[1000] = 0.5;
-  assert.throws(() => hydrateProject(snapshot, true), /requires an empty/);
+test("new clay writes its native backend before hydration, including the dense choice", () => {
+  for (const [contents, version, Backend] of [
+    ["empty", 25, SparseSDFVolume],
+    ["dense-empty", 24, SDFVolume],
+  ]) {
+    const data = newProjectData(64, contents, settings);
+    assert.equal(new DataView(data).getUint32(8, true), version);
+    const project = openSculptProject(data);
+    const reopened = hydrateProject(projectTransfer(project)).activeLayer.volume;
+    assert(reopened instanceof Backend);
+    assert.deepEqual(bits(reopened), bits(project.activeLayer.volume));
+    if (reopened instanceof SparseSDFVolume) assert.equal(reopened.residentBytes, 0);
+  }
+});
+
+test("default starter preserves its mesh and spacing, grows, and resets with Undo/Redo", () => {
+  const editor = new IndependentLayers(createBaseProject(new SDFVolume(64), settings));
+  try {
+    const dense = mesh(editor.active);
+    const layer = editor.create();
+    assert(layer.volume instanceof SparseSDFVolume);
+    assert.equal(layer.volume.getDenseView(), undefined);
+    assert.deepEqual(mesh(editor.active), dense);
+    const spacing = layer.volume.step;
+    editor.beginStroke();
+    assert(sample(editor, "add", { x: 1.7, y: 0, z: 0 }));
+    editor.finishStroke();
+    drain(editor);
+    assert(editor.active.volume.dimensions[0] > 64);
+    assert.equal(editor.active.volume.step, spacing);
+    const grown = mesh(editor.active);
+    assert.notDeepEqual(grown, dense);
+    editor.resetActive();
+    drain(editor);
+    assert.deepEqual(mesh(editor.active), dense);
+    assert.equal(editor.undo(), layer.id);
+    drain(editor);
+    assert.deepEqual(mesh(editor.active), grown);
+    assert.equal(editor.undo(true), layer.id);
+    drain(editor);
+    assert.deepEqual(mesh(editor.active), dense);
+  } finally {
+    editor.dispose();
+  }
+});
+
+test("grown sparse copies and Personal Shape masters retain exact signed pages", async () => {
+  const editor = new IndependentLayers(createBaseProject(new SparseSDFVolume(64), settings));
+  try {
+    const original = editor.active.layer;
+    editor.beginStroke();
+    assert(sample(editor, "add", { x: -1.8, y: 0, z: 0 }));
+    editor.finishStroke();
+    drain(editor);
+    const volume = original.volume,
+      pages = new Map(volume.residentPages());
+    assert(volume.latticeMin[0] < 0);
+    const check = (copy) => {
+      assert(copy instanceof SparseSDFVolume);
+      assert.equal(copy.step, volume.step);
+      assert.deepEqual(copy.dimensions, volume.dimensions);
+      assert.deepEqual(copy.latticeMin, volume.latticeMin);
+      const copied = new Map(copy.residentPages());
+      assert.deepEqual(copied, pages);
+      for (const [id, samples] of copied) assert.notEqual(samples.buffer, pages.get(id).buffer);
+    };
+    const sync = editor.duplicate(original.id);
+    check(sync.volume);
+    const asyncCopy = await editor.duplicateAsync(original.id);
+    check(asyncCopy.volume);
+    const master = await capturePersonalShape(
+      editor.project,
+      original.id,
+      new AbortController().signal,
+    );
+    check(master.volume);
+    const { data, record } = encodePersonalShape(
+      editor.project,
+      master,
+      "Signed master",
+      "",
+      [1, 1, 1],
+      1,
+      "centre",
+    );
+    assert.equal(record.version, 25);
+    const reopened = openSculptProject(data).activeLayer;
+    check(reopened.volume);
+    check((await editor.insertPersonalShape(reopened, 1)).volume);
+  } finally {
+    editor.dispose();
+  }
+});
+
+test("brush-local meshing advances nearby chunks while overdue work stays FIFO", (t) => {
+  let now = 1;
+  t.mock.method(performance, "now", () => now);
+  const volume = new SparseSDFVolume(65);
+  const mesher = new IncrementalMesher(volume);
+  try {
+    const enqueue = (x) => mesher.invalidateSample(volume.index(x, 8, 8), true);
+    const next = () =>
+      mesher.chunkKey(
+        mesher.rebuildChunks(1, 0, undefined, [
+          { x: volume.coordinate(54), y: volume.coordinate(8), z: volume.coordinate(8) },
+        ]).updates[0].id,
+      );
+    enqueue(8);
+    now = 3;
+    enqueue(54);
+    enqueue(8);
+    assert.equal(mesher.oldestPendingAt, 1);
+    assert.equal(next(), "3,0,0");
+    now = 52;
+    enqueue(54);
+    assert.equal(next(), "0,0,0");
+    assert.equal(mesher.oldestPendingAt, 52);
+  } finally {
+    mesher.dispose();
+  }
 });
 
 test("coalesced exact dirty work keeps FIFO age and requeues a chunk after publication", () => {

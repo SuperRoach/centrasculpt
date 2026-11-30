@@ -293,7 +293,7 @@ test("hidden selected layer is excluded; visible sources stay separate and works
 test("Boolean output preserves its own explicit cap and native center independently of display navigation", async () => {
   const c = new IndependentLayers(createBaseProject(new SDFVolume(33), settings));
   try {
-    c.create(64);
+    c.create(64, false, "dense");
     c.setActiveTransform({ ...identityTransform(), position: [0.6, 0, 0] });
     c.setOperation(c.active.layer.id, "difference");
     c.composite.setQuality(64);

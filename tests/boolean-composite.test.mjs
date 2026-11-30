@@ -196,7 +196,7 @@ test("empty positive layers participate correctly; hidden excluded and locked st
 test("operation changes and reorder undo/redo retain independent voxels and update evaluation", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64),
+    b = c.create(64, false, "dense"),
     aBefore = a.volume.values.slice(),
     bBefore = b.volume.values.slice();
   c.setActiveTransform(pose(0.7));
@@ -301,7 +301,7 @@ test("composite chunk seams are watertight and normals continuous for union subt
 });
 test("local brush rebuild caches untouched chunks and equals a fresh full composite", async () => {
   const c = create(64),
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   c.setActiveTransform(pose(0.5));
   c.setOperation(b.id, "difference");
   const preview = c.composite;
@@ -432,7 +432,7 @@ test("in-flight invalidation cancels stale work and flush converges to current t
 test("sphere with a transformed box-like independent cutter creates an unbaked closed cutout", async () => {
   const c = create(34),
     a = c.active.layer,
-    b = c.create(64),
+    b = c.create(64, false, "dense"),
     n = b.volume.resolution;
   // Test fixture only: no shape stamping or shape UI is introduced.
   for (let z = 0; z < n; z++)
@@ -461,7 +461,7 @@ test("sphere with a transformed box-like independent cutter creates an unbaked c
 });
 test("local voxel undo and redo rebuild the matching composite surface exactly", async () => {
   const c = create(34),
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   c.setActiveTransform(pose(0.4, 0.7));
   c.setOperation(b.id, "difference");
   c.select(c.project.layerStack.layers[0].id);

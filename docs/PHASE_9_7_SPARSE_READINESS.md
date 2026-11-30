@@ -1,5 +1,9 @@
 # Phase 9.7 — Sparse sculpting production readiness
 
+This report records the Phase 9.7 decision at its baseline. The
+[subsequent Phase 9 closure](PHASE_9_CLOSURE.md) promotes sparse and moves
+the remaining exact-master storage and device memory work to Phase 10.
+
 29 November 2026, Australia/Melbourne. Baseline
 `8ca67cef5ae73c70a6fb2e2132b0f5aa0cb62d94`. **Keep sparse experimental and
 opt-in.** The metre-scale directory bottleneck is resolved. Mirrored sparse

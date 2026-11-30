@@ -152,7 +152,7 @@ test("invalid/no-op/cancelled transform edits preserve values, geometry and redo
 test("mixed voxel and transform history replays chronologically on the original layers", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64),
+    b = c.create(64, false, "dense"),
     aBefore = a.volume.values.slice(),
     bBefore = b.volume.values.slice();
   stroke(c, a.id);
@@ -196,7 +196,7 @@ test("translated/rotated/scaled sculpting matches local SDF edits using world ra
   const c = create(33),
     expected = new SDFVolume(33),
     reference = new ClayStroke(),
-    other = c.create(64),
+    other = c.create(64, false, "dense"),
     otherBefore = other.volume.values.slice(),
     id = c.project.layerStack.layers[0].id;
   c.select(id);

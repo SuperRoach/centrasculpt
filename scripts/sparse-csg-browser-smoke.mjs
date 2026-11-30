@@ -32,10 +32,10 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
-  await page.locator("#new-layer-contents").selectOption("sparse");
+  assert.equal(await page.locator("#new-layer-contents").inputValue(), "empty");
   await page.locator("#new-layer").click();
   const mesh = page.locator("#mesh-info");
-  await mesh.filter({ hasText: "Sparse trial" }).waitFor();
+  await mesh.filter({ hasText: "Sparse" }).waitFor();
   await page.getByRole("button", { name: "Shape", exact: true }).click();
   await page.getByLabel("Follow pointer on visible surfaces").uncheck();
   await page.locator("#stamp-shape-overlay").click();
@@ -45,16 +45,16 @@ try {
   await page.locator("#redo").click();
   await page.getByRole("button", { name: "Shape", exact: true }).click();
   await page.locator("#bake-layers").click();
-  assert.equal(await page.getByLabel("Use experimental sparse storage").isChecked(), false);
-  await page.getByLabel("Use experimental sparse storage").check();
+  assert.equal(await page.getByLabel("Use sparse storage").isChecked(), false);
+  await page.getByLabel("Use sparse storage").check();
   await page.locator("#bake-resolution").selectOption("64");
   await page.locator("#bake-name").fill("Sparse smoke bake");
   await page.locator("#confirm-bake").click();
   await page.getByText("Baked Sparse smoke bake · ready to sculpt", { exact: true }).waitFor();
-  await mesh.filter({ hasText: "Sparse trial" }).waitFor();
+  await mesh.filter({ hasText: "Sparse" }).waitFor();
   await page.locator("#undo").click();
   await page.locator("#redo").click();
-  await mesh.filter({ hasText: "Sparse trial" }).waitFor();
+  await mesh.filter({ hasText: "Sparse" }).waitFor();
 
   await page.locator("#personal-shapes").click();
   const library = page.getByRole("dialog", { name: "Personal Shapes", exact: true });

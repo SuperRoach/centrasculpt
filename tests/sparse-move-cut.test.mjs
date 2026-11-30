@@ -484,7 +484,7 @@ test("mirrored sparse Move uses reflected influences with one worker-backed undo
 test("Cut All stages mixed pieces without exposing partial changes and records one undo", async () => {
   const editor = make(true);
   try {
-    const dense = editor.create(64);
+    const dense = editor.create(64, false, "dense");
     const sparse = editor.project.layerStack.layers[0];
     const original = new Uint8Array(saveSculptProject(editor.project));
     const revision = editor.sourceRevision;

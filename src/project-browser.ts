@@ -1,3 +1,4 @@
+import { NEW_CLAY_CONTENTS, type NewClayContents } from "./clay-volume";
 import { newId } from "./layers";
 import { describeNative, renameNative } from "./library-codec";
 import { isCanonicalProjectVersion } from "./project";
@@ -14,9 +15,9 @@ export interface BrowserPort {
   /** True only while the initial disposable starter scene is untouched. */
   pristine?(): boolean;
   encode(): Promise<ArrayBuffer>;
-  open(data: ArrayBuffer, name: string, newSparse?: boolean): Promise<boolean>;
+  open(data: ArrayBuffer, name: string): Promise<boolean>;
   thumbnail?(): string | undefined | Promise<string | undefined>;
-  create(resolution: number, contents: string): Promise<ArrayBuffer>;
+  create(resolution: number, contents: NewClayContents): Promise<ArrayBuffer>;
   handoff(action: "import" | "export", data?: ArrayBuffer, name?: string): Promise<void>;
   changed(): void;
 }
@@ -34,7 +35,7 @@ export class ProjectBrowser {
   form: "new" | "save-as" | "rename" | null = null;
   draft = "";
   resolution = 64;
-  contents: "sphere" | "empty" | "sparse" = "sphere";
+  contents: NewClayContents = "sphere";
   private pending: (() => Promise<void>) | null = null;
   confirmation: "replace" | "delete" | null = null;
   private deleteTarget: ProjectRecord | null = null;
@@ -206,6 +207,7 @@ export class ProjectBrowser {
         this.confirmation = null;
         this.pending = null;
         this.form = action;
+        if (action === "new") this.contents = "sphere";
         this.draft =
           action === "new"
             ? "Untitled"
@@ -233,8 +235,8 @@ export class ProjectBrowser {
         return;
       }
       if (action === "contents") {
-        this.contents =
-          this.contents === "sphere" ? "empty" : this.contents === "empty" ? "sparse" : "sphere";
+        const options = Object.keys(NEW_CLAY_CONTENTS) as NewClayContents[];
+        this.contents = options[(options.indexOf(this.contents) + 1) % options.length];
         return;
       }
       if (action === "submit") {
@@ -259,13 +261,10 @@ export class ProjectBrowser {
           this.form = null;
           await this.replace(async () => {
             const key = this.port.key(),
-              data = renameNative(
-                await this.port.create(resolution, contents === "sparse" ? "empty" : contents),
-                name,
-              );
+              data = renameNative(await this.port.create(resolution, contents), name);
             if (key !== this.port.key() || !this.port.ready())
               throw new Error("New project cancelled: current work changed.");
-            if (await this.port.open(data, name, contents === "sparse")) {
+            if (await this.port.open(data, name)) {
               this.adopted(null, name);
               this.selected = null;
               this.status = "New project · save to keep it in this browser.";
@@ -381,14 +380,7 @@ export class ProjectBrowser {
       add("clear-name", "Clear name", 310, 805, 250, 80);
       if (this.form === "new") {
         add("resolution", `${this.resolution}³`, 580, 805, 250, 80);
-        add(
-          "contents",
-          this.contents === "sparse" ? "Empty · sparse trial" : this.contents,
-          850,
-          805,
-          262,
-          80,
-        );
+        add("contents", NEW_CLAY_CONTENTS[this.contents], 850, 805, 262, 80);
       }
       add("submit", "Confirm", 40, 930);
       add("cancel", "Cancel", 588, 930);

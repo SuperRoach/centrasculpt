@@ -470,6 +470,9 @@ export class SculptHistory {
     }
     return bounds;
   }
+  replayBounds(redo: boolean): Bounds | undefined {
+    return (redo ? this.future : this.past).at(-1)?.bounds;
+  }
   undo(record?: VoxelChangeListener): Bounds | null {
     return this.move(this.past, this.future, "before", record);
   }

@@ -67,7 +67,7 @@ function disposeExport(group) {
 test("bake Union Difference and Intersect directly samples the ordered field and keeps source voxels", async () => {
   for (const operation of ["union", "difference", "intersect"]) {
     const c = create(),
-      b = c.create(64);
+      b = c.create(64, false, "dense");
     c.setActiveTransform(pose);
     c.setOperation(b.id, operation);
     const before = sourceCopy(c),
@@ -90,7 +90,7 @@ test("bake Union Difference and Intersect directly samples the ordered field and
 test("bake respects explicit order and first visible initialization, including hidden and locked sources", async () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   c.setActiveTransform(pose);
   c.setOperation(b.id, "difference");
   c.move(b.id, -1);
@@ -111,7 +111,7 @@ test("bake respects explicit order and first visible initialization, including h
 });
 test("destination choices are exactly 64/128/192 and are independent from mixed source resolutions", async () => {
   const c = create(128),
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   c.setActiveTransform(pose);
   c.setOperation(b.id, "difference");
   const before = sourceCopy(c);
@@ -484,7 +484,7 @@ test("reordering visible rows preserves the explicit Boolean sequence in Bake", 
 });
 test("non-overlapping union bakes both components and source 192³ stays independent", async () => {
   const c = create(192),
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   c.setActiveTransform({ ...pose, position: [2.3, 0, 0] });
   const before = sourceCopy(c),
     baked = await c.bake(options());

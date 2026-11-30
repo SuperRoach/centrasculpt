@@ -11,6 +11,7 @@ import { chromium } from "@playwright/test";
 const sparsePersistence = process.argv.includes("--sparse-bake");
 async function loadSparseBakeFixture(page) {
   await import("./compile-core.mjs");
+  const { newClayVolume } = await import("../work/test-build/clay-volume.mjs");
   const { LayerStack, SculptProject, SdfLayer } = await import("../work/test-build/layers.mjs");
   const { evaluatePrimitive } = await import("../work/test-build/parametric-primitive.mjs");
   const { saveSculptProject } = await import("../work/test-build/project.mjs");
@@ -29,7 +30,8 @@ async function loadSparseBakeFixture(page) {
   body.booleanModifiers = [
     { id: "fixture-cut", sourceId: cutter.id, operation: "difference", enabled: true },
   ];
-  const project = new SculptProject(new LayerStack([body, cutter], body.id), {
+  const starter = new SdfLayer(newClayVolume(64), { name: "Default sparse starter", order: 2 });
+  const project = new SculptProject(new LayerStack([body, cutter, starter], body.id), {
     mode: "add",
     radius: 0.22,
     strength: 0.8,
@@ -162,7 +164,10 @@ smoke: try {
     );
   }
   await page.goto(origin);
-  if (sparsePersistence) await loadSparseBakeFixture(page);
+  if (sparsePersistence) {
+    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+    await loadSparseBakeFixture(page);
+  }
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   await page.getByRole("button", { name: "Approve connection", exact: true }).waitFor();
   for (const viewport of [
@@ -247,18 +252,28 @@ smoke: try {
     const source = objects.value.find((item) => item.name === "Sparse Bake source");
     assert(source);
     const id = source.id;
+    const starter = objects.value.find((item) => item.name === "Default sparse starter");
+    assert(starter);
+    const duplicate = await call("object_duplicate", {
+      id: starter.id,
+      expectedRevision: (await call("scene_summary")).revision,
+    });
+    assert(duplicate.ok, JSON.stringify(duplicate));
+    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+    const undoDuplicate = await call("undo", { expectedRevision: duplicate.revision });
+    assert(undoDuplicate.ok, JSON.stringify(undoDuplicate));
     const bake = await call("boolean_bake", {
       id,
       storage: "sparse",
-      expectedRevision: (await call("scene_summary")).revision,
+      expectedRevision: undoDuplicate.revision,
     });
     assert(bake.ok, JSON.stringify(bake));
-    await page.locator("#mesh-info").filter({ hasText: "Sparse trial" }).waitFor();
-    const undo = await call("undo", { expectedRevision: (await call("scene_summary")).revision });
+    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+    const undo = await call("undo", { expectedRevision: bake.revision });
     assert(undo.ok, JSON.stringify(undo));
     assert.equal((await call("get_booleans", { id })).value[0].operation, "difference");
     assert.deepEqual(pageErrors, []);
-    console.log("PASS: browser-approved stdio MCP sparse Boolean Bake and Undo");
+    console.log("PASS: browser-approved stdio MCP sparse Boolean Bake, sparse duplicate and Undo");
     break smoke;
   }
   const nearMM = (actual, expected, tolerance = 1e-9) => {
@@ -633,7 +648,7 @@ smoke: try {
   });
   assert(sparseBake.ok, JSON.stringify(sparseBake));
   await page.locator('[data-surface-view="separate"]').click();
-  await page.locator("#mesh-info").filter({ hasText: "Sparse trial" }).waitFor();
+  await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
   const undoBake = await call("undo", { expectedRevision: (await call("scene_summary")).revision });
   assert(undoBake.ok, JSON.stringify(undoBake));
   assert.equal((await call("get_booleans", { id: body })).value[0].operation, "difference");

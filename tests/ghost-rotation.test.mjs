@@ -184,7 +184,7 @@ test("selection change ends preview drag without redirecting its rotation to ano
   const s = setup();
   try {
     const a = s.c.active.layer,
-      b = s.c.create(64);
+      b = s.c.create(64, false, "dense");
     s.c.select(a.id);
     s.model.enabled = true;
     s.tool.toggle();

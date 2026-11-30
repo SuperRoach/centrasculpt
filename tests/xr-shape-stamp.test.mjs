@@ -332,6 +332,11 @@ for (const interruption of [
       assert.equal(f.layers.undoCount, count, "held trigger does not leak after interruption");
       f.release(poseAt(0.9));
       f.press(poseAt(0.9));
+      if (interruption === "layer switch") {
+        f.release(poseAt(0.9));
+        for (let frame = 0; frame < 100 && f.layers.undoCount === count; frame++)
+          f.update(poseAt(0.9));
+      }
       assert.equal(f.layers.undoCount, count + 1);
     } finally {
       f.dispose();
@@ -341,7 +346,7 @@ for (const flag of ["visible", "locked"])
   test(`VR stamp refuses ${flag} restriction and never edits unrelated volumes`, () => {
     const f = fixture();
     try {
-      const other = f.layers.create(64, true),
+      const other = f.layers.create(64, true, "dense"),
         base = f.volume.values.slice(),
         otherBefore = other.volume.getDenseView().slice();
       f.layers.setFlag(other.id, flag, flag === "locked");
@@ -1013,7 +1018,7 @@ test("continuous adjusted attachment follows workspace and rotated layer transfo
       const p = new Vector3(x, 0, 0).applyMatrix4(surface.matrixWorld);
       return poseAt(p.x - 0.05, p.y, p.z);
     });
-    const other = f.layers.create(64, true),
+    const other = f.layers.create(64, true, "dense"),
       otherBefore = other.volume.values.slice();
     f.layers.select(f.layers.project.layerStack.layers[0].id);
     f.release(poses[0]);

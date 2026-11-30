@@ -1,21 +1,31 @@
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import { SDFVolume } from "./sdf";
+import { SparseSDFVolume } from "./sparse-sdf";
 import type { VolumeStore } from "./volume-store";
 import { requireLegacyCubicGrid } from "./volume-store";
 export const DEFAULT_RESOLUTION = 64;
 export const MAX_RESOLUTION = 192;
 /** Trilinear resampling in unchanged world bounds. This changes topology/detail and starts new history. */
-export function resampleVolume(source: VolumeStore, resolution: number): SDFVolume {
+export function resampleVolume(
+  source: VolumeStore,
+  resolution: number,
+): SDFVolume | SparseSDFVolume {
   requireLegacyCubicGrid(source, "Resolution resampling");
   if (!Number.isInteger(resolution) || resolution < 3 || resolution > MAX_RESOLUTION)
     throw new Error("Resolution must be an integer from 3 to 192.");
-  const target = new SDFVolume(resolution, source.extent),
+  const sparse = source instanceof SparseSDFVolume,
+    target = sparse
+      ? new SparseSDFVolume(resolution, source.extent)
+      : new SDFVolume(resolution, source.extent, false),
     n = source.resolution;
-  // Resampling is a whole-volume operation: borrow once, or request one packed region.
-  const samples =
-    source.getDenseView() ??
-    source.readRegion({ min: [0, 0, 0], max: [n - 1, n - 1, n - 1] }).values;
+  const samples = source.getDenseView(),
+    read = sparse
+      ? source.prepareSampleReader()
+      : (x: number, y: number, z: number) => {
+          const index = source.index(x, y, z);
+          return samples ? samples[index] : source.readVoxel(index);
+        };
   for (let z = 0; z < resolution; z++)
     for (let y = 0; y < resolution; y++)
       for (let x = 0; x < resolution; x++) {
@@ -33,11 +43,11 @@ export function resampleVolume(source: VolumeStore, resolution: number): SDFVolu
           for (let dy = 0; dy < 2; dy++)
             for (let dx = 0; dx < 2; dx++)
               value +=
-                samples[source.index(ix + dx, iy + dy, iz + dz)] *
+                read(ix + dx, iy + dy, iz + dz) *
                 (dx ? tx : 1 - tx) *
                 (dy ? ty : 1 - ty) *
                 (dz ? tz : 1 - tz);
-        target.values[target.index(x, y, z)] = value;
+        target.writeVoxel(target.index(x, y, z), value);
       }
   const mask = sculptMask(source),
     nextMask = sculptMask(target);

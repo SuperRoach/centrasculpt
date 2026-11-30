@@ -9,8 +9,10 @@ associative attachments.
 ## Version 24 native storage
 
 Centra Sculpt writes version 24 when every layer uses dense or analytic
-storage. Projects containing an experimental sparse layer use version 25
-for manual saves, Library projects and recovery checkpoints.
+storage. Projects containing a sparse layer use version 25 for manual saves,
+Library projects and recovery checkpoints. New sculpt projects default to
+sparse clay and offer explicit dense creation. Opening a file keeps its
+original field backend.
 
 The header is unchanged. It contains the eight-byte `FORMSDF\0` magic and
 little-endian uint32 format version and UTF-8 JSON length. The JSON is at most

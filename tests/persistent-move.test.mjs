@@ -289,7 +289,7 @@ for (const deformationMode of ["non-elastic", "elastic"]) {
       l.active.volume.brush({ x: 0.7, y: 0, z: 0 }, 0.16, "add", 1, undefined, 0.5, true, 1);
       l.active.mesher.invalidate();
       l.active.rebuild();
-      const other = l.create(64),
+      const other = l.create(64, false, "dense"),
         otherBefore = other.volume.values.slice();
       l.select(l.project.layerStack.layers[0].id);
       l.setActiveTransform({

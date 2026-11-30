@@ -150,7 +150,7 @@ test("transformed active target uses local distances, preserves other layers and
     a = c.active.layer,
     aBytes = a.volume.values.slice(),
     aGeometry = c.active.surface.group.children.map((m) => m.geometry),
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   try {
     c.setActiveTransform({
       position: [2, -0.3, 1],
@@ -206,7 +206,7 @@ for (const resolution of [64, 128, 192])
 test("hidden locked stale targets invalid scales and over-budget Add stamps fail without voxel or history mutation", () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   try {
     const d = definition(c),
       before = b.volume.values.slice();
@@ -321,7 +321,7 @@ test("click placement emits once, never repeats on dragging, camera buttons, can
 test("stamp changes invalidate Boolean preview and survive native round trips, neutral binary GLBs and subsequent brushes", async () => {
   const c = create(),
     a = c.active.layer,
-    b = c.create(64);
+    b = c.create(64, false, "dense");
   try {
     c.setOperation(b.id, "difference");
     c.setActiveTransform({ position: [0.3, 0, 0], rotation: [0, 0.2, 0], scale: [0.8, 0.8, 0.8] });

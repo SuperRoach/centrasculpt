@@ -45,7 +45,7 @@ const cases = growth
 const editor = `
 window.phase97Replay = {
   install(sparse, resolution, extent) {
-    const volume = sparse ? new SparseSDFVolume(resolution, extent) : new SDFVolume(resolution, extent, false);
+    const volume = sparse ? new SparseSDFVolume(resolution, extent) : new ReplayDenseVolume(resolution, extent, false);
     if (!sparse) volume.values.fill(extent * 4);
     const next = new IndependentLayers(createBaseProject(volume, layers.project.settings), display);
     next.setUndoMeshCacheEnabled(true);
@@ -87,7 +87,7 @@ window.phase97Replay = {
           frameStart = performance.now();
           if (current || index >= strokes.length + 2) return;
           const start = performance.now(), revision = layers.active.surface.revision;
-          let operation;
+          let operation, releasedAt = start, queueDepth = 0;
           if (index >= strokes.length) {
             operation = index === strokes.length ? "undo" : "redo";
             if (!layers.undo(operation === "redo")) throw new Error("History action unavailable");
@@ -101,10 +101,12 @@ window.phase97Replay = {
               layers.applyStrokeLocal({x:x/1000,y:y/1000,z:z/1000}, radius/1000,
                 construct ? "add" : mode, growth ? (mode === "smooth" ? 0.24 : 0.8) : 0.5,
                 growth ? 1/60 : 1/120, growth ? 0.6 : 1, growth || construct);
+            queueDepth = layers.pendingChunks;
+            releasedAt = performance.now();
             layers.finishStroke();
           }
-          current = { operation, start, revision, editMs:performance.now()-start,
-            queueDepth: layers.pendingChunks, queueAgeMs: 0 };
+          current = { operation, start, releasedAt, revision, editMs:performance.now()-start,
+            queueDepth: Math.max(queueDepth, layers.pendingChunks), queueAgeMs: 0 };
           index++;
         } catch (error) { stop(error); }
       };
@@ -122,7 +124,8 @@ window.phase97Replay = {
               current.queueAgeMs = Math.max(current.queueAgeMs, performance.now()-queuedAt);
             if (!layers.pendingChunks) {
               actions.push({ operation: current.operation, editMs: current.editMs,
-                firstMeshSubmissionMs: current.visibleMs ?? null, releaseToDrainSubmissionMs: end-current.start,
+                firstMeshSubmissionMs: current.visibleMs ?? null,
+                releaseToDrainSubmissionMs: end-current.releasedAt, editToDrainSubmissionMs: end-current.start,
                 pendingDepth:current.queueDepth, oldestPendingMs:current.queueAgeMs });
               current = undefined;
             }
@@ -247,7 +250,7 @@ async function serve() {
               "  if (questCapture.active) {\n    const time",
               "  window.phase97After?.(now, frame);\n  if (questCapture.active) {\n    const time",
             ) +
-            `\nif (location.search.includes("phase97Replay=1")) {
+            `\nimport { SDFVolume as ReplayDenseVolume } from "./sdf";\nif (location.search.includes("phase97Replay=1")) {
               ${editor}
               ${mode === "serve" && output ? autoQuest : ""}
             }\n`

@@ -3,6 +3,7 @@ import { clayReplay, filterClayPath, snapClayPoint } from "./clay-path";
 import type { IndependentLayers } from "./independent-layers";
 import type { SculptSettings } from "./project";
 import type { Bounds, Point3 } from "./sdf";
+import { SparseSDFVolume } from "./sparse-sdf";
 import { uniformScale } from "./transform";
 export const CLAY_MESH_CHUNKS = 2;
 export const CLAY_MESH_BUDGET_MS = 3;
@@ -309,13 +310,16 @@ export class ClayStrokeSession {
     }
     if (this.phase === "drawing") return false;
     if (this.stagedMesh || this.stagedDeformation) {
-      if (!this.pending && this.cursor === this.queue.length && !this.commitMeshChunks)
-        this.commitMeshChunks = this.layers().active.mesher.pendingChunks;
-      this.layers().active.rebuild(
-        CLAY_MESH_CHUNKS,
-        Math.min(CLAY_MESH_BUDGET_MS, Math.max(0, budgetMs - (performance.now() - started))),
-      );
-      if (this.layers().active.mesher.pendingChunks) return false;
+      const runtime = this.layers().active,
+        replayComplete = !this.pending && this.cursor === this.queue.length,
+        remainingMs = Math.max(0, budgetMs - (performance.now() - started));
+      if (replayComplete && !this.commitMeshChunks)
+        this.commitMeshChunks = runtime.mesher.pendingChunks;
+      if (replayComplete && runtime.volume instanceof SparseSDFVolume) {
+        runtime.brushMeshFocus = undefined;
+        runtime.drainReleasedMesh(remainingMs);
+      } else runtime.rebuild(CLAY_MESH_CHUNKS, Math.min(CLAY_MESH_BUDGET_MS, remainingMs));
+      if (runtime.mesher.pendingChunks) return false;
     }
     if (!this.pending && this.cursor === this.queue.length) {
       this.layers().finishStroke();

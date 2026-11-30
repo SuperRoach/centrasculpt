@@ -1,3 +1,12 @@
+### Sparse clay is the default — Phase 9 closure
+
+- New projects and clay layers use sparse storage. Choose a **(dense)**
+  starter or empty volume when you need a dense project or layer.
+- Brush-local surfaces update first during a stroke. Released mesh work
+  uses available frame time to finish sooner.
+- Project Library, recovery, layer duplicates and Personal Shapes preserve
+  the storage backend and voxel spacing of the saved sculpt.
+
 ### Larger experimental sparse sculpts — Phase 9.7
 
 - Experimental sparse clay can grow across large gaps at the same detail.

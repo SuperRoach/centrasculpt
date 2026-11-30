@@ -166,7 +166,7 @@ test("all-editable cut creates a pair per layer and shares one undo/redo action"
   const layers = new IndependentLayers(createBaseProject(new SDFVolume(17), settings));
   try {
     const first = layers.active.layer,
-      second = layers.create(64);
+      second = layers.create(64, false, "dense");
     layers.select(first.id);
     const firstBefore = first.volume.values.slice(),
       secondBefore = second.volume.values.slice(),
@@ -199,7 +199,7 @@ test("all-editable cut rolls earlier pieces back if a later layer cannot be cut"
   const layers = new IndependentLayers(createBaseProject(new SDFVolume(17), settings));
   try {
     const first = layers.active.layer,
-      second = layers.create(64);
+      second = layers.create(64, false, "dense");
     second.operation = "intersect";
     layers.select(first.id);
     const firstBefore = first.volume.values.slice(),

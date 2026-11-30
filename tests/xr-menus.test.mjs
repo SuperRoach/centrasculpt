@@ -354,7 +354,7 @@ test("Layers panel selects visible, hidden or locked rows and toggles flags usin
   const f = fixture();
   try {
     const first = f.layers.active.layer,
-      second = f.layers.create(64),
+      second = f.layers.create(64, false, "dense"),
       a = first.volume.getDenseView().slice(),
       b = second.volume.getDenseView().slice(),
       m = f.model;
@@ -880,7 +880,9 @@ test("VR Add New Layer creates/selects an empty independent 64³ layer and prese
     assert.notEqual(layer.id, original.id);
     assert.equal(f.layers.project.layerStack.layers.length, 2);
     assert.equal(layer.volume.resolution, 64);
-    assert(layer.volume.values.every((v) => v > 0));
+    assert.equal(layer.volume.getDenseView(), undefined);
+    assert.equal(layer.volume.allocatedPages, 0);
+    assert(layer.volume.sampleLocal({ x: 0, y: 0, z: 0 }) > 0);
     assert.equal(layer.visible, true);
     assert.equal(layer.locked, false);
     assert.equal(f.tools.active, "stamp");

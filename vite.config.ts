@@ -14,6 +14,7 @@ export default defineConfig(async ({ command }) => {
     define: { __APP_VERSION__: JSON.stringify(version), __AGENT_ENABLED__: agent },
     // All clients already use module workers; permit lazy optional reduction chunks.
     worker: { format: "es" },
+    build: { rollupOptions: { input: { editor: "index.html", paging: "paging.html" } } },
     server: {
       strictPort: true,
       // Agent sessions preserve in-memory sculptures across server restarts.

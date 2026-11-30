@@ -194,13 +194,16 @@ test("explicit blank layer creation preserves existing data, voxel spacing, inde
       before = base.values.slice(),
       empty = c.create(128, true);
     assert.equal(empty.volume.step, 3.2 / 127);
-    assert(empty.volume.values.every((v) => v > 0));
+    assert.equal(empty.volume.allocatedPages, 0);
     assert.equal(c.active.triangles, 0);
     draw(c, [point(0)]);
     assert.deepEqual(base.values, before);
     const loaded = openSculptProject(saveSculptProject(c.project));
     assert.equal(loaded.layerStack.layers.length, 2);
-    assert.deepEqual(loaded.activeLayer.volume.values, empty.volume.values);
+    assert.deepEqual(
+      new Map(loaded.activeLayer.volume.residentPages()),
+      new Map(empty.volume.residentPages()),
+    );
   } finally {
     c.dispose();
   }

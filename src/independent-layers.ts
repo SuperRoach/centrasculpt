@@ -20,6 +20,7 @@ import {
   validateBakeOptions,
   yieldBake,
 } from "./bake";
+import { type ClayBackend, DEFAULT_CLAY_BACKEND, newClayVolume } from "./clay-volume";
 import { type ComponentReference, validateComponents } from "./component-references";
 import { BooleanComposite, prepareCompositeColour } from "./compositor";
 import type { MoveProgress } from "./deformation-reconstruction";
@@ -98,7 +99,7 @@ import { reflectPoint, SDFVolume, validateMirrorPlane } from "./sdf";
 import { prepareShape } from "./shape-library";
 import { prepareStampSteps } from "./shape-stamp";
 import { validateShapeDefinition } from "./shapes";
-import { MAX_SPARSE_AXIS, SparseSDFVolume } from "./sparse-sdf";
+import { MAX_SPARSE_AXIS, SDF_PAGE_MEMORY, SparseSDFVolume } from "./sparse-sdf";
 import { ClayStroke } from "./stroke";
 import { buildExportMesh, ChunkSurface } from "./surface";
 import type { VolumeTransform } from "./transform";
@@ -112,7 +113,7 @@ import {
   validateTransformEdit,
 } from "./transform";
 import type { VolumeStore } from "./volume-store";
-import { isLegacyCubicGrid, volumeSampleCount } from "./volume-store";
+import { volumeSampleCount } from "./volume-store";
 
 export class LayerRuntime {
   mesher: IncrementalMesher;
@@ -127,6 +128,7 @@ export class LayerRuntime {
   lastExpansionMs = 0;
   triangles = 0;
   lastMeshMs = 0;
+  brushMeshFocus?: readonly Point3[];
   lastChanged = 0;
   totalChunks = 0;
   brushMs = 0;
@@ -162,7 +164,12 @@ export class LayerRuntime {
   ): boolean {
     const measured = !!this.metrics?.enabled,
       start = measured ? performance.now() : 0;
-    const update = this.mesher.rebuildChunks(maxChunks, maxMilliseconds, cached);
+    const update = this.mesher.rebuildChunks(
+      maxChunks,
+      maxMilliseconds,
+      cached,
+      this.brushMeshFocus,
+    );
     if (!update) return false;
     this.surface.update(update.updates);
     this.triangles = update.triangles;
@@ -187,6 +194,16 @@ export class LayerRuntime {
     }
     if (measured) this.metrics!.record("remesh", performance.now() - start);
     return true;
+  }
+  /** During release, scale the cooperative slice with depth and available frame time. */
+  drainReleasedMesh(headroomMs: number): boolean {
+    const depth = this.mesher.pendingChunks;
+    if (!depth) return false;
+    if (!(this.volume instanceof SparseSDFVolume)) return this.rebuild(2, headroomMs);
+    return this.rebuild(
+      Math.min(12, 2 + Math.ceil(depth / 2)),
+      Math.max(0, Math.min(8, headroomMs, 2 + depth / 2)),
+    );
   }
   get sourceGeometryBytes(): number {
     return this.primitiveGeometry
@@ -1069,20 +1086,25 @@ export class IndependentLayers {
     return { runtime, oldest, pending };
   }
   /** Give the oldest released queue one bounded slice when brush work does not own the frame. */
-  drainSparseMeshes(): boolean {
+  drainSparseMeshes(headroomMs = 6): boolean {
     // Move and Cut own a staging allowance. An unrelated queued remesh
     // must not grow the live mesh allocation while that allowance is in use.
     if (this.strokeLayer || this.movePending || this.cutPending) return false;
-    const rebuilt = this.sparseQueue().runtime?.rebuild() ?? false;
+    const { runtime, oldest } = this.sparseQueue();
+    // Keep the first viewport submission short, then spend the available
+    // headroom on the backlog. One indivisible chunk can still make progress.
+    if (runtime) {
+      const budget = performance.now() - oldest < 16 ? Math.min(2, headroomMs) : headroomMs;
+      return runtime.drainReleasedMesh(budget);
+    }
     if (
-      rebuilt ||
       this.previewOwner ||
       this.baking ||
       this.copyPending ||
       this.modellingOwner ||
       this.preparingStandaloneStamp
     )
-      return rebuilt;
+      return false;
     for (const { volume } of this.runtimes.values())
       if (volume instanceof SparseSDFVolume) volume.reclaimImplicitPages(8);
     return false;
@@ -1167,6 +1189,12 @@ export class IndependentLayers {
     this.bindSparseBudget(runtime);
     this.runtimes.set(runtime.layer.id, runtime);
     this.group.add(runtime.surface.group);
+  }
+  private get sparseMemoryLimit(): number {
+    return Math.min(
+      256 * 1024 ** 2,
+      this.growthLimits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes,
+    );
   }
   private bindSparseBudget(runtime: LayerRuntime): void {
     if (runtime.volume instanceof SparseSDFVolume) {
@@ -1629,6 +1657,10 @@ export class IndependentLayers {
       this.strokeMirror,
     );
     this.strokePoint = { ...point };
+    if (sparse && dirty && !this.maskBefore && !this.paintBefore)
+      runtime.brushMeshFocus = this.strokeMirror.enabled
+        ? [this.strokePoint, reflectPoint(point, this.strokeMirror)]
+        : [this.strokePoint];
     if (!this.maskBefore && !this.paintBefore) this.composite.invalidateLayer(runtime.layer, dirty);
     runtime.brushMs = performance.now() - start;
     runtime.brushTotal += runtime.brushMs;
@@ -1725,6 +1757,10 @@ export class IndependentLayers {
       throw new Error("Mask history memory safety limit reached; cancel the unfinished stroke.");
     const dirty = step.value;
     this.strokePoint = { ...point };
+    if (sparse && dirty && !this.maskBefore && !this.paintBefore)
+      runtime.brushMeshFocus = this.strokeMirror.enabled
+        ? [this.strokePoint, reflectPoint(point, this.strokeMirror)]
+        : [this.strokePoint];
     if (!this.maskBefore && !this.paintBefore) this.composite.invalidateLayer(runtime.layer, dirty);
     // Completed input-sample CPU only: exclude time suspended between frames.
     runtime.brushMs = cpu;
@@ -1737,6 +1773,7 @@ export class IndependentLayers {
     this.resetStrokePath();
   }
   private resetStrokePath(): void {
+    if (this.strokeLayer) this.runtime(this.strokeLayer).brushMeshFocus = undefined;
     this.strokeGeneration++;
     this.stroke.reset();
     this.strokePoint = null;
@@ -1797,6 +1834,7 @@ export class IndependentLayers {
       this.cancelStroke();
       throw error;
     }
+    runtime.brushMeshFocus = undefined;
     this.strokeLayer = null;
     this.resetStrokePath();
     const snapshot = this.undoMesh;
@@ -1822,6 +1860,7 @@ export class IndependentLayers {
     this.undoMesh = undefined;
     const runtime = this.runtime(this.strokeLayer),
       started = this.metrics.enabled ? performance.now() : 0;
+    runtime.brushMeshFocus = undefined;
     this.strokeLayer = null;
     this.resetStrokePath();
     if (this.paintBefore) {
@@ -2520,11 +2559,16 @@ export class IndependentLayers {
       (this.growthLimits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes) -
         this.trackedBytes,
     );
-    if (runtime.volume instanceof SparseSDFVolume && !isLegacyCubicGrid(runtime.volume))
-      throw new Error("Reset is unavailable on an expanded sparse lattice.");
     runtime.history.begin("reset");
     try {
-      runtime.layer.volume.reset(runtime.history.record);
+      if (runtime.volume instanceof SparseSDFVolume) {
+        runtime.volume.reset(runtime.history.record, () => {
+          runtime.history.pendingBudgetBytes = Math.max(
+            0,
+            this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes,
+          );
+        });
+      } else runtime.volume.reset(runtime.history.record);
       if (runtime.history.commit()) this.recordCommit(runtime.layer.id);
     } catch (error) {
       runtime.history.cancel();
@@ -2549,24 +2593,41 @@ export class IndependentLayers {
     }
     return result;
   }
-  create(resolution = 64, empty = false, backend: "dense" | "sparse" = "dense"): SdfLayer {
+  create(resolution = 64, empty = false, backend: ClayBackend = DEFAULT_CLAY_BACKEND): SdfLayer {
     this.assertAvailable();
     this.finishStroke();
     this.finishTransform();
     if (![64, 128, 192].includes(resolution)) throw new Error("Choose 64³, 128³ or 192³.");
     this.assertCapacity(backend === "dense" ? resolution ** 3 : 0, undefined, 1);
-    if (backend === "sparse" && !empty)
-      throw new Error("Sparse sculpting requires a new empty layer.");
-    const volume =
-      backend === "sparse"
-        ? new SparseSDFVolume(resolution)
-        : new SDFVolume(resolution, 1.6, !empty);
-    if (empty && volume instanceof SDFVolume) volume.values.fill(volume.extent * 4);
+    const sparseBudget = this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes;
+    const assertSparseBytes = (bytes: number) => {
+      if (bytes > sparseBudget)
+        throw new Error("Layer allocation exceeds the memory safety budget.");
+    };
+    const volume = newClayVolume(resolution, empty, backend, assertSparseBytes);
     const layer = new SdfLayer(volume, {
       name: this.uniqueName(`Layer ${this.project.layerStack.layers.length + 1}`),
       order: this.project.layerStack.layers.length,
     });
-    const runtime = new LayerRuntime(layer, this.neutral);
+    const sparse = volume instanceof SparseSDFVolume;
+    const runtime = new LayerRuntime(layer, this.neutral, volume, sparse);
+    if (sparse) {
+      const remainingTriangles =
+        MAX_PROJECT_TRIANGLES -
+        [...this.runtimes.values()].reduce((sum, layer) => sum + layer.triangles, 0);
+      try {
+        do {
+          if (runtime.triangles > remainingTriangles)
+            throw new Error("Layer creation exceeds the project triangle limit.");
+          assertSparseBytes(
+            volume.pageMemoryBytes + runtime.mesher.haloBytes + runtime.mesher.ownedGeometryBytes,
+          );
+        } while (runtime.rebuild(1));
+      } catch (error) {
+        runtime.dispose();
+        throw error;
+      }
+    }
     this.project.layerStack.insert(layer);
     this.selectedGroupId = null;
     this.install(runtime);
@@ -2969,18 +3030,20 @@ export class IndependentLayers {
       throw new Error(
         "Duplicate the enclosure project in Project Library to preserve its independent parts and dependencies. Single-root layer duplication is unsupported.",
       );
-    if (source.volume instanceof SparseSDFVolume && !isLegacyCubicGrid(source.volume))
-      throw new Error(
-        "Layer duplication is unavailable on an expanded sparse lattice. Duplicate the project in Project Library.",
-      );
-    this.assertCapacity(volumeSampleCount(source.volume), undefined, 1);
+    const original = source.volume,
+      sparse = original instanceof SparseSDFVolume;
+    this.assertCapacity(sparse ? 0 : volumeSampleCount(original), undefined, 1);
     const before = this.bakeState(),
       metadata = source.metadata(),
-      original = source.volume,
       copyBytes =
-        volumeSampleCount(original) * 8 +
-        (sculptMask(original).memoryBytes + sculptPaint(original).memoryBytes);
-    if (this.trackedBytes + copyBytes > 256 * 1024 ** 2)
+        (sparse
+          ? original.pageMemoryBytes + this.runtime(id).mesher.haloBytes
+          : volumeSampleCount(original) * 8) +
+        sculptMask(original).memoryBytes +
+        sculptPaint(original).memoryBytes,
+      memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2;
+    const compositeBytes = sparse ? this.composite.trackedBytes : 0;
+    if (this.trackedBytes + compositeBytes + copyBytes > memoryLimit)
       throw new Error("Duplicate exceeds the memory safety budget.");
     this.copyPending = true;
     this.copyStagingBytes = copyBytes;
@@ -2997,20 +3060,30 @@ export class IndependentLayers {
     };
     try {
       check();
-      const volume = new SDFVolume(original.resolution, original.extent, false, {
-        dimensions: original.dimensions,
-        latticeMin: original.latticeMin ?? [0, 0, 0],
-      });
-      for (let i = 0; i < volume.values.length; i += 16384) {
-        check();
-        const end = Math.min(volume.values.length, i + 16384),
-          dense = original.getDenseView();
-        if (dense) volume.values.set(dense.subarray(i, end), i);
-        else for (let j = i; j < end; j++) volume.values[j] = original.readVoxel(j);
-        if (i % 65536 === 0) {
+      let volume: VolumeStore;
+      if (sparse)
+        volume = await original.copyResidentAsync(async () => {
           progress?.("Copying layer…");
           await yieldBake();
+          check();
+        });
+      else {
+        const dense = new SDFVolume(original.resolution, original.extent, false, {
+          dimensions: original.dimensions,
+          latticeMin: original.latticeMin ?? [0, 0, 0],
+        });
+        const samples = original.getDenseView();
+        for (let i = 0; i < dense.values.length; i += 16384) {
+          check();
+          const end = Math.min(dense.values.length, i + 16384);
+          if (samples) dense.values.set(samples.subarray(i, end), i);
+          else for (let j = i; j < end; j++) dense.values[j] = original.readVoxel(j);
+          if (i % 65536 === 0) {
+            progress?.("Copying layer…");
+            await yieldBake();
+          }
         }
+        volume = dense;
       }
       copySculptMask(original, volume);
       copySculptPaint(original, volume);
@@ -3029,7 +3102,10 @@ export class IndependentLayers {
         check();
         candidate.rebuild(2, 3);
         this.copyStagingBytes = copyBytes + candidate.mesher.ownedGeometryBytes;
-        if (this.trackedBytes > 256 * 1024 ** 2 || candidate.triangles > triangleBudget)
+        if (
+          this.trackedBytes + compositeBytes > memoryLimit ||
+          candidate.triangles > triangleBudget
+        )
           throw new Error("Duplicate exceeds geometry or memory safety budget.");
         progress?.("Preparing duplicate…");
         await yieldBake();
@@ -3083,7 +3159,7 @@ export class IndependentLayers {
     this.finishStroke();
     this.finishTransform();
     const source = this.project.layerStack.get(id),
-      n = source.volume.resolution;
+      original = source.volume;
     source.assertEditable();
     if (this.enclosureFeatureForSource(id))
       throw new Error("Use Layers → Duplicate to copy an enclosure feature and its Boolean links.");
@@ -3091,33 +3167,37 @@ export class IndependentLayers {
       throw new Error(
         "Duplicate the enclosure project in Project Library to preserve its independent parts and dependencies. Single-root layer duplication is unsupported.",
       );
-    const before = this.bakeState();
-    if (source.volume instanceof SparseSDFVolume && !isLegacyCubicGrid(source.volume))
-      throw new Error(
-        "Layer duplication is unavailable on an expanded sparse lattice. Duplicate the project in Project Library.",
-      );
-    this.assertCapacity(volumeSampleCount(source.volume), undefined, 1);
-    if (
-      this.trackedBytes +
-        volumeSampleCount(source.volume) * 8 +
-        (sculptMask(source.volume).memoryBytes + sculptPaint(source.volume).memoryBytes) >
-      256 * 1024 ** 2
-    )
+    const before = this.bakeState(),
+      sparse = original instanceof SparseSDFVolume,
+      copyBytes =
+        (sparse
+          ? original.pageMemoryBytes + this.runtime(id).mesher.haloBytes
+          : volumeSampleCount(original) * 8) +
+        sculptMask(original).memoryBytes +
+        sculptPaint(original).memoryBytes,
+      memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2;
+    this.assertCapacity(sparse ? 0 : volumeSampleCount(original), undefined, 1);
+    const compositeBytes = sparse ? this.composite.trackedBytes : 0;
+    if (this.trackedBytes + compositeBytes + copyBytes > memoryLimit)
       throw new Error("Duplicate exceeds the memory safety budget.");
-    const volume = new SDFVolume(n, source.volume.extent, false, {
-        dimensions: source.volume.dimensions,
-        latticeMin: source.volume.latticeMin ?? [0, 0, 0],
-      }),
-      dense = source.volume.getDenseView();
-    copySculptMask(source.volume, volume);
-    copySculptPaint(source.volume, volume);
-    volume.values.set(
-      dense ??
-        source.volume.readRegion({
-          min: [0, 0, 0],
-          max: source.volume.dimensions.map((n) => n - 1) as [number, number, number],
-        }).values,
-    );
+    let volume: VolumeStore;
+    if (sparse) volume = original.copyResident();
+    else {
+      const dense = new SDFVolume(original.resolution, original.extent, false, {
+        dimensions: original.dimensions,
+        latticeMin: original.latticeMin ?? [0, 0, 0],
+      });
+      dense.values.set(
+        original.getDenseView() ??
+          original.readRegion({
+            min: [0, 0, 0],
+            max: original.dimensions.map((n) => n - 1) as [number, number, number],
+          }).values,
+      );
+      volume = dense;
+    }
+    copySculptMask(original, volume);
+    copySculptPaint(original, volume);
     const { id: unused, ...metadata } = source.metadata();
     void unused;
     const layer = new SdfLayer(volume, {
@@ -3126,7 +3206,23 @@ export class IndependentLayers {
         array: source.array ? { ...structuredClone(source.array), id: newId() } : undefined,
         name: this.uniqueName(`${source.name.slice(0, 123)} copy`),
       }),
-      runtime = new LayerRuntime(layer, this.neutral);
+      runtime = new LayerRuntime(layer, this.neutral, volume, sparse);
+    if (sparse) {
+      const triangleBudget =
+        MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((n, r) => n + r.triangles, 0);
+      try {
+        while (runtime.rebuild(2, 3))
+          if (
+            this.trackedBytes + compositeBytes + copyBytes + runtime.mesher.ownedGeometryBytes >
+              memoryLimit ||
+            runtime.triangles > triangleBudget
+          )
+            throw new Error("Duplicate exceeds geometry or memory safety budget.");
+      } catch (error) {
+        runtime.dispose();
+        throw error;
+      }
+    }
     const index = this.project.layerStack.layers.findIndex((l) => l.id === id);
     this.project.layerStack.insert(layer, index + 1);
     const state = this.project.layerStack.hierarchy.snapshot();
@@ -3536,13 +3632,45 @@ export class IndependentLayers {
     this.assertSculptable(runtime.layer);
     if (![64, 128, 192].includes(resolution)) throw new Error("Choose 64³, 128³ or 192³.");
     if (resolution === runtime.layer.volume.resolution) return;
-    this.assertCapacity(resolution ** 3, runtime.layer.id);
-    const volume = resampleVolume(runtime.layer.volume, resolution);
+    const sparse = runtime.volume instanceof SparseSDFVolume;
+    if (sparse) {
+      const worstCasePages = (resolution / 8) ** 3;
+      if (
+        this.trackedBytes + this.composite.trackedBytes + worstCasePages * SDF_PAGE_MEMORY >
+        this.sparseMemoryLimit
+      )
+        throw new Error("Resampling exceeds the memory safety budget.");
+    } else this.assertCapacity(resolution ** 3, runtime.layer.id);
+    const volume = resampleVolume(runtime.volume, resolution);
     this.replaceVolume(runtime, volume);
   }
   private replaceVolume(previous: LayerRuntime, volume: VolumeStore): void {
     // Prepare separately, then retain the original SdfLayer identity/metadata on commit.
-    const next = new LayerRuntime(previous.layer, this.neutral, volume);
+    const sparse = volume instanceof SparseSDFVolume,
+      next = new LayerRuntime(previous.layer, this.neutral, volume, sparse);
+    if (sparse) {
+      const remainingTriangles =
+        MAX_PROJECT_TRIANGLES -
+        [...this.runtimes.values()].reduce((sum, layer) => sum + layer.triangles, 0) +
+        previous.triangles;
+      const available = this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes,
+        bytes =
+          volume.pageMemoryBytes +
+          next.mesher.haloBytes +
+          sculptMask(volume).memoryBytes +
+          sculptPaint(volume).memoryBytes;
+      try {
+        do {
+          if (next.triangles > remainingTriangles)
+            throw new Error("Resampling exceeds the project triangle limit.");
+          if (bytes + next.mesher.ownedGeometryBytes > available)
+            throw new Error("Resampling exceeds the memory safety budget.");
+        } while (next.rebuild(1));
+      } catch (error) {
+        next.dispose();
+        throw error;
+      }
+    }
     this.committedRevision++;
     previous.layer.volume = volume;
     this.group.remove(previous.surface.group);
@@ -3678,21 +3806,21 @@ export class IndependentLayers {
     this.finishStroke();
     this.finishTransform();
     if (!Number.isFinite(factor) || factor <= 0) throw new Error("Invalid shape calibration.");
-    if (source.volume instanceof SparseSDFVolume && !isLegacyCubicGrid(source.volume))
-      throw new Error(
-        "Expanded sparse masters cannot be inserted as dense Personal Shapes. Open the native project.",
-      );
-    const stack = this.project.layerStack;
+    checkBakeCancelled(signal);
+    const stack = this.project.layerStack,
+      original = source.volume,
+      sparse = original instanceof SparseSDFVolume,
+      memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2,
+      available = memoryLimit - this.trackedBytes - this.composite.trackedBytes,
+      copyBytes = sparse ? original.pageMemoryBytes * 2 : volumeSampleCount(original) * 16;
     if (
       stack.layers.length >= MAX_PROJECT_LAYERS ||
-      stack.layers.reduce(
-        (n, l) => n + (l.volume instanceof SparseSDFVolume ? 0 : volumeSampleCount(l.volume)),
-        0,
-      ) +
-        volumeSampleCount(source.volume) >
-        MAX_PROJECT_VOXELS ||
-      this.trackedBytes + this.composite.trackedBytes + volumeSampleCount(source.volume) * 16 >
-        256 * 1024 ** 2
+      (!sparse &&
+        stack.layers.reduce(
+          (n, l) => n + (l.volume instanceof SparseSDFVolume ? 0 : volumeSampleCount(l.volume)),
+          volumeSampleCount(original),
+        ) > MAX_PROJECT_VOXELS) ||
+      copyBytes > available
     )
       throw new Error(
         "Shape insertion exceeds project layer or memory limits. Save a .form backup or use a smaller project; the master was kept at full detail.",
@@ -3701,19 +3829,29 @@ export class IndependentLayers {
       transform = copyTransform(source.transform);
     transform.position = transform.position.map((v) => v * factor) as [number, number, number];
     transform.scale = transform.scale.map((v) => v * factor) as [number, number, number];
-    const volume = new SDFVolume(source.volume.resolution, source.volume.extent, false, {
-      dimensions: source.volume.dimensions,
-      latticeMin: source.volume.latticeMin ?? [0, 0, 0],
-    });
-    for (let i = 0; i < volume.values.length; i++) volume.values[i] = source.volume.readVoxel(i);
-    const layer = new SdfLayer(volume, {
-      name: this.uniqueName(source.name),
-      transform,
-      order: Math.max(...stack.layers.map((l) => l.order)) + 1,
-    });
     let candidate: LayerRuntime | undefined;
     this.baking = true;
     try {
+      let volume: VolumeStore;
+      if (sparse)
+        volume = await original.copyResidentAsync(async () => {
+          await yieldBake();
+          checkBakeCancelled(signal);
+          if (this.disposed) throw new Error("Project closed during insertion.");
+        });
+      else {
+        const dense = new SDFVolume(original.resolution, original.extent, false, {
+          dimensions: original.dimensions,
+          latticeMin: original.latticeMin ?? [0, 0, 0],
+        });
+        for (let i = 0; i < dense.values.length; i++) dense.values[i] = original.readVoxel(i);
+        volume = dense;
+      }
+      const layer = new SdfLayer(volume, {
+        name: this.uniqueName(source.name),
+        transform,
+        order: Math.max(...stack.layers.map((l) => l.order)) + 1,
+      });
       candidate = new LayerRuntime(layer, this.neutral, volume, true);
       const budget =
         MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((n, r) => n + r.triangles, 0);
@@ -3723,6 +3861,11 @@ export class IndependentLayers {
         candidate.rebuild(2, 3);
         if (candidate.triangles > budget)
           throw new Error("Shape exceeds the project triangle limit. Master and project kept.");
+        if (
+          sparse &&
+          copyBytes + candidate.mesher.haloBytes + candidate.mesher.ownedGeometryBytes > available
+        )
+          throw new Error("Shape exceeds the memory safety budget. Master and project kept.");
         await yieldBake();
       }
       checkBakeCancelled(signal);

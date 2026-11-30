@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from "three";
 import { assertExactLatticeGrowth } from "./dense-growth";
 import type { Bounds } from "./sdf";
-import { SDFVolume } from "./sdf";
+import { type Point3, SDFVolume } from "./sdf";
 import { SparseSDFVolume, sparsePageCoordinates, sparsePageId } from "./sparse-sdf";
 import type { VolumeStore } from "./volume-store";
 
@@ -363,6 +363,7 @@ export class IncrementalMesher {
   }
   private enqueue(id: number): void {
     const sparse = this.layout.sparse;
+    if (this.dirty.has(id)) return;
     if (sparse && !sparse.has(id)) {
       const coordinates = sparsePageCoordinates(id);
       sparse.set(id, {
@@ -372,7 +373,7 @@ export class IncrementalMesher {
         mixedSigns: false,
       });
     }
-    if (!this.dirty.has(id)) this.dirty.set(id, sparse ? performance.now() : 0);
+    this.dirty.set(id, sparse ? performance.now() : 0);
   }
   get allocatedChunks(): number {
     return this.layout.sparse?.size ?? this.chunks.length;
@@ -585,10 +586,52 @@ export class IncrementalMesher {
       revision = this.editRevision;
     };
   }
+  private nextBrushChunk(focus: readonly Point3[]): number {
+    const [first, queuedAt] = this.dirty.entries().next().value!;
+    // Keep insertion age on duplicate writes and service the oldest once it
+    // has waited three 60 Hz frames. Release and staged operations use FIFO.
+    if (performance.now() - queuedAt >= 50) return first;
+    let closest = first,
+      bestDistance = Infinity,
+      bestVisible = false;
+    const { origin } = this.layout;
+    for (const id of this.dirty.keys()) {
+      const chunk = this.chunkAt(id)!;
+      const { min, max } = chunk.bounds;
+      const visible = !!chunk.geometry?.getAttribute("position").count;
+      for (const point of focus) {
+        let distance = 0;
+        for (let axis = 0; axis < 3; axis++) {
+          const sample = axis === 0 ? point.x : axis === 1 ? point.y : point.z;
+          const lo = (min[axis] + origin[axis]) * this.volume.step - this.volume.extent;
+          const hi = (max[axis] + origin[axis]) * this.volume.step - this.volume.extent;
+          distance += Math.max(0, lo - sample, sample - hi) ** 2;
+        }
+        if (distance < bestDistance || (distance === bestDistance && visible && !bestVisible)) {
+          closest = id;
+          bestDistance = distance;
+          bestVisible = visible;
+        }
+      }
+    }
+    return closest;
+  }
+  private *brushQueue(focus: readonly Point3[]): IterableIterator<number> {
+    while (this.dirty.size) yield this.nextBrushChunk(focus);
+  }
+  /** FIFO bounds for cooperative extraction and its normal stencil. */
+  *pendingRegions(limit: number): IterableIterator<{ id: number; bounds: Bounds }> {
+    for (const id of this.dirty.keys()) {
+      if (limit-- <= 0) return;
+      const chunk = this.chunkAt(id);
+      if (chunk) yield { id, bounds: chunk.bounds };
+    }
+  }
   rebuildChunks(
     maxChunks = Infinity,
     maxMilliseconds = Infinity,
     cached?: ReadonlyMap<number, BufferGeometry>,
+    focus?: readonly Point3[],
   ): { updates: ChunkUpdate[]; stats: RebuildStats; triangles: number } | null {
     if (!(maxChunks > 0) || !(maxMilliseconds >= 0))
       throw new Error("Invalid meshing batch budget.");
@@ -597,13 +640,9 @@ export class IncrementalMesher {
     cached ??= this.undoRestore?.chunks;
     this.editRevision++;
     const start = performance.now(),
-      updates: ChunkUpdate[] = [];
-    for (const id of this.dirty.keys()) {
-      if (
-        updates.length >= maxChunks ||
-        (updates.length > 0 && performance.now() - start >= maxMilliseconds)
-      )
-        break;
+      updates: ChunkUpdate[] = [],
+      queue = focus?.length && this.layout.sparse ? this.brushQueue(focus) : this.dirty.keys();
+    for (const id of queue) {
       const chunk = this.chunkAt(id)!,
         previous = cached?.get(id);
       const region =
@@ -638,6 +677,7 @@ export class IncrementalMesher {
       }
       updates.push({ id, bounds: chunk.bounds, geometry });
       this.dirty.delete(id);
+      if (updates.length >= maxChunks || performance.now() - start >= maxMilliseconds) break;
     }
     if (!this.dirty.size) this.clearUndoRestore();
     const milliseconds = performance.now() - start;
