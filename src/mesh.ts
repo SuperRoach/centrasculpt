@@ -1,214 +1,16 @@
 import { BufferAttribute, BufferGeometry } from "three";
 import { assertExactLatticeGrowth } from "./dense-growth";
+import { liveMeshWorker } from "./live-mesh-client";
+import { type LiveMeshRegion, snapshotMeshChunk } from "./live-mesh-snapshot";
+import { extractRegion } from "./mesh-extraction";
 import type { Bounds } from "./sdf";
 import { type Point3, SDFVolume } from "./sdf";
 import { SparseSDFVolume, sparsePageCoordinates, sparsePageId } from "./sparse-sdf";
 import type { VolumeStore } from "./volume-store";
 
-type Point = [number, number, number] & { normal?: [number, number, number]; vertexIndex?: number };
-const corners: Point[] = [
-  [0, 0, 0],
-  [1, 0, 0],
-  [1, 1, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-  [1, 0, 1],
-  [1, 1, 1],
-  [0, 1, 1],
-];
-// A consistent body diagonal gives matching triangulation on neighboring cube faces.
-const tetrahedra = [
-  [0, 5, 1, 6],
-  [0, 1, 2, 6],
-  [0, 2, 3, 6],
-  [0, 3, 7, 6],
-  [0, 7, 4, 6],
-  [0, 4, 5, 6],
-];
-/** Marching tetrahedra extracts the zero isosurface independently of rendering/UI. */
-function extractRegion(
-  volume: VolumeStore,
-  bounds: Bounds,
-  scratch?: Float32Array,
-  indexed = false,
-): { positions: number[]; normals: number[]; mixedSigns: boolean; indices?: number[] } {
-  const positions: number[] = [],
-    normals: number[] = [];
-  const dense = volume.getDenseView(),
-    zeroTolerance = volume.step * Number.EPSILON * 32;
-  let haloRead: ((x: number, y: number, z: number) => number) | undefined;
-  if (scratch && volume instanceof SparseSDFVolume) {
-    const dimensions = volume.dimensions,
-      min = bounds.min.map((v) => Math.max(0, v - 2)) as Point,
-      max = bounds.max.map((v, a) => Math.min(dimensions[a] - 1, v + 2)) as Point,
-      width = max[0] - min[0] + 1,
-      height = max[1] - min[1] + 1;
-    volume.gather({ min, max }, scratch);
-    haloRead = (x, y, z) => scratch[x - min[0] + width * (y - min[1] + height * (z - min[2]))];
-  }
-  const read =
-    haloRead ??
-    ((x: number, y: number, z: number) => {
-      const index = volume.index(x, y, z);
-      return dense ? dense[index] : volume.readVoxel(index);
-    });
-  const normal =
-    haloRead && volume instanceof SparseSDFVolume
-      ? (point: Point) => volume.normalAt(point, haloRead)
-      : (point: Point) => volume.normalAt(point);
-  // Read every inclusive sample once before allocating per-cell intersections.
-  // No cached occupancy: trusted replay and direct dense writes remain valid.
-  let negative = false,
-    exterior = false;
-  occupancy: for (let z = bounds.min[2]; z <= bounds.max[2]; z++)
-    for (let y = bounds.min[1]; y <= bounds.max[1]; y++)
-      for (let x = bounds.min[0]; x <= bounds.max[0]; x++) {
-        const v = read(x, y, z);
-        if (v < -zeroTolerance) negative = true;
-        else exterior = true;
-        if (negative && exterior) break occupancy;
-      }
-  if (!negative || !exterior) return { positions, normals, mixedSigns: false };
-  const values = new Array<number>(8);
-  const inside = new Array<number>(4),
-    outside = new Array<number>(4);
-  const sharedEdges = indexed ? new Map<number, Point>() : undefined;
-  const triangleIndices = indexed ? ([] as number[]) : undefined;
-  function pushVertex(vertex: Point): void {
-    if (triangleIndices) {
-      const index = vertex.vertexIndex ?? positions.length / 3;
-      triangleIndices.push(index);
-      if (vertex.vertexIndex !== undefined) return;
-      vertex.vertexIndex = index;
-    }
-    positions.push(...vertex);
-    // biome-ignore lint/suspicious/noAssignInExpressions: Lazy normal caching avoids repeating the volume sample.
-    normals.push(...(vertex.normal ??= normal(vertex)));
-  }
-  function triangle(
-    a: Point,
-    b: Point,
-    c: Point,
-    exteriorPoint: Point,
-    interiorPoint: Point,
-  ): void {
-    const abx = b[0] - a[0],
-      aby = b[1] - a[1],
-      abz = b[2] - a[2],
-      acx = c[0] - a[0],
-      acy = c[1] - a[1],
-      acz = c[2] - a[2],
-      nx = aby * acz - abz * acy,
-      ny = abz * acx - abx * acz,
-      nz = abx * acy - aby * acx;
-    // Exact-zero lattice intersections can collapse a tetrahedron to a line or
-    // point. Do not publish zero-area primitives (picking/export/reconstruction).
-    if (Math.hypot(nx, ny, nz) <= volume.step * volume.step * 1e-12) return;
-    const reverse =
-      nx * (exteriorPoint[0] - interiorPoint[0]) +
-        ny * (exteriorPoint[1] - interiorPoint[1]) +
-        nz * (exteriorPoint[2] - interiorPoint[2]) <
-      0;
-    pushVertex(a);
-    pushVertex(reverse ? c : b);
-    pushVertex(reverse ? b : c);
-  }
-  for (let z = bounds.min[2]; z < bounds.max[2]; z++)
-    for (let y = bounds.min[1]; y < bounds.max[1]; y++)
-      for (let x = bounds.min[0]; x < bounds.max[0]; x++) {
-        // Treat only machine-roundoff distances as zero, consistently in every cell.
-        // Analytic planar SDFs can otherwise disagree in sign at an exact face.
-        for (let i = 0; i < 8; i++) {
-          const c = corners[i];
-          values[i] = read(x + c[0], y + c[1], z + c[2]);
-        }
-        // Most cells in a thin sculpt are empty: keep that fast path free of
-        // tolerance work and edge/gradient allocations.
-        if (values.every((v) => v >= 0)) continue;
-        for (let i = 0; i < 8; i++) if (Math.abs(values[i]) <= zeroTolerance) values[i] = 0;
-        if (values.every((v) => v >= 0) || values.every((v) => v < 0)) continue;
-        const points: Point[] = corners.map((c) => [
-          volume.coordinate(x + c[0], 0),
-          volume.coordinate(y + c[1], 1),
-          volume.coordinate(z + c[2], 2),
-        ]);
-        // Corner order follows global linear sample order, so either cell sharing
-        // an edge performs precisely the same arithmetic, regardless of tet winding.
-        const indices = corners.map((c) => volume.index(x + c[0], y + c[1], z + c[2]));
-        const edges: (Point | undefined)[] = new Array(64);
-        const edge = (a: number, b: number): Point => {
-          if (indices[a] > indices[b]) [a, b] = [b, a];
-          const key = a * 8 + b;
-          if (edges[key]) return edges[key]!;
-          // The canonical start sample and signed corner delta identify lattice edges,
-          // including the face and body diagonals used by the tetrahedra.
-          const ca = corners[a],
-            cb = corners[b];
-          const sharedKey = sharedEdges
-            ? indices[a] * 27 +
-              (cb[0] - ca[0] + 1) +
-              3 * (cb[1] - ca[1] + 1) +
-              9 * (cb[2] - ca[2] + 1)
-            : 0;
-          const shared = sharedEdges?.get(sharedKey);
-          if (shared) {
-            edges[key] = shared;
-            return shared;
-          }
-          const t = values[a] / (values[a] - values[b]);
-          const vertex =
-            t === 0
-              ? points[a]
-              : t === 1
-                ? points[b]
-                : (points[a].map((v, i) => v + t * (points[b][i] - v)) as Point);
-          edges[key] = vertex;
-          sharedEdges?.set(sharedKey, vertex);
-          return vertex;
-        };
-        for (const tet of tetrahedra) {
-          let insideCount = 0,
-            outsideCount = 0;
-          for (const i of tet) {
-            const value = values[i];
-            if (value < 0) inside[insideCount++] = i;
-            else if (value >= 0) outside[outsideCount++] = i;
-          }
-          if (!insideCount || !outsideCount) continue;
-          outside.length = outsideCount;
-          inside.length = insideCount;
-          const exteriorPoint = points[outside[0]],
-            interiorPoint = points[inside[0]];
-          if (insideCount === 1)
-            triangle(
-              edge(inside[0], outside[0]),
-              edge(inside[0], outside[1]),
-              edge(inside[0], outside[2]),
-              exteriorPoint,
-              interiorPoint,
-            );
-          else if (outsideCount === 1)
-            triangle(
-              edge(outside[0], inside[0]),
-              edge(outside[0], inside[1]),
-              edge(outside[0], inside[2]),
-              exteriorPoint,
-              interiorPoint,
-            );
-          else {
-            const a = edge(inside[0], outside[0]),
-              b = edge(inside[0], outside[1]),
-              c = edge(inside[1], outside[0]),
-              d = edge(inside[1], outside[1]);
-            triangle(a, b, c, exteriorPoint, interiorPoint);
-            triangle(b, d, c, exteriorPoint, interiorPoint);
-          }
-        }
-      }
-  return { positions, normals, mixedSigns: true, indices: triangleIndices };
-}
+type Point = Bounds["min"];
 function geometryFromRegions(
-  regions: Iterable<{ positions: number[]; normals: number[] }>,
+  regions: Iterable<{ positions: ArrayLike<number>; normals: ArrayLike<number> }>,
 ): BufferGeometry {
   const all = Array.from(regions);
   const count = all.reduce((sum, region) => sum + region.positions.length, 0);
@@ -279,6 +81,12 @@ type ChunkLayout = {
 export class IncrementalMesher {
   private chunks: MeshChunk[] = [];
   private dirty = new Map<number, number>();
+  private liveSelection?: Set<number>;
+  private supersededOldest?: number;
+
+  get liveMeshBytes(): number {
+    return liveMeshWorker.bytesFor(this);
+  }
   private readonly halo?: Float32Array;
   private undoRestore?: { chunks: ReadonlyMap<number, BufferGeometry>; bytes: number };
   get undoRestoreBytes(): number {
@@ -408,6 +216,7 @@ export class IncrementalMesher {
     return this.dirty.values().next().value;
   }
   private enqueue(id: number): void {
+    this.rejectLiveChunk(id);
     const sparse = this.layout.sparse;
     if (this.dirty.has(id)) return;
     if (sparse && !sparse.has(id)) {
@@ -421,6 +230,20 @@ export class IncrementalMesher {
     }
     this.dirty.set(id, sparse ? performance.now() : 0);
   }
+  private rejectLiveChunk(id: number): void {
+    if (this.liveSelection?.delete(id) && this.dirty.keys().next().value === id)
+      this.supersededOldest = id;
+  }
+
+  private rejectLiveSamples({ min, max }: Bounds): void {
+    if (!this.liveSelection?.size) return;
+    for (const id of this.liveSelection) {
+      const { bounds } = this.chunkAt(id)!;
+      if (bounds.min.every((v, a) => v <= max[a] + 2 && bounds.max[a] >= min[a] - 2))
+        this.rejectLiveChunk(id);
+    }
+  }
+
   get allocatedChunks(): number {
     return this.layout.sparse?.size ?? this.chunks.length;
   }
@@ -531,6 +354,7 @@ export class IncrementalMesher {
       assertExactLatticeGrowth(source, next);
       used = true;
       this.editRevision++;
+      this.liveSelection?.clear();
       this.volume = next;
       this.layout = layout;
       this.chunks = layout.chunks;
@@ -547,6 +371,7 @@ export class IncrementalMesher {
   invalidate(bounds?: Bounds | null): void {
     this.editRevision++;
     if (bounds === null) return;
+    if (bounds) this.rejectLiveSamples(bounds);
     this.clearUndoRestore();
     if (this.volume instanceof SparseSDFVolume) {
       // Existing output may need clearing. Newly occupied blocks come from resident
@@ -584,6 +409,7 @@ export class IncrementalMesher {
     this.editRevision++;
     const [nx, ny] = this.layout.dimensions,
       p = [index % nx, Math.floor(index / nx) % ny, Math.floor(index / (nx * ny))] as Point;
+    this.rejectLiveSamples({ min: p, max: p });
     this.visitAffected({ min: p, max: p }, (id) => {
       if (signChanged || this.chunkAt(id)?.mixedSigns) this.enqueue(id);
     });
@@ -606,6 +432,10 @@ export class IncrementalMesher {
         y = Math.floor(index / nx) % ny,
         z = Math.floor(index / (nx * ny)),
         c = this.chunkSize;
+      if (this.liveSelection?.size) {
+        const point: Point = [x, y, z];
+        this.rejectLiveSamples({ min: point, max: point });
+      }
       const lx = Math.max(layout.min[0], Math.floor((x + layout.origin[0] - 2) / c)),
         ly = Math.max(layout.min[1], Math.floor((y + layout.origin[1] - 2) / c)),
         lz = Math.max(layout.min[2], Math.floor((z + layout.origin[2] - 2) / c));
@@ -632,8 +462,10 @@ export class IncrementalMesher {
       revision = this.editRevision;
     };
   }
-  private nextBrushChunk(focus: readonly Point3[]): number {
-    const [first, queuedAt] = this.dirty.entries().next().value!;
+  private nextBrushChunk(focus: readonly Point3[], selected?: ReadonlySet<number>): number {
+    const queue = this.dirty.entries();
+    let [first, queuedAt] = queue.next().value!;
+    while (selected?.has(first)) [first, queuedAt] = queue.next().value!;
     // Keep insertion age on duplicate writes and service the oldest once it
     // has waited three 60 Hz frames. Release and staged operations use FIFO.
     if (performance.now() - queuedAt >= 50) return first;
@@ -642,6 +474,7 @@ export class IncrementalMesher {
       bestVisible = false;
     const { origin } = this.layout;
     for (const id of this.dirty.keys()) {
+      if (selected?.has(id)) continue;
       const chunk = this.chunkAt(id)!;
       const { min, max } = chunk.bounds;
       const visible = !!chunk.geometry?.getAttribute("position").count;
@@ -673,12 +506,67 @@ export class IncrementalMesher {
       if (chunk) yield { id, bounds: chunk.bounds };
     }
   }
+  rebuildLiveChunks(
+    maxChunks: number,
+    maxMilliseconds: number,
+    focus?: readonly Point3[],
+    predictCost = false,
+  ) {
+    if (
+      !(this.volume instanceof SparseSDFVolume) ||
+      this.chunkSize !== 16 ||
+      this.undoRestore ||
+      !this.dirty.size
+    )
+      return this.rebuildChunks(maxChunks, maxMilliseconds, undefined, focus, predictCost);
+
+    // Repeated mutations can keep invalidating the same snapshot. Use one
+    // synchronous chunk when the superseded head reaches the age limit.
+    const [oldest, queuedAt] = this.dirty.entries().next().value!;
+    if (oldest === this.supersededOldest && performance.now() - queuedAt >= 50)
+      return this.rebuildChunks(1, maxMilliseconds);
+
+    const ready = liveMeshWorker.ready(this);
+    const update = ready?.size
+      ? this.rebuildChunks(maxChunks, maxMilliseconds, undefined, focus, predictCost, ready)
+      : null;
+    if (this.dirty.size) {
+      const volume = this.volume;
+      const status = liveMeshWorker.submit(this, () => {
+        const count = Math.min(4, this.dirty.size, maxChunks);
+        const selected = new Set<number>();
+        const fifo = this.dirty.keys();
+        for (let i = 0; i < count; i++)
+          selected.add(focus?.length ? this.nextBrushChunk(focus, selected) : fifo.next().value!);
+        const chunks = Array.from(selected, (id) =>
+          snapshotMeshChunk(volume, id, this.chunkAt(id)!.bounds),
+        );
+        this.liveSelection = selected;
+        return {
+          selection: selected,
+          request: {
+            resolution: volume.resolution,
+            extent: volume.extent,
+            dimensions: volume.dimensions,
+            latticeMin: volume.latticeMin,
+            indexed: this.indexed,
+            chunks,
+          },
+        };
+      });
+      if (status === "fallback" && !update)
+        return this.rebuildChunks(maxChunks, maxMilliseconds, undefined, focus, predictCost);
+    }
+    return update;
+  }
+
   rebuildChunks(
     maxChunks = Infinity,
     maxMilliseconds = Infinity,
     cached?: ReadonlyMap<number, BufferGeometry>,
     focus?: readonly Point3[],
     predictCost = false,
+    prepared?: Map<number, LiveMeshRegion>,
   ): { updates: ChunkUpdate[]; stats: RebuildStats; triangles: number } | null {
     if (!(maxChunks > 0) || !(maxMilliseconds >= 0))
       throw new Error("Invalid meshing batch budget.");
@@ -688,7 +576,9 @@ export class IncrementalMesher {
     this.editRevision++;
     const start = performance.now(),
       updates: ChunkUpdate[] = [],
-      queue = focus?.length && this.layout.sparse ? this.brushQueue(focus) : this.dirty.keys();
+      queue =
+        prepared?.keys() ??
+        (focus?.length && this.layout.sparse ? this.brushQueue(focus) : this.dirty.keys());
     for (const id of queue) {
       const chunk = this.chunkAt(id)!,
         previous = cached?.get(id);
@@ -701,8 +591,9 @@ export class IncrementalMesher {
         chunkStart - start + (this.chunkCosts.get(chunk) ?? 0.75) > maxMilliseconds
       )
         break;
-      const region =
-        previous || (cached && !this.halo)
+      const region = prepared
+        ? prepared.get(id)
+        : previous || (cached && !this.halo)
           ? undefined
           : extractRegion(
               this.volume,
@@ -721,10 +612,22 @@ export class IncrementalMesher {
         geometry.boundingSphere = previous.boundingSphere?.clone() ?? null;
         geometry.boundingBox = previous.boundingBox?.clone() ?? null;
       } else {
-        geometry = geometryFromRegions(region ? [region] : []);
+        if (region?.positions instanceof Float32Array && region.normals instanceof Float32Array) {
+          geometry = new BufferGeometry();
+          geometry.setAttribute("position", new BufferAttribute(region.positions, 3));
+          geometry.setAttribute("normal", new BufferAttribute(region.normals, 3));
+          geometry.computeBoundingSphere();
+        } else geometry = geometryFromRegions(region ? [region] : []);
         if (region?.indices?.length) {
           // A 16³ chunk has fewer than 7 × 17³ distinct tetrahedral edges.
-          geometry.setIndex(new BufferAttribute(Uint16Array.from(region.indices), 1));
+          geometry.setIndex(
+            new BufferAttribute(
+              region.indices instanceof Uint16Array
+                ? region.indices
+                : Uint16Array.from(region.indices),
+              1,
+            ),
+          );
           if (
             region.positions.length * 8 + region.indices.length * 2 >=
             region.indices.length * 24
@@ -755,6 +658,9 @@ export class IncrementalMesher {
         this.ownedBytes += this.bytes(geometry);
       }
       updates.push({ id, bounds: chunk.bounds, geometry });
+      this.liveSelection?.delete(id);
+      if (this.supersededOldest === id) this.supersededOldest = undefined;
+      prepared?.delete(id);
       this.dirty.delete(id);
       if (predictCost) {
         const cost = performance.now() - chunkStart;
@@ -763,7 +669,10 @@ export class IncrementalMesher {
       }
       if (updates.length >= maxChunks || performance.now() - start >= maxMilliseconds) break;
     }
-    if (!this.dirty.size) this.clearUndoRestore();
+    if (!this.dirty.size) {
+      this.clearUndoRestore();
+      liveMeshWorker.discard(this);
+    }
     const milliseconds = performance.now() - start;
     this.rebuilds++;
     this.totalMilliseconds += milliseconds;
@@ -862,6 +771,7 @@ export class IncrementalMesher {
     return { geometry: geometryFromRegions(regions), stats: result.stats };
   }
   dispose(): void {
+    liveMeshWorker.discard(this);
     if (this.disposed) return;
     this.disposed = true;
     this.clearUndoRestore();

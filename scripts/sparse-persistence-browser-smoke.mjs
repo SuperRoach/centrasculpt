@@ -61,7 +61,24 @@ try {
   const errors = [];
   page.on("dialog", (dialog) => void dialog.accept());
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(process.env.INDEXED_LIVE_MESH === "1" ? `${origin}/?indexedLiveMesh=1` : origin);
+  const background = process.env.BACKGROUND_LIVE_MESH === "1";
+  const query = new URLSearchParams();
+  if (process.env.INDEXED_LIVE_MESH === "1") query.set("indexedLiveMesh", "1");
+  if (background) {
+    query.set("backgroundLiveMesh", "1");
+    await page.addInitScript(() => {
+      window.liveMeshReplies = 0;
+      const BrowserWorker = window.Worker;
+      window.Worker = class extends BrowserWorker {
+        constructor(url, options) {
+          super(url, options);
+          if (String(url).includes("live-mesh-worker"))
+            this.addEventListener("message", () => window.liveMeshReplies++);
+        }
+      };
+    });
+  }
+  await page.goto(`${origin}/?${query}`);
   const mesh = page.locator("#mesh-info"),
     message = page.locator("#project-message");
   const menuAction = async (name) => {
@@ -94,6 +111,42 @@ try {
   assert.equal(glbBytes.readUInt32LE(0), 0x46546c67);
   assert.equal(glbBytes.readUInt32LE(8), glbBytes.byteLength);
   await page.locator("#close-export").click();
+  if (background) {
+    const before = await downloadNative();
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await page.keyboard.press("Escape");
+    await page.locator('[data-tool="sculpt"]').click();
+    await page.locator("#add").click();
+    await page.locator("#frame-selected").click();
+    const canvas = page.locator("#viewport canvas").first();
+    await canvas.scrollIntoViewIfNeeded();
+    const rect = await canvas.boundingBox();
+    assert(rect);
+    const x = rect.x + rect.width / 2,
+      y = rect.y + rect.height / 2;
+    // Keep each dab short enough for the editor's input-gap budget under
+    // headless software rendering.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await page.mouse.move(x + attempt * 3, y);
+      await page.mouse.down();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      await page.mouse.up();
+      if (
+        await page
+          .waitForFunction(() => window.liveMeshReplies > 0, undefined, { timeout: 1200 })
+          .catch(() => false)
+      )
+        break;
+    }
+    assert(
+      await page.evaluate(() => window.liveMeshReplies > 0),
+      await page.locator("#status").textContent(),
+    );
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator("#rebuild-info").filter({ hasText: "queue 0 /" }).waitFor();
+    assert.notDeepEqual(await downloadNative(), before);
+    console.log("PASS: production live mesh worker on a desktop Clay stroke");
+  }
   const create = async (name, choice) => {
     await menuAction("New Project");
     await page.locator('[data-library-action="project-name"]').fill(name);

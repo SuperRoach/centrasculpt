@@ -129,6 +129,9 @@ export class LayerRuntime {
   triangles = 0;
   lastMeshMs = 0;
   brushMeshFocus?: readonly Point3[];
+  private readonly backgroundLiveMesh =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).get("backgroundLiveMesh") === "1";
   private readonly predictReleasedMeshCost =
     typeof location !== "undefined" &&
     new URLSearchParams(location.search).get("predictMeshCost") === "1";
@@ -171,16 +174,25 @@ export class LayerRuntime {
     maxMilliseconds = this.volume instanceof SparseSDFVolume ? 2 : Infinity,
     cached?: ReadonlyMap<number, BufferGeometry>,
     predictCost = false,
+    live = false,
   ): boolean {
     const measured = !!this.metrics?.enabled,
       start = measured ? performance.now() : 0;
-    const update = this.mesher.rebuildChunks(
-      maxChunks,
-      maxMilliseconds,
-      cached,
-      this.brushMeshFocus,
-      predictCost,
-    );
+    const update =
+      live && this.backgroundLiveMesh
+        ? this.mesher.rebuildLiveChunks(
+            maxChunks,
+            maxMilliseconds,
+            this.brushMeshFocus,
+            predictCost,
+          )
+        : this.mesher.rebuildChunks(
+            maxChunks,
+            maxMilliseconds,
+            cached,
+            this.brushMeshFocus,
+            predictCost,
+          );
     if (!update) return false;
     this.surface.update(update.updates);
     this.triangles = update.triangles;
@@ -206,6 +218,12 @@ export class LayerRuntime {
     if (measured) this.metrics!.record("remesh", performance.now() - start);
     return true;
   }
+  rebuildLive(
+    maxChunks = this.volume instanceof SparseSDFVolume ? 4 : Infinity,
+    maxMilliseconds = this.volume instanceof SparseSDFVolume ? 2 : Infinity,
+  ): boolean {
+    return this.rebuild(maxChunks, maxMilliseconds, undefined, false, true);
+  }
   /** During release, scale the cooperative slice with depth and available frame time. */
   drainReleasedMesh(headroomMs: number): boolean {
     const depth = this.mesher.pendingChunks;
@@ -216,6 +234,7 @@ export class LayerRuntime {
       Math.max(0, Math.min(8, headroomMs, 2 + depth / 2)),
       undefined,
       this.predictReleasedMeshCost,
+      true,
     );
   }
   get sourceGeometryBytes(): number {
@@ -1044,6 +1063,7 @@ export class IndependentLayers {
           : volumeSampleCount(r.volume) * 8) +
         (resident ? r.history.pendingMemoryEstimate : 0) +
         (r.primitiveSource ? r.mesher.ownedGeometryBytes : 0) +
+        r.mesher.liveMeshBytes +
         r.mesher.undoRestoreBytes +
         r.history.memoryBytes +
         sculptMask(r.volume).memoryBytes +
@@ -1858,7 +1878,7 @@ export class IndependentLayers {
     this.undoMesh = undefined;
     if (committed) this.recordCommit(runtime.layer.id);
     const overhead = this.metrics.enabled ? performance.now() - started : 0;
-    runtime.rebuild();
+    runtime.rebuildLive();
     const entry = this.past.at(-1);
     if (
       committed &&

@@ -476,7 +476,7 @@ export class XRClayStroke implements XRStrokeInteraction {
         );
         this.anchor.copy(runtime.surface.group.matrixWorld);
       } else this.session.sample(this.local, time);
-      if (!this.session.buffered) runtime.rebuild(CLAY_MESH_CHUNKS, CLAY_MESH_BUDGET_MS);
+      if (!this.session.buffered) runtime.rebuildLive(CLAY_MESH_CHUNKS, CLAY_MESH_BUDGET_MS);
       this.paint();
     } catch (error) {
       this.cancel();

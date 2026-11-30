@@ -552,7 +552,7 @@ export class XRShapeStamp implements XRStrokeInteraction {
     // before the next pose. Finish only after the existing two-chunk drain.
     if (this.released && !this.queue.length && !this.pending && !this.commitMeshChunks)
       this.commitMeshChunks = layers.active.mesher.pendingChunks;
-    layers.active.rebuild(2, Math.min(3, Math.max(0, 4 - (performance.now() - workStart))));
+    layers.active.rebuildLive(2, Math.min(3, Math.max(0, 4 - (performance.now() - workStart))));
     if (
       this.released &&
       !this.queue.length &&

@@ -4266,7 +4266,7 @@ renderer.setAnimationLoop((now, frame) => {
     } else if (desktopStroke.phase === "drawing") desktopStroke.pauseSurface(now);
     else layers.breakStrokePath();
     if (layers.drawing && now - lastRebuild >= 1000 / 30) {
-      runtime.rebuild();
+      runtime.rebuildLive();
       syncStats();
       lastRebuild = performance.now();
     }

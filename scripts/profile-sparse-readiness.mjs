@@ -47,8 +47,11 @@ const cases = indexedProfile
   ? workloads.filter(({ kind, span }) => kind === "compact" || (kind === "branch" && span === 1000))
   : workloads;
 if (indexedProfile) assert(growth && cases.length === 2, "Supply the original 1 mm growth trace.");
-const trials = ["paired", "scheduler"].includes(indexedProfile) ? 2 : growth ? 1 : 2;
+const workerProfile = indexedProfile === "worker";
+const stageProfile = indexedProfile === "scheduler" || workerProfile;
+const trials = ["paired", "scheduler", "worker"].includes(indexedProfile) ? 2 : growth ? 1 : 2;
 function variants(trial) {
+  if (workerProfile) return [!!trial, !trial].map((background) => [true, true, false, background]);
   if (indexedProfile === "scheduler")
     return trial
       ? [
@@ -79,7 +82,7 @@ function variants(trial) {
 
 const editor = `
 const profileIndexedMesh = ${!!indexedProfile};
-const profileStages = ${indexedProfile === "scheduler"};
+const profileStages = ${stageProfile};
 let stageFrame;
 if (profileStages) window.phase97Stage = (stage, start) => {
   if (stageFrame) stageFrame[stage] = (stageFrame[stage] ?? 0) + performance.now() - start;
@@ -145,11 +148,12 @@ if (profileIndexedMesh) {
   };
 }
 
-function installReplayProject(project, indexed, predictCost) {
+function installReplayProject(project, indexed, predictCost, background) {
     if (profileIndexedMesh) {
       const query = new URL(location.href);
       query.searchParams.set("indexedLiveMesh", indexed ? "1" : "0");
       if (profileStages) query.searchParams.set("predictMeshCost", predictCost ? "1" : "0");
+      if (${workerProfile}) query.searchParams.set("backgroundLiveMesh", background ? "1" : "0");
       history.replaceState(null, "", query);
     }
     const next = new IndependentLayers(project, display);
@@ -164,10 +168,10 @@ function installReplayProject(project, indexed, predictCost) {
     refresh();
 }
 window.phase97Replay = {
-  install(sparse, resolution, extent, indexed, predictCost) {
+  install(sparse, resolution, extent, indexed, predictCost, background) {
     const volume = sparse ? new SparseSDFVolume(resolution, extent) : new ReplayDenseVolume(resolution, extent, false);
     if (!sparse) volume.values.fill(extent * 4);
-    installReplayProject(createBaseProject(volume, layers.project.settings), indexed, predictCost);
+    installReplayProject(createBaseProject(volume, layers.project.settings), indexed, predictCost, background);
   },
   run(strokes, immersive, growth = false) {
     return new Promise((resolve, reject) => {
@@ -178,6 +182,9 @@ window.phase97Replay = {
       const endIndex = strokes.length + operations.length;
       const preview = profileIndexedMesh ? new ReplayMovePreview() : undefined;
       let extra, archive, trackedPeakBytes = 0, cpuMeshPeakBytes = 0, undoMeshPeakBytes = 0;
+      replayLiveMeshWorker.metrics.peakReservedBytes = 0;
+      replayLiveMeshWorker.metrics.peakCompletedBytes = 0;
+      const workerStart = {...replayLiveMeshWorker.metrics};
       if (profileIndexedMesh) meshIO = {
         extractMs:0, extractCalls:0, uploadMs:0, uploadBytes:0,
         indexUploadBytes:0, gpuPeakBytes:window.phase97GpuBytes().retained,
@@ -313,6 +320,8 @@ window.phase97Replay = {
               const meshProfile = meshIO && {...meshIO, ...mesh, trackedPeakBytes, cpuMeshPeakBytes,
                 undoMeshPeakBytes, archiveBytes:archive?.byteLength,
                 paintBytes:layers.resourceStats().paintBytes, maskBytes:layers.resourceStats().maskBytes};
+              const worker = Object.fromEntries(Object.entries(replayLiveMeshWorker.metrics)
+                .map(([key, value]) => [key, value - workerStart[key]]));
               stop();
               async function checksums() {
                 if (!archive) return {};
@@ -339,7 +348,7 @@ window.phase97Replay = {
                   (_, i) => sha(new TextEncoder().encode(JSON.stringify(hashes.map(([key, attributes]) => [key, attributes[i]]))))));
                 return {archiveHash, meshHashes};
               }
-              checksums().then((hashes) => resolve({ meshProfile, ...hashes,
+              checksums().then((hashes) => resolve({ meshProfile, worker, ...hashes,
                 immersive, rate, frames, frameCpu, stages, poseFrames, trackedFrames, missedCallbackSlots, actions, resources,
                 triangles:layers.active.triangles, spacingMm:layers.active.volume.step*1000,
                 renderer: { backend:gl.getParameter(gl.VERSION), pixelRatio:renderer.getPixelRatio(),
@@ -444,11 +453,13 @@ if (location.search.includes("phase97Auto=1") && !location.search.includes("phas
         await publish("entered");
         for (let trial = 0; trial < variants.length; trial++)
           for (const {kind, span, resolution, extent, strokes} of workloads)
-            for (const [sparse, indexed, predictCost] of variants[trial]) {
-              window.phase97Replay.install(sparse, resolution, extent, indexed, predictCost);
+            for (const [sparse, indexed, predictCost, background] of variants[trial]) {
+              window.phase97Replay.install(sparse, resolution, extent, indexed, predictCost, background);
               const row = await window.phase97Replay.run(strokes, true, growth);
-              const paired = result.find((r) => r.trial === trial && r.kind === kind && r.span === span && (r.sparse !== sparse || r.indexed !== indexed || r.predictCost !== predictCost));
-              result.push({trial, kind, span, sparse, indexed, predictCost, ...row});
+              if (${workerProfile} && (Boolean(row.worker.batches) !== background || row.worker.failures))
+                throw new Error("Unexpected live mesh worker activity or fallback");
+              const paired = result.find((r) => r.trial === trial && r.kind === kind && r.span === span && (r.sparse !== sparse || r.indexed !== indexed || r.predictCost !== predictCost || r.background !== background));
+              result.push({trial, kind, span, sparse, indexed, predictCost, background, ...row});
               if (paired) {
                 const differences = ["triangles", "spacingMm", "rate", "renderer", "archiveHash", "meshHashes"]
                   .filter((key) => JSON.stringify(paired[key]) !== JSON.stringify(row[key]));
@@ -539,13 +550,13 @@ async function serve() {
           });
         },
         transform(source, id) {
-          if (indexedProfile === "scheduler") source = instrumentStages(source, id);
-          if (indexedProfile && id.endsWith("/src/mesh.ts"))
+          if (stageProfile) source = instrumentStages(source, id);
+          if (indexedProfile && id.endsWith("/src/mesh-extraction.ts"))
             return inject(
               source,
-              "function extractRegion(",
+              "export function extractRegion(",
               `
-              function extractRegion(...args: Parameters<typeof replayExtractRegion>) {
+              export function extractRegion(...args: Parameters<typeof replayExtractRegion>) {
                 const start = performance.now();
                 const result = replayExtractRegion(...args);
                 globalThis.phase97Extract?.(start);
@@ -555,7 +566,8 @@ async function serve() {
               function replayExtractRegion(`,
             );
           if (!id.endsWith("/src/main.ts"))
-            return indexedProfile === "scheduler" && id.endsWith("/src/independent-layers.ts")
+            return stageProfile &&
+              (id.endsWith("/src/independent-layers.ts") || id.endsWith("/src/mesh.ts"))
               ? source
               : undefined;
           return (
@@ -572,7 +584,8 @@ async function serve() {
               "  if (questCapture.active) {\n    const time",
               "  window.phase97After?.(now, frame);\n  if (questCapture.active) {\n    const time",
             ) +
-            `\nimport { SDFVolume as ReplayDenseVolume } from "./sdf";
+            `\nimport { liveMeshWorker as replayLiveMeshWorker } from "./live-mesh-client";
+            import { SDFVolume as ReplayDenseVolume } from "./sdf";
             import { MoveMeshPreview as ReplayMovePreview } from "./move-mesh-preview";
             import { openSculptProject as replayOpen, saveSculptProject as replaySave } from "./project";
             if (location.search.includes("phase97Replay=1")) {
@@ -632,11 +645,18 @@ async function instrumentProcesses(browser) {
     return samples;
   };
 }
-async function runDesktopCase(page, workload, sparse, indexed, predictCost) {
+async function runDesktopCase(page, workload, sparse, indexed, predictCost, background) {
   await page.evaluate(
-    ({ sparse, indexed, predictCost, resolution, extent }) =>
-      window.phase97Replay.install(sparse, resolution, extent, indexed, predictCost),
-    { sparse, indexed, predictCost, resolution: workload.resolution, extent: workload.extent },
+    ({ sparse, indexed, predictCost, background, resolution, extent }) =>
+      window.phase97Replay.install(sparse, resolution, extent, indexed, predictCost, background),
+    {
+      sparse,
+      indexed,
+      predictCost,
+      background,
+      resolution: workload.resolution,
+      extent: workload.extent,
+    },
   );
   return page.evaluate(({ strokes, growth }) => window.phase97Replay.run(strokes, false, growth), {
     strokes: workload.strokes,
@@ -652,7 +672,7 @@ if (mode === "serve") {
   try {
     for (let trial = 0; trial < trials; trial++)
       for (const workload of cases)
-        for (const [sparse, indexed, predictCost] of variants(trial)) {
+        for (const [sparse, indexed, predictCost, background] of variants(trial)) {
           const browser = await chromium.launch({
             executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
           });
@@ -664,14 +684,28 @@ if (mode === "serve") {
             await page.waitForFunction(() => !!window.phase97Replay);
             const stop = await instrumentProcesses(browser);
             try {
-              const row = await runDesktopCase(page, workload, sparse, indexed, predictCost);
+              const row = await runDesktopCase(
+                page,
+                workload,
+                sparse,
+                indexed,
+                predictCost,
+                background,
+              );
               assert.deepEqual(errors, []);
+              if (workerProfile) {
+                assert.equal(Boolean(row.worker.batches), background);
+                assert.equal(row.worker.failures, 0, "Live mesh worker errors");
+              }
               const paired = result.find(
                 (r) =>
                   r.trial === trial &&
                   r.kind === workload.kind &&
                   r.span === workload.span &&
-                  (r.sparse !== sparse || r.indexed !== indexed || r.predictCost !== predictCost),
+                  (r.sparse !== sparse ||
+                    r.indexed !== indexed ||
+                    r.predictCost !== predictCost ||
+                    r.background !== background),
               );
               if (paired) {
                 assert.equal(paired.triangles, row.triangles);
@@ -691,6 +725,7 @@ if (mode === "serve") {
                 sparse,
                 indexed,
                 predictCost,
+                background,
                 ...row,
                 browser: browser.version(),
                 processes: await stop(),

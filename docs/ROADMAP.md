@@ -223,8 +223,9 @@ memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLO
 - Phases 10.3 and 10.4 profile desktop and physical Quest 3 and add opt-in
   per-chunk indexed geometry. The default remains non-indexed.
   [Reproduction and results](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md)
-- Phases 10.5 and 10.6 cover persistent background meshing and hardware
-  acceleration.
+- Phase 10.5 adds opt-in persistent background extraction for live sparse
+  chunks. [Reproduction and results](PHASE_10_5_BACKGROUND_MESHING.md)
+- Phase 10.6 covers hardware acceleration.
 
 ## Phase 8.4 — VR Sculpting Experience Polish (2026-11-12)
 

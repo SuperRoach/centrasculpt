@@ -1,0 +1,203 @@
+import { meshSampleReader, meshSamplingBounds } from "./live-mesh-snapshot";
+import type { Bounds } from "./sdf";
+import { SparseSDFVolume } from "./sparse-sdf";
+import type { VolumeStore } from "./volume-store";
+
+type Point = [number, number, number] & { normal?: [number, number, number]; vertexIndex?: number };
+const corners: Point[] = [
+  [0, 0, 0],
+  [1, 0, 0],
+  [1, 1, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [1, 0, 1],
+  [1, 1, 1],
+  [0, 1, 1],
+];
+// A consistent body diagonal gives matching triangulation on neighboring cube faces.
+const tetrahedra = [
+  [0, 5, 1, 6],
+  [0, 1, 2, 6],
+  [0, 2, 3, 6],
+  [0, 3, 7, 6],
+  [0, 7, 4, 6],
+  [0, 4, 5, 6],
+];
+/** Marching tetrahedra extracts the zero isosurface independently of rendering/UI. */
+export function extractRegion(
+  volume: VolumeStore,
+  bounds: Bounds,
+  scratch?: Float32Array,
+  indexed = false,
+  haloRead?: (x: number, y: number, z: number) => number,
+): { positions: number[]; normals: number[]; mixedSigns: boolean; indices?: number[] } {
+  const positions: number[] = [],
+    normals: number[] = [];
+  const dense = volume.getDenseView(),
+    zeroTolerance = volume.step * Number.EPSILON * 32;
+  if (scratch && volume instanceof SparseSDFVolume) {
+    const halo = meshSamplingBounds(bounds, volume.dimensions);
+    volume.gather(halo, scratch);
+    haloRead = meshSampleReader(halo, scratch);
+  }
+  const read =
+    haloRead ??
+    ((x: number, y: number, z: number) => {
+      const index = volume.index(x, y, z);
+      return dense ? dense[index] : volume.readVoxel(index);
+    });
+  const normal =
+    haloRead && volume instanceof SparseSDFVolume
+      ? (point: Point) => volume.normalAt(point, haloRead)
+      : (point: Point) => volume.normalAt(point);
+  // Read every inclusive sample once before allocating per-cell intersections.
+  // No cached occupancy: trusted replay and direct dense writes remain valid.
+  let negative = false,
+    exterior = false;
+  occupancy: for (let z = bounds.min[2]; z <= bounds.max[2]; z++)
+    for (let y = bounds.min[1]; y <= bounds.max[1]; y++)
+      for (let x = bounds.min[0]; x <= bounds.max[0]; x++) {
+        const v = read(x, y, z);
+        if (v < -zeroTolerance) negative = true;
+        else exterior = true;
+        if (negative && exterior) break occupancy;
+      }
+  if (!negative || !exterior) return { positions, normals, mixedSigns: false };
+  const values = new Array<number>(8);
+  const inside = new Array<number>(4),
+    outside = new Array<number>(4);
+  const sharedEdges = indexed ? new Map<number, Point>() : undefined;
+  const triangleIndices = indexed ? ([] as number[]) : undefined;
+  function pushVertex(vertex: Point): void {
+    if (triangleIndices) {
+      const index = vertex.vertexIndex ?? positions.length / 3;
+      triangleIndices.push(index);
+      if (vertex.vertexIndex !== undefined) return;
+      vertex.vertexIndex = index;
+    }
+    positions.push(...vertex);
+    // biome-ignore lint/suspicious/noAssignInExpressions: Lazy normal caching avoids repeating the volume sample.
+    normals.push(...(vertex.normal ??= normal(vertex)));
+  }
+  function triangle(
+    a: Point,
+    b: Point,
+    c: Point,
+    exteriorPoint: Point,
+    interiorPoint: Point,
+  ): void {
+    const abx = b[0] - a[0],
+      aby = b[1] - a[1],
+      abz = b[2] - a[2],
+      acx = c[0] - a[0],
+      acy = c[1] - a[1],
+      acz = c[2] - a[2],
+      nx = aby * acz - abz * acy,
+      ny = abz * acx - abx * acz,
+      nz = abx * acy - aby * acx;
+    // Exact-zero lattice intersections can collapse a tetrahedron to a line or
+    // point. Do not publish zero-area primitives (picking/export/reconstruction).
+    if (Math.hypot(nx, ny, nz) <= volume.step * volume.step * 1e-12) return;
+    const reverse =
+      nx * (exteriorPoint[0] - interiorPoint[0]) +
+        ny * (exteriorPoint[1] - interiorPoint[1]) +
+        nz * (exteriorPoint[2] - interiorPoint[2]) <
+      0;
+    pushVertex(a);
+    pushVertex(reverse ? c : b);
+    pushVertex(reverse ? b : c);
+  }
+  for (let z = bounds.min[2]; z < bounds.max[2]; z++)
+    for (let y = bounds.min[1]; y < bounds.max[1]; y++)
+      for (let x = bounds.min[0]; x < bounds.max[0]; x++) {
+        // Treat only machine-roundoff distances as zero, consistently in every cell.
+        // Analytic planar SDFs can otherwise disagree in sign at an exact face.
+        for (let i = 0; i < 8; i++) {
+          const c = corners[i];
+          values[i] = read(x + c[0], y + c[1], z + c[2]);
+        }
+        // Most cells in a thin sculpt are empty: keep that fast path free of
+        // tolerance work and edge/gradient allocations.
+        if (values.every((v) => v >= 0)) continue;
+        for (let i = 0; i < 8; i++) if (Math.abs(values[i]) <= zeroTolerance) values[i] = 0;
+        if (values.every((v) => v >= 0) || values.every((v) => v < 0)) continue;
+        const points: Point[] = corners.map((c) => [
+          volume.coordinate(x + c[0], 0),
+          volume.coordinate(y + c[1], 1),
+          volume.coordinate(z + c[2], 2),
+        ]);
+        // Corner order follows global linear sample order, so either cell sharing
+        // an edge performs precisely the same arithmetic, regardless of tet winding.
+        const indices = corners.map((c) => volume.index(x + c[0], y + c[1], z + c[2]));
+        const edges: (Point | undefined)[] = new Array(64);
+        const edge = (a: number, b: number): Point => {
+          if (indices[a] > indices[b]) [a, b] = [b, a];
+          const key = a * 8 + b;
+          if (edges[key]) return edges[key]!;
+          // The canonical start sample and signed corner delta identify lattice edges,
+          // including the face and body diagonals used by the tetrahedra.
+          const ca = corners[a],
+            cb = corners[b];
+          const sharedKey = sharedEdges
+            ? indices[a] * 27 +
+              (cb[0] - ca[0] + 1) +
+              3 * (cb[1] - ca[1] + 1) +
+              9 * (cb[2] - ca[2] + 1)
+            : 0;
+          const shared = sharedEdges?.get(sharedKey);
+          if (shared) {
+            edges[key] = shared;
+            return shared;
+          }
+          const t = values[a] / (values[a] - values[b]);
+          const vertex =
+            t === 0
+              ? points[a]
+              : t === 1
+                ? points[b]
+                : (points[a].map((v, i) => v + t * (points[b][i] - v)) as Point);
+          edges[key] = vertex;
+          sharedEdges?.set(sharedKey, vertex);
+          return vertex;
+        };
+        for (const tet of tetrahedra) {
+          let insideCount = 0,
+            outsideCount = 0;
+          for (const i of tet) {
+            const value = values[i];
+            if (value < 0) inside[insideCount++] = i;
+            else if (value >= 0) outside[outsideCount++] = i;
+          }
+          if (!insideCount || !outsideCount) continue;
+          outside.length = outsideCount;
+          inside.length = insideCount;
+          const exteriorPoint = points[outside[0]],
+            interiorPoint = points[inside[0]];
+          if (insideCount === 1)
+            triangle(
+              edge(inside[0], outside[0]),
+              edge(inside[0], outside[1]),
+              edge(inside[0], outside[2]),
+              exteriorPoint,
+              interiorPoint,
+            );
+          else if (outsideCount === 1)
+            triangle(
+              edge(outside[0], inside[0]),
+              edge(outside[0], inside[1]),
+              edge(outside[0], inside[2]),
+              exteriorPoint,
+              interiorPoint,
+            );
+          else {
+            const a = edge(inside[0], outside[0]),
+              b = edge(inside[0], outside[1]),
+              c = edge(inside[1], outside[0]),
+              d = edge(inside[1], outside[1]);
+            triangle(a, b, c, exteriorPoint, interiorPoint);
+            triangle(b, d, c, exteriorPoint, interiorPoint);
+          }
+        }
+      }
+  return { positions, normals, mixedSigns: true, indices: triangleIndices };
+}

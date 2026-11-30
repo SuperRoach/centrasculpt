@@ -318,7 +318,7 @@ export class ClayStrokeSession {
       if (replayComplete && runtime.volume instanceof SparseSDFVolume) {
         runtime.brushMeshFocus = undefined;
         runtime.drainReleasedMesh(remainingMs);
-      } else runtime.rebuild(CLAY_MESH_CHUNKS, Math.min(CLAY_MESH_BUDGET_MS, remainingMs));
+      } else runtime.rebuildLive(CLAY_MESH_CHUNKS, Math.min(CLAY_MESH_BUDGET_MS, remainingMs));
       if (runtime.mesher.pendingChunks) return false;
     }
     if (!this.pending && this.cursor === this.queue.length) {
