@@ -1,4 +1,5 @@
 import { Group, Mesh, Vector3 } from "three";
+import { meshCornerCount } from "./mesh";
 import type { RadialMoveField } from "./move-field";
 import { copySculptMask, sculptMask } from "./sculpt-mask";
 import { copySculptPaint } from "./sculpt-paint";
@@ -136,7 +137,7 @@ export async function reconstructMove(
   const objects = surface instanceof Group ? surface.children : surface;
   let vertices = 0;
   for (const object of objects)
-    if (object instanceof Mesh) vertices += object.geometry.getAttribute("position").count;
+    if (object instanceof Mesh) vertices += meshCornerCount(object.geometry);
   if (vertices % 3 || !vertices) throw new Error("Move source has no complete triangles.");
   // Arrays, radix scratch, hierarchy, plus worst-case patch staging. Count-based
   // byte estimate is a resource check, not a global vertex limit.
@@ -166,8 +167,10 @@ export async function reconstructMove(
   for (const object of objects)
     if (object instanceof Mesh) {
       const source = object.geometry.getAttribute("position");
-      for (let i = 0; i < source.count; i++) {
-        p.fromBufferAttribute(source, i);
+      const index = object.geometry.index,
+        corners = meshCornerCount(object.geometry);
+      for (let i = 0; i < corners; i++) {
+        p.fromBufferAttribute(source, index?.getX(i) ?? i);
         field.position(p, q);
         q.lerp(p, sculptMask(next).sample(p));
         q.toArray(positions, at * 3);

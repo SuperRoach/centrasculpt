@@ -1,7 +1,13 @@
 import { Box3, Vector3 } from "three";
 import { layerSources, partSources } from "./assembly";
 import { prepareBooleanExport } from "./boolean-export";
-import { EXPORT_MEMORY_LIMIT, type ExportSource, ExportWork } from "./export-mesh";
+import {
+  EXPORT_MEMORY_LIMIT,
+  type ExportChunk,
+  type ExportSource,
+  ExportWork,
+  exportCornerCount,
+} from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, SculptProject } from "./layers";
 import { transformMatrix, type Vec3 } from "./transform";
@@ -49,6 +55,7 @@ export async function evaluateMeshScope(
         .map(({ geometry }) => ({
           positions: geometry.getAttribute("position").array as Float32Array,
           normals: geometry.getAttribute("normal").array as Float32Array,
+          indices: geometry.index?.array as Uint16Array | undefined,
         })),
     };
     return { sources: [source], evaluation: null, dispose: () => {} };
@@ -87,29 +94,31 @@ export function meshBoundsMM(bounds: Box3, mm: number) {
 async function visitMeshTriangles(
   sources: readonly ExportSource[],
   work: ExportWork,
-  visit: (a: Vector3, b: Vector3, c: Vector3, chunk: Float32Array, i: number) => void,
+  visit: (a: Vector3, b: Vector3, c: Vector3, chunk: ExportChunk, triangle: number) => void,
 ) {
   const a = new Vector3(),
     b = new Vector3(),
     c = new Vector3();
   const total = sources.reduce(
-    (n, s) => n + s.chunks.reduce((m, c) => m + c.positions.length / 9, 0),
+    (n, s) => n + s.chunks.reduce((m, c) => m + exportCornerCount(c) / 3, 0),
     0,
   );
   let done = 0;
   for (const source of sources) {
     const matrix = transformMatrix(source.transform);
-    for (const { positions: p } of source.chunks)
-      for (let i = 0; i < p.length; i += 9) {
+    for (const chunk of source.chunks) {
+      const { positions, indices } = chunk;
+      for (let i = 0, corners = exportCornerCount(chunk); i < corners; i += 3) {
         if (done++ % 2048 === 0) await work.pause("Inspecting evaluated mesh", done, total);
         visit(
-          a.fromArray(p, i).applyMatrix4(matrix),
-          b.fromArray(p, i + 3).applyMatrix4(matrix),
-          c.fromArray(p, i + 6).applyMatrix4(matrix),
-          p,
-          i,
+          a.fromArray(positions, (indices?.[i] ?? i) * 3).applyMatrix4(matrix),
+          b.fromArray(positions, (indices?.[i + 1] ?? i + 1) * 3).applyMatrix4(matrix),
+          c.fromArray(positions, (indices?.[i + 2] ?? i + 2) * 3).applyMatrix4(matrix),
+          chunk,
+          i / 3,
         );
       }
+    }
   }
   work.check();
   return total;
@@ -178,12 +187,12 @@ export async function inspectMeshTriangles(
     if (normal.dot(direction) / twiceArea < limit - 1e-9) {
       if (p.every((point) => point.dot(direction) - bed <= eps)) bedFaces++;
       else {
-        let mask = flags.get(chunk);
+        let mask = flags.get(chunk.positions);
         if (!mask) {
-          mask = new Uint8Array(chunk.length / 9);
-          flags.set(chunk, mask);
+          mask = new Uint8Array(exportCornerCount(chunk) / 3);
+          flags.set(chunk.positions, mask);
         }
-        mask[i / 9] = 1;
+        mask[i] = 1;
         faces++;
         area += twiceArea / 2;
       }

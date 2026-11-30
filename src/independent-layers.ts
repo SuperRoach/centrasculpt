@@ -55,7 +55,7 @@ import {
 } from "./layers";
 import { type BooleanModifier, validateBooleanGraph, validateModifiers } from "./live-boolean";
 import { MaskOverlay } from "./mask-overlay";
-import { IncrementalMesher } from "./mesh";
+import { IncrementalMesher, meshCornerCount } from "./mesh";
 import { RadialMoveField } from "./move-field";
 import { reconstructMoveAsync } from "./move-worker-client";
 import { type ArrayDefinition, validateArrayDefinition } from "./object-array";
@@ -129,6 +129,9 @@ export class LayerRuntime {
   triangles = 0;
   lastMeshMs = 0;
   brushMeshFocus?: readonly Point3[];
+  private readonly predictReleasedMeshCost =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).get("predictMeshCost") === "1";
   lastChanged = 0;
   totalChunks = 0;
   brushMs = 0;
@@ -146,7 +149,13 @@ export class LayerRuntime {
     this.surface = new ChunkSurface(this.material, true);
     registerMaskSurface(this.surface.group, () => this.volume);
     this.surface.group.userData.layerId = layer.id;
-    this.mesher = new IncrementalMesher(volume);
+    this.mesher = new IncrementalMesher(
+      volume,
+      16,
+      false,
+      typeof location !== "undefined" &&
+        new URLSearchParams(location.search).get("indexedLiveMesh") === "1",
+    );
     this.history = new SculptHistory(volume, 32 * 1024 * 1024, 100, layer.id, () => layer.editable);
     try {
       if (!deferMesh) this.rebuild(Infinity, Infinity);
@@ -161,6 +170,7 @@ export class LayerRuntime {
     maxChunks = this.volume instanceof SparseSDFVolume ? 4 : Infinity,
     maxMilliseconds = this.volume instanceof SparseSDFVolume ? 2 : Infinity,
     cached?: ReadonlyMap<number, BufferGeometry>,
+    predictCost = false,
   ): boolean {
     const measured = !!this.metrics?.enabled,
       start = measured ? performance.now() : 0;
@@ -169,6 +179,7 @@ export class LayerRuntime {
       maxMilliseconds,
       cached,
       this.brushMeshFocus,
+      predictCost,
     );
     if (!update) return false;
     this.surface.update(update.updates);
@@ -203,6 +214,8 @@ export class LayerRuntime {
     return this.rebuild(
       Math.min(12, 2 + Math.ceil(depth / 2)),
       Math.max(0, Math.min(8, headroomMs, 2 + depth / 2)),
+      undefined,
+      this.predictReleasedMeshCost,
     );
   }
   get sourceGeometryBytes(): number {
@@ -467,7 +480,10 @@ export class IndependentLayers {
       const position = geometry.getAttribute("position").array;
       // A zero-area chunk can still have mixed signs and gain triangles on the next edit.
       if (!mixedSigns) continue;
-      bytes += position.byteLength + geometry.getAttribute("normal").array.byteLength;
+      bytes +=
+        position.byteLength +
+        geometry.getAttribute("normal").array.byteLength +
+        (geometry.index?.array.byteLength ?? 0);
       if (bytes > limit) return;
       chunks.set(id, geometry);
     }
@@ -947,7 +963,7 @@ export class IndependentLayers {
         maskAttributeBytes += geometry?.getAttribute("sculptMaskWeight")?.array.byteLength ?? 0;
         const count = geometry?.getAttribute("position").count ?? 0;
         vertices += count;
-        triangles += count / 3;
+        triangles += geometry ? meshCornerCount(geometry) / 3 : 0;
         if (count) meshChunks++;
       }
     }
@@ -4954,13 +4970,14 @@ export class IndependentLayers {
         chunks: runtime
           .exportUpdates()
           .filter((u) => u.geometry.getAttribute("position").count)
-          .map((u) => ({
-            positions: u.geometry.getAttribute("position").array as Float32Array,
-            normals: u.geometry.getAttribute("normal").array as Float32Array,
+          .map(({ geometry }) => ({
+            positions: geometry.getAttribute("position").array as Float32Array,
+            normals: geometry.getAttribute("normal").array as Float32Array,
+            indices: geometry.index?.array as Uint16Array | undefined,
             colours:
               !includePaint || sculptPaint(volume).empty
                 ? undefined
-                : paintColours(u.geometry, volume, runtime.paintSurface.base),
+                : paintColours(geometry, volume, runtime.paintSurface.base),
           })),
         current: () =>
           selection() === selectionKey &&

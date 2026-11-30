@@ -9,6 +9,7 @@ import {
 } from "three";
 import { IndependentLayers } from "./independent-layers";
 import { createBaseProject } from "./layers";
+import { expandMeshTriples } from "./mesh";
 import { SDFVolume } from "./sdf";
 
 function meshSignature(editor: IndependentLayers, volume: SDFVolume) {
@@ -25,8 +26,8 @@ function meshSignature(editor: IndependentLayers, volume: SDFVolume) {
     const position = geometry.getAttribute("position").array as Float32Array;
     if (!position.length) continue;
     feed(id);
-    words(position);
-    words(geometry.getAttribute("normal").array as Float32Array);
+    words(expandMeshTriples(geometry, position));
+    words(expandMeshTriples(geometry, geometry.getAttribute("normal").array as Float32Array));
   }
   return hash >>> 0;
 }

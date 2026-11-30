@@ -23,6 +23,7 @@ export type ExportChunk = {
   positions: Float32Array;
   normals: Float32Array;
   colours?: Float32Array;
+  indices?: Uint16Array | Uint32Array;
 };
 export type ExportSource = {
   name: string;
@@ -110,14 +111,16 @@ export function exportAdmission(
       throw new Error("Invalid export voxel spacing.");
     for (const c of source.chunks) {
       if (
-        c.positions.length % 9 ||
+        c.positions.length % 3 ||
+        exportCornerCount(c) % 3 ||
+        c.indices?.some((index) => index >= c.positions.length / 3) ||
         c.normals.length !== c.positions.length ||
         (c.colours &&
           (c.colours.length !== c.positions.length ||
             !c.colours.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)))
       )
         throw new Error("Invalid source triangle buffers.");
-      corners += c.positions.length / 3;
+      corners += exportCornerCount(c);
     }
   }
   if (!corners) throw new Error("No surface to export.");
@@ -132,6 +135,10 @@ export function exportAdmission(
     );
   return { corners, estimatedBytes };
 }
+export function exportCornerCount(chunk: ExportChunk): number {
+  return chunk.indices?.length ?? chunk.positions.length / 3;
+}
+
 const cross = (p: readonly number[] | Float32Array, a: number, b: number, c: number): number[] => {
   const ux = p[b * 3] - p[a * 3],
     uy = p[b * 3 + 1] - p[a * 3 + 1],
@@ -160,7 +167,7 @@ async function optimiseMesh(
   work: ExportWork,
   options: { preserveWinding?: boolean; optimisedChunks?: boolean },
 ): Promise<ExportMesh> {
-  const corners = source.chunks.reduce((n, c) => n + c.positions.length / 3, 0),
+  const corners = source.chunks.reduce((n, c) => n + exportCornerCount(c), 0),
     stats: ExportMeshStats = {
       inputTriangles: corners / 3,
       triangles: 0,
@@ -183,16 +190,21 @@ async function optimiseMesh(
         : undefined;
     let offset = 0;
     for (const c of source.chunks)
-      for (let i = 0; i < c.positions.length; i += 16384) {
+      for (let i = 0, count = exportCornerCount(c); i < count; i += 5461) {
         await work.pause("Copying existing triangles", offset, corners * 3);
-        const end = Math.min(c.positions.length, i + 16384);
-        for (let k = i; k < end; k++)
-          if (!Number.isFinite(c.positions[k]) || !Number.isFinite(c.normals[k]))
-            throw new Error("Non-finite export attributes.");
-        positions.set(c.positions.subarray(i, end), offset);
-        normals.set(c.normals.subarray(i, end), offset);
-        if (c.colours) colours!.set(c.colours.subarray(i, end), offset);
-        offset += end - i;
+        const end = Math.min(count, i + 5461);
+        for (let corner = i; corner < end; corner++) {
+          const vertex = (c.indices?.[corner] ?? corner) * 3;
+          for (let axis = 0; axis < 3; axis++, offset++) {
+            const position = c.positions[vertex + axis],
+              normal = c.normals[vertex + axis];
+            if (!Number.isFinite(position) || !Number.isFinite(normal))
+              throw new Error("Non-finite export attributes.");
+            positions[offset] = position;
+            normals[offset] = normal;
+            if (c.colours) colours![offset] = c.colours[vertex + axis];
+          }
+        }
       }
     stats.triangles = corners / 3;
     stats.vertices = corners;
@@ -216,11 +228,11 @@ async function optimiseMesh(
   let cursor = 0;
   const ids = [0, 0, 0];
   for (const chunk of source.chunks)
-    for (let i = 0; i < chunk.positions.length; i += 9) {
+    for (let i = 0, count = exportCornerCount(chunk); i < count; i += 3) {
       if (cursor % 1024 === 0) await work.pause("Welding / cleaning", cursor, corners / 3);
       cursor++;
       for (let k = 0; k < 3; k++) {
-        const offset = i + k * 3,
+        const offset = (chunk.indices?.[i + k] ?? i + k) * 3,
           x = chunk.positions[offset],
           y = chunk.positions[offset + 1],
           z = chunk.positions[offset + 2],
@@ -622,7 +634,11 @@ export async function compactPlanarSources(
     const chunks: ExportChunk[] = [];
     for (const original of source.chunks) {
       if (!original.positions.length) continue;
-      let chunk: ExportChunk = { positions: original.positions, normals: original.normals };
+      let chunk: ExportChunk = {
+        positions: original.positions,
+        normals: original.normals,
+        indices: original.indices,
+      };
       for (let pass = 0; pass < 12; pass++) {
         work.check();
         exportAdmission([{ ...source, chunks: [chunk] }], "high", maxBytes - bytes);
@@ -658,12 +674,13 @@ export async function compactPlanarSources(
           }
         // A new sliver could collapse after physical-unit Float32 conversion. Keep the last stable chunk.
         if (!stable) break;
-        const unchanged = positions.length >= chunk.positions.length;
+        const unchanged = positions.length >= exportCornerCount(chunk) * 3;
         chunk = { positions, normals };
         if (unchanged) break;
       }
-      removedTriangles += (original.positions.length - chunk.positions.length) / 9;
-      bytes += chunk.positions.byteLength + chunk.normals.byteLength;
+      removedTriangles += (exportCornerCount(original) - exportCornerCount(chunk)) / 3;
+      bytes +=
+        chunk.positions.byteLength + chunk.normals.byteLength + (chunk.indices?.byteLength ?? 0);
       if (bytes > maxBytes)
         throw new Error("Compact Boolean export exceeds the memory budget. Export fewer parts.");
       chunks.push(chunk);

@@ -10,6 +10,7 @@ import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
 const port = Number(process.env.SPARSE_MOVE_SMOKE_PORT ?? 5209);
+const indexedQuery = process.env.INDEXED_LIVE_MESH === "1" ? "indexedLiveMesh=1" : "";
 const origin = `http://127.0.0.1:${port}`;
 const startServer = (command = []) =>
   spawn(process.execPath, [
@@ -43,10 +44,18 @@ try {
   const has = (selector, hasText) => page.locator(selector).filter({ hasText }).waitFor();
   for (const mirrored of [false, true]) {
     await page.goto(
-      `${origin}/scripts/persistent-move-browser.html?sparse${mirrored ? "&mirror" : ""}`,
+      `${origin}/scripts/persistent-move-browser.html?sparse${mirrored ? "&mirror" : ""}&${indexedQuery}`,
     );
     await has("#check", "PASS");
     await has("#state", "hold Tool trigger");
+    if (indexedQuery) {
+      await page.locator("#grab").click();
+      await page.locator("#pull").click();
+      await page.locator("#cancel").click();
+      await page.locator("#verify").click();
+      await has("#check", "original source exact");
+      await has("#state", "hold Tool trigger");
+    }
     await page.locator("#grab").click();
     await page.locator("#pull").click();
     await page.locator("#commit").click();
@@ -80,7 +89,7 @@ try {
   });
   project.layerStack.insert(new SdfLayer(new SDFVolume(33), { name: "Dense control" }));
   const original = saveSculptProject(project);
-  await page.goto(origin);
+  await page.goto(`${origin}/?${indexedQuery}`);
   await page.locator("#project-file").setInputFiles({
     name: "Sparse Plane Cut.form",
     mimeType: "application/octet-stream",

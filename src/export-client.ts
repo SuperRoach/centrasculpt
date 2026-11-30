@@ -64,7 +64,8 @@ export async function exportGlbAsync(
         if (c.colours) colours!.set(c.colours.subarray(offset, offset + 16384), offset);
         await work.pause("Snapshotting committed surface", offset, positions.length);
       }
-      chunks.push({ positions, normals, colours });
+      const indices = c.indices?.slice();
+      chunks.push({ positions, normals, colours, indices });
     }
     copies.push({
       name: source.name,
@@ -135,6 +136,7 @@ export async function exportGlbAsync(
           c.positions.buffer,
           c.normals.buffer,
           ...(c.colours ? [c.colours.buffer] : []),
+          ...(c.indices ? [c.indices.buffer] : []),
         ]),
       );
       worker.postMessage(

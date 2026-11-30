@@ -1,7 +1,7 @@
 import type { Material } from "three";
 import { BufferAttribute, BufferGeometry, Group, Matrix3, Matrix4, Mesh, Vector3 } from "three";
 import { ChunkSpatialIndex } from "./chunk-spatial-index";
-import type { ChunkUpdate } from "./mesh";
+import { type ChunkUpdate, meshCornerCount } from "./mesh";
 
 /** One draw mesh per nonempty chunk. Only updated chunks get new GPU attributes. */
 export class ChunkSurface {
@@ -60,7 +60,7 @@ export function buildExportMesh(
   group.traverseVisible((object) => {
     if (object instanceof Mesh) chunks.push(object);
   });
-  const count = chunks.reduce((sum, mesh) => sum + mesh.geometry.getAttribute("position").count, 0);
+  const count = chunks.reduce((sum, mesh) => sum + meshCornerCount(mesh.geometry), 0);
   const positions = new Float32Array(count * 3),
     normals = new Float32Array(count * 3);
   const point = new Vector3(),
@@ -72,9 +72,12 @@ export function buildExportMesh(
       n = mesh.geometry.getAttribute("normal"),
       localMatrix = new Matrix4().multiplyMatrices(toExport, mesh.matrixWorld);
     matrix.getNormalMatrix(localMatrix);
-    for (let i = 0; i < p.count; i++) {
-      point.fromBufferAttribute(p, i).applyMatrix4(localMatrix);
-      normal.fromBufferAttribute(n, i).applyNormalMatrix(matrix);
+    const index = mesh.geometry.index;
+    const corners = meshCornerCount(mesh.geometry);
+    for (let i = 0; i < corners; i++) {
+      const vertex = index?.getX(i) ?? i;
+      point.fromBufferAttribute(p, vertex).applyMatrix4(localMatrix);
+      normal.fromBufferAttribute(n, vertex).applyNormalMatrix(matrix);
       point.toArray(positions, offset);
       normal.toArray(normals, offset);
       offset += 3;

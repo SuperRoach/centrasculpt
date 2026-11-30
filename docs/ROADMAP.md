@@ -220,9 +220,11 @@ memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLO
   workers, Undo, masks, paint, previews and saves. Repeat compact and
   sustained 1 mm large-space immersive replays. Capture compositor timing
   and tracked-controller latency.
-- Evaluate indexed live geometry, expanded background meshing and hardware
-  acceleration. Keep field and surface parity and existing admission
-  guarantees.
+- Phases 10.3 and 10.4 profile desktop and physical Quest 3 and add opt-in
+  per-chunk indexed geometry. The default remains non-indexed.
+  [Reproduction and results](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md)
+- Phases 10.5 and 10.6 cover persistent background meshing and hardware
+  acceleration.
 
 ## Phase 8.4 — VR Sculpting Experience Polish (2026-11-12)
 

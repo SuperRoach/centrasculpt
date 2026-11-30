@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   Box3,
+  BufferAttribute,
   BufferGeometry,
   Color,
   DirectionalLight,
@@ -258,19 +259,21 @@ export async function captureScenePreview(
       }
       for (const source of prepared.sources)
         for (const chunk of source.chunks) {
-          const geometry = new BufferGeometry();
-          owned.push(geometry);
+          let geometry = new BufferGeometry();
+          geometry.setIndex(chunk.indices ? new BufferAttribute(chunk.indices, 1) : null);
           geometry.setAttribute("position", new Float32BufferAttribute(chunk.positions, 3));
           geometry.setAttribute("normal", new Float32BufferAttribute(chunk.normals, 3));
           const mask = inspection?.flags.get(chunk.positions);
           if (mask) {
-            const colours = new Float32Array(chunk.positions.length);
+            if (geometry.index) geometry = geometry.toNonIndexed();
+            const colours = new Float32Array(mask.length * 9);
             for (let i = 0; i < mask.length; i++) {
               const colour = mask[i] ? alertColour : neutralColour;
               for (let j = 0; j < 9; j += 3) colour.toArray(colours, i * 9 + j);
             }
             geometry.setAttribute("color", new Float32BufferAttribute(colours, 3));
           }
+          owned.push(geometry);
           const mesh = new Mesh(geometry, mask ? highlighted : material);
           mesh.matrixAutoUpdate = false;
           mesh.matrix.copy(transformMatrix(source.transform));

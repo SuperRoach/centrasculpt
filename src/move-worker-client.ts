@@ -1,6 +1,7 @@
 import { Group, Mesh } from "three";
 import type { MoveProgress, MoveWork } from "./deformation-reconstruction";
 import { reconstructMove } from "./deformation-reconstruction";
+import { meshCornerCount } from "./mesh";
 import type { RadialMoveField } from "./move-field";
 import { sculptMask } from "./sculpt-mask";
 import type { SDFVolume } from "./sdf";
@@ -26,12 +27,10 @@ export async function reconstructMoveAsync(
   let snapshotBytes =
     (next instanceof SparseSDFVolume ? next.pageMemoryBytes * 2 : dense!.byteLength * 2) +
     sculptMask(next).memoryBytes * 2;
-  for (const o of objects)
-    if (o instanceof Mesh) snapshotBytes += o.geometry.getAttribute("position").count * 12;
+  for (const o of objects) if (o instanceof Mesh) snapshotBytes += meshCornerCount(o.geometry) * 12;
   // Preserve existing large-volume support when worker duplication exceeds the cap.
   let vertices = 0;
-  for (const o of objects)
-    if (o instanceof Mesh) vertices += o.geometry.getAttribute("position").count;
+  for (const o of objects) if (o instanceof Mesh) vertices += meshCornerCount(o.geometry);
   if (snapshotBytes + vertices * 48 >= maxBytes)
     return reconstructMove(surface, next, field, work, maxBytes, progress);
   const values = dense && new Float32Array(dense.length);
@@ -55,11 +54,14 @@ export async function reconstructMoveAsync(
   for (const o of objects)
     if (o instanceof Mesh) {
       const a = o.geometry.getAttribute("position"),
-        copy = new Float32Array(a.count * 3);
-      for (let i = 0; i < a.count; i++) {
-        copy[i * 3] = a.getX(i);
-        copy[i * 3 + 1] = a.getY(i);
-        copy[i * 3 + 2] = a.getZ(i);
+        index = o.geometry.index,
+        corners = meshCornerCount(o.geometry),
+        copy = new Float32Array(corners * 3);
+      for (let i = 0; i < corners; i++) {
+        const vertex = index?.getX(i) ?? i;
+        copy[i * 3] = a.getX(vertex);
+        copy[i * 3 + 1] = a.getY(vertex);
+        copy[i * 3 + 2] = a.getZ(vertex);
         if (i % 2048 === 2047) await work.pause();
       }
       positions.push(copy);

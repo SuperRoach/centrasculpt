@@ -61,7 +61,7 @@ try {
   const errors = [];
   page.on("dialog", (dialog) => void dialog.accept());
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(process.env.INDEXED_LIVE_MESH === "1" ? `${origin}/?indexedLiveMesh=1` : origin);
   const mesh = page.locator("#mesh-info"),
     message = page.locator("#project-message");
   const menuAction = async (name) => {
