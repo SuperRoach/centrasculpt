@@ -296,3 +296,7 @@ reserve consumed an additional 128 KiB after checkpointing and
 increased save-inclusive peak by about 0.08 MiB, with no material
 interaction-latency change. The measurements are from one replay per
 configuration and support leaving the reserve opt-in.
+
+The [Phase 10.2 report](PHASE_10_2_EXACT_MASTERS.md#paging-and-library-handoff)
+replays these traces after changes to shared resident page code and documents
+the checkpoint binding that protects newer Library saves on reopen.

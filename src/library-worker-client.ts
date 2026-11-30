@@ -1,6 +1,6 @@
 import type { ProjectSettings } from "./project";
 import type { ProjectRecord } from "./project-library";
-import type { ProjectSnapshot } from "./project-snapshot";
+import type { ProjectTransferSnapshot } from "./project-transfer";
 export function prepareLibrary(
   request:
     | { kind: "decode"; data: ArrayBuffer }
@@ -11,7 +11,7 @@ export function prepareLibrary(
 ): Promise<{
   data: ArrayBuffer;
   record?: ProjectRecord;
-  snapshot?: ProjectSnapshot;
+  snapshot?: ProjectTransferSnapshot;
   nativeBudget?: boolean;
 }> {
   return new Promise((resolve, reject) => {

@@ -16,6 +16,7 @@ export type ProjectRecord = {
   modified: number;
   opened: number;
   revision: number;
+  writeToken?: string;
   bytes: number;
   version: number;
   sourceVersion: number;
@@ -167,6 +168,7 @@ export class ProjectLibrary {
     data: ArrayBuffer,
     expected: number | null,
     signal?: AbortSignal,
+    expectedWriteToken?: string,
   ): Promise<ProjectRecord> {
     record = { ...record, name: libraryName(record.name) };
     if (
@@ -189,7 +191,10 @@ export class ProjectLibrary {
           try {
             const all = r.result as ProjectRecord[],
               old = all.find((x) => x.id === record.id);
-            if ((old?.revision ?? null) !== expected)
+            if (
+              (old?.revision ?? null) !== expected ||
+              (expectedWriteToken !== undefined && old?.writeToken !== expectedWriteToken)
+            )
               throw new LibraryError(
                 "conflict",
                 "This save changed in another tab. Reload the library or use Save As; nothing overwritten.",
@@ -203,7 +208,11 @@ export class ProjectLibrary {
                 "quota",
                 "Library limit reached. Download work and explicitly delete unneeded projects.",
               );
-            const stored = { ...record, revision: (old?.revision ?? 0) + 1 };
+            const stored = {
+              ...record,
+              revision: (old?.revision ?? 0) + 1,
+              writeToken: crypto.randomUUID(),
+            };
             records.put(stored, stored.id);
             tx.objectStore("payloads").put(data, stored.id);
             done(stored);

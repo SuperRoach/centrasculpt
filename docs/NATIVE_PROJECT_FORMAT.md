@@ -120,7 +120,11 @@ decode charges stored data and page overhead independently of logical
 extent. The page encoding and file version are unchanged. Older v25
 editors can refuse large files that exceed their logical chunk limit.
 
-Open and recovery workers transfer resident page buffers. Library import
+The open worker validates each record in highly occupied layers and packs it
+using one reusable Float32 page buffer. It transfers the packed payloads and
+raw fallbacks to the editor, which hydrates them directly. Saving streams the
+same independent Float32 records in signed address order. Editable admission reserves raw page
+capacity for future writes. See [Phase 10.2](PHASE_10_2_EXACT_MASTERS.md). Library import
 validates before publishing its independent entry. Rename and duplicate
 preserve the binary records. Library revision checks and recovery checksum
 and IndexedDB transactions apply to both native versions. Current recovery

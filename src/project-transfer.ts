@@ -1,11 +1,16 @@
 import { LayerStack, SculptProject, SdfLayer } from "./layers";
+import { PackedSdfPage, type PackedSdfPageData } from "./packed-sdf-page";
 import type { ProjectSnapshot } from "./project-snapshot";
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import { SDFVolume } from "./sdf";
-import { MAX_SDF_PAGES, SparseSDFVolume } from "./sparse-sdf";
+import { MAX_SDF_PAGES, type ResidentPage, SparseSDFVolume } from "./sparse-sdf";
+export type ProjectTransferSnapshot = ProjectSnapshot<Float32Array | PackedSdfPageData>;
+
 /** Structured-clone boundary after native validation in a worker. */
-export function projectTransfer(p: SculptProject): ProjectSnapshot {
+export function projectTransfer(p: SculptProject): ProjectSnapshot;
+export function projectTransfer(p: SculptProject, packed: true): ProjectTransferSnapshot;
+export function projectTransfer(p: SculptProject, packed = false): ProjectTransferSnapshot {
   return {
     id: p.id,
     name: p.name,
@@ -23,14 +28,17 @@ export function projectTransfer(p: SculptProject): ProjectSnapshot {
       values: l.volume.getDenseView(),
       sparse:
         l.volume instanceof SparseSDFVolume
-          ? { defaultValue: l.volume.defaultValue, pages: new Map(l.volume.residentPages()) }
+          ? {
+              defaultValue: l.volume.defaultValue,
+              pages: new Map(packed ? l.volume.transferPages() : l.volume.residentPages()),
+            }
           : undefined,
       mask: sculptMask(l.volume).snapshot(),
       paint: sculptPaint(l.volume).snapshot(),
     })),
   };
 }
-export function hydrateProject(s: ProjectSnapshot): SculptProject {
+export function hydrateProject(s: ProjectTransferSnapshot): SculptProject {
   const layers = s.layers.map((l) => {
     let first = true;
     const v = l.sparse
@@ -39,7 +47,15 @@ export function hydrateProject(s: ProjectSnapshot): SculptProject {
           l.extent,
           MAX_SDF_PAGES,
           { dimensions: l.dimensions, latticeMin: l.latticeMin },
-          l.sparse,
+          {
+            defaultValue: l.sparse.defaultValue,
+            pages: new Map<number, ResidentPage>(
+              Array.from(l.sparse.pages, ([id, page]) => [
+                id,
+                page instanceof Float32Array ? page : PackedSdfPage.fromTransfer(page),
+              ]),
+            ),
+          },
         )
       : new SDFVolume(
           l.resolution,
@@ -67,10 +83,17 @@ export function hydrateProject(s: ProjectSnapshot): SculptProject {
 }
 
 /** Transfer only owned voxel buffers. Recovery captures independent copies first. */
-export function projectFieldBuffers(snapshot: ProjectSnapshot): ArrayBuffer[] {
+export function projectFieldBuffers(snapshot: ProjectTransferSnapshot): ArrayBuffer[] {
   return snapshot.layers.flatMap(({ values, sparse }) =>
     values
       ? [values.buffer as ArrayBuffer]
-      : [...(sparse?.pages.values() ?? [])].map((page) => page.buffer as ArrayBuffer),
+      : [...(sparse?.pages.values() ?? [])].flatMap((page) =>
+          page instanceof Float32Array
+            ? [page.buffer as ArrayBuffer]
+            : [
+                page.codes.buffer as ArrayBuffer,
+                ...(page.palette ? [page.palette.buffer as ArrayBuffer] : []),
+              ],
+        ),
   );
 }

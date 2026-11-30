@@ -9,7 +9,7 @@ import { type PaintSnapshot, sculptPaint } from "./sculpt-paint";
 import { type SparsePageSnapshot, SparseSDFVolume } from "./sparse-sdf";
 import type { ToolPreferences } from "./tool-preferences";
 import { volumeSampleCount } from "./volume-store";
-export type ProjectSnapshot = {
+export type ProjectSnapshot<Page = Float32Array> = {
   hierarchy?: HierarchyState;
   id: string;
   name: string;
@@ -24,7 +24,7 @@ export type ProjectSnapshot = {
     dimensions: [number, number, number];
     latticeMin: [number, number, number];
     values?: Float32Array;
-    sparse?: SparsePageSnapshot;
+    sparse?: SparsePageSnapshot<Page>;
     paint?: PaintSnapshot;
     mask?: MaskSnapshot;
   }[];

@@ -327,13 +327,10 @@ async function start(): Promise<void> {
     return data;
   };
   const library = new ProjectLibrary();
-  let expectedLibraryRevision: number | null | undefined;
+  let libraryBinding = opened?.checkpoint?.library;
   const saveLibrary = async (signal: AbortSignal) => {
     const data = await native(signal);
     const now = Date.now();
-    if (expectedLibraryRevision === undefined)
-      expectedLibraryRevision =
-        (await library.list()).find(({ id }) => id === projectId)?.revision ?? null;
     const result = await library.put(
       {
         id: projectId,
@@ -348,10 +345,12 @@ async function start(): Promise<void> {
         layers: 1,
       },
       data,
-      expectedLibraryRevision,
+      libraryBinding?.revision ?? null,
       signal,
+      libraryBinding?.writeToken,
     );
-    expectedLibraryRevision = result.revision;
+    if (!result.writeToken) throw new Error("Library save did not return a write token.");
+    libraryBinding = { revision: result.revision, writeToken: result.writeToken };
     return "Saved in Project Library.";
   };
   const download = (data: ArrayBuffer, extension: string) => {
@@ -440,11 +439,6 @@ async function start(): Promise<void> {
 
   if (storage && !opened?.checkpoint) generation = await cache.checkpoint(stagingBudget());
   await drain(false);
-  if (expectedLibraryRevision === undefined && typeof indexedDB !== "undefined")
-    expectedLibraryRevision = await library.list().then(
-      (records) => records.find(({ id }) => id === projectId)?.revision ?? null,
-      () => undefined,
-    );
   status.textContent = opened?.recovered
     ? "Recovered previous valid sparse checkpoint."
     : opened?.checkpoint
@@ -471,7 +465,7 @@ async function start(): Promise<void> {
   button("redo").onclick = () => run("Prefetching Redo…", (signal) => replay(true, signal));
   button("checkpoint").onclick = () =>
     run("Writing sparse checkpoint…", async (signal) => {
-      generation = (await cache.checkpoint(stagingBudget(), signal)) ?? generation;
+      generation = (await cache.checkpoint(stagingBudget(), signal, libraryBinding)) ?? generation;
       return `Checkpoint ${generation} committed.`;
     });
   button("native").onclick = () =>

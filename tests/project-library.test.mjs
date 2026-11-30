@@ -790,3 +790,27 @@ test("v25 Library saves replace the same record and a quota refusal keeps the pr
     s.close();
   }
 });
+
+test("a paged Library binding rejects a replacement with the same numeric revision", async () => {
+  const library = store();
+  try {
+    const firstData = raw();
+    const first = await put(library, "First", firstData);
+    await library.delete(first.id, first.revision);
+    const currentData = raw();
+    const current = await library.put(
+      { ...describeNative(currentData, "Replacement"), id: first.id },
+      currentData,
+      null,
+    );
+    assert.equal(current.revision, first.revision);
+    assert.notEqual(current.writeToken, first.writeToken);
+    await assert.rejects(
+      library.put(first, firstData, first.revision, undefined, first.writeToken),
+      (error) => error.code === "conflict",
+    );
+    assert.deepEqual((await library.read(first.id)).data, currentData);
+  } finally {
+    library.close();
+  }
+});

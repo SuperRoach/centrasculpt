@@ -285,6 +285,70 @@ try {
       .click();
   });
   assertExactField(reopen, committed);
+  // A restored checkpoint keeps its own Library revision even after a newer editor save.
+  const revisionPage = await context.newPage();
+  await revisionPage.goto(`${origin}/paging.html?project=revision-smoke&cache=4`);
+  await wait(revisionPage, "Ready · OPFS paging.");
+  await button(revisionPage, "library").click();
+  await wait(revisionPage, "Saved in Project Library.");
+  await button(revisionPage, "checkpoint").click();
+  await wait(revisionPage, "Checkpoint 2 committed.");
+  await revisionPage.reload();
+  await wait(revisionPage, "Restored sparse checkpoint.");
+  await button(revisionPage, "library").click();
+  await wait(revisionPage, "Saved in Project Library.");
+  await button(revisionPage, "checkpoint").click();
+  await wait(revisionPage, "Checkpoint 3 committed.");
+
+  const readLibraryPayload = (page) =>
+    page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("centra-sculpt-library");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const data = await new Promise((resolve, reject) => {
+          const request = db.transaction("payloads").objectStore("payloads").get("revision-smoke");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
+      } finally {
+        db.close();
+      }
+    });
+  const olderPayload = await readLibraryPayload(revisionPage);
+  await editor.reload();
+  await editor.locator("#project-menu-toggle").click();
+  await editor.locator('[data-project-menu="library"]').click();
+  await editor
+    .getByRole("button", { name: "Open project Sparse Paging (revision-smoke)", exact: true })
+    .click();
+  await editor
+    .locator("#project-message")
+    .filter({ hasText: /opened/i })
+    .waitFor();
+  await editor.locator("#new-layer-contents").selectOption("empty");
+  await editor.locator("#new-layer").click();
+  await editor
+    .locator("#project-message")
+    .filter({ hasText: "Independent layer created." })
+    .waitFor();
+  await editor.locator("#project-menu-toggle").click();
+  await editor
+    .locator("#project-menu")
+    .getByRole("button", { name: "Save in Browser", exact: true })
+    .click();
+  await editor.locator("#project-message").filter({ hasText: "Saved in this browser." }).waitFor();
+  const newerPayload = await readLibraryPayload(revisionPage);
+  assert.notDeepEqual(newerPayload, olderPayload);
+  await revisionPage.reload();
+  await wait(revisionPage, "Restored sparse checkpoint.");
+  await button(revisionPage, "library").click();
+  await wait(revisionPage, "This save changed in another tab.");
+  assert.deepEqual(await readLibraryPayload(revisionPage), newerPayload);
+  await revisionPage.close();
   let residentSaved;
   const sustained = [],
     residentEdits = [];
@@ -415,6 +479,7 @@ try {
         sustained,
         residentEdits,
         residentSaved,
+        staleLibrarySaveRefused: true,
         exactField: true,
         exactMesh: true,
         exactGLB: true,

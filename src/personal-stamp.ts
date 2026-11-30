@@ -1,7 +1,8 @@
 import type { SdfLayer } from "./layers";
 import { IncrementalMesher } from "./mesh";
+import { captureDenseMaster } from "./packed-sdf-page";
 import type { Point3 } from "./sdf";
-import { SparseSDFVolume } from "./sparse-sdf";
+import { SDF_PAGE_SAMPLES, SparseSDFVolume } from "./sparse-sdf";
 import type { Vec3 } from "./transform";
 import { transformMatrix, uniformScale, validateTransform } from "./transform";
 
@@ -22,12 +23,20 @@ export function personalStampSource(token: PersonalStamp): Source {
     throw new Error("Personal stamp is unavailable. Select it from Personal Shapes again.");
   return source;
 }
+export type StampSetupMemory = {
+  sourceBytes: number;
+  captureBytes: number;
+  captureOwnedBytes: number;
+  previewPeakBytes: number;
+  retainedPreviewBytes: number;
+};
 /** Copy only the exact values, never resample or retain a mutable library layer.
  * Geometry is a bounded derived preview; it is never used for CSG. */
 export function createPersonalStamp(
   layer: SdfLayer,
   calibration: number,
   maxBytes = 256 * 1024 ** 2,
+  measure?: (memory: StampSetupMemory) => void,
 ): PersonalStamp {
   validateTransform(layer.transform);
   if (!Number.isFinite(maxBytes) || maxBytes < 0)
@@ -45,14 +54,10 @@ export function createPersonalStamp(
     inverse = matrix.clone().invert().elements,
     volume = layer.volume,
     count = volume.dimensions.reduce((a, b) => a * b, 1),
-    sourceBytes = volume instanceof SparseSDFVolume ? volume.residentBytes : count * 4;
+    sourceBytes =
+      volume instanceof SparseSDFVolume ? volume.allocatedPages * SDF_PAGE_SAMPLES * 4 : count * 4;
   if (sourceBytes > maxBytes) throw new Error("Personal stamp exceeds memory safety limits.");
-  const dense = volume.getDenseView(),
-    sparseRead = volume instanceof SparseSDFVolume ? volume.captureSamples() : undefined,
-    values = sparseRead
-      ? undefined
-      : (dense?.slice() ?? Float32Array.from({ length: count }, (_, i) => volume.readVoxel(i))),
-    dims = volume.dimensions,
+  const dims = volume.dimensions,
     bounds = volume.bounds,
     step = volume.step,
     extent = volume.extent,
@@ -62,6 +67,7 @@ export function createPersonalStamp(
     min: Vec3 = [Infinity, Infinity, Infinity],
     max: Vec3 = [-Infinity, -Infinity, -Infinity];
   let positionCount = 0;
+  let previewPeakBytes = 0;
   try {
     while (mesher.pendingChunks) {
       const update = mesher.rebuildChunks(1);
@@ -75,6 +81,11 @@ export function createPersonalStamp(
         if (sourceBytes + positionCount * 4 * 12 > maxBytes)
           throw new Error("Personal stamp preview exceeds memory safety limits; detail was kept.");
         positions.push(Float32Array.from(attribute.array));
+        if (measure)
+          previewPeakBytes = Math.max(
+            previewPeakBytes,
+            positionCount * 4 + mesher.ownedGeometryBytes + mesher.haloBytes,
+          );
         for (let i = 0; i < attribute.count; i++) {
           const x = attribute.getX(i),
             y = attribute.getY(i),
@@ -110,6 +121,27 @@ export function createPersonalStamp(
       geometry[at++] = (e[2] * x + e[6] * y + e[10] * z + e[14]) / size;
     }
   positions.length = 0;
+  const dense = volume.getDenseView(),
+    sparseCapture = volume instanceof SparseSDFVolume ? volume.captureExactSamples() : undefined,
+    captured =
+      sparseCapture ??
+      (dense && count >= 128 ** 3 ? captureDenseMaster(dense, volume.dimensions) : undefined),
+    values = captured
+      ? undefined
+      : (dense?.slice() ?? Float32Array.from({ length: count }, (_, i) => volume.readVoxel(i)));
+  if (measure) {
+    const decodedBytes =
+      volume instanceof SparseSDFVolume
+        ? volume.residentBytes + volume.scratchBytes
+        : sourceBytes * 2;
+    measure({
+      sourceBytes: decodedBytes,
+      captureBytes: captured?.bytes ?? values?.byteLength ?? 0,
+      captureOwnedBytes: sparseCapture?.ownedBytes ?? captured?.bytes ?? values?.byteLength ?? 0,
+      previewPeakBytes: Math.max(previewPeakBytes, geometry.byteLength * 2),
+      retainedPreviewBytes: geometry.byteLength,
+    });
+  }
   // One source sample margin covers all trilinear zero crossings, including extrema
   // that are not represented by a marching-tetrahedra surface vertex.
   const localBounds = {
@@ -142,7 +174,7 @@ export function createPersonalStamp(
           value +=
             (values
               ? values[bx + i + dims[0] * (by + j + dims[1] * (bz + k))]
-              : sparseRead!(bx + i, by + j, bz + k)) *
+              : captured!.read(bx + i, by + j, bz + k)) *
             (i ? tx : 1 - tx) *
             (j ? ty : 1 - ty) *
             (k ? tz : 1 - tz);
@@ -166,7 +198,7 @@ export function createPersonalStamp(
     positions: geometry,
     // Includes the source positions and conservative capacity for two live ghosts
     // (position, normal and edge buffers); pending trails share those buffers.
-    bytes: sourceBytes + geometry.byteLength * 12,
+    bytes: (captured?.bytes ?? sourceBytes) + geometry.byteLength * 12,
     sample,
   });
   return token;

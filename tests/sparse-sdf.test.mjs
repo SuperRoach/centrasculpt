@@ -8,7 +8,11 @@ import { capturePersonalShape, encodePersonalShape } from "../work/test-build/pe
 import { createPersonalStamp } from "../work/test-build/personal-stamp.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { captureProject } from "../work/test-build/project-snapshot.mjs";
-import { hydrateProject, projectTransfer } from "../work/test-build/project-transfer.mjs";
+import {
+  hydrateProject,
+  projectFieldBuffers,
+  projectTransfer,
+} from "../work/test-build/project-transfer.mjs";
 import { newProjectData } from "../work/test-build/project-workflow.mjs";
 import { sculptMask } from "../work/test-build/sculpt-mask.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
@@ -952,4 +956,44 @@ test("large signed sparse editor opens, meshes, exports and clears without an ex
   } finally {
     editor.dispose();
   }
+});
+
+test("packed signed master pages reopen independently and promote on the first edit", () => {
+  const dimensions = [25, 25, 25],
+    latticeMin = [-8, -8, -8],
+    region = { min: [0, 0, 0], max: [24, 24, 24] };
+  const raw = new SparseSDFVolume(17, 1.6, 64, { dimensions, latticeMin });
+  for (let z = 0; z < 25; z++)
+    for (let y = 0; y < 25; y++)
+      for (let x = 0; x < 25; x++) {
+        const d = Math.hypot(x - 12, y - 12, z - 12);
+        raw.writeVoxel(raw.index(x, y, z), d < 4 ? -0.25 : d === 4 ? -0 : 0.75);
+      }
+  const project = createBaseProject(raw, settings);
+  const archive = saveSculptProject(project);
+  const reopened = openSculptProject(archive);
+  const snapshot = projectTransfer(reopened, true);
+  const buffers = projectFieldBuffers(snapshot);
+  assert(buffers.reduce((bytes, buffer) => bytes + buffer.byteLength, 0) < raw.residentBytes);
+  const cloned = structuredClone(snapshot, { transfer: buffers });
+  assert(buffers.every((buffer) => buffer.detached));
+  const hydrated = hydrateProject(cloned);
+  const packed = hydrated.activeLayer.volume;
+  assert(packed.packedPageMemoryBytes < packed.pageMemoryBytes);
+  assert.equal(packed.pageMemoryBytes, raw.pageMemoryBytes);
+  assert.deepEqual([...packed.pageIds()], [...raw.pageIds()]);
+  assert([...packed.pageIds()].some((id) => sparsePageCoordinates(id).some((v) => v < 0)));
+  assert.deepEqual(
+    new Uint32Array(packed.readRegion(region).values.buffer),
+    new Uint32Array(raw.readRegion(region).values.buffer),
+  );
+  assert.deepEqual(saveSculptProject(hydrated), archive);
+
+  const read = packed.prepareSampleReader();
+  const detached = packed.captureExactSamples();
+  assert(Object.is(read(12, 12, 8), -0));
+  packed.writeVoxel(packed.index(12, 12, 8), 0);
+  assert(Object.is(read(12, 12, 8), 0));
+  assert(Object.is(detached.read(12, 12, 8), -0));
+  assert(Object.is(raw.readSample(12, 12, 8), -0));
 });

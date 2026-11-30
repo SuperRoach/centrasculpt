@@ -158,6 +158,7 @@ for (const name of [
   "xr-clay-stroke",
   "sdf",
   "sparse-sdf",
+  "packed-sdf-page",
   "sparse-page-cache",
   "sparse-page-checkpoint",
   "stroke",

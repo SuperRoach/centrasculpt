@@ -59,6 +59,7 @@ function parseManifest(scope: PageScope, bytes: ArrayBuffer, slot: number): Page
     sequence,
     token,
     records,
+    library,
   } = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   if (
     schema !== 1 ||
@@ -73,7 +74,13 @@ function parseManifest(scope: PageScope, bytes: ArrayBuffer, slot: number): Page
     typeof token !== "string" ||
     !/^[a-f0-9-]{36}$/.test(token) ||
     !Array.isArray(records) ||
-    records.length > MAX_SDF_PAGES
+    records.length > MAX_SDF_PAGES ||
+    (library !== undefined &&
+      (!library ||
+        !Number.isSafeInteger(library.revision) ||
+        library.revision < 1 ||
+        typeof library.writeToken !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(library.writeToken)))
   )
     throw new Error("Invalid sparse checkpoint manifest.");
   let previous = -1;
@@ -89,7 +96,7 @@ function parseManifest(scope: PageScope, bytes: ArrayBuffer, slot: number): Page
       throw new Error("Invalid sparse checkpoint record.");
     previous = id;
   }
-  return { sequence, token, records };
+  return { sequence, token, records, library };
 }
 async function readCheckpoint(
   dir: FileSystemDirectoryHandle,
@@ -254,6 +261,7 @@ async function requestPage(request: PageRequest, signal: AbortSignal) {
       const checkpoint = {
         sequence,
         token,
+        library: request.library,
         records: [...records.values()].sort((a, b) => a.id - b.id),
       };
       const manifest = new TextEncoder().encode(

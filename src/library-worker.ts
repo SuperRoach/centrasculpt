@@ -10,7 +10,7 @@ self.onmessage = ({ data: request }) => {
     if (request.kind === "decode") {
       const project = openSculptProject(request.data, progress);
       const nativeBudget = isCanonicalProjectVersion(new DataView(request.data).getUint32(8, true));
-      const snapshot = projectTransfer(project);
+      const snapshot = projectTransfer(project, true);
       self.postMessage(
         { result: { snapshot, nativeBudget } },
         {

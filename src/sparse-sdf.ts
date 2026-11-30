@@ -1,3 +1,4 @@
+import { PackedSdfPage, type PackedSdfPageData } from "./packed-sdf-page";
 import {
   type Bounds,
   type DenseLatticeLayout,
@@ -12,7 +13,25 @@ export const MAX_SDF_PAGES = 192 ** 3 / SDF_PAGE_SAMPLES;
 export const MAX_SPARSE_AXIS = 1153;
 const KEY_BASE = 4096;
 const KEY_BIAS = KEY_BASE / 2;
-export type SparsePageSnapshot = { defaultValue: number; pages: Map<number, Float32Array> };
+export type ResidentPage = Float32Array | PackedSdfPage;
+function pageValue(page: ResidentPage, offset: number): number {
+  return page instanceof Float32Array ? page[offset] : page.read(offset);
+}
+function rawPage(page: ResidentPage): Float32Array {
+  return page instanceof Float32Array ? page : page.decode();
+}
+export type SparsePageSnapshot<Page = Float32Array> = {
+  defaultValue: number;
+  pages: Map<number, Page>;
+};
+
+export function highSparsePageOccupancy(count: number, origin: Vec3, dimensions: Vec3): boolean {
+  const capacity = dimensions.reduce(
+    (total, size, axis) => total * (((origin[axis] + size - 1) >> 3) - (origin[axis] >> 3) + 1),
+    1,
+  );
+  return count >= capacity * 0.75;
+}
 
 export function sparsePageId(x: number, y: number, z: number): number {
   return x + KEY_BIAS + KEY_BASE * (y + KEY_BIAS + KEY_BASE * (z + KEY_BIAS));
@@ -45,10 +64,11 @@ export class SparseSDFVolume extends LatticeVolume {
   private historyPinned = new Set<number>();
   private reclaimRevision = -1;
   private scratch = new Float32Array(0);
-  private readonly pages = new Map<number, Float32Array>();
+  private readonly pages = new Map<number, ResidentPage>();
+  private packedSavings = 0;
   private pageRevision = 0;
   private sampledPageId = -1;
-  private sampledPage?: Float32Array;
+  private sampledPage?: ResidentPage;
   private pageMapChanged(): void {
     this.pageRevision++;
     // Release a cached page immediately on reclamation and forget cached misses
@@ -70,7 +90,7 @@ export class SparseSDFVolume extends LatticeVolume {
     extent = 1.6,
     private readonly maxPages = MAX_SDF_PAGES,
     layout?: DenseLatticeLayout,
-    snapshot?: SparsePageSnapshot,
+    snapshot?: SparsePageSnapshot<ResidentPage>,
   ) {
     if (layout && !layout.latticeMin.every((n) => n >= -MAX_SPARSE_AXIS))
       throw new Error("Sparse lattice origin exceeds the coordinate limit.");
@@ -97,7 +117,9 @@ export class SparseSDFVolume extends LatticeVolume {
     if (snapshot)
       for (const [id, page] of snapshot.pages) {
         this.pages.set(id, page);
-        if (page.every((value) => value === this.defaultValue)) this.reclaimCandidates.add(id);
+        if (page instanceof PackedSdfPage)
+          this.packedSavings += SDF_PAGE_SAMPLES * 4 - page.byteLength;
+        else if (page.every((value) => value === this.defaultValue)) this.reclaimCandidates.add(id);
       }
   }
   override reset(record?: VoxelChangeListener, pagesReserved?: () => void): void {
@@ -130,7 +152,7 @@ export class SparseSDFVolume extends LatticeVolume {
         }
     this.allocatePages(keys);
     pagesReserved?.();
-    for (const [key, page] of this.pages) {
+    for (const key of this.pages.keys()) {
       const { min, max } = this.pageBounds(key);
       for (let z = min[2]; z <= max[2]; z++)
         for (let y = min[1]; y <= max[1]; y++)
@@ -150,7 +172,7 @@ export class SparseSDFVolume extends LatticeVolume {
               distance <= reach
                 ? Math.fround(distance - radius)
                 : this.defaultValue;
-            const before = page[this.offset(x, y, z)];
+            const before = this.readSample(x, y, z);
             if (before === value) continue;
             record?.(this.index(x, y, z), before, value);
             this.writeSample(x, y, z, value);
@@ -162,7 +184,7 @@ export class SparseSDFVolume extends LatticeVolume {
   copyResident(): SparseSDFVolume {
     this.assertAllResident();
     const pages = new Map<number, Float32Array>();
-    for (const [id, page] of this.pages) pages.set(id, page.slice());
+    for (const [id, page] of this.pages) pages.set(id, this.clonePage(page));
     return this.detachedCopy(pages);
   }
   async copyResidentAsync(afterBatch: () => Promise<void>): Promise<SparseSDFVolume> {
@@ -172,7 +194,7 @@ export class SparseSDFVolume extends LatticeVolume {
       revision = this.writeRevision;
     try {
       for (const [id, page] of this.pages) {
-        pages.set(id, page.slice());
+        pages.set(id, this.clonePage(page));
         if (pages.size % 128 === 0) {
           await afterBatch();
           if (this.writeRevision !== revision)
@@ -183,6 +205,9 @@ export class SparseSDFVolume extends LatticeVolume {
     } finally {
       release();
     }
+  }
+  private clonePage(page: ResidentPage): Float32Array {
+    return page instanceof Float32Array ? page.slice() : page.decode();
   }
   private detachedCopy(pages: Map<number, Float32Array>): SparseSDFVolume {
     return new SparseSDFVolume(
@@ -196,7 +221,12 @@ export class SparseSDFVolume extends LatticeVolume {
   /** Borrowed resident pages. Callers transfer ownership only from detached worker volumes. */
   *residentPages(): IterableIterator<[number, Float32Array]> {
     this.assertAllResident();
-    yield* this.pages;
+    for (const [id, page] of this.pages) yield [id, rawPage(page)];
+  }
+  *transferPages(): IterableIterator<[number, Float32Array | PackedSdfPageData]> {
+    this.assertAllResident();
+    for (const [id, page] of this.pages)
+      yield [id, page instanceof PackedSdfPage ? page.transferData() : page];
   }
   pageState(id: number): SparsePageState {
     const missing = this.nonresident.get(id);
@@ -205,7 +235,7 @@ export class SparseSDFVolume extends LatticeVolume {
     return this.dirtyPages.has(id) ? "resident-dirty" : "resident-clean";
   }
   enablePaging(entries: ReadonlyMap<number, { negative: boolean }>): void {
-    if (this.durable || this.pages.size + entries.size > this.maxPages)
+    if (this.durable || this.packedSavings || this.pages.size + entries.size > this.maxPages)
       throw new Error("Invalid sparse paging directory.");
     for (const id of entries.keys()) {
       const { min, max } = this.pageBounds(id);
@@ -251,7 +281,7 @@ export class SparseSDFVolume extends LatticeVolume {
   copyPage(id: number): Float32Array {
     const page = this.pages.get(id);
     if (!page) throw new Error("Sparse page is not resident.");
-    return page.slice();
+    return this.clonePage(page);
   }
   setPageLoading(id: number, loading: boolean): void {
     const entry = this.nonresident.get(id);
@@ -270,7 +300,10 @@ export class SparseSDFVolume extends LatticeVolume {
     const page = this.pages.get(id);
     if (!page || !this.durable?.has(id) || this.dirtyPages.has(id) || this.isPagePinned(id))
       return false;
-    this.nonresident.set(id, { negative: page.some((v) => v < 0), loading: false });
+    this.nonresident.set(id, {
+      negative: page instanceof PackedSdfPage ? page.negative : page.some((v) => v < 0),
+      loading: false,
+    });
     this.pages.delete(id);
     this.pageMapChanged();
     return true;
@@ -284,7 +317,7 @@ export class SparseSDFVolume extends LatticeVolume {
         !values ||
         this.durable?.has(id) ||
         this.isPagePinned(id) ||
-        !values.every((value) => value === this.defaultValue)
+        !rawPage(values).every((value) => value === this.defaultValue)
       )
         continue;
       this.pages.delete(id);
@@ -298,11 +331,16 @@ export class SparseSDFVolume extends LatticeVolume {
     if (this.nonresident.size)
       throw new Error("This operation requires a complete sparse snapshot.");
   }
-  private samplePage(id: number): Float32Array | undefined {
+  private samplePage(id: number): ResidentPage | undefined {
     const page = this.pages.get(id);
     if (!page && this.nonresident.has(id))
       throw new Error("Sparse page is unavailable. Prefetch the operation footprint.");
     return page;
+  }
+  /** Native records can stream samples in signed address order. */
+  *orderedResidentPages(): IterableIterator<[number, Float32Array]> {
+    this.assertAllResident();
+    for (const [id, page] of [...this.pages].sort((a, b) => a[0] - b[0])) yield [id, rawPage(page)];
   }
   /** A borrowed snapshot may span yields. A detached copy owns independent pages. */
   pinResidentPages(): () => void {
@@ -342,7 +380,7 @@ export class SparseSDFVolume extends LatticeVolume {
       if (maxPages-- <= 0) break;
       this.reclaimCandidates.delete(id);
       const page = this.pages.get(id);
-      if (!page?.every((value) => value === this.defaultValue)) continue;
+      if (!page || !rawPage(page).every((value) => value === this.defaultValue)) continue;
       if (this.isPagePinned(id)) {
         this.historyPinned.add(id);
         continue;
@@ -354,8 +392,29 @@ export class SparseSDFVolume extends LatticeVolume {
     if (removed) this.pageMapChanged();
     return removed;
   }
+  private get hasHighPageOccupancy(): boolean {
+    return highSparsePageOccupancy(this.pages.size, this.origin, this.sparseShape);
+  }
+  /** Compact highly occupied resident masters. Paging keeps its own raw page cache. */
+  compactExactPages(mode: "hybrid" | "range" | "palette" = "hybrid"): void {
+    if (this.durable || !this.hasHighPageOccupancy) return;
+    for (const [id, page] of this.pages) {
+      if (!(page instanceof Float32Array) || page.every((value) => value === this.defaultValue))
+        continue;
+      const packed = PackedSdfPage.encode(page, mode);
+      if (packed === page) continue;
+      this.pages.set(id, packed);
+      this.packedSavings += page.byteLength - packed.byteLength;
+    }
+    this.pageMapChanged();
+  }
   get pageMemoryBytes(): number {
+    // Reserve full editable capacity so a write can promote a packed page
+    // without introducing a refusal partway through edit publication.
     return this.pages.size * SDF_PAGE_MEMORY;
+  }
+  get packedPageMemoryBytes(): number {
+    return this.pageMemoryBytes - this.packedSavings;
   }
   pageBounds(id: number): Bounds {
     const start = sparsePageCoordinates(id).map((p, a) => p * 8 - this.origin[a]);
@@ -370,7 +429,8 @@ export class SparseSDFVolume extends LatticeVolume {
     const resident = this.pages.entries();
     const evicted = this.nonresident.entries();
     function* candidates() {
-      for (const [id, page] of resident) if (page.some((v) => v < 0)) yield id;
+      for (const [id, page] of resident)
+        if (page instanceof PackedSdfPage ? page.negative : page.some((v) => v < 0)) yield id;
       for (const [id, entry] of evicted) if (entry.negative) yield id;
     }
     for (const id of candidates()) {
@@ -396,7 +456,7 @@ export class SparseSDFVolume extends LatticeVolume {
     const high = this.origin.map(
       (v, a) => layout.latticeMin[a] + layout.dimensions[a] > v + this.sparseShape[a],
     );
-    for (const [id, page] of this.pages) {
+    for (const [id, stored] of this.pages) {
       const start = sparsePageCoordinates(id).map((p, a) => p * 8 - this.origin[a]);
       if (
         !start.some(
@@ -406,6 +466,7 @@ export class SparseSDFVolume extends LatticeVolume {
         )
       )
         continue;
+      const page = rawPage(stored);
       for (let i = 0; i < page.length; i++) {
         if (page[i] === this.defaultValue) continue;
         const p = [start[0] + (i & 7), start[1] + ((i >> 3) & 7), start[2] + (i >> 6)];
@@ -424,7 +485,9 @@ export class SparseSDFVolume extends LatticeVolume {
     if (this.durable) throw new Error("Paging does not support sparse lattice replacement.");
     const next = new SparseSDFVolume(this.resolution, this.extent, this.maxPages, layout, {
       defaultValue: this.defaultValue,
-      pages: detachedPages ?? new Map([...this.pages].map(([id, values]) => [id, values.slice()])),
+      pages:
+        detachedPages ??
+        new Map([...this.pages].map(([id, values]) => [id, this.clonePage(values)])),
     });
     for (const id of this.dirtyPages.keys()) next.dirtyPages.set(id, 0);
 
@@ -454,19 +517,23 @@ export class SparseSDFVolume extends LatticeVolume {
     return this.pages.size + this.nonresident.size;
   }
   get residentBytes(): number {
-    return this.pages.size * SDF_PAGE_SAMPLES * Float32Array.BYTES_PER_ELEMENT;
+    return this.pages.size * SDF_PAGE_SAMPLES * Float32Array.BYTES_PER_ELEMENT - this.packedSavings;
   }
   get scratchBytes(): number {
     return this.scratch.byteLength;
   }
   hasNonPositiveSample(): boolean {
     this.assertAllResident();
-    for (const page of this.pages.values()) if (page.some((value) => value <= 0)) return true;
+    for (const page of this.pages.values())
+      if (page instanceof PackedSdfPage ? page.nonPositive : page.some((value) => value <= 0))
+        return true;
     return false;
   }
   hasInterior(): boolean {
     for (const entry of this.nonresident.values()) if (entry.negative) return true;
-    for (const page of this.pages.values()) if (page.some((value) => value < 0)) return true;
+    for (const page of this.pages.values())
+      if (page instanceof PackedSdfPage ? page.negative : page.some((value) => value < 0))
+        return true;
     return false;
   }
   private key(x: number, y: number, z: number): number {
@@ -487,13 +554,13 @@ export class SparseSDFVolume extends LatticeVolume {
       this.sampledPage = this.samplePage(id);
       this.sampledPageId = id;
     }
-    return this.sampledPage?.[this.offset(x, y, z)] ?? this.defaultValue;
+    return this.sampledPage ? pageValue(this.sampledPage, this.offset(x, y, z)) : this.defaultValue;
   }
   /** Interpolation usually visits several samples in the same page. An empty
    * cached page must be looked up again if an edit made new pages resident. */
   prepareSampleReader(): (x: number, y: number, z: number) => number {
     let key = -1,
-      page: Float32Array | undefined,
+      page: ResidentPage | undefined,
       revision = this.pageRevision;
     return (x, y, z) => {
       const next = this.key(x, y, z);
@@ -502,7 +569,7 @@ export class SparseSDFVolume extends LatticeVolume {
         key = next;
         revision = this.pageRevision;
       }
-      return page?.[this.offset(x, y, z)] ?? this.defaultValue;
+      return page ? pageValue(page, this.offset(x, y, z)) : this.defaultValue;
     };
   }
   readVoxel(index: number): number {
@@ -523,7 +590,15 @@ export class SparseSDFVolume extends LatticeVolume {
       page = this.pages.get(key);
     }
     const offset = this.offset(x, y, z);
-    if (page && !Object.is(page[offset], next)) {
+    if (page && !Object.is(pageValue(page, offset), next)) {
+      if (page instanceof PackedSdfPage) {
+        const extra = SDF_PAGE_SAMPLES * 4 - page.byteLength;
+        const unpacked = page.decode();
+        this.pages.set(key, unpacked);
+        this.packedSavings -= extra;
+        this.pageMapChanged();
+        page = unpacked;
+      }
       page[offset] = next;
       this.dirtyPages.set(key, ++this.writeRevision);
       if (next === this.defaultValue && !this.historyPinned.has(key))
@@ -532,9 +607,26 @@ export class SparseSDFVolume extends LatticeVolume {
   }
   /** Copy only resident samples for a detached exact source. */
   captureSamples(): (x: number, y: number, z: number) => number {
-    const snapshot = this.copyForGrowth({ dimensions: this.sparseShape, latticeMin: this.origin });
-    snapshot.finishGrowth();
-    return snapshot.prepareSampleReader();
+    return this.captureExactSamples().read;
+  }
+  captureExactSamples(): {
+    read: (x: number, y: number, z: number) => number;
+    bytes: number;
+    ownedBytes: number;
+  } {
+    this.assertAllResident();
+    const snapshot = this.detachedCopy(new Map());
+    const compact = !this.durable && this.hasHighPageOccupancy;
+    let ownedBytes = 0;
+    for (const [id, page] of this.pages) {
+      // Packed pages are immutable. Mutable pages must have independent buffers.
+      const stored = compact && page instanceof Float32Array ? PackedSdfPage.encode(page) : page;
+      snapshot.pages.set(id, stored instanceof Float32Array ? stored.slice() : stored);
+      if (page instanceof Float32Array) ownedBytes += stored.byteLength;
+      if (stored instanceof PackedSdfPage)
+        snapshot.packedSavings += SDF_PAGE_SAMPLES * 4 - stored.byteLength;
+    }
+    return { read: snapshot.prepareSampleReader(), bytes: snapshot.residentBytes, ownedBytes };
   }
   /** Reserve only pages that receive changed Float32 samples. Keep them detached
    * until history admission succeeds, so refusal/cancellation leaves residency intact. */
@@ -641,8 +733,9 @@ export class SparseSDFVolume extends LatticeVolume {
     for (let z = min[2]; z <= max[2]; z = this.pageEnd(z, 2) + 1)
       for (let y = min[1]; y <= max[1]; y = this.pageEnd(y, 1) + 1)
         for (let x = min[0]; x <= max[0]; x = this.pageEnd(x, 0) + 1) {
-          const page = this.samplePage(this.key(x, y, z));
-          if (!page) continue;
+          const stored = this.samplePage(this.key(x, y, z));
+          if (!stored) continue;
+          const page = rawPage(stored);
           const endZ = Math.min(this.pageEnd(z, 2), max[2]),
             endY = Math.min(this.pageEnd(y, 1), max[1]),
             length = Math.min(this.pageEnd(x, 0), max[0]) - x + 1;

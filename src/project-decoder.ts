@@ -46,6 +46,7 @@ import type { VolumeStore } from "./volume-store";
 export function openSculptProject(
   buffer: ArrayBuffer,
   onProgress?: (completed: number, total: number) => void,
+  compactSparse = true,
 ): SculptProject {
   if (buffer.byteLength < 16 || buffer.byteLength > MAX_PROJECT_BYTES)
     throw new Error("Project file size is invalid or exceeds the supported limit.");
@@ -371,7 +372,7 @@ export function openSculptProject(
         extent,
         MAX_SDF_PAGES,
         { dimensions: dims, latticeMin: origin },
-        readSparsePages(view, 16 + length + offset * 4, sparse, origin, dims),
+        readSparsePages(view, 16 + length + offset * 4, sparse, origin, dims, compactSparse),
       );
       totalTriangles += validateSparseVoxels(store, false);
       volume = store;

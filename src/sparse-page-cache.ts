@@ -1,5 +1,11 @@
 import type { Bounds } from "./sdf";
-import type { PageCheckpoint, PageRecord, PageScope, PageStorage } from "./sparse-page-checkpoint";
+import type {
+  PageCheckpoint,
+  PageLibraryBinding,
+  PageRecord,
+  PageScope,
+  PageStorage,
+} from "./sparse-page-checkpoint";
 import {
   SDF_PAGE_MEMORY,
   SDF_PAGE_SAMPLES,
@@ -17,6 +23,7 @@ export class SparsePageCache {
   private readonly warm = new Set<number>();
   private readonly loading = new Map<number, Promise<void>>();
   private token?: string;
+  private library?: PageLibraryBinding;
   private saving = false;
   private transient = 0;
   onMemoryChange?: (transientBytes: number) => void;
@@ -54,6 +61,7 @@ export class SparsePageCache {
 
   private install(checkpoint?: PageCheckpoint): void {
     this.token = checkpoint?.token;
+    this.library = checkpoint?.library;
     for (const record of checkpoint?.records ?? []) {
       this.records.set(record.id, record);
       if (this.volume.pageGeneration(record.id) !== undefined) this.touch(record.id);
@@ -243,7 +251,11 @@ export class SparsePageCache {
     }
   }
 
-  async checkpoint(maxBytes: number, signal?: AbortSignal): Promise<number | undefined> {
+  async checkpoint(
+    maxBytes: number,
+    signal?: AbortSignal,
+    library = this.library,
+  ): Promise<number | undefined> {
     if (!this.storage) return;
     if (this.saving) throw new Error("Sparse checkpoint is already running.");
     signal?.throwIfAborted();
@@ -252,7 +264,7 @@ export class SparsePageCache {
         this.volume.pageGeneration(id) !== undefined &&
         (!this.records.has(id) || this.volume.pageState(id) === "resident-dirty"),
     );
-    if (!ids.length && this.token) return;
+    if (!ids.length && this.token && library?.writeToken === this.library?.writeToken) return;
     if (ids.length * SDF_PAGE_MEMORY > maxBytes)
       throw new Error("Sparse checkpoint exceeds the staging budget.");
     const release = this.volume.pinPages(ids);
@@ -268,7 +280,7 @@ export class SparsePageCache {
         generations.set(id, generation);
         return { id, values: this.volume.copyPage(id) };
       });
-      const committed = await this.storage.commit(this.scope, changes, this.token, signal);
+      const committed = await this.storage.commit(this.scope, changes, this.token, signal, library);
       this.install(committed);
       for (const [id, generation] of generations) this.volume.markPageSaved(id, generation);
       return committed.sequence;

@@ -2,6 +2,7 @@ import type {
   OpenPages,
   PageChange,
   PageCheckpoint,
+  PageLibraryBinding,
   PageRequest,
   PageScope,
   PageStorage,
@@ -74,7 +75,8 @@ export class OPFSPageStorage implements PageStorage {
     changes: PageChange[],
     parent?: string,
     signal?: AbortSignal,
+    library?: PageLibraryBinding,
   ): Promise<PageCheckpoint> {
-    return this.request({ kind: "commit", scope, parent, changes }, signal);
+    return this.request({ kind: "commit", scope, parent, changes, library }, signal);
   }
 }
