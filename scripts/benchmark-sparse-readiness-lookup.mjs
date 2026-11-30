@@ -61,14 +61,17 @@ if (!backend && process.env.PHASE102_OPEN_ONLY) {
 } else if (!backend) {
   await import("./compile-core.mjs");
   const results = [];
-  const backends = process.env.PHASE102_HYBRID
-    ? process.env.PHASE102_APPLY
-      ? ["dense", "sparse", "hybrid"]
-      : ["dense", "sparse", "palette", "range", "hybrid"]
-    : ["dense", "sparse"];
-  const fixtures = process.env.PHASE102_APPLY
-    ? FIXTURES.filter(({ id }) => ["horn", "organic-curve", "hollow-part"].includes(id))
-    : FIXTURES;
+  const backends = process.env.PHASE102_CELL
+    ? ["dense", "sparse", "hybrid"]
+    : process.env.PHASE102_HYBRID
+      ? process.env.PHASE102_APPLY
+        ? ["dense", "sparse", "hybrid"]
+        : ["dense", "sparse", "palette", "range", "hybrid"]
+      : ["dense", "sparse"];
+  const fixtures =
+    process.env.PHASE102_APPLY && !process.env.PHASE102_CELL
+      ? FIXTURES.filter(({ id }) => ["horn", "organic-curve", "hollow-part"].includes(id))
+      : FIXTURES;
   for (let trial = 0; trial < Number(process.env.PHASE97_LOOKUP_PAIRS ?? 3); trial++)
     for (const size of sizes)
       for (const { id } of fixtures) {
@@ -292,6 +295,21 @@ if (!backend && process.env.PHASE102_OPEN_ONLY) {
     const [boolean, booleanMs] = timed(() =>
       hash(Buffer.from(Float64Array.from(samples, ({ x, y, z }) => sample(x, y, z)).buffer)),
     );
+    const transformedCells = {};
+    const transformedHashes = {};
+    if (process.env.PHASE102_CELL) {
+      for (const bounds of [0.5, 1, 2]) {
+        const points = traces[`stamp-${bounds}`];
+        transformedCells[bounds] = [];
+        for (let pass = 0; pass < 4; pass++) {
+          const [signature, elapsed] = timed(() =>
+            hash(Buffer.from(Float64Array.from(points, ({ x, y, z }) => sample(x, y, z)).buffer)),
+          );
+          transformedCells[bounds].push(elapsed);
+          transformedHashes[bounds] = signature;
+        }
+      }
+    }
     let stamp = null,
       stampMs = null,
       stampSetupMs = null,
@@ -309,7 +327,10 @@ if (!backend && process.env.PHASE102_OPEN_ONLY) {
       [stamp, stampMs] = timed(() =>
         hash(Buffer.from(Float64Array.from(samples, (p) => source.sample(p)).buffer)),
       );
-      if (process.env.PHASE102_APPLY) {
+      if (
+        process.env.PHASE102_APPLY &&
+        ["horn", "organic-curve", "hollow-part"].includes(fixture)
+      ) {
         const { IndependentLayers } = await import("../work/test-build/independent-layers.mjs");
         const { createBaseProject, LayerStack, SculptProject } = await import(
           "../work/test-build/layers.mjs"
@@ -368,6 +389,7 @@ if (!backend && process.env.PHASE102_OPEN_ONLY) {
       stampMs,
       stampSetupMs,
       stampBytes,
+      transformedCells,
       stampApplyMs,
       stampMemory,
       decodedCacheBytes: cachePages * 2048,
@@ -378,6 +400,7 @@ if (!backend && process.env.PHASE102_OPEN_ONLY) {
       chunks,
       boolean,
       stamp,
+      transformedHashes,
       appliedStamp,
       bakedBoolean,
     };

@@ -989,11 +989,27 @@ test("packed signed master pages reopen independently and promote on the first e
   );
   assert.deepEqual(saveSculptProject(hydrated), archive);
 
+  const readCell = packed.prepareCellReader();
+  for (const [x, y, z] of [
+    [8, 8, 8],
+    [7, 8, 8],
+    [8, 15, 8],
+    [15, 15, 15],
+    [23, 23, 23],
+  ]) {
+    assert.deepEqual(
+      readCell(x, y, z),
+      Float32Array.from({ length: 8 }, (_, i) =>
+        raw.readSample(x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2)),
+      ),
+    );
+  }
   const read = packed.prepareSampleReader();
   const detached = packed.captureExactSamples();
   assert(Object.is(read(12, 12, 8), -0));
   packed.writeVoxel(packed.index(12, 12, 8), 0);
   assert(Object.is(read(12, 12, 8), 0));
+  assert(Object.is(readCell(12, 12, 8)[0], 0));
   assert(Object.is(detached.read(12, 12, 8), -0));
   assert(Object.is(raw.readSample(12, 12, 8), -0));
 });

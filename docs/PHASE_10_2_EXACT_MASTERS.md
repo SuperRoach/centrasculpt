@@ -299,3 +299,60 @@ writes a newer Library payload in the ordinary editor, then reloads the
 older checkpoint. Its attempted save is refused and the newer payload's
 SHA-256 is preserved. A focused Library regression also tests a deleted
 and recreated entry at the same numeric revision.
+
+## Eight-sample interpolation follow-up
+
+Boolean and Personal Stamp now use a reusable eight-value buffer for paged
+source interpolation. When all corners lie in one 8³ tile, the reader
+resolves the raw, packed, or implicit page once. Cells across a page
+boundary use the exact scalar reads. Each sampler allocates a 32-byte
+buffer. The interpolation arithmetic, accumulation order, exterior distance
+and storage encoding are preserved.
+
+The A/B used fresh processes for each backend and the original 11 masters
+at 128³ and 192³. The scalar run used commit `25ea956`. The transformed
+batches used the original probe points with the production Boolean sampler.
+The table shows medians after the first invocation. The application-level
+Stamp and Bake comparison used the horn, organic curve and hollow part at
+both resolutions. Bake includes mesh extraction and cooperative yields.
+
+| Packed source workload | Scalar median ms | Eight-sample median ms | Faster cases |
+| --- | ---: | ---: | ---: |
+| Warm transformed 0.5× | 24.9 | 18.4 | 22/22 |
+| Warm transformed 1× | 23.1 | 15.3 | 22/22 |
+| Warm transformed 2× | 21.9 | 13.4 | 22/22 |
+| Personal Stamp sample batch | 19.6 | 18.0 | 21/22 |
+| Personal Stamp apply and mesh drain | 97.1 | 85.9 | 6/6 |
+| Boolean Bake and mesh extraction | 356.5 | 272.4 | 6/6 |
+
+Raw sparse Bake fell from 322.1 to 233.7 ms, and dense Bake was effectively
+flat at 173.5 versus 171.7 ms. Dense-input Stamp also varied between runs,
+so the smaller Stamp gains are less conclusive than the Bake gains. Warm
+transformed sampling from packed sources remains 1.63–2.30× the paired
+dense time at the three bounds. Field, mesh, Stamp, Boolean and archive
+digests matched across both runs.
+
+Use the same benchmark harness with the scalar commit and the eight-sample
+checkout. Pass the same original master archive directory to both.
+
+```sh
+PHASE102_CELL=1 PHASE102_HYBRID=1 PHASE102_APPLY=1 PHASE97_LOOKUP_PAIRS=1 node scripts/benchmark-sparse-readiness-lookup.mjs "$MASTERS" work/phase-10.2/cell-batch.json
+```
+
+The recorded comparison is in `work/phase-10.2/cell-scalar.json` and
+`work/phase-10.2/cell-batch.json`.
+
+### Interior distance experiment
+
+A prototype skipped the exterior-distance calculation for samples inside
+the source bounds. Outside points kept the existing calculation and Stamp
+kept its addition of positive zero. The horn, organic curve and hollow
+part at both grid sizes matched field, mesh, sample and archive digests.
+
+Packed Boolean Bake median time was 267.3 ms with the batch reader and
+273.4 ms with the extra bounds check. Packed Stamp apply medians were
+87.3 and 82.2 ms, but only two of six paired cases got faster and the
+isolated Stamp sample batch slowed from 18.4 to 19.5 ms. Transformed
+Boolean batch medians were effectively flat. The bounds-check prototype
+was dropped. Raw results are in `work/phase-10.2/interior-before.json` and
+`work/phase-10.2/interior-after.json`.

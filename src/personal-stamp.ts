@@ -167,14 +167,15 @@ export function createPersonalStamp(
       tx = gx - bx,
       ty = gy - by,
       tz = gz - bz;
+    const corners = captured?.readCell(bx, by, bz);
     let value = 0;
     for (let k = 0; k < 2; k++)
       for (let j = 0; j < 2; j++)
         for (let i = 0; i < 2; i++)
           value +=
-            (values
-              ? values[bx + i + dims[0] * (by + j + dims[1] * (bz + k))]
-              : captured!.read(bx + i, by + j, bz + k)) *
+            (corners
+              ? corners[i + 2 * j + 4 * k]
+              : values![bx + i + dims[0] * (by + j + dims[1] * (bz + k))]) *
             (i ? tx : 1 - tx) *
             (j ? ty : 1 - ty) *
             (k ? tz : 1 - tz);

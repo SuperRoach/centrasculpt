@@ -1,4 +1,4 @@
-import { PackedSdfPage, type PackedSdfPageData } from "./packed-sdf-page";
+import { PackedSdfPage, type PackedSdfPageData, preparePageCellReader } from "./packed-sdf-page";
 import {
   type Bounds,
   type DenseLatticeLayout,
@@ -572,6 +572,14 @@ export class SparseSDFVolume extends LatticeVolume {
       return page ? pageValue(page, this.offset(x, y, z)) : this.defaultValue;
     };
   }
+  prepareCellReader(read = this.prepareSampleReader()): ReturnType<typeof preparePageCellReader> {
+    return preparePageCellReader(
+      (x, y, z) => this.samplePage(sparsePageId(x, y, z)),
+      read,
+      this.origin,
+      this.defaultValue,
+    );
+  }
   readVoxel(index: number): number {
     const [nx, ny] = this.sparseShape;
     return this.readSample(index % nx, Math.floor(index / nx) % ny, Math.floor(index / (nx * ny)));
@@ -613,6 +621,7 @@ export class SparseSDFVolume extends LatticeVolume {
     read: (x: number, y: number, z: number) => number;
     bytes: number;
     ownedBytes: number;
+    readCell: ReturnType<typeof preparePageCellReader>;
   } {
     this.assertAllResident();
     const snapshot = this.detachedCopy(new Map());
@@ -626,7 +635,13 @@ export class SparseSDFVolume extends LatticeVolume {
       if (stored instanceof PackedSdfPage)
         snapshot.packedSavings += SDF_PAGE_SAMPLES * 4 - stored.byteLength;
     }
-    return { read: snapshot.prepareSampleReader(), bytes: snapshot.residentBytes, ownedBytes };
+    const read = snapshot.prepareSampleReader();
+    return {
+      read,
+      readCell: snapshot.prepareCellReader(read),
+      bytes: snapshot.residentBytes,
+      ownedBytes,
+    };
   }
   /** Reserve only pages that receive changed Float32 samples. Keep them detached
    * until history admission succeeds, so refusal/cancellation leaves residency intact. */

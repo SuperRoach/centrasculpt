@@ -138,6 +138,7 @@ function prepareSingleLayerSampler(layer: SdfLayer): (x: number, y: number, z: n
     : v instanceof SparseSDFVolume
       ? v.prepareSampleReader()
       : (x: number, y: number, z: number) => v.readVoxel(v.index(x, y, z));
+  const readCell = v instanceof SparseSDFVolume ? v.prepareCellReader(at) : undefined;
   return (wx, wy, wz) => {
     const x = m[0] * wx + m[4] * wy + m[8] * wz + m[12],
       y = m[1] * wx + m[5] * wy + m[9] * wz + m[13],
@@ -151,10 +152,19 @@ function prepareSingleLayerSampler(layer: SdfLayer): (x: number, y: number, z: n
       tx = gx - ix,
       ty = gy - iy,
       tz = gz - iz;
-    const a = at(ix, iy, iz) * (1 - tx) + at(ix + 1, iy, iz) * tx,
-      b = at(ix, iy + 1, iz) * (1 - tx) + at(ix + 1, iy + 1, iz) * tx;
-    const c = at(ix, iy, iz + 1) * (1 - tx) + at(ix + 1, iy, iz + 1) * tx,
-      d = at(ix, iy + 1, iz + 1) * (1 - tx) + at(ix + 1, iy + 1, iz + 1) * tx;
+    const corners = readCell?.(ix, iy, iz);
+    const a =
+        (corners ? corners[0] : at(ix, iy, iz)) * (1 - tx) +
+        (corners ? corners[1] : at(ix + 1, iy, iz)) * tx,
+      b =
+        (corners ? corners[2] : at(ix, iy + 1, iz)) * (1 - tx) +
+        (corners ? corners[3] : at(ix + 1, iy + 1, iz)) * tx;
+    const c =
+        (corners ? corners[4] : at(ix, iy, iz + 1)) * (1 - tx) +
+        (corners ? corners[5] : at(ix + 1, iy, iz + 1)) * tx,
+      d =
+        (corners ? corners[6] : at(ix, iy + 1, iz + 1)) * (1 - tx) +
+        (corners ? corners[7] : at(ix + 1, iy + 1, iz + 1)) * tx;
     const value = (a * (1 - ty) + b * ty) * (1 - tz) + (c * (1 - ty) + d * ty) * tz;
     const outside = Math.hypot(
       Math.max(0, bounds.min[0] - x, x - bounds.max[0]),

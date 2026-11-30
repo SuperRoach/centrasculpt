@@ -109,6 +109,40 @@ export class PackedSdfPage {
   }
 }
 
+const cellOffsets = [0, 1, 8, 9, 64, 65, 72, 73];
+
+/** Fill a reusable X-fastest interpolation cell. Cross-page cells use the scalar reader. */
+export function preparePageCellReader(
+  pageAt: (x: number, y: number, z: number) => Float32Array | PackedSdfPage | undefined,
+  read: (x: number, y: number, z: number) => number,
+  [ox, oy, oz]: readonly number[],
+  implicit: number,
+) {
+  const cell = new Float32Array(8);
+  return (x: number, y: number, z: number) => {
+    const ax = x + ox,
+      ay = y + oy,
+      az = z + oz;
+    const lx = ax & 7,
+      ly = ay & 7,
+      lz = az & 7;
+    if (lx === 7 || ly === 7 || lz === 7) {
+      for (let i = 0; i < 8; i++) cell[i] = read(x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2));
+    } else {
+      const page = pageAt(ax >> 3, ay >> 3, az >> 3);
+      const offset = lx + 8 * ly + 64 * lz;
+      if (page instanceof Float32Array) {
+        for (let i = 0; i < 8; i++) cell[i] = page[offset + cellOffsets[i]];
+      } else if (page) {
+        for (let i = 0; i < 8; i++) cell[i] = page.read(offset + cellOffsets[i]);
+      } else {
+        cell.fill(implicit);
+      }
+    }
+    return cell;
+  };
+}
+
 /** Tile a detached dense master without building a full raw page copy first. */
 export function captureDenseMaster(values: Float32Array, [nx, ny, nz]: readonly number[]) {
   const bx = Math.ceil(nx / 8),
@@ -131,12 +165,11 @@ export function captureDenseMaster(values: Float32Array, [nx, ny, nz]: readonly 
         if (bytes >= values.byteLength) return undefined;
         pages.push(packed === page ? page.slice() : packed);
       }
-  return {
-    bytes,
-    read(x: number, y: number, z: number) {
-      const page = pages[(x >> 3) + bx * ((y >> 3) + by * (z >> 3))];
-      const offset = (x & 7) + 8 * (y & 7) + 64 * (z & 7);
-      return page instanceof Float32Array ? page[offset] : page.read(offset);
-    },
+  const pageAt = (x: number, y: number, z: number) => pages[x + bx * (y + by * z)];
+  const read = (x: number, y: number, z: number) => {
+    const page = pageAt(x >> 3, y >> 3, z >> 3);
+    const offset = (x & 7) + 8 * (y & 7) + 64 * (z & 7);
+    return page instanceof Float32Array ? page[offset] : page.read(offset);
   };
+  return { bytes, read, readCell: preparePageCellReader(pageAt, read, [0, 0, 0], 0) };
 }
