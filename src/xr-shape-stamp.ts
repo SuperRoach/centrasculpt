@@ -71,6 +71,7 @@ export class XRShapeStamp implements XRStrokeInteraction {
         clone.matrix.premultiply(reflection);
       }
     }
+    this.pendingPreview.matrixWorldNeedsUpdate = true;
     this.pendingPreview.updateWorldMatrix(false, true);
   }
   private armed = false;
@@ -405,6 +406,7 @@ export class XRShapeStamp implements XRStrokeInteraction {
         this.parentInverse.copy(this.ghost.group.parent.matrixWorld).invert();
         this.ghost.group.matrix.premultiply(this.parentInverse);
       }
+      this.ghost.group.matrixWorldNeedsUpdate = true;
       this.ghost.group.updateWorldMatrix(false, true);
       this.paintPending(surface.matrixWorld);
       if (growthError) this.message = growthError;

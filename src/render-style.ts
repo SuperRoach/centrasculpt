@@ -15,5 +15,4 @@ export function applyRenderStyle(material: MeshStandardMaterial, style: RenderSt
   }
   material.roughness = style === "glossy" ? 0.22 : style === "matte" ? 0.72 : 0.68;
   material.metalness = style === "glossy" ? 0.12 : style === "matte" ? 0.06 : 0.03;
-  material.envMapIntensity = style === "glossy" ? 0.35 : style === "matte" ? 0.12 : 0;
 }

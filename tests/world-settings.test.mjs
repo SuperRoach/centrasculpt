@@ -807,7 +807,6 @@ test("all presets/grid combinations retain model depth and AR alpha; repeated se
   const background = WebGLBackground(
     renderer,
     {},
-    {},
     {
       buffers: {
         color: { setClear: (...args) => clears.push(args), setMask: noop },

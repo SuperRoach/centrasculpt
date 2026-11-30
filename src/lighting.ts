@@ -17,6 +17,8 @@ export type LightingSettings = {
   enabled: boolean;
   /** Global fill multiplier; omitted uses 10% with the rig on, 100% otherwise. */
   ambientIntensity?: number;
+  /** Horizontal rotation of the studio reflection map in degrees. */
+  reflectionAngle?: number;
   /** Optional viewport-only shadow preference. Older projects keep shadows off. */
   shadows?: { enabled: boolean };
   lights: Record<LightId, LightSettings>;
@@ -78,6 +80,11 @@ export function validateLighting(value: unknown): LightingSettings {
     if (!Number.isFinite(s.ambientIntensity) || s.ambientIntensity < 0 || s.ambientIntensity > 2)
       return fail();
     result.ambientIntensity = s.ambientIntensity;
+  }
+  if (s.reflectionAngle !== undefined) {
+    if (!Number.isFinite(s.reflectionAngle) || s.reflectionAngle < -180 || s.reflectionAngle > 180)
+      return fail();
+    result.reflectionAngle = s.reflectionAngle;
   }
   for (const id of LIGHT_IDS) {
     const l = s.lights[id];

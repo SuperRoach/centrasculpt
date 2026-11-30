@@ -2667,7 +2667,7 @@ synchronizeShadows = (boundsChanged = false) => {
     shadowBoundsDirty = true;
     shadowLightPose.fill(Number.NaN);
   }
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const enabled = shouldCastKeyShadow(
     !!display.lighting?.enabled,
     !!display.lighting?.shadows?.enabled,
@@ -4143,7 +4143,10 @@ renderer.setAnimationLoop((now, frame) => {
   lighting.sync(now, document.visibilityState !== "hidden");
   synchronizeShadows();
   syncLightTransform();
-  scene.environmentIntensity = lighting.environmentIntensity;
+  // Scene.environment supplies the studio reflections, so its intensity owns the style mix.
+  scene.environmentRotation.y = THREE.MathUtils.degToRad(display.lighting?.reflectionAngle ?? 0);
+  scene.environmentIntensity =
+    lighting.environmentIntensity * (display.renderStyle === "matte" ? 0.25 : 1);
   worldUI.sync();
   referenceEditor?.sync();
   referencesUI.sync();
@@ -4324,6 +4327,7 @@ renderer.setAnimationLoop((now, frame) => {
       desktopStroke.preview.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
     );
     desktopPaths.matrix.copy(runtime.surface.group.matrixWorld);
+    desktopPaths.matrixWorldNeedsUpdate = true;
     const m = layers.symmetry;
     desktopMirrorPath.visible = m.enabled;
     desktopMirrorPath.scale.set(1, 1, 1);

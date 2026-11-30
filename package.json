@@ -46,14 +46,14 @@
   },
   "dependencies": {
     "meshoptimizer": "0.22.0",
-    "three": "^0.180.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
     "@iwer/devui": "^2.7.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.65.0",
-    "@types/three": "^0.180.0",
+    "@types/three": "^0.187.0",
     "fake-indexeddb": "^6.2.6",
     "iwer": "^2.7.0",
     "pagefind": "1.6.0",

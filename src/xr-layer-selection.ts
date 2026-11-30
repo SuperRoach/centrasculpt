@@ -227,6 +227,7 @@ export class XRLayerSelection {
     this.group.updateWorldMatrix(true, false);
     line.matrix.premultiply(this.inverse.copy(this.group.matrixWorld).invert());
     line.visible = true;
+    line.matrixWorldNeedsUpdate = true;
     line.updateWorldMatrix(false, false);
   }
   private draw(line: LineSegments, runtime: LayerRuntime, visible: boolean): void {
@@ -246,6 +247,7 @@ export class XRLayerSelection {
     this.inverse.copy(this.group.matrixWorld).invert();
     line.matrix.premultiply(this.inverse);
     line.visible = true;
+    line.matrixWorldNeedsUpdate = true;
     line.updateWorldMatrix(false, false);
   }
   dispose(): void {

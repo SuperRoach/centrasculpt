@@ -30,15 +30,34 @@ export function extractRegion(
   scratch?: Float32Array,
   indexed = false,
   haloRead?: (x: number, y: number, z: number) => number,
+  contiguousCells = false,
 ): { positions: number[]; normals: number[]; mixedSigns: boolean; indices?: number[] } {
   const positions: number[] = [],
     normals: number[] = [];
   const dense = volume.getDenseView(),
     zeroTolerance = volume.step * Number.EPSILON * 32;
+  let readCell: ((x: number, y: number, z: number, values: number[]) => void) | undefined;
   if (scratch && volume instanceof SparseSDFVolume) {
     const halo = meshSamplingBounds(bounds, volume.dimensions);
     volume.gather(halo, scratch);
     haloRead = meshSampleReader(halo, scratch);
+    if (contiguousCells) {
+      const [minX, minY, minZ] = halo.min;
+      const row = halo.max[0] - minX + 1;
+      const plane = row * (halo.max[1] - minY + 1);
+      readCell = (x, y, z, values) => {
+        const lower = x - minX + row * (y - minY) + plane * (z - minZ);
+        const upper = lower + plane;
+        values[0] = scratch[lower];
+        values[1] = scratch[lower + 1];
+        values[2] = scratch[lower + row + 1];
+        values[3] = scratch[lower + row];
+        values[4] = scratch[upper];
+        values[5] = scratch[upper + 1];
+        values[6] = scratch[upper + row + 1];
+        values[7] = scratch[upper + row];
+      };
+    }
   }
   const read =
     haloRead ??
@@ -112,9 +131,12 @@ export function extractRegion(
       for (let x = bounds.min[0]; x < bounds.max[0]; x++) {
         // Treat only machine-roundoff distances as zero, consistently in every cell.
         // Analytic planar SDFs can otherwise disagree in sign at an exact face.
-        for (let i = 0; i < 8; i++) {
-          const c = corners[i];
-          values[i] = read(x + c[0], y + c[1], z + c[2]);
+        if (readCell) readCell(x, y, z, values);
+        else {
+          for (let i = 0; i < 8; i++) {
+            const c = corners[i];
+            values[i] = read(x + c[0], y + c[1], z + c[2]);
+          }
         }
         // Most cells in a thin sculpt are empty: keep that fast path free of
         // tolerance work and edge/gradient allocations.

@@ -241,6 +241,7 @@ export class XRTubeTool implements XRStrokeInteraction {
       this.preview.parent.updateWorldMatrix(true, false);
       this.preview.matrix.premultiply(this.preview.parent.matrixWorld.clone().invert());
     }
+    this.preview.matrixWorldNeedsUpdate = true;
     this.preview.updateWorldMatrix(false, true);
     if (key === this.cacheKey) {
       this.styleHandles();
@@ -321,6 +322,7 @@ export class XRTubeTool implements XRStrokeInteraction {
         mesh.renderOrder = 1000;
       });
     this.styleHandles();
+    this.preview.matrixWorldNeedsUpdate = true;
     this.preview.updateWorldMatrix(false, true);
   }
   private styleHandles(): void {

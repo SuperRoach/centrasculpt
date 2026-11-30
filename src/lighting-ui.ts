@@ -64,7 +64,7 @@ export function lightingUI(
           el.reportValidity();
         }
       });
-    if (type === "number" || type === "color")
+    if (type === "number" || type === "color" || type === "range")
       el.oninput = () => {
         if (el.value !== "" && el.validity.valid) el.onchange?.(new Event("change"));
       };
@@ -185,6 +185,23 @@ export function lightingUI(
       config().lights[id as LightId] = rig.preset().lights[id];
     });
   }
+  const rim = groups.get("rim")!;
+  const reflection = input(
+    rim,
+    "Studio reflections · Matte and Glossy",
+    "range",
+    () => String(display().lighting?.reflectionAngle ?? 0),
+    (v) => {
+      config().reflectionAngle = Number(v);
+    },
+    -180,
+    180,
+  );
+  const reflectionAngle = document.createElement("output");
+  reflection.parentElement?.append(reflectionAngle);
+  button(rim, "Reset studio reflections", () => {
+    if (display().lighting) delete config().reflectionAngle;
+  });
   button(panel, "Reset All Lights", () => {
     config().lights = rig.preset().lights;
     delete config().ambientIntensity;
@@ -233,6 +250,11 @@ export function lightingUI(
   button(inspection, "Reset angle", () => rig.resetInspection());
   function sync() {
     rig.desktopVisible = panel.open && !busy();
+    const angle = `${display().lighting?.reflectionAngle ?? 0}°`;
+    if (reflectionAngle.value !== angle) {
+      reflectionAngle.value = angle;
+      reflection.setAttribute("aria-valuetext", angle);
+    }
     for (const { el, read } of inputs) {
       el.disabled = busy();
       if (document.activeElement === el) continue;

@@ -364,6 +364,7 @@ for (const dominant of ["left", "right"])
           desired = new Matrix4().makeTranslation(world.x, world.y, world.z + 0.12);
         grips[1].matrixAutoUpdate = false;
         grips[1].matrix.copy(tracking.matrixWorld.clone().invert().multiply(desired));
+        grips[1].matrixWorldNeedsUpdate = true;
       };
     try {
       bridge.start(session);

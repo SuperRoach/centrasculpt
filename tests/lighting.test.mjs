@@ -9,7 +9,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   Ray,
   Scene,
@@ -193,7 +193,7 @@ test("Key shadows default off, toggle and restore receive state, and fit a bound
   assert.equal(legacy.shadows, undefined);
   applyKeyShadowState(renderer, lights, [sculpt], true);
   assert.equal(renderer.shadowMap.enabled, true);
-  assert.equal(renderer.shadowMap.type, PCFSoftShadowMap);
+  assert.equal(renderer.shadowMap.type, PCFShadowMap);
   assert.equal(lights[0].castShadow, true);
   assert.equal(lights[1].castShadow, false);
   assert.equal(lights[2].castShadow, false);
@@ -1058,6 +1058,20 @@ test("ambient control bounds, persistence, automatic defaults and zero fill", ()
   } finally {
     f.dispose();
   }
+});
+
+test("studio reflection angle round trips as optional display metadata", () => {
+  const display = new LayerDisplayPreferences();
+  display.lighting = defaultLighting();
+  const restored = new LayerDisplayPreferences();
+  for (const angle of [undefined, -180, 0, 75, 180]) {
+    display.lighting.reflectionAngle = angle;
+    restored.restore("p", [], display.snapshot("p", []));
+    assert.equal(restored.lighting.reflectionAngle, angle);
+    assert.equal(restored.lighting.enabled, false);
+  }
+  for (const angle of [-181, 181, Infinity, NaN, "45", null])
+    assert.throws(() => validateLighting({ ...defaultLighting(), reflectionAngle: angle }));
 });
 
 test("desktop light handles select the nearest light, respect transformed workspaces and hide independently of XR editing", () => {

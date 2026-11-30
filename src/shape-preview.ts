@@ -375,6 +375,7 @@ export class ShapeGhost implements ShapePreviewPort {
       }
       this.group.matrix.copy(transformMatrix(layer.transform));
       this.pose.matrix.copy(transformMatrix(d.transform));
+      this.group.matrixWorldNeedsUpdate = true;
       this.solid!.scale.fromArray(d.dimensions);
       this.edges!.scale.fromArray(d.dimensions);
       this.solidMaterial.color.set(d.operation === "add" ? "#38a09a" : "#cb624d");

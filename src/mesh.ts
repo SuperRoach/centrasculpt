@@ -131,6 +131,7 @@ export class IncrementalMesher {
     private readonly chunkSize = 16,
     deferSparseExtraction = false,
     private readonly indexed = false,
+    private readonly contiguousCells = false,
   ) {
     if (!Number.isInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunk size");
     this.layout = this.buildLayout(volume);
@@ -600,6 +601,8 @@ export class IncrementalMesher {
               chunk.bounds,
               this.halo,
               this.indexed && this.chunkSize === 16,
+              undefined,
+              this.contiguousCells,
             );
       chunk.mixedSigns = region?.mixedSigns ?? !!previous;
       let geometry: BufferGeometry;

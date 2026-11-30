@@ -3,7 +3,7 @@ import {
   type DirectionalLight,
   Mesh,
   type OrthographicCamera,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   Sphere,
   Vector3,
   type WebGLRenderer,
@@ -25,7 +25,7 @@ export function applyKeyShadowState(
   roots: readonly { traverse(callback: (object: import("three").Object3D) => void): void }[],
   enabled: boolean,
 ): void {
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.type = PCFShadowMap;
   lights[0].castShadow = enabled;
   lights[1].castShadow = false;
   lights[2].castShadow = false;

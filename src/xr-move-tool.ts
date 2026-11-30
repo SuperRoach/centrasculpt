@@ -657,6 +657,7 @@ export class XRMoveTool implements XRStrokeInteraction {
       this.marker.matrix.premultiply(this.parentInverse);
     }
     this.marker.visible = true;
+    this.marker.matrixWorldNeedsUpdate = true;
     this.marker.updateWorldMatrix(false, false);
   }
   dispose(): void {

@@ -153,6 +153,7 @@ export class XRMirrorPlane {
       this.group.parent.updateWorldMatrix(true, false);
       this.group.matrix.premultiply(new Matrix4().copy(this.group.parent.matrixWorld).invert());
     }
+    this.group.matrixWorldNeedsUpdate = true;
     this.group.updateWorldMatrix(false, true);
   }
   cancel(): void {

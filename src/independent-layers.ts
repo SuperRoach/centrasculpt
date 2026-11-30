@@ -158,6 +158,9 @@ export class LayerRuntime {
       false,
       typeof location !== "undefined" &&
         new URLSearchParams(location.search).get("indexedLiveMesh") === "1",
+      !this.backgroundLiveMesh &&
+        typeof location !== "undefined" &&
+        new URLSearchParams(location.search).get("contiguousMeshCells") === "1",
     );
     this.history = new SculptHistory(volume, 32 * 1024 * 1024, 100, layer.id, () => layer.editable);
     try {

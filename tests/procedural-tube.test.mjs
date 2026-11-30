@@ -673,14 +673,15 @@ test("Tube spline overlays render after ordered layer surfaces and remain visibl
     f.stroke.update(f.tool, pose(0, 1, 0.7), 16, true);
     assert(f.stroke.preview.visible);
     assert.equal(f.stroke.guides.children.filter((h) => h.visible).length, 2);
-    const list = new WebGLRenderList();
+    const list = new WebGLRenderList(),
+      camera = new PerspectiveCamera();
     list.init();
     // Match WebGLRenderer's group-order traversal and use its real render-list sorter.
     function collect(object, groupOrder = 0) {
       if (!object.visible) return;
       if (object.isGroup) groupOrder = object.renderOrder;
       if ((object.isMesh || object.isLine) && object.material.visible)
-        list.push(object, object.geometry, object.material, groupOrder, 0, null);
+        list.push(object, object.geometry, object.material, groupOrder, 0, null, camera);
       for (const child of object.children) collect(child, groupOrder);
     }
     collect(f.layers.group);

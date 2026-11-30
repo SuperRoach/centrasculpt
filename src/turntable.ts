@@ -73,6 +73,7 @@ export class Turntable {
         .makeTranslation(p.x, p.y, p.z)
         .multiply(this.rotation.makeRotationY(this.angle))
         .multiply(this.offset.makeTranslation(-p.x, -p.y, -p.z));
+    this.group.matrixWorldNeedsUpdate = true;
     this.group.updateWorldMatrix(true, false);
   }
 }

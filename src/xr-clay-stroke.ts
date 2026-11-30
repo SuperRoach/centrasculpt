@@ -545,6 +545,7 @@ export class XRClayStroke implements XRStrokeInteraction {
       this.parentInverse.copy(this.preview.parent.matrixWorld).invert();
       this.preview.matrix.premultiply(this.parentInverse);
     }
+    this.preview.matrixWorldNeedsUpdate = true;
     this.preview.updateWorldMatrix(false, false);
   }
   dispose(): void {

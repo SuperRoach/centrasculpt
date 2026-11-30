@@ -56,6 +56,7 @@ export class XRSnapGuide {
       this.inverse.copy(this.line.parent.matrixWorld).invert();
       this.line.matrix.premultiply(this.inverse);
     }
+    this.line.matrixWorldNeedsUpdate = true;
     this.line.updateWorldMatrix(false, false);
     this.line.visible = true;
   }

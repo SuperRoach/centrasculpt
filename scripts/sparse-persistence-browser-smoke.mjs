@@ -64,6 +64,7 @@ try {
   const background = process.env.BACKGROUND_LIVE_MESH === "1";
   const query = new URLSearchParams();
   if (process.env.INDEXED_LIVE_MESH === "1") query.set("indexedLiveMesh", "1");
+  if (process.env.CONTIGUOUS_MESH_CELLS === "1") query.set("contiguousMeshCells", "1");
   if (background) {
     query.set("backgroundLiveMesh", "1");
     await page.addInitScript(() => {

@@ -630,7 +630,7 @@ test("installed Three renderer clears AR transparently and Studio opaquely witho
         depth: { setTest: noop, setMask: noop },
       },
     };
-  const background = WebGLBackground(renderer, {}, {}, state, {}, true, true),
+  const background = WebGLBackground(renderer, {}, state, {}, true, true),
     scene = new Scene();
   background.render(scene);
   assert.equal(clears.at(-1)[3], 0);
