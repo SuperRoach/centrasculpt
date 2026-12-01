@@ -52,6 +52,7 @@ export abstract class LatticeVolume implements VolumeStore {
   protected abstract brushScratch(samples: number): Float32Array;
   protected readonly yieldDuringBrushPublication: boolean = true;
   protected readonly normalsUseAbsoluteLattice: boolean = false;
+  protected readonly extendSurfaceAddDistances: boolean = false;
   protected reserveWrites(_bounds: Bounds, _values?: Float32Array): void {}
   readonly step: number;
   private readonly shape: Vec3;
@@ -523,6 +524,13 @@ export abstract class LatticeVolume implements VolumeStore {
     )
       return null;
     const pinchPlanes = advanced ? [primary!, ...(secondary ? [secondary] : [])] : [];
+    const distanceSeeds =
+      this.extendSurfaceAddDistances && mode === "add" && !freeSpace
+        ? (mirror?.enabled ? [center, reflected] : [center]).filter(
+            (point) => Math.abs(this.sampleLocal(point)) <= this.step,
+          )
+        : [];
+    const exteriorCutoff = radius + 2 * this.step;
     if (bounds.min.some((v, a) => v > bounds.max[a])) return null;
     const [sx, sy, sz] = bounds.max.map((v, a) => v - bounds.min[a] + 1);
     const scratch = this.brushScratch(sx * sy * sz);
@@ -626,7 +634,19 @@ export abstract class LatticeVolume implements VolumeStore {
                 (0.25 + 0.75 * Math.max(0, Math.min(1, hardness)));
               const field = signed >= -band ? signed : -band + (signed + band) * depth;
               next = mode === "add" ? Math.min(next, field) : Math.max(next, -field);
-            } else next += (mode === "add" ? -1 : 1) * amount * falloff;
+            } else {
+              if (distanceSeeds.length && before > exteriorCutoff) {
+                // Extend usable positive distances from the current surface as the
+                // brush reaches new exterior. Older edits may already have reduced
+                // the implicit value, so an exact sentinel comparison misses them.
+                // A step of clearance keeps the new band positive on its first dab.
+                for (const seed of distanceSeeds) {
+                  const distance = Math.hypot(px - seed.x, py - seed.y, pz - seed.z);
+                  if (distance < radius) next = Math.min(next, distance + this.step);
+                }
+              }
+              next += (mode === "add" ? -1 : 1) * amount * falloff;
+            }
           }
           // Bounded fields remain finite even through prolonged repeated strokes.
           next = protection.blend(i, before, next);

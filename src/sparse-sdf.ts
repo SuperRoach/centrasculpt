@@ -55,6 +55,7 @@ const MAX_BRUSH_SAMPLES = 2 * 1024 ** 2;
 /** Exact resident storage. Implicit pages may be reclaimed once replay and readers release them. */
 export class SparseSDFVolume extends LatticeVolume {
   protected override readonly yieldDuringBrushPublication = false;
+  protected override readonly extendSurfaceAddDistances = true;
   // A negative-axis growth shifts local indices but must not round old gradient fractions differently.
   protected override readonly normalsUseAbsoluteLattice = true;
   admitAllocation?: (bytes: number) => void;
