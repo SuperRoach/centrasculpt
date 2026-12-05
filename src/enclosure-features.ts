@@ -190,6 +190,154 @@ export function enclosureAnchors(p: EnclosureParameters) {
     },
   ];
 }
+export type OpeningEdit =
+  | { type: "move-away"; relativeTo: string; distanceMm: number }
+  | {
+      type: "resize";
+      widthDeltaMm?: number;
+      heightDeltaMm?: number;
+      keepEdge?: "top" | "bottom" | "left" | "right";
+    };
+
+export function planOpeningEdit(
+  p: EnclosureParameters,
+  features: readonly EnclosureFeature[],
+  opening: string,
+  edit: OpeningEdit,
+) {
+  const cutouts = features.filter(
+    (feature): feature is EnclosureFeature & { definition: CutoutDefinition } =>
+      feature.definition.kind === "cutout",
+  );
+  const resolve = (key: string) => {
+    const byId = cutouts.find(({ sourceIds }) => sourceIds.includes(key));
+    if (byId) return byId;
+    const matches = cutouts.filter(({ definition }) => definition.name === key);
+    if (matches.length !== 1)
+      throw new Error(
+        matches.length
+          ? `Multiple openings named "${key}". Use a source ID.`
+          : `Unknown opening "${key}".`,
+      );
+    return matches[0];
+  };
+  const target = resolve(opening);
+  const before = target.definition;
+  const after = structuredClone(before);
+  let centerSeparationMM: { before: number; after: number } | undefined;
+  const anchors = enclosureAnchors(p);
+  const frame = anchors.find(({ id }) => id === before.anchor)!;
+  if (edit.type === "move-away") {
+    const other = resolve(edit.relativeTo);
+    if (other === target) throw new Error("Choose a different reference opening.");
+    const reference = other.definition;
+    const referenceFrame = anchors.find(({ id }) => id === reference.anchor)!;
+    const u = new Vector3(...frame.u);
+    const v = new Vector3(...frame.v);
+    const delta = new Vector3(...frame.originMm)
+      .addScaledVector(u, before.uMm)
+      .addScaledVector(v, before.vMm)
+      .sub(
+        new Vector3(...referenceFrame.originMm)
+          .addScaledVector(new Vector3(...referenceFrame.u), reference.uMm)
+          .addScaledVector(new Vector3(...referenceFrame.v), reference.vMm),
+      );
+    const inPlane = Math.hypot(delta.dot(u), delta.dot(v));
+    if (inPlane < 1e-9)
+      throw new Error(
+        "The projected opening centers coincide. Move in an explicit wall direction first.",
+      );
+    const current = delta.length();
+    const distance = num(edit.distanceMm, 0.05);
+    const targetInPlane = Math.sqrt(inPlane ** 2 + distance * (2 * current + distance));
+    const factor = targetInPlane / inPlane - 1;
+    after.uMm += delta.dot(u) * factor;
+    after.vMm += delta.dot(v) * factor;
+    centerSeparationMM = { before: current, after: current + distance };
+  } else {
+    const width = num(
+      edit.widthDeltaMm ?? (before.shape === "round" ? (edit.heightDeltaMm ?? 0) : 0),
+      -1000,
+    );
+    const height = num(edit.heightDeltaMm ?? (before.shape === "round" ? width : 0), -1000);
+    if (!width && !height) throw new Error("Supply a nonzero width or height change.");
+    after.widthMm += width;
+    after.heightMm += height;
+    if (edit.keepEdge === "left") after.uMm += width / 2;
+    if (edit.keepEdge === "right") after.uMm -= width / 2;
+    if (edit.keepEdge === "bottom") after.vMm += height / 2;
+    if (edit.keepEdge === "top") after.vMm -= height / 2;
+  }
+  if (after.association) after.association.manuallyEdited = true;
+  featurePlan(p, after);
+  const flare = after.outsideFlareMm ?? 0;
+  const halfWidth = after.widthMm / 2 + flare;
+  const halfHeight = after.heightMm / 2 + flare;
+  const straight = frame.spanMm / 2 - Math.max(0, p.cornerRadiusMm - p.wallThicknessMm);
+  const ligamentsMM = {
+    left: straight + after.uMm - halfWidth,
+    right: straight - after.uMm - halfWidth,
+    floor: after.vMm - halfHeight,
+    rim: p.innerHeightMm - after.vMm - halfHeight,
+  };
+  const neighboringOpenings = cutouts
+    .filter((feature) => feature !== target && feature.definition.anchor === after.anchor)
+    .map(({ sourceIds, definition }) => {
+      const otherFlare = definition.outsideFlareMm ?? 0;
+      const uGap =
+        Math.abs(after.uMm - definition.uMm) - halfWidth - definition.widthMm / 2 - otherFlare;
+      const vGap =
+        Math.abs(after.vMm - definition.vMm) - halfHeight - definition.heightMm / 2 - otherFlare;
+      return {
+        attachmentId: sourceIds[0],
+        name: definition.name,
+        boundingGapMM: Math.hypot(Math.max(0, uGap), Math.max(0, vGap)),
+        boundsTouchOrOverlap: uGap <= 0 && vGap <= 0,
+      };
+    });
+  return {
+    attachmentId: target.sourceIds[0],
+    before,
+    after,
+    centerSeparationMM,
+    ligamentsMM,
+    minimumLigamentMM: Math.min(...Object.values(ligamentsMM)),
+    neighboringOpenings,
+    accuracy: "nominal_wall_margins_and_same_wall_opening_bounds" as const,
+  };
+}
+
+/** Signed radial gap between a circle and the inside of a rounded rectangle. */
+export function roundedWallClearance(
+  x: number,
+  z: number,
+  postRadius: number,
+  width: number,
+  depth: number,
+  cornerRadius: number,
+) {
+  const dx = Math.abs(x) - width / 2 + cornerRadius;
+  const dz = Math.abs(z) - depth / 2 + cornerRadius;
+  return (
+    cornerRadius -
+    Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) -
+    Math.min(Math.max(dx, dz), 0) -
+    postRadius
+  );
+}
+
+export function mountingWallClearance(p: EnclosureParameters, d: MountingDefinition) {
+  return d.centresMm.map(([x, z]) =>
+    roundedWallClearance(
+      x,
+      z,
+      d.outerDiameterMm / 2,
+      p.innerWidthMm,
+      p.innerDepthMm,
+      Math.max(0, p.cornerRadiusMm - p.wallThicknessMm),
+    ),
+  );
+}
 export function featurePlan(p: EnclosureParameters, raw: FeatureDefinition) {
   const d = validateFeature(raw),
     anchor = enclosureAnchors(p).find((a) => a.id === d.anchor);
@@ -268,16 +416,16 @@ export function featurePlan(p: EnclosureParameters, raw: FeatureDefinition) {
     });
   } else {
     const r = d.outerDiameterMm / 2,
-      floor = anchor.originMm[1];
+      floor = anchor.originMm[1],
+      clearances = mountingWallClearance(p, d);
     if (d.heightMm + d.floorOffsetMm >= p.innerHeightMm - p.lid.lipDepthMm)
       throw new Error("Posts reach the reserved lid region.");
     for (let i = 0; i < d.centresMm.length; i++) {
       const [x, z] = d.centresMm[i];
-      if (
-        Math.abs(x) + r >= p.innerWidthMm / 2 - Math.max(0, p.cornerRadiusMm - p.wallThicknessMm) ||
-        Math.abs(z) + r >= p.innerDepthMm / 2 - Math.max(0, p.cornerRadiusMm - p.wallThicknessMm)
-      )
-        throw new Error("Post overlaps the wall/corner boundary.");
+      if (clearances[i] <= 1e-9)
+        throw new Error(
+          `Post ${i + 1} at (${x}, ${z}) mm touches or overlaps the cavity wall/corner boundary (signed clearance ${clearances[i].toFixed(3)} mm).`,
+        );
       if (d.centresMm.slice(0, i).some((c) => Math.hypot(c[0] - x, c[1] - z) <= 2 * r))
         throw new Error("Mounting posts overlap.");
       const overlap = Math.min(p.floorThicknessMm / 2, 0.5),

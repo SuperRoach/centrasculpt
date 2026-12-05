@@ -6,9 +6,12 @@ import {
   type BufferGeometry,
   Color,
   CylinderGeometry,
+  EdgesGeometry,
   Euler,
   ExtrudeGeometry,
   Group,
+  LineBasicMaterial,
+  LineSegments,
   Mesh,
   MeshStandardMaterial,
   Path,
@@ -80,6 +83,25 @@ function meshFor(record: ComponentReference): Group {
   for (const part of parts) part.dispose();
   if (!merged) throw new Error("Failed to build component geometry.");
   group.add(new Mesh(merged, new MeshStandardMaterial({ vertexColors: true, roughness: 0.78 })));
+  for (const envelope of record.envelopes ?? []) {
+    const geometry =
+      envelope.shape === "box"
+        ? new BoxGeometry(envelope.widthMm, envelope.heightMm, envelope.depthMm)
+        : new CylinderGeometry(
+            envelope.topDiameterMm / 2,
+            envelope.bottomDiameterMm / 2,
+            envelope.heightMm,
+            24,
+          );
+    const wireframe = record.envelopeStyle === "wireframe";
+    const reference = wireframe
+      ? new LineSegments(new EdgesGeometry(geometry), new LineBasicMaterial({ color: 0xb0b0b0 }))
+      : new Mesh(geometry, new MeshStandardMaterial({ color: 0x969696, roughness: 0.82 }));
+    if (wireframe) geometry.dispose();
+    reference.position.fromArray(envelope.centerMm);
+    reference.quaternion.copy(componentRotation(envelope));
+    group.add(reference);
+  }
   return group;
 }
 
@@ -93,12 +115,10 @@ type ComponentGeometry = {
 function rotatedBounds(object: Group, rotation: Quaternion): Box3 {
   const point = new Vector3();
   const bounds = new Box3();
-  for (const child of object.children) {
-    if (!(child instanceof Mesh)) continue;
-    const vertices = child.geometry.getAttribute("position");
-    for (let index = 0; index < vertices.count; index++)
-      bounds.expandByPoint(point.fromBufferAttribute(vertices, index).applyQuaternion(rotation));
-  }
+  const board = object.children[0] as Mesh;
+  const vertices = board.geometry.getAttribute("position");
+  for (let index = 0; index < vertices.count; index++)
+    bounds.expandByPoint(point.fromBufferAttribute(vertices, index).applyQuaternion(rotation));
   return bounds;
 }
 
@@ -131,14 +151,14 @@ export function componentClearance(bounds: Box3, host: SdfLayer): string {
 
 function release(object: Group) {
   for (const child of object.children) {
-    if (!(child instanceof Mesh)) continue;
+    if (!(child instanceof Mesh || child instanceof LineSegments)) continue;
     child.geometry.dispose();
     child.material.dispose();
   }
   object.removeFromParent();
 }
 
-export function componentRotation(record: ComponentReference): Quaternion {
+export function componentRotation(record: Pick<ComponentReference, "rotation">): Quaternion {
   const [x, y, z] = record.rotation;
   return new Quaternion().setFromEuler(new Euler(x * radians, y * radians, z * radians));
 }
@@ -274,7 +294,13 @@ export class ComponentView {
       this.cache.delete(id);
     }
     for (const record of records) {
-      const geometryKey = JSON.stringify([record.preset, record.dimensions, record.holes]);
+      const geometryKey = JSON.stringify([
+        record.preset,
+        record.dimensions,
+        record.holes,
+        record.envelopes,
+        record.envelopeStyle,
+      ]);
       let cached = this.cache.get(record.id);
       if (cached?.geometryKey !== geometryKey) {
         if (cached) release(cached.object);
@@ -327,14 +353,17 @@ export class ComponentView {
         this.outline.visible = true;
       }
       for (const child of object.children) {
-        if (!(child instanceof Mesh)) continue;
-        child.material.opacity = record.opacity;
-        const transparent = record.opacity < 1;
+        if (!(child instanceof Mesh || child instanceof LineSegments) || child === this.outline)
+          continue;
+        const opacity =
+          child === object.children[0] ? record.opacity : (record.envelopeOpacity ?? 0.65);
+        child.material.opacity = opacity;
+        const transparent = opacity < 1;
         if (child.material.transparent !== transparent) {
           child.material.transparent = transparent;
           child.material.needsUpdate = true;
         }
-        child.material.depthWrite = record.opacity === 1;
+        child.material.depthWrite = !transparent;
       }
     }
   }

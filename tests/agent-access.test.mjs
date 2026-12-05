@@ -1335,3 +1335,41 @@ test("HTTP LAN origins without randomUUID retain cryptographic proposal and acti
     else delete crypto.randomUUID;
   }
 });
+
+test("a short heartbeat interruption preserves approval for the same editor and project only", async (t) => {
+  const bridge = await startAgentBridge();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const grant = { client: "editor", projectId: "project" };
+  const call = { name: "scene_summary", args: {} };
+  try {
+    assert.equal((await post(bridge, "/approve", { ...grant, editing: true }, true)).status, 200);
+    const request = post(bridge, "/call", call);
+    let job;
+    for (let i = 0; i < 30 && !job; i++) {
+      job = (await (await post(bridge, "/poll", grant, true)).json()).job;
+      if (!job) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert(job);
+    now += 3000;
+    assert.match((await (await post(bridge, "/call", call)).json()).error.message, /reconnecting/);
+    assert.match((await (await request).json()).error.message, /disconnected/);
+    assert.equal((await post(bridge, "/poll", { ...grant, client: "other" }, true)).status, 403);
+    const resumed = await (await post(bridge, "/poll", { ...grant, resume: true }, true)).json();
+    assert.deepEqual(resumed, { approved: true, editing: true, job: null });
+    assert.equal(
+      (await post(bridge, "/result", { ...grant, id: job.id, result: {} }, true)).status,
+      409,
+    );
+    assert.equal(
+      (await post(bridge, "/poll", { ...grant, projectId: "new-project" }, true)).status,
+      403,
+    );
+    assert.equal((await post(bridge, "/poll", grant, true)).status, 403);
+    await post(bridge, "/approve", grant, true);
+    now += 33_000;
+    assert.equal((await post(bridge, "/poll", grant, true)).status, 403);
+  } finally {
+    await bridge.close();
+  }
+});

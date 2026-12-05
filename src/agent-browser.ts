@@ -100,7 +100,13 @@ export function mountAgentAccess(
       activityLabel === "Review plan" || activityLabel === "Needs review" ? "review" : "idle";
   };
   const setStatus = (message: string) => {
-    connectionLabel = message.startsWith("Connected") ? "Connected" : "Connect";
+    connectionLabel = message.startsWith("Connected")
+      ? "Connected"
+      : message.startsWith("Reconnecting")
+        ? "Reconnecting"
+        : message.startsWith("Approval required")
+          ? "Approval required"
+          : "Connect";
     refreshLauncher();
     status.textContent = message;
     status.title = message;
@@ -109,7 +115,9 @@ export function mountAgentAccess(
       ? edit.checked
         ? "editing"
         : "connected"
-      : "disconnected";
+      : message.startsWith("Reconnecting")
+        ? "reconnecting"
+        : "disconnected";
   };
   let approved = false,
     running: AbortController | undefined;
@@ -307,16 +315,19 @@ export function mountAgentAccess(
     const response = await fetch(`/__centra_agent${path}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${browserToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ...data, client }),
+      body: JSON.stringify({ projectId: editor().project.id, ...data, client }),
       signal: AbortSignal.timeout(1500),
     });
     if (!response.ok) {
       const result = await response.json().catch(() => null);
-      throw new Error(result?.error?.message ?? `Bridge HTTP ${response.status}`);
+      throw Object.assign(new Error(result?.error?.message ?? `Bridge HTTP ${response.status}`), {
+        status: response.status,
+      });
     }
     return response.json();
   };
-  const reset = (message: string) => {
+  const reset = (message: string, keepDiagnostics = false) => {
+    if (!keepDiagnostics) execute.clearDiagnostics();
     proposals.invalidate();
     proposals.current = undefined;
     proposals.owner = undefined;
@@ -340,6 +351,43 @@ export function mountAgentAccess(
         : "Starts read-only. You can revoke access at any time.";
   };
   let reconnectWanted = false;
+  let approvedProject: string | undefined;
+  let reconnecting = false;
+  const showConnected = (editing: boolean) => {
+    edit.checked = editing;
+    approved = true;
+    reconnecting = false;
+    reconnectWanted = true;
+    discoveryDelay = 1000;
+    nextDiscovery = 0;
+    edit.disabled = false;
+    connect.disabled = true;
+    connect.hidden = true;
+    revoke.hidden = false;
+    panel.dataset.state = editing ? "editing" : "connected";
+    help.textContent = editing
+      ? "Agent edits join your Undo history. Plans still need separate approval."
+      : "Agents can inspect your scene. Editing is off.";
+    setStatus(editing ? "Connected · editing allowed" : "Connected · read-only");
+  };
+  const requiresApproval = (error: unknown) => {
+    const statusCode = (error as { status?: number } | null)?.status;
+    return statusCode === 401 || statusCode === 403;
+  };
+  const connectionLost = (error: unknown) => {
+    reconnecting = !requiresApproval(error) && approvedProject === editor().project.id;
+    reset(reconnecting ? "Reconnecting…" : "Approval required", reconnecting);
+    if (reconnecting) {
+      panel.dataset.state = "reconnecting";
+      connect.hidden = true;
+      revoke.hidden = false;
+      help.textContent = "Trying to reuse this project's active approval.";
+      nextDiscovery = 0;
+      discoveryDelay = 1000;
+    } else {
+      approvedProject = undefined;
+    }
+  };
   let discoveryBusy = false;
   let nextDiscovery = 0;
   let discoveryDelay = 1000;
@@ -366,21 +414,15 @@ export function mountAgentAccess(
     try {
       browserToken = await discoverSession();
       const editing = remember.checked && remembered === true;
-      await post("/approve", { editing });
-      edit.checked = editing;
-      approved = true;
-      reconnectWanted = true;
-      discoveryDelay = 1000;
-      nextDiscovery = 0;
-      edit.disabled = false;
-      connect.disabled = true;
-      connect.hidden = true;
-      revoke.hidden = false;
-      panel.dataset.state = editing ? "editing" : "connected";
-      help.textContent = editing
-        ? "Remembered editing choice applied. Plans still need separate approval."
-        : "Agents can inspect your scene. Editing is off.";
-      setStatus(editing ? "Connected · editing allowed" : "Connected · read-only");
+      const projectId = editor().project.id;
+      await post("/approve", { editing, projectId });
+      if (editor().project.id !== projectId) {
+        await post("/revoke").catch(() => {});
+        reset("Approval required · project changed");
+        return;
+      }
+      approvedProject = projectId;
+      showConnected(editing);
       if (editing) {
         panel.hidden = true;
         launcher.setAttribute("aria-expanded", "false");
@@ -399,8 +441,11 @@ export function mountAgentAccess(
     proposals.invalidate();
     running?.abort();
     try {
-      const state = await post("/approve", { editing: edit.checked });
-      if (!state.approved) throw new Error("Approval revoked");
+      const state = await post("/permission", {
+        editing: edit.checked,
+        projectId: approvedProject,
+      });
+      if (!approved || !state.approved) return;
       setStatus(edit.checked ? "Connected · editing allowed" : "Connected · read-only");
       panel.dataset.state = edit.checked ? "editing" : "connected";
       if (edit.checked) {
@@ -411,16 +456,23 @@ export function mountAgentAccess(
         ? "Agent edits join your Undo history. Manual files stay under your control."
         : "Agents can inspect your scene. Editing is off.";
     } catch {
-      reset("Permission changed; reconnect to continue.");
+      connectionLost({ status: 403 });
     }
   };
   revoke.onclick = () => {
-    reconnectWanted = false;
+    reconnectWanted = reconnecting = false;
+    approvedProject = undefined;
     reset("Access revoked. Ordinary editing remains available.");
     void post("/revoke").catch(() => {});
   };
   let polling = false;
   const timer = setInterval(async () => {
+    if (approvedProject !== undefined && approvedProject !== editor().project.id) {
+      reconnecting = false;
+      approvedProject = undefined;
+      reset("Approval required · project changed");
+      void post("/revoke").catch(() => {});
+    }
     if (history.sync(editor())) {
       feedback?.clear();
       proposals.invalidate();
@@ -439,11 +491,29 @@ export function mountAgentAccess(
       nextDiscovery = Date.now() + discoveryDelay;
       discoveryDelay = Math.min(15000, discoveryDelay * 2);
       void discoverSession()
-        .then((token) => {
-          if (disposed || approved || !reconnectWanted || token === browserToken) return;
+        .then(async (token) => {
+          if (disposed || approved || !reconnectWanted) return;
+          if (token === browserToken) {
+            if (!reconnecting || approvedProject !== editor().project.id) return;
+            try {
+              const state = await post("/poll", { ready: false, resume: true });
+              if (
+                !disposed &&
+                reconnecting &&
+                approvedProject === editor().project.id &&
+                state.approved
+              )
+                showConnected(state.editing === true);
+            } catch (error) {
+              if (reconnecting && requiresApproval(error)) connectionLost(error);
+            }
+            return;
+          }
           browserToken = token;
+          approvedProject = undefined;
+          reconnecting = false;
+          reset("Approval required · new agent session");
           discoveryDelay = 1000;
-          setStatus("Agent server is back · approve connection to reconnect");
           help.textContent =
             "Your scene is still open. Approve this new server session to reconnect.";
           panel.hidden = false;
@@ -467,9 +537,11 @@ export function mountAgentAccess(
     )
       proposals.invalidate();
     try {
-      const state = await post("/poll", { ready: !running });
+      const projectId = approvedProject;
+      const state = await post("/poll", { ready: !running, projectId });
+      if (!approved || approvedProject !== projectId || editor().project.id !== projectId) return;
       if (!state.approved) {
-        reset("Agent disconnected; approval required again.");
+        connectionLost({ status: 403 });
         return;
       }
       if (state.job && !running) {
@@ -538,15 +610,17 @@ export function mountAgentAccess(
             if (profile)
               recordAgentPerformance("agent.result-upload", performance.now() - finished);
           })
-          .catch(() => reset("Bridge disconnected; inspect the scene before retrying."))
+          .catch((error) => {
+            if (approved && !controller.signal.aborted) connectionLost(error);
+          })
           .finally(() => {
             if (evaluatingMesh) viewport?.onMeshEvaluation?.(false);
             clearTimeout(deadline);
             running = undefined;
           });
       }
-    } catch {
-      reset("Bridge disconnected; ordinary editing remains available.");
+    } catch (error) {
+      if (approved) connectionLost(error);
     } finally {
       polling = false;
     }

@@ -188,10 +188,10 @@ batch operation.
   operation deadline, 12-second bridge timeout, 15-second MCP HTTP timeout. Editor
   heartbeat expires after 2.5 seconds; 250 ms polling (subject to browser scheduling).
   Background-tab throttling may disconnect. Keep the approved editor visible.
-- Revocation, expired heartbeat, client request disconnect or timeout drops queued
-  work and revokes access. The browser aborts running work on transport failure or
-  local revocation. Cooperative engine cancellation rolls transactions back. A result
-  can be lost after a transaction commits; inspect scene/revision before retrying.
+- An interrupted request is never replayed. The browser aborts running work on
+  transport failure or local revocation. Inspect the scene revision before retrying
+  an interrupted edit. A brief heartbeat interruption can reuse the same approved
+  browser, project and bridge session for up to 30 seconds after heartbeat expiry.
 - `permission_denied` / read-only: approve the tab and enable editing. `busy`: finish
   an existing stroke, modal, transform, project operation or transaction. `revision_conflict`:
   inspect again and rebuild the request. HTTP 401: old/wrong credential; restart agent mode and reload the editor. HTTP 403: wrong origin/host, expired or unapproved access. HTTP 409:
@@ -475,10 +475,11 @@ A tab loaded before this fix needs one saved-project reload to install it: save 
 native project first, reload after restarting the updated server, then reopen it.
 Agent-mode source changes likewise require a deliberate saved-project reload.
 
-After an approved connection drops, the tab checks for a restarted server with
-exponential backoff (1, 2, 4, 8, then at most 15 seconds). On discovering a new session it opens the approval panel automatically
-and reports **Agent server is back · approve connection to reconnect**. Approve to
-resume access. Explicit revocation disables this discovery. No reload is needed.
+When the connection is interrupted, Agent Access shows **Reconnecting** and can
+restore the existing permission for the same project and bridge. A new project,
+new bridge session or expired approval shows **Approval required**. The tab
+checks for the server with exponential backoff. Explicit revocation disables
+automatic reconnect.
 
 ## Exact tier edits and print inspection
 
@@ -544,3 +545,34 @@ evaluated mesh at the reported sampling, without modelling bridging or supports.
 
 To run just this browser workflow in a disposable profile:
 `AGENT_SMOKE_HOST=127.0.0.1 npm run test:agent:browser -- --precision-print`.
+
+### Mechanical diagnostics
+
+Call `start_diagnostics_job` with the part ID and exact expected revision, then poll
+`get_diagnostics_job` for phase, progress and results. A slow call can be followed
+by another poll using the same ID. Jobs run in the approved editor session.
+`cancel_diagnostics_job` cancels the calculation. A revision change invalidates
+the result for the new revision. Disconnecting clears the jobs.
+
+Use `coarse: true` for a 64³ maximum mesh diagnostic or scoped scene preview.
+Inspect the achieved spacing. The report flags a requested clearance below that
+spacing. Run full diagnostics separately when you need greater detail.
+
+`edit_component` accepts measured PCB dimensions and mounting holes on insert or
+configure. A reference can also carry named box or frustum envelopes for
+connectors, lens or focus travel, ribbon exits and screw heads. Their poses are
+relative to the board underside origin. Envelopes are shaded gray by default.
+Choose Wireframe or adjust opacity in the component panel or via `edit_component`.
+Envelopes are excluded from printed geometry. `inspect_component_fit` compares one envelope to
+an evaluated solid at an exact revision and returns sampled clearance, overlap
+and a section through the closest sample. Measurements and tolerances depend on
+the supplied envelopes. `inspect_enclosure` reports each mounting group's radial
+clearance to the rounded cavity wall in the enclosure's local millimetres.
+
+
+`edit_enclosure_opening` resolves an exact opening name or any of its source IDs.
+The default dry run returns the old and proposed dimensions, nominal material
+remaining to the floor, rim and corner limits, and bounding gaps to other openings
+on the same wall. `resize` uses total dimension changes and can keep a named edge
+fixed. `move-away` increases center-to-center separation and keeps the moved
+opening on its original wall. Use `dryRun: false` to apply in one Undo step.

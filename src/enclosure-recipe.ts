@@ -9,6 +9,11 @@ import {
   type FeatureDefinition,
   featurePlan,
   featureWorldPose,
+  type MountingDefinition,
+  type OpeningEdit,
+  planOpeningEdit,
+  roundedWallClearance,
+  validateFeature,
   validateFeatureLinks,
   validateFeatures,
 } from "./enclosure-features";
@@ -291,6 +296,17 @@ export class EnclosureRecipes {
       ids,
       additionalMemberIds,
       features: structuredClone(b.features ?? []),
+      mountingClearances: (b.features ?? []).flatMap(({ definition, sourceIds }) => {
+        if (definition.kind !== "mounting") return [];
+        const wallClearancesMM = this.postWallClearance(baseId, ids.cavity, definition);
+        return [
+          {
+            attachmentId: sourceIds[0],
+            wallClearancesMM,
+            minimumWallClearanceMM: wallClearancesMM ? Math.min(...wallClearancesMM) : null,
+          },
+        ];
+      }),
       anchors: enclosureAnchors(b.parameters).map((anchor) => {
         const ownerId = anchor.id === "enclosure.lid.top" ? lidId : baseId;
         const matrix = transformMatrix(stack.get(ownerId).transform),
@@ -424,6 +440,65 @@ export class EnclosureRecipes {
   features(baseId: string, lidId: string) {
     return this.inspect(baseId, lidId).features;
   }
+  private postWallClearance(baseId: string, cavityId: string, definition: MountingDefinition) {
+    const stack = this.layers.project.layerStack;
+    const cavity = stack.get(cavityId);
+    const source = cavity.primitive;
+    if (source?.kind !== "box") throw new Error("Mounting checks require a rounded-box cavity.");
+    const relative = transformMatrix(cavity.transform)
+      .invert()
+      .multiply(transformMatrix(stack.get(baseId).transform));
+    const xAxis = new Vector3().setFromMatrixColumn(relative, 0);
+    const yAxis = new Vector3().setFromMatrixColumn(relative, 1);
+    const zAxis = new Vector3().setFromMatrixColumn(relative, 2);
+    const scale = xAxis.length();
+    if (
+      Math.abs(xAxis.y) > 1e-6 ||
+      Math.abs(zAxis.y) > 1e-6 ||
+      Math.hypot(yAxis.x, yAxis.z) > 1e-6 ||
+      Math.abs(zAxis.length() - scale) > 1e-6 ||
+      Math.abs(xAxis.dot(zAxis)) > 1e-6
+    )
+      return null;
+    const mm = this.layers.display.precision.millimetresPerUnit;
+    return definition.centresMm.map(([x, z]) => {
+      const point = new Vector3(x / mm, 0, z / mm).applyMatrix4(relative);
+      return (
+        (roundedWallClearance(
+          point.x,
+          point.z,
+          (definition.outerDiameterMm * scale) / (2 * mm),
+          source.width,
+          source.depth,
+          source.cornerRadius ?? 0,
+        ) *
+          mm) /
+        scale
+      );
+    });
+  }
+  async editOpening(
+    baseId: string,
+    lidId: string,
+    opening: string,
+    edit: OpeningEdit,
+    options: BatchOptions,
+  ) {
+    try {
+      const { parameters, features } = this.inspect(baseId, lidId);
+      const openingEdit = planOpeningEdit(parameters, features, opening, edit);
+      const result = await this.setFeature(
+        baseId,
+        lidId,
+        openingEdit.after,
+        options,
+        openingEdit.attachmentId,
+      );
+      return result.ok ? { ...result, value: { ...result.value, openingEdit } } : result;
+    } catch (e) {
+      return this.invalid(e);
+    }
+  }
   async setFeature(
     baseId: string,
     lidId: string,
@@ -434,12 +509,35 @@ export class EnclosureRecipes {
   ) {
     try {
       const old = this.inspect(baseId, lidId);
-      return this.apply(
+      const mounting = validateFeature(definition);
+      let wallClearancesMM: number[] | undefined;
+      if (mounting.kind === "mounting") {
+        const clearances = this.postWallClearance(baseId, old.ids.cavity, mounting);
+        if (!clearances)
+          throw new Error("The cavity is tilted or stretched relative to the mounting posts.");
+        wallClearancesMM = clearances;
+        for (const [i, gap] of clearances.entries())
+          if (gap <= 1e-9)
+            throw new Error(
+              `Post ${i + 1} intersects the cavity wall/corner boundary (signed clearance ${gap.toFixed(3)} mm).`,
+            );
+      }
+      const result = await this.apply(
         old.parameters,
         options,
         { baseId, lidId },
-        { definition, attachmentId, plunger },
+        { definition: mounting, attachmentId, plunger },
       );
+      return result.ok && wallClearancesMM
+        ? {
+            ...result,
+            value: {
+              ...result.value,
+              wallClearancesMM,
+              minimumWallClearanceMM: Math.min(...wallClearancesMM),
+            },
+          }
+        : result;
     } catch (e) {
       return this.invalid(e);
     }

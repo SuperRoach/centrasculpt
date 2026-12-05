@@ -1,6 +1,30 @@
+import type { PrimitiveSource } from "./parametric-primitive";
+
 export const COMPONENT_LIMIT = 12;
 
 type XYZ = [number, number, number];
+export type ComponentEnvelopeVolume = {
+  name: string;
+  centerMm: XYZ;
+  rotation: XYZ;
+  heightMm: number;
+} & (
+  | { shape: "box"; widthMm: number; depthMm: number }
+  | { shape: "frustum"; bottomDiameterMm: number; topDiameterMm: number }
+);
+
+export function envelopePrimitive(volume: ComponentEnvelopeVolume): PrimitiveSource {
+  return volume.shape === "box"
+    ? { kind: "box", width: volume.widthMm, height: volume.heightMm, depth: volume.depthMm }
+    : {
+        kind: "cylinder",
+        diameter: Math.max(volume.bottomDiameterMm, volume.topDiameterMm),
+        height: volume.heightMm,
+        bottomDiameter: volume.bottomDiameterMm,
+        topDiameter: volume.topDiameterMm,
+      };
+}
+
 export type ComponentHole = { x: number; z: number; diameter: number };
 type Housing = { at: XYZ; size: XYZ; colour: number };
 
@@ -132,6 +156,9 @@ export type ComponentReference = {
   gapMm?: number;
   dimensions?: XYZ;
   holes?: ComponentHole[];
+  envelopes?: ComponentEnvelopeVolume[];
+  envelopeStyle?: "shaded" | "wireframe";
+  envelopeOpacity?: number;
 };
 
 export function presetFor(id: ComponentPreset): Preset {
@@ -189,6 +216,45 @@ export function validateComponents(value: unknown): ComponentReference[] {
     if (raw.gapMm !== undefined) {
       if (!hostId) return fail();
       record.gapMm = number(raw.gapMm, 0, 1000);
+    }
+    if (raw.envelopeStyle !== undefined) {
+      if (raw.envelopeStyle !== "shaded" && raw.envelopeStyle !== "wireframe") return fail();
+      record.envelopeStyle = raw.envelopeStyle;
+    }
+    if (raw.envelopeOpacity !== undefined)
+      record.envelopeOpacity = number(raw.envelopeOpacity, 0.05, 1);
+    if (raw.envelopes !== undefined) {
+      if (!Array.isArray(raw.envelopes) || raw.envelopes.length > 12) return fail();
+      const names = new Set<string>();
+      record.envelopes = raw.envelopes.map((volume: ComponentEnvelopeVolume) => {
+        if (
+          !volume ||
+          typeof volume.name !== "string" ||
+          !volume.name.trim() ||
+          volume.name.length > 64 ||
+          names.has(volume.name)
+        )
+          return fail();
+        names.add(volume.name);
+        const placement = {
+          name: volume.name,
+          centerMm: triple(volume.centerMm, -1000, 1000),
+          rotation: triple(volume.rotation, -360, 360),
+          heightMm: number(volume.heightMm, 0.1, 1000),
+        };
+        if (volume.shape === "box")
+          return {
+            ...placement,
+            shape: "box",
+            widthMm: number(volume.widthMm, 0.1, 1000),
+            depthMm: number(volume.depthMm, 0.1, 1000),
+          };
+        if (volume.shape !== "frustum") return fail();
+        const bottomDiameterMm = number(volume.bottomDiameterMm, 0, 1000);
+        const topDiameterMm = number(volume.topDiameterMm, 0, 1000);
+        if (Math.max(bottomDiameterMm, topDiameterMm) < 0.1) return fail();
+        return { ...placement, shape: "frustum", bottomDiameterMm, topDiameterMm };
+      });
     }
     if (preset === "pcb") {
       const [width, thickness, depth] = triple(

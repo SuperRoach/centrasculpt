@@ -29,6 +29,7 @@ const actions: Record<string, string> = {
   create_enclosure: "Create enclosure",
   update_enclosure: "Update enclosure",
   create_connector: "Create connector",
+  edit_enclosure_opening: "Edit enclosure opening",
   edit_component: "Edit component reference",
   undo: "Undo",
   redo: "Redo",

@@ -13,8 +13,10 @@ import {
   planComponentFeature,
 } from "./agent-components";
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
-import type { FeatureDefinition } from "./enclosure-features";
+import { inspectComponentFit } from "./component-fit";
+import type { FeatureDefinition, OpeningEdit } from "./enclosure-features";
 import type { EnclosureParameters } from "./enclosure-recipe";
+import type { ExportProgress } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { newId } from "./layers";
 import {
@@ -161,6 +163,17 @@ export function agentExecutor(
     IndependentLayers,
     Map<string, { request: string; result: unknown }>
   >();
+  const diagnostics = new Map<
+    string,
+    {
+      owner: IndependentLayers;
+      revision: string;
+      controller: AbortController;
+      state: "running" | "complete" | "failed" | "cancelled";
+      progress: ExportProgress;
+      result?: unknown;
+    }
+  >();
   const notifyChanged = () => {
     const started = performance.now();
     try {
@@ -182,6 +195,27 @@ export function agentExecutor(
     if (signal.aborted || Date.now() >= job.deadline)
       return error("cancelled", "Request expired or connection revoked.");
     const a = job.args;
+    for (const item of diagnostics.values())
+      if (item.state === "running" && (item.owner !== layers || item.revision !== api.revision))
+        item.controller.abort("Editor or revision changed.");
+    if (job.name === "get_diagnostics_job" || job.name === "cancel_diagnostics_job") {
+      const item = diagnostics.get(a.jobId as string);
+      if (!item || item.owner !== layers) return error("invalid_input", "Unknown diagnostics job.");
+      if (job.name === "cancel_diagnostics_job" && item.state === "running")
+        item.controller.abort("Diagnostics cancelled by request.");
+      return {
+        ok: true,
+        revision: item.revision,
+        value: {
+          jobId: a.jobId,
+          current: item.revision === api.revision,
+          state: item.state,
+          progress: item.progress,
+          cancellationRequested: item.state === "running" && item.controller.signal.aborted,
+          result: item.result,
+        },
+      };
+    }
     let ledger = receipts.get(layers);
     if (!ledger) {
       ledger = new Map();
@@ -454,8 +488,76 @@ export function agentExecutor(
       sample_enclosure: "enclosure.samples",
     };
     if (queries[job.name]) return api.query({ ...a, type: queries[job.name] } as ModellingQuery);
+    if (job.name === "inspect_component_fit") {
+      const revision = api.revision;
+      if (a.expectedRevision !== revision) return error("revision_conflict", "Scene changed.");
+      try {
+        const value = await inspectComponentFit(
+          layers,
+          a as Parameters<typeof inspectComponentFit>[1],
+          signal,
+        );
+        if (api.revision !== revision)
+          return error("revision_conflict", "Scene changed during fit check.");
+        return { ok: true, revision, value };
+      } catch (e) {
+        return error(
+          signal.aborted ? "cancelled" : "operation_failed",
+          e instanceof Error ? e.message : String(e),
+        );
+      }
+    }
+    if (job.name === "start_diagnostics_job") {
+      if (a.expectedRevision !== api.revision) return error("revision_conflict", "Scene changed.");
+      if ([...diagnostics.values()].some((item) => item.state === "running"))
+        return error("busy", "A diagnostics job is already running.");
+      const oldest = diagnostics.keys().next().value;
+      if (oldest !== undefined && diagnostics.size >= 8) diagnostics.delete(oldest);
+      const jobId = newId();
+      const item: NonNullable<ReturnType<typeof diagnostics.get>> = {
+        owner: layers,
+        revision: api.revision,
+        controller: new AbortController(),
+        state: "running",
+        progress: { stage: "Preparing diagnostics", completed: 0, total: 1 },
+      };
+      diagnostics.set(jobId, item);
+      const timer = setTimeout(
+        () => item.controller.abort("Diagnostics exceeded five minutes."),
+        300_000,
+      );
+      void api
+        .diagnostics(
+          a as Parameters<ModellingAPI["diagnostics"]>[0],
+          item.controller.signal,
+          (progress) => {
+            if (
+              api.revision !== item.revision ||
+              (typeof editor === "function" && editor() !== layers)
+            )
+              item.controller.abort("Editor or revision changed.");
+            item.progress = progress;
+          },
+        )
+        .then((result) => {
+          item.state = item.controller.signal.aborted
+            ? "cancelled"
+            : result.ok
+              ? "complete"
+              : "failed";
+          item.result = item.controller.signal.aborted
+            ? {
+                ok: false,
+                revision: item.revision,
+                error: { code: "cancelled", message: item.controller.signal.reason },
+              }
+            : result;
+        })
+        .finally(() => clearTimeout(timer));
+      return { ok: true, revision: item.revision, value: { jobId, state: item.state } };
+    }
     if (job.name === "get_geometry_diagnostics")
-      return api.diagnostics(a as { id: string; otherId?: string; clearanceMM?: number }, signal);
+      return api.diagnostics(a as Parameters<ModellingAPI["diagnostics"]>[0], signal);
     if (job.name === "inspect_parts") {
       if (a.expectedRevision !== api.revision) return error("revision_conflict", "Scene changed.");
       const first = api.query({ type: "part.get", partId: a.partA as string });
@@ -476,6 +578,12 @@ export function agentExecutor(
         ok: true,
         revision: api.revision,
         value: {
+          namedOpeningEdits: "edit_enclosure_opening",
+          diagnostics: {
+            jobs: ["start_diagnostics_job", "get_diagnostics_job", "cancel_diagnostics_job"],
+            scopedPreviewCoarse: true,
+            componentFit: "inspect_component_fit",
+          },
           primitives: {
             kinds: ["box", "sphere", "cylinder", "capsule", "torus", "pyramid", "tapered-box"],
             cone: "cylinder with bottomDiameter > 0 and topDiameter 0; optional positive tip for blunt end",
@@ -510,6 +618,7 @@ export function agentExecutor(
             "enclosure.create",
             "enclosure.update",
             "enclosure.feature.set",
+            "edit_enclosure_opening",
             "enclosure.feature.remove",
             "geometry.diagnostics",
           ],
@@ -638,6 +747,18 @@ export function agentExecutor(
         }
         break;
       }
+      case "edit_enclosure_opening": {
+        if (options.expectedRevision !== api.revision)
+          return error("revision_conflict", "Scene changed.");
+        result = await api.enclosure.editOpening(
+          a.baseId as string,
+          a.lidId as string,
+          a.opening as string,
+          a.edit as OpeningEdit,
+          { ...options, dryRun: a.dryRun !== false },
+        );
+        break;
+      }
       case "set_enclosure_feature":
         result = await api.enclosure.setFeature(
           a.baseId as string,
@@ -734,7 +855,7 @@ export function agentExecutor(
       notifyChanged();
     return result;
   };
-  return async (job: AgentJob, signal: AbortSignal): Promise<unknown> => {
+  const run = async (job: AgentJob, signal: AbortSignal): Promise<unknown> => {
     const owner = typeof editor === "function" ? editor() : editor;
     if (!feedback || !agentTransaction(job.name, job.args)) return execute(job, signal);
     const revision = new ModellingAPI(owner).revision;
@@ -789,4 +910,10 @@ export function agentExecutor(
     }
     return result;
   };
+  return Object.assign(run, {
+    clearDiagnostics() {
+      for (const item of diagnostics.values()) item.controller.abort("Agent disconnected.");
+      diagnostics.clear();
+    },
+  });
 }

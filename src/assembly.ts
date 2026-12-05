@@ -131,7 +131,6 @@ export async function inspectFit(
     samples = 0;
   const regions: Vec3[] = [];
   for (let z = 0; z < 32; z++) {
-    await work.pause("Inspecting assembly fit", z, 32);
     for (let y = 0; y < 32; y++) {
       await work.pause("Inspecting assembly fit", z * 32 + y, 1024);
       for (let x = 0; x < 32; x++) {

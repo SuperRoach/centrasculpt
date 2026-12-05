@@ -39,6 +39,7 @@ for (const name of [
   "component-openings",
   "component-opening-association",
   "component-references",
+  "component-fit",
   "component-view",
   "modelling-api",
   "agent-access",

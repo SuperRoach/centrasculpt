@@ -5,6 +5,8 @@ import {
   compactPlanarSources,
   EXPORT_MEMORY_LIMIT,
   EXPORT_MEMORY_MAX,
+  EXPORT_MEMORY_MAX_MIB,
+  EXPORT_PRESETS,
   ExportWork,
 } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
@@ -42,14 +44,14 @@ export async function prepareBooleanExport(
   format: boolean | "geometry-only" = true,
   progress?: (p: ExportProgress) => void,
   memoryLimit = EXPORT_MEMORY_LIMIT,
-  resolution: ExportResolution = 192,
+  resolution: ExportResolution | 64 = 192,
   // Pass false to retain the original chunk pipeline for diagnosis/rollback.
   optimisedChunks = true,
   ready = () => layers.recoveryReady,
 ) {
   if (!Number.isFinite(memoryLimit) || memoryLimit <= 0 || memoryLimit > EXPORT_MEMORY_MAX)
-    throw new Error("Invalid export memory budget; maximum is 512 MiB.");
-  exportResolution(resolution);
+    throw new Error(`Invalid export memory budget; maximum is ${EXPORT_MEMORY_MAX_MIB} MiB.`);
+  if (resolution !== 64) exportResolution(resolution);
   const revision = layers.sourceRevision,
     current = () => ready() && layers.sourceRevision === revision,
     work = new ExportWork(signal, current, progress),
@@ -113,8 +115,8 @@ export async function prepareBooleanExport(
         project.layerStack.layers.some(
           (l) => l.primitive?.kind === "box" && l.primitive.cornerRadius !== undefined,
         ) &&
-        corners / 3 <= 300000 &&
-        corners * 480 +
+        corners / 3 <= EXPORT_PRESETS.high.maxTriangles &&
+        corners * EXPORT_PRESETS.high.bytesPerCorner +
           buffers +
           layers.trackedBytes +
           layers.composite.trackedBytes +

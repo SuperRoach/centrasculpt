@@ -249,6 +249,7 @@ export const tools = {
         expectedRevision: z.string().min(1).max(128).optional(),
         objectId: id.optional(),
         partId: id.optional(),
+        coarse: z.boolean().optional(),
         allowDraft: z.boolean().optional(),
         viewpoint: z
           .enum([
@@ -268,7 +269,7 @@ export const tools = {
       })
       .strict(),
     description:
-      "Read-only PNG at one revision. Omit scope IDs for the visible scene; set exactly one objectId or partId for an independently evaluated hierarchy/printable part, including Booleans and arrays. Viewpoints: front, back, left/left-side, right/right-side, top, isometric or underside; left-side and right-side are aliases for left and right. Choose front/isometric to inspect layout. Compare returned bounds/revision with get_bounds and get_geometry_diagnostics; images do not prove dimensions, topology or fit. Whole-scene Boolean captures wait for the selected display quality by default. Set allowDraft:true to accept an available coarse mesh for the current revision, marked renderState:draft with its sampling resolution. While running, render_pending includes progress for the current sampling or meshing phase. Retry after evaluation finishes; render_failed and render_unavailable require investigation.",
+      "Read-only PNG at one revision. Omit scope IDs for the visible scene; set exactly one objectId or partId for an independently evaluated hierarchy/printable part, including Booleans and arrays. Viewpoints: front, back, left/left-side, right/right-side, top, isometric or underside; left-side and right-side are aliases for left and right. Choose front/isometric to inspect layout. Compare returned bounds/revision with get_bounds and get_geometry_diagnostics; images do not prove dimensions, topology or fit. Whole-scene Boolean captures wait for the selected display quality by default. For an isolated object or part, set coarse:true to use a 64³ maximum evaluation. Set allowDraft:true to accept an available coarse mesh for the current revision, marked renderState:draft with its sampling resolution. While running, render_pending includes progress for the current sampling or meshing phase. Retry after evaluation finishes; render_failed and render_unavailable require investigation.",
   },
   inspect_print_mesh: {
     schema: z
@@ -440,12 +441,29 @@ tools.inspect_parts = {
   description:
     "Read-only sampled fit inspection; requires an exact revision, not editing permission. Physical fit unknown.",
 };
+const diagnosticScope = {
+  id,
+  otherId: id.optional(),
+  clearanceMM: number.nonnegative().max(1000).optional(),
+  coarse: z.boolean().optional(),
+};
 tools.get_geometry_diagnostics = {
-  schema: z
-    .object({ id, otherId: id.optional(), clearanceMM: number.nonnegative().max(1000).optional() })
-    .strict(),
+  schema: z.strictObject(diagnosticScope),
   description:
-    "After editing, evaluate printable-part STL topology and optional sampled clearance. Bounded and cancellable; query bounds and capture front/isometric at the same revision too. Physical fit remains unknown.",
+    "Evaluate printable-part mesh topology and optional sampled clearance. Use start_diagnostics_job for expensive meshes. Compare the reported sampling spacing with clearances.",
+};
+tools.start_diagnostics_job = {
+  schema: z.strictObject({ ...revision, ...diagnosticScope }),
+  description:
+    "Start a read-only mesh check at the given revision and return a job ID. Set coarse:true for a quick check first, then poll get_diagnostics_job. A job ends if the scene changes or the connection is revoked.",
+};
+tools.get_diagnostics_job = {
+  schema: z.strictObject({ jobId: id }),
+  description: "Poll a mesh diagnostic job for phase, progress, result or failure.",
+};
+tools.cancel_diagnostics_job = {
+  schema: z.strictObject({ jobId: id }),
+  description: "Cancel a running mesh diagnostic job and retain its status for polling.",
 };
 tools.update_enclosure = {
   schema: z
@@ -511,6 +529,58 @@ tools.inspect_components = {
   description:
     "List component presets, references, host-local envelopes, functional measurements and generated opening associations. Read-only.",
 };
+const envelopePlacement = {
+  name: z.string().trim().min(1).max(64),
+  centerMm: z.tuple([componentCoordinate, componentCoordinate, componentCoordinate]),
+  rotation: z.tuple([
+    number.min(-360).max(360),
+    number.min(-360).max(360),
+    number.min(-360).max(360),
+  ]),
+  heightMm: number.min(0.1).max(1000),
+};
+const boardDimension = number.min(0.1).max(1000);
+const componentConfiguration = {
+  envelopeStyle: z.enum(["shaded", "wireframe"]).optional(),
+  envelopeOpacity: number.min(0.05).max(1).optional(),
+  dimensions: z.tuple([boardDimension, boardDimension, boardDimension]).optional(),
+  holes: z
+    .array(
+      z.strictObject({ x: componentCoordinate, z: componentCoordinate, diameter: boardDimension }),
+    )
+    .max(4)
+    .optional(),
+  envelopes: z
+    .array(
+      z.discriminatedUnion("shape", [
+        z.strictObject({
+          ...envelopePlacement,
+          shape: z.literal("box"),
+          widthMm: boardDimension,
+          depthMm: boardDimension,
+        }),
+        z.strictObject({
+          ...envelopePlacement,
+          shape: z.literal("frustum"),
+          bottomDiameterMm: componentLength,
+          topDiameterMm: componentLength,
+        }),
+      ]),
+    )
+    .max(12)
+    .optional(),
+};
+tools.inspect_component_fit = {
+  schema: z.strictObject({
+    ...revision,
+    componentId: id,
+    envelopeName: z.string().min(1).max(64),
+    objectId: id,
+    clearanceMM: componentLength.optional(),
+  }),
+  description:
+    "Sample a placed component envelope against the evaluated solid at an exact revision. Returns minimum sampled clearance, overlap and a section grid through the closest sample. Use boxes for ribbon/connector envelopes and frustums for lens or screw-head envelopes.",
+};
 tools.edit_component = {
   schema: z.strictObject({
     ...revision,
@@ -518,6 +588,7 @@ tools.edit_component = {
       z.strictObject({
         type: z.literal("insert"),
         preset: z.enum(["pcb", "pi4", "zero2", "devkit", "tactile"]),
+        ...componentConfiguration,
       }),
       z.strictObject({
         type: z.literal("place"),
@@ -527,11 +598,12 @@ tools.edit_component = {
         rotation: z.array(number.min(-360).max(360)).length(3),
         gapMm: componentLength.optional(),
       }),
+      z.strictObject({ type: z.literal("configure"), componentId: id, ...componentConfiguration }),
       z.strictObject({ type: z.literal("delete"), componentId: id }),
     ]),
   }),
   description:
-    "Insert, place or delete an undoable component reference. Placement uses XYZ in mm and rotation in degrees. Specify gapMm to snap to the host surface.",
+    "Insert, configure, place or delete an undoable component reference. Generic PCB dimensions are [width, thickness, depth] in mm; hole locations and envelope poses are relative to the board underside origin. Placement uses XYZ in mm and rotation in degrees. Specify gapMm to snap to the host surface.",
 };
 tools.redo = {
   schema: z.strictObject(revision),
@@ -642,6 +714,30 @@ tools.set_enclosure_feature = {
   description:
     "Create or update one associative wall cutout or floor post pattern. Cutouts allow cornerRadiusMm or outsideFlareMm per edge at the outside face. For updates use the first source ID as attachmentId. Omit attachmentId to create. Dry-run validates source caches only.",
 };
+tools.edit_enclosure_opening = {
+  schema: z.strictObject({
+    ...revision,
+    baseId: id,
+    lidId: id,
+    opening: id,
+    dryRun: z.boolean().default(true),
+    edit: z.discriminatedUnion("type", [
+      z.strictObject({
+        type: z.literal("move-away"),
+        relativeTo: id,
+        distanceMm: number.min(0.05).max(1000),
+      }),
+      z.strictObject({
+        type: z.literal("resize"),
+        widthDeltaMm: number.min(-1000).max(1000).optional(),
+        heightDeltaMm: number.min(-1000).max(1000).optional(),
+        keepEdge: z.enum(["top", "bottom", "left", "right"]).optional(),
+      }),
+    ]),
+  }),
+  description:
+    "Preview or apply a revision-pinned change to an enclosure opening by exact name or source ID. move-away increases center separation along the target wall; resize takes total dimension changes and can pin one edge. Returns old/new dimensions, nominal floor/rim/corner margins, and same-wall opening bounding overlaps. Defaults to dry run; use dryRun:false to apply as one Undo action.",
+};
 tools.remove_enclosure_feature = {
   schema: z
     .object({
@@ -727,6 +823,10 @@ export const isWrite = (name) =>
     "get_object",
     "get_capabilities",
     "get_geometry_diagnostics",
+    "start_diagnostics_job",
+    "get_diagnostics_job",
+    "cancel_diagnostics_job",
+    "inspect_component_fit",
     "inspect_parts",
     ...Object.keys(queryTools),
   ].includes(name);

@@ -300,3 +300,33 @@ test("visible component meshes leave both STL and GLB output byte-identical", as
     layers.dispose();
   }
 });
+
+test("reference envelopes default to gray shaded geometry and can switch to wireframe", () => {
+  const view = new ComponentView(new Group());
+  const envelope = {
+    name: "Lens",
+    shape: "box",
+    centerMm: [0, 4, 0],
+    rotation: [0, 0, 0],
+    widthMm: 6,
+    heightMm: 4,
+    depthMm: 3,
+  };
+  try {
+    const [component] = validateComponents([record({ envelopes: [envelope] })]);
+    view.sync([component], [], 100);
+    const shaded = view.group.children[0].children[1];
+    assert(shaded.isMesh);
+    assert.equal(shaded.material.color.getHex(), 0x969696);
+    assert.equal(shaded.material.opacity, 0.65);
+    const [wire] = validateComponents([
+      { ...component, envelopeStyle: "wireframe", envelopeOpacity: 0.4 },
+    ]);
+    view.sync([wire], [], 100);
+    const outline = view.group.children[0].children[1];
+    assert(outline.isLineSegments);
+    assert.equal(outline.material.opacity, 0.4);
+  } finally {
+    view.dispose();
+  }
+});

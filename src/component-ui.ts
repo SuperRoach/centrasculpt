@@ -184,6 +184,17 @@ export function componentUI(
   const rotation = ["X", "Y", "Z"].map((axis) => num(form, `Rotation ${axis} (degrees)`, 0));
   const scale = num(form, "Size multiplier", 1);
   const opacity = num(form, "Opacity", 1);
+  const envelopeStyle = document.createElement("select");
+  options(
+    envelopeStyle,
+    [
+      ["shaded", "Shaded"],
+      ["wireframe", "Wireframe"],
+    ],
+    "shaded",
+  );
+  field(form, "Envelope display", envelopeStyle);
+  const envelopeOpacity = num(form, "Envelope opacity", 0.65);
   const visible = document.createElement("input");
   visible.type = "checkbox";
   field(form, "Visible", visible);
@@ -201,6 +212,12 @@ export function componentUI(
       rotation: rotation.map((input) => input.valueAsNumber) as ComponentReference["rotation"],
       scale: scale.valueAsNumber,
       opacity: opacity.valueAsNumber,
+      ...(record.envelopes?.length
+        ? {
+            envelopeStyle: envelopeStyle.value === "wireframe" ? "wireframe" : "shaded",
+            envelopeOpacity: envelopeOpacity.valueAsNumber,
+          }
+        : {}),
       visible: visible.checked,
     };
     if (next.hostId !== record.hostId || next.positionMm[1] !== record.positionMm[1])
@@ -835,6 +852,9 @@ export function componentUI(
     });
     scale.value = String(record.scale);
     opacity.value = String(record.opacity);
+    envelopeStyle.disabled = envelopeOpacity.disabled = !record.envelopes?.length;
+    envelopeStyle.value = record.envelopeStyle ?? "shaded";
+    envelopeOpacity.value = String(record.envelopeOpacity ?? 0.65);
     visible.checked = record.visible;
     gap.value = String(record.gapMm ?? 5);
     snap.disabled = !snapHost();

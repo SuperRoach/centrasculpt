@@ -128,3 +128,6 @@
 @keyframes agent-history-arrive { from { opacity: 0; } to { opacity: 1; } }
 .agent-history li[data-arriving=true] { animation: agent-history-arrive 240ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .agent-history li[data-arriving=true] { animation: none; } }
+
+.agent-access-launcher[data-state=reconnecting]::after,
+.agent-access[data-state=reconnecting] .agent-access-status::before { border-color: #a3773c; background: #e8ad53; }

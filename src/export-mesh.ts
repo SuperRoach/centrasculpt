@@ -6,17 +6,18 @@ export const EXPORT_PRESETS = Object.freeze({
   standard: { label: "Standard · welded and cleaned", maxTriangles: 600_000, bytesPerCorner: 288 },
   high: {
     label: "High · welded + planar optimisation",
-    maxTriangles: 300_000,
+    maxTriangles: 500_000,
     bytesPerCorner: 480,
   },
 });
 export const EXPORT_MEMORY_LIMIT = 256 * 1024 * 1024;
 /** Temporary export workspace; editing and preview limits remain independent. */
-export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 512] as const;
-export const EXPORT_MEMORY_MAX = 512 * 1024 * 1024;
+export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 512, 768] as const;
+export const EXPORT_MEMORY_MAX_MIB = EXPORT_MEMORY_BUDGETS_MIB[3];
+export const EXPORT_MEMORY_MAX = EXPORT_MEMORY_MAX_MIB * 1024 * 1024;
 export function exportMemoryBudget(mib: number): number {
   if (!EXPORT_MEMORY_BUDGETS_MIB.some((choice) => choice === mib))
-    throw new Error("Choose an export memory budget of 256, 384 or 512 MiB.");
+    throw new Error("Choose an export memory budget of 256, 384, 512 or 768 MiB.");
   return mib * 1024 * 1024;
 }
 export type ExportChunk = {

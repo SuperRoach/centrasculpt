@@ -147,6 +147,7 @@ export async function captureScenePreview(
             "objectId",
             "partId",
             "allowDraft",
+            "coarse",
           ].includes(k) &&
           !(
             print &&
@@ -165,7 +166,12 @@ export async function captureScenePreview(
         "render_pending",
         "Source meshing or assembly preview is active; no capture returned.",
       );
-    const { objectId, partId, allowDraft } = job.args;
+    const { objectId, partId, allowDraft, coarse } = job.args;
+    if (
+      coarse !== undefined &&
+      (typeof coarse !== "boolean" || print || (objectId === undefined && partId === undefined))
+    )
+      return fail("invalid_input", "coarse is a Boolean option for scoped scene previews.");
     if (
       allowDraft !== undefined &&
       (typeof allowDraft !== "boolean" || print || objectId !== undefined || partId !== undefined)
@@ -237,12 +243,17 @@ export async function captureScenePreview(
         prepared = mesh;
         sampling = mesh.evaluation;
       } else {
-        prepared = await prepareBooleanExport(
+        const scopedPreview = await prepareBooleanExport(
           layers,
           new SculptProject(new LayerStack(inputs), layers.project.settings),
           signal,
           "geometry-only",
+          undefined,
+          undefined,
+          coarse ? 64 : 192,
         );
+        prepared = scopedPreview;
+        sampling = scopedPreview.profile.evaluation;
       }
       guard();
       if (print) {
@@ -404,7 +415,7 @@ export async function captureScenePreview(
               : composite
                 ? "evaluated-live-display"
                 : "committed-source-surfaces",
-          renderState: draft ? "draft" : "current",
+          renderState: draft || coarse ? "draft" : "current",
           scope:
             partId !== undefined
               ? "isolated-printable-part"
@@ -428,7 +439,7 @@ export async function captureScenePreview(
           bounds: { min: bounds.min.toArray(), max: bounds.max.toArray(), units: "render-world" },
           triangles,
           meshes,
-          sampling: print
+          sampling: evaluated
             ? {
                 ...sampling,
                 effectiveStepMM:
@@ -460,8 +471,15 @@ export async function captureScenePreview(
         ? "cancelled"
         : /^[a-z_]+:/.test(message)
           ? message.split(":")[0]
-          : "operation_failed",
-      message,
+          : /memory budget/i.test(message)
+            ? "resource_limit"
+            : "operation_failed",
+      /memory budget/i.test(message) &&
+        (job.args.objectId || job.args.partId) &&
+        !job.args.coarse &&
+        !print
+        ? `${message} Retry with coarse:true for a lower-resolution preview.`
+        : message,
     );
   } finally {
     prepared?.dispose();

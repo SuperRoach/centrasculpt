@@ -179,3 +179,130 @@ test("print inspection sections the evaluated union and classifies overhangs in 
     layers.dispose();
   }
 });
+
+test("read-only diagnostic jobs preserve a revision and report coarse clearance resolution", async () => {
+  const { layers, api } = createHeadlessEditor();
+  const execute = agentExecutor(
+    layers,
+    () => false,
+    () => false,
+    () => {},
+  );
+  const call = (name, args) =>
+    execute(
+      { ...validateCall({ name, args }), id: "test", deadline: Date.now() + 10000 },
+      new AbortController().signal,
+    );
+  try {
+    const made = await api.batch(
+      [create("box", box), step("part.define", { objectId: "$box", clearanceMM: 0.25 })],
+      { expectedRevision: api.revision },
+    );
+    assert(made.ok, JSON.stringify(made));
+    const revision = api.revision;
+    const begin = await call("start_diagnostics_job", {
+      expectedRevision: revision,
+      id: made.value.aliases.box,
+      coarse: true,
+      clearanceMM: 0.01,
+    });
+    assert(begin.ok, JSON.stringify(begin));
+    assert.equal(begin.value.state, "running");
+    let status;
+    for (let attempt = 0; attempt < 300; attempt++) {
+      status = await call("get_diagnostics_job", { jobId: begin.value.jobId });
+      if (status.value.state !== "running") break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(status.value.state, "complete", JSON.stringify(status));
+    assert.equal(status.revision, revision);
+    assert.equal(status.value.result.value.sampling.mode, "coarse");
+    assert.equal(status.value.result.value.sampling.clearanceBelowSpacing, true);
+    assert.equal(api.revision, revision);
+  } finally {
+    execute.clearDiagnostics();
+    layers.dispose();
+  }
+});
+
+test("thin PCB references persist and named envelopes report clearance and a section", async () => {
+  const { layers, api } = createHeadlessEditor();
+  const execute = agentExecutor(
+    layers,
+    () => true,
+    () => false,
+    () => {},
+  );
+  const call = (name, args) =>
+    execute(
+      { ...validateCall({ name, args }), id: "test", deadline: Date.now() + 10000 },
+      new AbortController().signal,
+    );
+  try {
+    const made = await api.batch([create("box", box)], { expectedRevision: api.revision });
+    assert(made.ok, JSON.stringify(made));
+    const lens = {
+      shape: "frustum",
+      name: "lens",
+      centerMm: [13, 0, 0],
+      rotation: [0, 0, 0],
+      heightMm: 4,
+      bottomDiameterMm: 4,
+      topDiameterMm: 2,
+    };
+    const insert = await call("edit_component", {
+      expectedRevision: api.revision,
+      edit: {
+        type: "insert",
+        preset: "pcb",
+        dimensions: [30, 0.4, 20],
+        holes: [{ x: 2, z: -4, diameter: 2 }],
+        envelopes: [lens],
+      },
+    });
+    assert(insert.ok, JSON.stringify(insert));
+    const reference = layers.display.components[0];
+    assert.deepEqual(reference.dimensions, [30, 0.4, 20]);
+    assert.deepEqual(reference.envelopes, [lens]);
+    const display = layers.display.snapshot(layers.project.id, layers.project.layerStack.layers);
+    assert.deepEqual(
+      openSculptProject(saveSculptProject(layers.project, display)).displayPreferences
+        .components[0],
+      reference,
+    );
+    const fitArgs = {
+      componentId: reference.id,
+      envelopeName: "lens",
+      objectId: made.value.aliases.box,
+    };
+    const clear = await call("inspect_component_fit", {
+      ...fitArgs,
+      expectedRevision: api.revision,
+    });
+    assert(clear.ok, JSON.stringify(clear));
+    assert(Math.abs(clear.value.minimumSampledClearanceMM - 1) < 1e-6);
+    const configured = await call("edit_component", {
+      expectedRevision: api.revision,
+      edit: {
+        type: "configure",
+        componentId: reference.id,
+        envelopes: [{ ...lens, centerMm: [9, 0, 0] }],
+      },
+    });
+    assert(configured.ok, JSON.stringify(configured));
+    assert.equal(
+      (await call("inspect_component_fit", { ...fitArgs, expectedRevision: clear.revision })).error
+        .code,
+      "revision_conflict",
+    );
+    const overlap = await call("inspect_component_fit", {
+      ...fitArgs,
+      expectedRevision: api.revision,
+    });
+    assert(overlap.ok, JSON.stringify(overlap));
+    assert(overlap.value.sampledOverlap);
+    assert(overlap.value.section.rows.some((row) => row.includes("X")));
+  } finally {
+    layers.dispose();
+  }
+});

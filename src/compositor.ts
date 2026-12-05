@@ -22,7 +22,7 @@ import { SparseSDFVolume } from "./sparse-sdf";
 import { buildExportMesh, ChunkSurface } from "./surface";
 import { copyTransform, transformMatrix, uniformScale, type VolumeTransform } from "./transform";
 
-// The 512 MiB export budget remains the hard admission limit. Two million
+// The configured export memory budget also applies. Two million
 // intermediate triangles use about 144 MiB for positions and normals.
 const MAX_INTERMEDIATE_TRIANGLES = 2_000_000;
 

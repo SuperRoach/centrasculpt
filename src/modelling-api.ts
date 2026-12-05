@@ -11,6 +11,7 @@ import {
   partBounds,
 } from "./assembly-tools";
 import { type EnclosureIntent, EnclosureRecipes } from "./enclosure-recipe";
+import type { ExportProgress } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
 import { LayerGroup } from "./layer-hierarchy";
 import { LayerStack, newId, SculptProject, SdfLayer, validateAssemblyPart } from "./layers";
@@ -613,13 +614,22 @@ export class ModellingAPI {
   /** Explicit asynchronous geometry evaluation. Reports refer to sampled/evaluated meshes,
    * never a certification that the physical object will print or fit. */
   async diagnostics(
-    request: { id: string; otherId?: string; clearanceMM?: number },
+    request: {
+      id: string;
+      otherId?: string;
+      clearanceMM?: number;
+      expectedRevision?: string;
+      coarse?: boolean;
+    },
     signal?: AbortSignal,
+    progress?: (value: ExportProgress) => void,
   ) {
     try {
       if (this.layers.modellingBusy || !this.layers.recoveryReady)
         this.fail("busy", "Editor has an active operation.");
       if (signal?.aborted) this.fail("cancelled", "Diagnostics cancelled.");
+      if (request.expectedRevision !== undefined && request.expectedRevision !== this.revision)
+        this.fail("revision_conflict", "Scene changed before diagnostics.");
       if (
         request.clearanceMM !== undefined &&
         (!Number.isFinite(request.clearanceMM) ||
@@ -630,6 +640,7 @@ export class ModellingAPI {
       this.node(request.id);
       if (request.otherId) this.node(request.otherId);
       const revision = this.revision;
+      if (request.otherId) progress?.({ stage: "Inspecting sampled fit", completed: 0, total: 1 });
       const fit = request.otherId
         ? await inspectLayers(
             this.layers,
@@ -637,12 +648,30 @@ export class ModellingAPI {
             request.otherId,
             request.clearanceMM ?? 0,
             signal,
+            progress,
           )
         : null;
       const layer = this.layers.project.layerStack.layers.find((l) => l.id === request.id);
       const report = layer?.assemblyPart
-        ? (await exportPartSTL(this.layers, request.id, signal)).report
+        ? (
+            await exportPartSTL(
+              this.layers,
+              request.id,
+              signal,
+              "fast",
+              undefined,
+              undefined,
+              192,
+              {
+                diagnostics: { coarse: request.coarse },
+                progress,
+              },
+            )
+          ).report
         : null;
+      const requestedClearanceMM =
+        request.clearanceMM ?? layer?.assemblyPart?.enclosure?.parameters.lid.clearanceMm;
+      const samplingSpacingMM = report?.effectiveResolutionMM ?? fit?.effectiveResolutionMM;
       if (revision !== this.revision)
         this.fail("revision_conflict", "Scene changed during diagnostics.");
       return {
@@ -651,6 +680,16 @@ export class ModellingAPI {
         value: {
           fit,
           print: report,
+          sampling: {
+            mode: request.coarse ? "coarse" : "full",
+            spacingMM: samplingSpacingMM ?? null,
+            requestedClearanceMM: requestedClearanceMM ?? null,
+            clearanceBelowSpacing:
+              requestedClearanceMM === undefined || samplingSpacingMM === undefined
+                ? null
+                : requestedClearanceMM < samplingSpacingMM ||
+                  (fit !== null && requestedClearanceMM < fit.effectiveResolutionMM),
+          },
           topologyAccuracy: report ? "exact_on_exported_mesh" : "unsupported",
           fitAccuracy: fit ? "sampled_approximation" : "not_evaluated",
           limitations: [

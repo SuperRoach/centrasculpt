@@ -18,6 +18,7 @@ import { copyTransform, identityTransform, transformMatrix, type Vec3 } from "./
 export type PartExportOptions = {
   progress?: (progress: ExportProgress) => void;
   encode?: typeof encodeSTL;
+  diagnostics?: { coarse?: boolean };
 };
 export type MateOptions = {
   moving: string;
@@ -259,6 +260,7 @@ export async function inspectLayers(
   b: string,
   clearanceMM: number,
   signal?: AbortSignal,
+  progress?: (progress: ExportProgress) => void,
 ) {
   const revision = layers.modellingRevision;
   if (!layers.recoveryReady) throw new Error("Finish the current edit first.");
@@ -267,7 +269,11 @@ export async function inspectLayers(
     a,
     b,
     layers.display.precision.millimetresPerUnit,
-    new ExportWork(signal, () => layers.recoveryReady && layers.modellingRevision === revision),
+    new ExportWork(
+      signal,
+      () => layers.recoveryReady && layers.modellingRevision === revision,
+      progress,
+    ),
     { layers: true, clearanceMM },
   );
 }
@@ -348,7 +354,7 @@ async function encodePartSTL(
     true,
     options.progress,
     memoryLimit,
-    resolution,
+    options.diagnostics?.coarse ? 64 : resolution,
   );
   try {
     const exported = prepared.sources;
@@ -386,12 +392,13 @@ async function encodePartSTL(
     if (intent) {
       const r = result.report;
       if (
-        r.boundaryEdges ||
-        r.nonManifoldEdges ||
-        r.inconsistentEdges ||
-        r.degenerateTriangles ||
-        r.components !== 1 ||
-        r.invertedComponents
+        !options.diagnostics &&
+        (r.boundaryEdges ||
+          r.nonManifoldEdges ||
+          r.inconsistentEdges ||
+          r.degenerateTriangles ||
+          r.components !== 1 ||
+          r.invertedComponents)
       )
         throw new Error(
           `Enclosure export requires one closed, consistently wound manifold shell. Sampled mesh: ${r.boundaryEdges} boundary, ${r.nonManifoldEdges} non-manifold, ${r.inconsistentEdges} winding, ${r.degenerateTriangles} degenerate; ${r.components} components. Adjust dimensions/resolution or export quality and retry.`,

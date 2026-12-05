@@ -6,6 +6,9 @@ import { join } from "node:path";
 import packageMetadata from "../package.json" with { type: "json" };
 import { hasImage, isWrite, validateCall } from "./agent-schemas.mjs";
 
+const HEARTBEAT_MS = 2500;
+const RECONNECT_GRACE_MS = 30_000;
+
 export async function startAgentBridge({
   origin = "http://127.0.0.1:5173",
   port = 0,
@@ -21,16 +24,29 @@ export async function startAgentBridge({
   let approved = false,
     editing = false,
     owner = null,
+    project = null,
     pending = null,
     heartbeat = 0;
   const fail = (message) => ({ ok: false, error: { code: "agent_access", message } });
-  function revoke(message = "Access revoked; approve a new connection in the editor.") {
-    approved = editing = false;
-    owner = null;
+  function failPending(message) {
     if (pending) {
       clearTimeout(pending.timer);
       pending.resolve(fail(message));
       pending = null;
+    }
+  }
+  function revoke(message = "Access revoked; approve a new connection in the editor.") {
+    approved = editing = false;
+    owner = project = null;
+    failPending(message);
+  }
+  function checkHeartbeat() {
+    const idle = Date.now() - heartbeat;
+    if (!owner || idle <= HEARTBEAT_MS) return;
+    if (!project || idle > HEARTBEAT_MS + RECONNECT_GRACE_MS) revoke("Editor disconnected.");
+    else {
+      approved = false;
+      failPending("Editor disconnected during request. Inspect the scene before retrying.");
     }
   }
   const server = createServer(async (req, res) => {
@@ -68,6 +84,7 @@ export async function startAgentBridge({
         if (
           !browser ||
           !approved ||
+          Date.now() - heartbeat > HEARTBEAT_MS ||
           owner !== query.get("client") ||
           !pending ||
           !hasImage(pending.job.name) ||
@@ -114,11 +131,20 @@ export async function startAgentBridge({
       if (browser) {
         if (typeof data.client !== "string" || data.client.length > 128)
           return send(400, fail("Browser client required."));
+        const projectId = data.projectId ?? null;
+        if (
+          projectId !== null &&
+          (typeof projectId !== "string" || !projectId || projectId.length > 128)
+        )
+          return send(400, fail("Invalid project ID."));
+        checkHeartbeat();
         if (req.url === "/approve") {
           if (owner && owner !== data.client)
             return send(409, fail("Another editor is connected. Revoke it first."));
           const newConnection = !approved || owner !== data.client;
+          if (owner && project !== projectId) failPending("The approved project changed.");
           owner = data.client;
+          project = projectId;
           approved = true;
           editing = data.editing === true;
           heartbeat = Date.now();
@@ -127,16 +153,29 @@ export async function startAgentBridge({
               `[centra-agent] Browser connected from ${req.headers.origin ?? "unknown origin"} (${editing ? "editing enabled" : "read-only"}).`,
             );
           if (!editing && pending && isWrite(pending.job.name))
-            revoke("Editing permission revoked.");
+            failPending("Editing permission revoked.");
           return send(200, { approved, editing });
         }
         if (owner !== data.client) return send(403, fail("This editor has not been approved."));
-        heartbeat = Date.now();
         if (req.url === "/revoke") {
           revoke();
           return send(200, {});
         }
+        if (project !== projectId) {
+          revoke("Project changed; approve the connection again.");
+          return send(403, fail("Project changed; approve the connection again."));
+        }
+        if (req.url === "/permission" && approved) {
+          editing = data.editing === true;
+          if (!editing && pending && isWrite(pending.job.name))
+            failPending("Editing permission revoked.");
+          return send(200, { approved, editing });
+        }
         if (req.url === "/poll") {
+          if (data.resume === true && pending?.delivered)
+            failPending("Editor connection was interrupted. Inspect the scene before retrying.");
+          approved = true;
+          heartbeat = Date.now();
           const job = pending && !pending.delivered && data.ready !== false ? pending.job : null;
           if (pending && job) {
             pending.delivered = true;
@@ -144,7 +183,7 @@ export async function startAgentBridge({
           }
           return send(200, { approved, editing, job });
         }
-        if (req.url === "/result" && pending && pending.job.id === data.id) {
+        if (req.url === "/result" && approved && pending && pending.job.id === data.id) {
           clearTimeout(pending.timer);
           if (hasImage(pending.job.name) && data.result?.ok) {
             const image = pending.image;
@@ -180,8 +219,16 @@ export async function startAgentBridge({
       }
       if (req.url !== "/call") return send(404, fail("Unknown endpoint."));
       const call = validateCall(data);
-      if (!approved || Date.now() - heartbeat > 2500)
-        return send(403, fail("Approve connection in the active editor first."));
+      checkHeartbeat();
+      if (!approved)
+        return send(
+          403,
+          fail(
+            owner
+              ? "Editor reconnecting. Retry when Agent Access shows Connected."
+              : "Approve connection in the active editor first.",
+          ),
+        );
       if (isWrite(call.name) && !editing)
         return send(403, fail("Read-only connection. Enable editing in the browser."));
       if (pending) return send(409, fail("busy: another agent operation is active."));
@@ -191,14 +238,17 @@ export async function startAgentBridge({
           ...(profile ? { queuedAt: performance.now() } : {}),
           delivered: false,
           job: { ...call, id: randomUUID(), deadline: Date.now() + timeout - 2000 },
-          timer: setTimeout(
-            () => revoke("Operation timed out; access revoked. Query again after reconnecting."),
-            timeout,
-          ),
+          timer: setTimeout(() => {
+            if (project) failPending("Operation timed out. Inspect the scene before retrying.");
+            else revoke("Operation timed out; access revoked. Query again after reconnecting.");
+          }, timeout),
         };
         res.on("close", () => {
-          if (!res.writableEnded && pending?.resolve === resolve)
-            revoke("Agent disconnected during request.");
+          if (!res.writableEnded && pending?.resolve === resolve) {
+            if (project)
+              failPending("Agent disconnected during request. Inspect the scene before retrying.");
+            else revoke("Agent disconnected during request.");
+          }
         });
       });
       return send(200, result);
@@ -218,9 +268,7 @@ export async function startAgentBridge({
   await writeFile(sessionFile, JSON.stringify({ url, token, origin, sessionId, buildVersion }), {
     mode: 0o600,
   });
-  const watchdog = setInterval(() => {
-    if (approved && Date.now() - heartbeat > 2500) revoke("Editor disconnected.");
-  }, 500);
+  const watchdog = setInterval(checkHeartbeat, 500);
   let closing;
   return {
     url,

@@ -215,7 +215,7 @@ test("twelve-source unified export keeps 192 resolution, reports stages and chan
     count = editor.undoCount,
     progress = [];
   try {
-    for (const limit of [NaN, Infinity, 0, -1, exportMemoryBudget(512) + 1])
+    for (const limit of [NaN, Infinity, 0, -1, exportMemoryBudget(768) + 1])
       await assert.rejects(
         prepareBooleanExport(editor, editor.project, undefined, true, undefined, limit),
         /memory budget/,

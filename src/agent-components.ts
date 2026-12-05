@@ -6,6 +6,7 @@ import {
 } from "./component-openings";
 import {
   COMPONENT_PRESETS,
+  type ComponentEnvelopeVolume,
   type ComponentPreset,
   type ComponentReference,
   componentHoles,
@@ -94,7 +95,24 @@ export function inspectComponents(editor: IndependentLayers, componentId?: strin
 }
 
 export type ComponentEdit =
-  | { type: "insert"; preset: ComponentPreset }
+  | {
+      type: "insert";
+      preset: ComponentPreset;
+      dimensions?: ComponentReference["dimensions"];
+      holes?: ComponentReference["holes"];
+      envelopes?: ComponentEnvelopeVolume[];
+      envelopeStyle?: ComponentReference["envelopeStyle"];
+      envelopeOpacity?: number;
+    }
+  | {
+      type: "configure";
+      componentId: string;
+      dimensions?: ComponentReference["dimensions"];
+      holes?: ComponentReference["holes"];
+      envelopes?: ComponentEnvelopeVolume[];
+      envelopeStyle?: ComponentReference["envelopeStyle"];
+      envelopeOpacity?: number;
+    }
   | {
       type: "place";
       componentId: string;
@@ -119,6 +137,11 @@ export function editComponent(editor: IndependentLayers, edit: ComponentEdit) {
         scale: 1,
         opacity: 1,
         visible: true,
+        dimensions: edit.dimensions,
+        holes: edit.holes,
+        envelopes: edit.envelopes,
+        envelopeStyle: edit.envelopeStyle,
+        envelopeOpacity: edit.envelopeOpacity,
       },
     ]);
     return id;
@@ -127,6 +150,19 @@ export function editComponent(editor: IndependentLayers, edit: ComponentEdit) {
   if (!record) throw new Error("Unknown component reference.");
   if (edit.type === "delete") {
     editor.replaceComponentReferences(records.filter((item) => item !== record));
+    return record.id;
+  }
+  if (edit.type === "configure") {
+    const { dimensions, holes, envelopes, envelopeStyle, envelopeOpacity } = edit;
+    const next = {
+      ...record,
+      dimensions: dimensions ?? record.dimensions,
+      holes: holes ?? record.holes,
+      envelopes: envelopes ?? record.envelopes,
+      envelopeStyle: envelopeStyle ?? record.envelopeStyle,
+      envelopeOpacity: envelopeOpacity ?? record.envelopeOpacity,
+    };
+    editor.replaceComponentReferences(records.map((item) => (item === record ? next : item)));
     return record.id;
   }
   if (

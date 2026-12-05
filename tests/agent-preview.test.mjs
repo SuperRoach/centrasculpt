@@ -626,11 +626,13 @@ test("isolated capture identifies the requested object, evaluates independently 
     renderer,
     () => layers,
     () => false,
-    job({ objectId: id }),
+    job({ objectId: id, coarse: true }),
     signal(),
   );
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.value.scope, "isolated-object");
+  assert.equal(result.value.renderState, "draft");
+  assert(result.value.sampling.resolution <= 64);
   assert.equal(result.value.object.id, id);
   assert.deepEqual(result.value.visibleSourceIds, [id]);
   const part = await captureScenePreview(

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Vector3 } from "three";
+import { validateCall } from "../scripts/agent-schemas.mjs";
 import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
+import { agentExecutor } from "../work/test-build/agent-access.mjs";
 import { partSources } from "../work/test-build/assembly.mjs";
 import { prepareComposite } from "../work/test-build/compositor.mjs";
 import {
@@ -1165,5 +1167,96 @@ test("measured switch creates a separate editable and independently printable pl
     );
   } finally {
     l.dispose();
+  }
+});
+
+test("posts beside a straight wall fit a rounded cavity and report the actual radial gap", async () => {
+  const { layers, api } = createHeadlessEditor();
+  try {
+    const p = { ...DEFAULT_ENCLOSURE, cornerRadiusMm: 8 };
+    const {
+      partIds: { base, lid },
+    } = ok(await api.enclosure.create(p, options(api)));
+    const definition = {
+      kind: "mounting",
+      name: "PCB",
+      anchor: "enclosure.base.floor",
+      centresMm: [[p.innerWidthMm / 2 - 2.3, 0]],
+      outerDiameterMm: 4,
+      boreDiameterMm: 2,
+      heightMm: 4,
+      floorOffsetMm: 0,
+    };
+    ok(await api.enclosure.setFeature(base, lid, definition, options(api)));
+    const [check] = api.enclosure.inspect(base, lid).mountingClearances;
+    assert(Math.abs(check.wallClearancesMM[0] - 0.3) < 1e-6);
+    const intersects = await api.enclosure.setFeature(
+      base,
+      lid,
+      {
+        ...definition,
+        centresMm: [[p.innerWidthMm / 2 - 2.3, p.innerDepthMm / 2 - 2.3]],
+      },
+      options(api),
+    );
+    assert.equal(intersects.ok, false);
+    assert.match(intersects.error.message, /Post 1.*signed clearance/);
+  } finally {
+    layers.dispose();
+  }
+});
+
+test("MCP named openings preview relative moves and preserve a pinned edge during resize", async () => {
+  const { layers, api } = createHeadlessEditor();
+  const execute = agentExecutor(
+    layers,
+    () => true,
+    () => false,
+    () => {},
+  );
+  try {
+    const {
+      partIds: { base, lid },
+    } = ok(await api.enclosure.create(DEFAULT_ENCLOSURE, options(api)));
+    const anchor = WALL_ANCHORS[0];
+    await api.enclosure
+      .setFeature(base, lid, { ...cut(anchor), name: "Lens", uMm: 6 }, options(api))
+      .then(ok);
+    await api.enclosure
+      .setFeature(base, lid, { ...cut(anchor), name: "Ribbon", uMm: -6 }, options(api))
+      .then(ok);
+    const call = (edit, dryRun) => {
+      const args = { ...options(api), baseId: base, lidId: lid, opening: "Lens", edit, dryRun };
+      return execute(
+        {
+          ...validateCall({ name: "edit_enclosure_opening", args }),
+          id: "opening",
+          deadline: Date.now() + 10000,
+        },
+        new AbortController().signal,
+      );
+    };
+    const revision = api.revision;
+    const moved = ok(
+      await call({ type: "move-away", relativeTo: "Ribbon", distanceMm: 2 }),
+    ).openingEdit;
+    assert.deepEqual(moved.centerSeparationMM, { before: 12, after: 14 });
+    assert(Math.abs(moved.after.uMm - 8) < 1e-9);
+    assert.equal(api.revision, revision);
+    const resized = ok(
+      await call({ type: "resize", widthDeltaMm: 4, heightDeltaMm: 2, keepEdge: "top" }, false),
+    ).openingEdit;
+    assert.equal(resized.after.widthMm, 8);
+    assert.equal(
+      resized.before.vMm + resized.before.heightMm / 2,
+      resized.after.vMm + resized.after.heightMm / 2,
+    );
+    assert(resized.minimumLigamentMM > 0);
+    assert.equal(resized.neighboringOpenings[0].name, "Ribbon");
+    assert.equal(resized.neighboringOpenings[0].boundsTouchOrOverlap, false);
+    layers.undo();
+    assert.equal(api.enclosure.features(base, lid)[0].definition.widthMm, 4);
+  } finally {
+    layers.dispose();
   }
 });
