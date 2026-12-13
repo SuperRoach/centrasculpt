@@ -234,9 +234,10 @@ const parameters = z
     cornerRadiusMm: number.nonnegative(),
     lid: z
       .object({
-        type: z.literal("friction-fit"),
+        type: z.enum(["friction-fit", "slide-on"]),
         clearanceMm: positive,
         lipDepthMm: positive,
+        retentionBumps: z.boolean().optional(),
         thicknessMm: positive,
       })
       .strict(),
@@ -305,7 +306,7 @@ export const tools = {
   scene_summary: {
     schema: z.object({}).strict(),
     description:
-      "Start every task here. Read the approved editor's stable project/revision, object count, units and busy state before choosing queries or edits.",
+      "Start every task here. Read the approved editor's stable project/revision, object count, units, resource capacity, active grid spacing in mm, pending mesh and Boolean preview state before choosing queries or edits. Preview spacing is not export accuracy.",
   },
   list_objects: {
     schema: z.object({}).strict(),

@@ -204,17 +204,18 @@ export function validatePrimitive(value: unknown): PrimitiveSource {
       s.cornerRadius > Math.min(s.width as number, s.depth as number) / 2)
   )
     throw new Error("Corner radius must be finite and within half the box width/depth.");
-  if (
-    Math.min(...sizes) / Math.max(...sizes) <
-    1 /
-      (s.kind === "text" || s.kind === "torus" || (s.kind === "box" && s.cornerRadius !== undefined)
-        ? 128
-        : 8)
-  )
-    throw new Error(
-      `Primitive aspect ratio exceeds ${s.kind === "text" || s.kind === "torus" || (s.kind === "box" && s.cornerRadius !== undefined) ? 128 : 8}:1; use separate parts.`,
-    );
+  const aspectLimit = primitiveAspectLimit(s);
+  if (Math.min(...sizes) / Math.max(...sizes) < 1 / aspectLimit)
+    throw new Error(`Primitive aspect ratio exceeds ${aspectLimit}:1; use separate parts.`);
   return { ...s } as PrimitiveSource;
+}
+function primitiveAspectLimit(source: { kind?: unknown; cornerRadius?: unknown }) {
+  return source.kind === "text" ||
+    source.kind === "torus" ||
+    source.kind === "tapered-box" ||
+    (source.kind === "box" && source.cornerRadius !== undefined)
+    ? 128
+    : 8;
 }
 const TEXT_FONT_ID = "helvetiker-regular-magenta-2004-v1" as const;
 const textFont = new FontLoader().parse(helvetikerFont);
@@ -553,16 +554,9 @@ export function* evaluatePrimitive(
   const s = validatePrimitive(source),
     dimensions = primitiveDimensions(s),
     longest = Math.max(...dimensions);
-  if (
-    Math.min(...dimensions) / longest <
-    1 /
-      (s.kind === "text" || s.kind === "torus" || (s.kind === "box" && s.cornerRadius !== undefined)
-        ? 128
-        : 8)
-  )
-    throw new Error(
-      `Primitive aspect ratio exceeds ${s.kind === "text" || s.kind === "torus" || (s.kind === "box" && s.cornerRadius !== undefined) ? 128 : 8}:1; use separate parts.`,
-    );
+  const aspectLimit = primitiveAspectLimit(s);
+  if (Math.min(...dimensions) / longest < 1 / aspectLimit)
+    throw new Error(`Primitive aspect ratio exceeds ${aspectLimit}:1; use separate parts.`);
   const extent = s.kind === "text" && s.alignment !== "center" ? longest * 1.05 : longest * 0.6;
   resolution = Math.max(33, Math.min(resolution % 2 ? resolution : resolution - 1, 63));
   if (resolution ** 3 > maxSamples) throw new Error("Primitive exceeds the staging memory budget.");

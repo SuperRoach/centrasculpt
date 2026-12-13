@@ -85,9 +85,8 @@ const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0],
 test("larger export budgets are opt-in, bounded and retain triangle safety limits", () => {
   assert.equal(exportMemoryBudget(256), EXPORT_MEMORY_LIMIT);
   assert.equal(exportMemoryBudget(384), 384 * 1024 ** 2);
-  assert.equal(exportMemoryBudget(512), 512 * 1024 ** 2);
   assert.equal(exportMemoryBudget(768), 768 * 1024 ** 2);
-  for (const mib of [0, -1, NaN, Infinity, 1024, 257])
+  for (const mib of [0, -1, NaN, Infinity, 512, 1024, 257])
     assert.throws(() => exportMemoryBudget(mib), /budget/);
   const s = source(new Float32Array(220_000 * 9), new Float32Array(220_000 * 9));
   assert.throws(() => exportAdmission([s], "high"), /Increase export memory/);
@@ -97,7 +96,7 @@ test("larger export budgets are opt-in, bounded and retain triangle safety limit
   const reportedCase = source(new Float32Array(9), new Float32Array(9));
   reportedCase.chunks[0].indices = new Uint32Array(384_406 * 3);
   assert.throws(
-    () => exportAdmission([reportedCase], "high", exportMemoryBudget(512)),
+    () => exportAdmission([reportedCase], "high", 512 * 1024 ** 2),
     /Increase export memory/,
   );
   assert.equal(

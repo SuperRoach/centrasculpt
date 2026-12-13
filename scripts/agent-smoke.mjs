@@ -165,7 +165,7 @@ smoke: try {
   }
   await page.goto(origin);
   if (sparsePersistence) {
-    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor({ state: "attached" });
     await loadSparseBakeFixture(page);
   }
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
@@ -259,7 +259,7 @@ smoke: try {
       expectedRevision: (await call("scene_summary")).revision,
     });
     assert(duplicate.ok, JSON.stringify(duplicate));
-    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor({ state: "attached" });
     const undoDuplicate = await call("undo", { expectedRevision: duplicate.revision });
     assert(undoDuplicate.ok, JSON.stringify(undoDuplicate));
     const bake = await call("boolean_bake", {
@@ -268,7 +268,7 @@ smoke: try {
       expectedRevision: undoDuplicate.revision,
     });
     assert(bake.ok, JSON.stringify(bake));
-    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+    await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor({ state: "attached" });
     const undo = await call("undo", { expectedRevision: bake.revision });
     assert(undo.ok, JSON.stringify(undo));
     assert.equal((await call("get_booleans", { id })).value[0].operation, "difference");
@@ -648,7 +648,7 @@ smoke: try {
   });
   assert(sparseBake.ok, JSON.stringify(sparseBake));
   await page.locator('[data-surface-view="separate"]').click();
-  await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor();
+  await page.locator("#mesh-info").filter({ hasText: "Sparse" }).waitFor({ state: "attached" });
   const undoBake = await call("undo", { expectedRevision: (await call("scene_summary")).revision });
   assert(undoBake.ok, JSON.stringify(undoBake));
   assert.equal((await call("get_booleans", { id: body })).value[0].operation, "difference");

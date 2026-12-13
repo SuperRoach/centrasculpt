@@ -418,7 +418,11 @@ export function featurePlan(p: EnclosureParameters, raw: FeatureDefinition) {
     const r = d.outerDiameterMm / 2,
       floor = anchor.originMm[1],
       clearances = mountingWallClearance(p, d);
-    if (d.heightMm + d.floorOffsetMm >= p.innerHeightMm - p.lid.lipDepthMm)
+    const lidDepth =
+      p.lid.type === "slide-on"
+        ? p.wallThicknessMm / 2 + p.lid.clearanceMm + p.lid.thicknessMm
+        : p.lid.lipDepthMm;
+    if (d.heightMm + d.floorOffsetMm >= p.innerHeightMm - lidDepth)
       throw new Error("Posts reach the reserved lid region.");
     for (let i = 0; i < d.centresMm.length; i++) {
       const [x, z] = d.centresMm[i];

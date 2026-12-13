@@ -80,6 +80,7 @@ try {
     });
   }
   await page.goto(`${origin}/?${query}`);
+  await page.click("#toggle-mesh-details");
   const mesh = page.locator("#mesh-info"),
     message = page.locator("#project-message");
   const menuAction = async (name) => {
@@ -194,6 +195,7 @@ try {
   });
   await page.locator('[data-library-action="library:open"]').click();
   await message.filter({ hasText: /^Opened / }).waitFor();
+  await page.click("#toggle-mesh-details");
   await page
     .locator("#rebuild-info")
     .filter({ hasText: `Sparse · ${expected.allocatedPages} pages` })

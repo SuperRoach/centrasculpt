@@ -162,8 +162,9 @@ export class XRBrushSizing implements XRAnalogToolControl {
       this.until = time + 900;
       return true;
     }
+    const minimum = this.tools.minimumRadius ?? BRUSH_RADIUS_LIMITS.min;
     const radius = Math.max(
-      BRUSH_RADIUS_LIMITS.min,
+      minimum,
       Math.min(BRUSH_RADIUS_LIMITS.max, current * Math.exp(-axis * this.rate * dt)),
     );
     const changed = moveRadius
@@ -176,7 +177,7 @@ export class XRBrushSizing implements XRAnalogToolControl {
     if (!changed && !moveRadius && radius !== current) return false;
     this.changing = changed;
     const effective = this.tools.brushRadius;
-    this.showRadius(effective, BRUSH_RADIUS_LIMITS.min, BRUSH_RADIUS_LIMITS.max, time);
+    this.showRadius(effective, minimum, BRUSH_RADIUS_LIMITS.max, time);
     const shown = effective.toFixed(3);
     if (shown !== this.shownRadius || !this.feedback) {
       this.feedback = `${mode === "move" ? "Move influence" : "Radius"} ${shown}`;

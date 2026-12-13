@@ -111,6 +111,8 @@ async function editing() {
     .getByRole("checkbox", { name: "Remember editing choice on this browser", exact: true })
     .check();
   await page.getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true }).check();
+  // The permission response collapses the panel asynchronously.
+  await page.locator('#local-agent-panel[data-state="editing"]').waitFor({ state: "attached" });
   await showAgent();
   await page.getByText("Connected · editing allowed", { exact: true }).waitFor();
 }
@@ -601,6 +603,10 @@ try {
       await showAgent();
       if (await button("Approve connection").isVisible()) {
         await button("Approve connection").click();
+        await page
+          .locator('#local-agent-panel[data-state="editing"]')
+          .waitFor({ state: "attached" });
+        await showAgent();
         await page.getByText("Connected · editing allowed", { exact: true }).waitFor();
       }
       settled = await inspect();

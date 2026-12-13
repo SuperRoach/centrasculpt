@@ -202,6 +202,7 @@ type Declaration = {
 export type EditorToolPort = {
   layers: () => IndependentLayers;
   shape: ShapePreviewModel;
+  minimumRadius?: () => number;
   settings: () => SculptSettings;
   setSettings: (v: SculptSettings) => void;
   mode: () => EditorMode;
@@ -250,6 +251,11 @@ export class EditorToolState {
     stiffness: 1,
     mode: "non-elastic" as "non-elastic" | "elastic",
   };
+  get minimumRadius(): number {
+    return this.active === "move" || this.active === "tube"
+      ? BRUSH_RADIUS_LIMITS.min
+      : (this.port.minimumRadius?.() ?? BRUSH_RADIUS_LIMITS.min);
+  }
   get brushRadius(): number {
     return this.active === "move" ? this.move.radius : this.port.settings().radius;
   }
@@ -410,7 +416,7 @@ export class EditorToolState {
       !Number.isFinite(value)
     )
       return false;
-    const radius = Math.max(BRUSH_RADIUS_LIMITS.min, Math.min(BRUSH_RADIUS_LIMITS.max, value));
+    const radius = Math.max(this.minimumRadius, Math.min(BRUSH_RADIUS_LIMITS.max, value));
     if (radius === this.brushRadius) return false;
     this.port.setSettings({ ...this.port.settings(), radius });
     return true;
@@ -435,7 +441,7 @@ export class EditorToolState {
     if (this.busy || toolSizingBinding(this.active) !== "brush-radius" || !Number.isFinite(value))
       return false;
     const settings = current ?? this.port.settings(),
-      radius = Math.max(BRUSH_RADIUS_LIMITS.min, Math.min(BRUSH_RADIUS_LIMITS.max, value));
+      radius = Math.max(this.minimumRadius, Math.min(BRUSH_RADIUS_LIMITS.max, value));
     if (Math.abs(this.brushRadius - radius) < 1e-12) return false;
     if (this.active === "move") this.move.radius = radius;
     else this.port.setSettings({ ...settings, radius });
@@ -801,7 +807,7 @@ export class EditorToolState {
           choices: ["free", "surface"],
           names: ["Free space", "Surface follow"],
         });
-      brush("radius", "Brush radius", BRUSH_RADIUS_LIMITS.min, BRUSH_RADIUS_LIMITS.max, 0.02);
+      brush("radius", "Brush radius", this.minimumRadius, BRUSH_RADIUS_LIMITS.max, 0.02);
       brush(
         "strength",
         active === "paint"

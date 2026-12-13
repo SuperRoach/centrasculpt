@@ -7,6 +7,7 @@ import type { LightRig } from "./light-rig";
 import { questCapture } from "./performance-capture";
 import type { PrecisionTools } from "./precision-tools";
 import type { ReferenceView } from "./reference-view";
+import { headsetGuide } from "./sculpt-guide";
 import { turntableSettings } from "./world-settings";
 import { XRAlternateTool } from "./xr-alternate-tool";
 import { XRBrushSizing } from "./xr-brush-sizing";
@@ -149,6 +150,7 @@ export class XRExperience {
         () => !!this.sizing?.changing,
         rig.workspaceRoot,
       );
+    if (this.clay) this.clay.session.onCommit = (mode) => headsetGuide.mark(mode);
     if (hooks.tools && hooks.layers && this.clay) {
       this.move = new XRMoveTool(
         hooks.layers,
@@ -510,6 +512,18 @@ export class XRExperience {
         : this.hooks.tools?.active === "move" && this.move?.notifying
           ? this.move.feedback
           : this.sizing?.feedback || this.alternate?.feedback || this.interaction?.feedback;
+    if (this.controllers.grab?.active) headsetGuide.mark("inspect");
+    if (this.sizing?.changing) headsetGuide.mark("size");
+    const hint =
+      this.diagnostics.hints.mode === "hidden" ||
+      !["clay", "smooth"].includes(this.hooks.tools?.active ?? "")
+        ? ""
+        : headsetGuide.action === "subtract" &&
+            this.hooks.tools?.alternateTool === "opposite" &&
+            this.hooks.tools.active === "clay" &&
+            this.hooks.tools.port.settings().mode === "add"
+          ? "Hold Support trigger while carving"
+          : headsetGuide.text;
     this.shortcutView.paint(
       this.controllers.shortcuts,
       time,
@@ -517,7 +531,7 @@ export class XRExperience {
       !this.menus,
       feedback
         ? `Tool: ${this.hooks.tools?.active === "clay" ? `Clay ${this.hooks.tools.port.settings().mode === "subtract" ? "SUBTRACT" : "ADD"}${this.alternate?.active ? " (alternate)" : ""}` : (this.hooks.tools?.active ?? "clay")} · ${feedback}`
-        : "",
+        : hint,
       this.selection?.feedback
         ? this.controllers.layerGrab?.active
           ? "Release Tool grip to commit · Undo available"
@@ -609,6 +623,9 @@ export class XRExperience {
         sparse = this.hooks.layers?.().sparseDiagnostics();
       questCapture.sample(time, {
         mode: "xr",
+        lastSave: this.hooks.projectBrowser?.lastSave
+          ? { ...this.hooks.projectBrowser.lastSave }
+          : undefined,
         sparse,
         edit,
         resources: this.hooks.layers?.().resourceStats(),

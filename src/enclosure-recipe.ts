@@ -33,7 +33,13 @@ export type EnclosureParameters = {
   floorThicknessMm: number;
   /** Outer vertical-corner radius; horizontal rim/floor edges stay square. */
   cornerRadiusMm: number;
-  lid: { type: "friction-fit"; clearanceMm: number; lipDepthMm: number; thicknessMm: number };
+  lid: {
+    type: "friction-fit" | "slide-on";
+    clearanceMm: number;
+    lipDepthMm: number;
+    thicknessMm: number;
+    retentionBumps?: boolean;
+  };
 };
 export type EnclosureIntent = {
   role: "base" | "lid";
@@ -49,8 +55,9 @@ export const DEFAULT_ENCLOSURE: EnclosureParameters = {
   wallThicknessMm: 3,
   floorThicknessMm: 3,
   cornerRadiusMm: 4,
-  lid: { type: "friction-fit", clearanceMm: 0.3, lipDepthMm: 4, thicknessMm: 3 },
+  lid: { type: "friction-fit", clearanceMm: 0.05, lipDepthMm: 4, thicknessMm: 3 },
 };
+const retentionBumpKeys = ["leftBump", "rightBump"] as const;
 const record = (v: unknown, keys: string[]) => {
   if (
     !v ||
@@ -73,19 +80,22 @@ export function validateEnclosure(value: unknown): EnclosureParameters {
     "cornerRadiusMm",
     "lid",
   ]);
-  const lid = record(p.lid, ["type", "clearanceMm", "lipDepthMm", "thicknessMm"]);
+  const lid = record(p.lid, ["type", "clearanceMm", "lipDepthMm", "thicknessMm", "retentionBumps"]);
   if (
     p.units !== "mm" ||
     typeof p.name !== "string" ||
     !p.name.trim() ||
     p.name.length > 90 ||
-    lid.type !== "friction-fit"
+    (lid.type !== "friction-fit" && lid.type !== "slide-on")
   )
-    throw new Error(
-      "Use mm, a 1–90 character name and a friction-fit lid; screw lids are deferred.",
-    );
+    throw new Error("Use mm, a 1–90 character name and a supported lid style.");
+  if (
+    lid.retentionBumps !== undefined &&
+    (typeof lid.retentionBumps !== "boolean" || (lid.retentionBumps && lid.type !== "slide-on"))
+  )
+    throw new Error("Retention bumps are available for slide-on lids.");
   for (const [key, n] of [...Object.entries(p), ...Object.entries(lid)]) {
-    if (["units", "name", "lid", "type"].includes(key)) continue;
+    if (["units", "name", "lid", "type", "retentionBumps"].includes(key)) continue;
     if (
       typeof n !== "number" ||
       !Number.isFinite(n) ||
@@ -122,11 +132,22 @@ export function validateEnclosure(value: unknown): EnclosureParameters {
   if (
     q.lid.clearanceMm > t / 2 ||
     Math.min(w, d) - 2 * q.lid.clearanceMm <= 2 * t ||
-    q.lid.lipDepthMm >= h
+    (q.lid.type === "friction-fit" && q.lid.lipDepthMm >= h)
   )
     throw new Error(
       "Clearance must be at most half the wall; the lip ring must have an opening and stop above the floor.",
     );
+  if (
+    q.lid.type === "slide-on" &&
+    (r !== 0 ||
+      q.lid.clearanceMm >= t / 2 ||
+      q.lid.thicknessMm + 2 * q.lid.clearanceMm + t / 2 >= h)
+  )
+    throw new Error(
+      "Slide-on lids require square corners, clearance below half the wall thickness and enough height for the rail channel.",
+    );
+  if (q.lid.retentionBumps && t <= 0.2)
+    throw new Error("Retention bumps require rail walls thicker than 0.2 mm.");
   // Reconstruct explicitly: no cyclic/unbounded extension data can enter native metadata.
   return {
     units: "mm",
@@ -138,10 +159,11 @@ export function validateEnclosure(value: unknown): EnclosureParameters {
     floorThicknessMm: q.floorThicknessMm,
     cornerRadiusMm: r,
     lid: {
-      type: "friction-fit",
+      type: q.lid.type,
       clearanceMm: q.lid.clearanceMm,
       lipDepthMm: q.lid.lipDepthMm,
       thicknessMm: q.lid.thicknessMm,
+      ...(q.lid.retentionBumps ? { retentionBumps: true } : {}),
     },
   };
 }
@@ -168,7 +190,13 @@ export function enclosurePlan(value: unknown) {
     thickness = p.lid.thicknessMm,
     lip = p.lid.lipDepthMm,
     baseHeight = h + floor,
-    extra = Math.max(wall, thickness, lip),
+    sliding = p.lid.type === "slide-on",
+    extra = Math.max(wall, thickness, sliding ? 0 : lip),
+    railTop = baseHeight / 2 - wall / 2,
+    lidY = railTop - clearance - thickness / 2,
+    slotFront = d / 2 + wall + extra,
+    slotBack = -d / 2 - clearance,
+    lidDepth = d + wall,
     overlap = Math.min(thickness, wall) / 2,
     innerRadius = Math.max(0, radius - wall),
     lipRadius = Math.max(0, innerRadius - clearance);
@@ -178,43 +206,112 @@ export function enclosurePlan(value: unknown) {
     depth: number,
     cornerRadius: number,
   ): PrimitiveSource => ({ kind: "box", width, height, depth, cornerRadius });
+  // Narrow the slot as it rises so each printed layer supports the next.
+  // Carry the cut through the rim to avoid bridging across the front entry.
+  const slotBottom = railTop - thickness - 2 * clearance;
+  const slotTop = baseHeight / 2 + 0.05;
+  const slope = Math.min(1, wall / (2 * (thickness + 2 * clearance)));
+  const slotWidthAt = (y: number) => w + wall - 2 * slope * (y - slotBottom);
+  const taperedBox = (
+    bottomWidth: number,
+    topWidth: number,
+    height: number,
+    depth: number,
+  ): PrimitiveSource => ({
+    kind: "tapered-box",
+    bottomWidth,
+    topWidth,
+    height,
+    bottomDepth: depth,
+    topDepth: depth,
+  });
+  const bumpHeight = Math.min(thickness * 0.8, 0.5);
+  const bumpWidth = clearance + 0.6;
+  const bumpLength = Math.min(2, d / 3);
+  const bump = (side: number) => ({
+    source: box(bumpWidth, bumpHeight, bumpLength, Math.min(bumpWidth / 2, bumpLength / 2)),
+    x: side * (slotWidthAt(lidY + bumpHeight / 2) / 2 + 0.1 - bumpWidth / 2),
+    y: lidY,
+    z: d / 2 + wall - bumpLength / 2 - 0.25,
+  });
   return {
     parameters: p,
     outerDimensionsMm: [w + 2 * wall, baseHeight, d + 2 * wall] as Vec3,
-    usableHeightUnderLipMm: h - lip,
+    usableHeightUnderLipMm: h - (sliding ? wall / 2 + clearance + thickness : lip),
     nominalWallMm: wall,
     nominalFloorMm: floor,
     mating: {
       radialClearanceMm: clearance,
       rimYmm: baseHeight / 2,
-      lipBottomYmm: baseHeight / 2 - lip,
-      undercut: false,
+      lipBottomYmm: sliding ? lidY - thickness / 2 : baseHeight / 2 - lip,
+      undercut: sliding,
     },
     sources: {
       base: { source: box(w + 2 * wall, baseHeight, d + 2 * wall, radius), y: 0 },
       cavity: { source: box(w, h + extra, d, innerRadius), y: (floor + extra) / 2 },
-      lid: {
-        source: box(w + 2 * wall, thickness, d + 2 * wall, radius),
-        y: baseHeight / 2 + thickness / 2,
-      },
-      lip: {
-        source: box(w - 2 * clearance, lip + overlap, d - 2 * clearance, lipRadius),
-        y: baseHeight / 2 - (lip - overlap) / 2,
-      },
-      lipCavity: {
-        source: box(
-          w - 2 * clearance - 2 * wall,
-          lip + overlap + 2 * extra,
-          d - 2 * clearance - 2 * wall,
-          Math.max(0, lipRadius - wall),
-        ),
-        y: baseHeight / 2 - (lip - overlap) / 2,
-      },
+      ...(sliding
+        ? {
+            railSlot: {
+              source: taperedBox(
+                w + wall,
+                slotWidthAt(slotTop),
+                slotTop - slotBottom,
+                slotFront - slotBack,
+              ),
+              y: (slotTop + slotBottom) / 2,
+              z: (slotFront + slotBack) / 2,
+            },
+          }
+        : {}),
+      lid: sliding
+        ? {
+            source: taperedBox(
+              slotWidthAt(lidY - thickness / 2) - 2 * clearance,
+              slotWidthAt(lidY + thickness / 2) - 2 * clearance,
+              thickness,
+              lidDepth,
+            ),
+            y: lidY,
+            z: wall / 2,
+          }
+        : {
+            source: box(w + 2 * wall, thickness, d + 2 * wall, radius),
+            y: baseHeight / 2 + thickness / 2,
+          },
+      lip: sliding
+        ? {
+            source: box(Math.min(w / 2, 16), thickness, 2 * wall, 0),
+            y: lidY,
+            z: d / 2 + wall,
+          }
+        : {
+            source: box(w - 2 * clearance, lip + overlap, d - 2 * clearance, lipRadius),
+            y: baseHeight / 2 - (lip - overlap) / 2,
+          },
+      ...(p.lid.retentionBumps ? { leftBump: bump(-1), rightBump: bump(1) } : {}),
+      lipCavity: sliding
+        ? {
+            // Recess the underside of the overhang for a fingertip.
+            source: box(w, thickness, wall, 0),
+            y: lidY - (thickness * 2) / 3,
+            z: d / 2 + wall * 2,
+          }
+        : {
+            source: box(
+              w - 2 * clearance - 2 * wall,
+              lip + overlap + 2 * extra,
+              d - 2 * clearance - 2 * wall,
+              Math.max(0, lipRadius - wall),
+            ),
+            y: baseHeight / 2 - (lip - overlap) / 2,
+          },
     },
     warnings: [
       "Nominal analytical dimensions; sampled meshes can lose thin walls or gaps. Export can refuse insufficient resolution.",
       "Clearance is per side. Printer, material, shrinkage and physical friction are unknown; print a tolerance coupon.",
-      "Lip occupies the upper cavity; no snap undercut, seal, board mounting or screw fasteners.",
+      sliding
+        ? "The lid slides out through the front rail opening. Allow room in front of the enclosure."
+        : "Lip occupies the upper cavity; no snap undercut, seal, board mounting or screw fasteners.",
     ],
   };
 }
@@ -251,35 +348,61 @@ export class EnclosureRecipes {
       );
     const ring = stack.get(lip[0].sourceId),
       cut = ring.booleanModifiers;
-    if (cut?.length !== 1 || cut[0].operation !== "difference" || !cut[0].enabled)
-      throw new Error("Lid ring structure changed.");
+    const bumpCount = b.parameters.lid.retentionBumps ? retentionBumpKeys.length : 0;
+    if (
+      cut?.length !== 1 + bumpCount ||
+      cut[0].operation !== "difference" ||
+      !cut[0].enabled ||
+      cut.slice(1).some((modifier) => modifier.operation !== "union" || !modifier.enabled)
+    )
+      throw new Error("Lid lip or retention bump structure changed.");
+    const cavityNode = stack.get(cavity[0].sourceId);
+    const slot = cavityNode.booleanModifiers?.[0];
+    const sliding = b.parameters.lid.type === "slide-on";
+    if (
+      sliding
+        ? cavityNode.booleanModifiers?.length !== 1 || slot?.operation !== "union" || !slot.enabled
+        : !!cavityNode.booleanModifiers?.length
+    )
+      throw new Error("Enclosure rail channel structure changed.");
     const ids = {
       base: baseId,
       cavity: cavity[0].sourceId,
       lid: lidId,
       lip: ring.id,
       lipCavity: cut[0].sourceId,
+      ...(slot ? { railSlot: slot.sourceId } : {}),
+      ...(bumpCount ? { leftBump: cut[1].sourceId, rightBump: cut[2].sourceId } : {}),
     };
-    if (new Set(Object.values(ids)).size !== 5)
+    if (new Set(Object.values(ids)).size !== (sliding ? 6 : 5) + bumpCount)
       throw new Error("Enclosure sources must be independent.");
     for (const [role, id] of Object.entries(ids)) {
       const node = stack.get(id);
+      const supportedPrimitive =
+        (node.primitive?.kind === "box" && node.primitive.cornerRadius !== undefined) ||
+        (sliding &&
+          (role === "lid" || role === "railSlot") &&
+          node.primitive?.kind === "tapered-box");
       if (
-        node.primitive?.kind !== "box" ||
-        node.primitive.cornerRadius === undefined ||
+        !supportedPrimitive ||
         node.array ||
         (role !== "base" && role !== "lid" && node.assemblyPart)
       )
         throw new Error("Enclosure source changed type or was baked.");
       const parent = stack.hierarchy.parent(id);
       if (
-        (role === "cavity" && parent !== baseId) ||
-        ((role === "lip" || role === "lipCavity") && parent !== lidId)
+        ((role === "cavity" || role === "railSlot") && parent !== baseId) ||
+        (role !== "base" &&
+          role !== "lid" &&
+          role !== "cavity" &&
+          role !== "railSlot" &&
+          parent !== lidId)
       )
         throw new Error("Enclosure source membership changed.");
     }
     if (
-      stack.get(ids.cavity).booleanModifiers?.length ||
+      (ids.railSlot && stack.get(ids.railSlot).booleanModifiers?.length) ||
+      retentionBumpKeys.some((key) => ids[key] && stack.get(ids[key]).booleanModifiers?.length) ||
       stack.get(ids.lipCavity).booleanModifiers?.length
     )
       throw new Error(
@@ -367,26 +490,29 @@ export class EnclosureRecipes {
         [0, -(p.innerHeightMm + p.floorThicknessMm) / 2 + p.floorThicknessMm / 2, 0],
         p.floorThicknessMm * 1.5,
       ),
-      lip = measure(
-        lidId,
-        0,
-        [
-          p.innerWidthMm / 2 - p.lid.clearanceMm - p.wallThicknessMm / 2,
-          -p.lid.thicknessMm / 2 - p.lid.lipDepthMm / 2,
-          0,
-        ],
-        p.wallThicknessMm * 1.5,
-      ),
+      lip =
+        p.lid.type === "slide-on"
+          ? undefined
+          : measure(
+              lidId,
+              0,
+              [
+                p.innerWidthMm / 2 - p.lid.clearanceMm - p.wallThicknessMm / 2,
+                -p.lid.thicknessMm / 2 - p.lid.lipDepthMm / 2,
+                0,
+              ],
+              p.wallThicknessMm * 1.5,
+            ),
       plate = measure(lidId, 1, [0, 0, 0], p.lid.thicknessMm * 1.5);
     return {
       revision: this.api.revision,
       units: "mm" as const,
       approximate: true as const,
-      sections: { wall, floor, lip, plate },
+      sections: { wall, floor, ...(lip ? { lip } : {}), plate },
       sampledMinimumThicknessMm: Math.min(
         wall.thicknessMm,
         floor.thicknessMm,
-        lip.thicknessMm,
+        lip?.thicknessMm ?? p.wallThicknessMm / 2,
         plate.thicknessMm,
       ),
       physicalFit: "unknown" as const,
@@ -581,11 +707,14 @@ export class EnclosureRecipes {
       const refs: Record<string, string> = {};
       const mm = this.layers.display.precision.millimetresPerUnit;
       for (const [key, def] of Object.entries(plan.sources)) {
-        if (edit && old) {
-          refs[key] = old.ids[key as keyof typeof old.ids];
+        if (!def) continue;
+        const x = ("x" in def ? def.x : 0) ?? 0;
+        const z = ("z" in def ? def.z : 0) ?? 0;
+        const id = old?.ids[key as keyof typeof old.ids];
+        if (edit && id) {
+          refs[key] = id;
           continue;
         }
-        const id = old?.ids[key as keyof typeof old.ids];
         steps.push({
           as: key,
           command: id
@@ -595,22 +724,24 @@ export class EnclosureRecipes {
         refs[key] = `$${key}`;
         const pose = identityTransform();
         if (old) {
-          const owner = key === "base" || key === "cavity" ? old.ids.base : old.ids.lid;
+          const owner =
+            key === "base" || key === "cavity" || key === "railSlot" ? old.ids.base : old.ids.lid;
           const root = this.layers.project.layerStack.get(owner).transform;
           const oldPlan = enclosurePlan(old.parameters);
           const rootY = owner === old.ids.base ? 0 : oldPlan.sources.lid.y;
-          const targetY = key === "base" || key === "cavity" ? def.y : def.y - rootY;
+          const targetY = def.y - rootY;
+          const targetZ = z - (owner === old.ids.lid ? (oldPlan.sources.lid.z ?? 0) : 0);
           // Rebuild children relative to the independently moved root; retain root orientation/scale.
           Object.assign(pose, structuredClone(root));
-          pose.position = new Vector3(0, targetY / mm, 0)
+          pose.position = new Vector3(x / mm, targetY / mm, targetZ / mm)
             .applyMatrix4(transformMatrix(root))
             .multiplyScalar(mm)
             .toArray() as Vec3;
-        } else pose.position = [0, def.y, 0];
+        } else pose.position = [x, def.y, z];
         steps.push({
           command: { type: "object.transform", id: refs[key], unit: "mm", transform: pose },
         });
-        if (!old)
+        if (!id)
           steps.push({
             command: {
               type: "object.rename",
@@ -633,6 +764,30 @@ export class EnclosureRecipes {
               operation,
             },
           });
+      }
+      if (!edit && refs.railSlot && !old?.ids.railSlot)
+        steps.push({
+          command: {
+            type: "boolean.create",
+            id: refs.cavity,
+            sourceId: refs.railSlot,
+            operation: "union",
+          },
+        });
+      if (old?.ids.railSlot && !refs.railSlot)
+        steps.push({ command: { type: "object.delete", id: old.ids.railSlot } });
+      for (const key of retentionBumpKeys) {
+        const id = old?.ids[key];
+        if (refs[key] && !id)
+          steps.push({
+            command: {
+              type: "boolean.create",
+              id: refs.lip,
+              sourceId: refs[key],
+              operation: "union",
+            },
+          });
+        else if (id && !refs[key]) steps.push({ command: { type: "object.delete", id } });
       }
       const features = structuredClone(old?.features ?? []);
       for (const definition of edit?.definitions ?? []) {
@@ -863,6 +1018,13 @@ export class EnclosureRecipes {
           steps.push({
             command: { type: "part.assign", objectId: refs[source], partId: refs[part] },
           });
+      if (!edit && refs.railSlot && !old?.ids.railSlot)
+        steps.push({
+          command: { type: "part.assign", objectId: refs.railSlot, partId: refs.base },
+        });
+      for (const key of retentionBumpKeys)
+        if (refs[key] && !old?.ids[key])
+          steps.push({ command: { type: "part.assign", objectId: refs[key], partId: refs.lid } });
       // A final no-op rename selects the base through the normal command boundary.
       steps.push({
         command: {
@@ -881,10 +1043,14 @@ export class EnclosureRecipes {
         features: features.length,
         commands: steps.length,
       });
-      // Only the recipe can replace its existing cutter type without changing its ID.
-      const cutoutId =
-        index >= 0 && edit?.definition?.kind === "cutout" ? edit.attachmentId : undefined;
-      const result = await this.api.batch(steps, options, cutoutId);
+      // Keep part and modifier references when the recipe changes a source profile.
+      const replaceableIds = [old?.ids.lid, old?.ids.railSlot];
+      if (index >= 0 && edit?.definition?.kind === "cutout") replaceableIds.push(edit.attachmentId);
+      const result = await this.api.batch(
+        steps,
+        options,
+        replaceableIds.filter((id): id is string => id !== undefined),
+      );
       return result.ok
         ? {
             ...result,

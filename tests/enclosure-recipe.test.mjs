@@ -30,6 +30,112 @@ const sample = (l, id) => {
   return (x, y, z) => s(x / mm, y / mm, z / mm) * mm;
 };
 
+test("slide-on rail channel captures the lid, persists and switches back in place", async () => {
+  const { layers, api } = createHeadlessEditor();
+  try {
+    const {
+      partIds: { base, lid },
+    } = ok(await create(api));
+    const p = params();
+    p.cornerRadiusMm = 0;
+    p.lid = { ...p.lid, type: "slide-on", clearanceMm: 0.25 };
+    const update = (parameters) =>
+      api.enclosure.update(base, lid, parameters, { expectedRevision: api.revision });
+    ok(await update(p));
+    const plan = enclosurePlan(p);
+    const box = sample(layers, base);
+    const cap = sample(layers, lid);
+    const y = plan.sources.lid.y;
+    assert(box(12.5, y, 0) > 0 && cap(12.5, y, 0) < 0, "lid edge fits in rail");
+    assert(box(13, plan.mating.rimYmm - 0.5, 0) < 0, "rail above lid edge");
+    assert(box(0, y, 12) > 0, "front slot is open");
+    assert(box(0, plan.mating.rimYmm - 0.2, 12) > 0, "front entry has no bridge");
+    assert(box(0, y, -12) < 0, "rear wall stops the lid");
+    assert(cap(0, y, 15) < 0, "integral thumb tab");
+    const reopened = openSculptProject(saveSculptProject(layers.project));
+    assert.equal(
+      reopened.layerStack.get(lid).assemblyPart.enclosure.parameters.lid.type,
+      "slide-on",
+    );
+    assert(api.enclosure.inspect(base, lid).ids.railSlot);
+    for (const id of [base, lid]) {
+      const { report } = await exportPartSTL(layers, id, undefined, "high");
+      assert.deepEqual(report.blocking, []);
+      assert.equal(report.boundaryEdges, 0);
+      assert.equal(report.components, 1);
+    }
+    ok(await update(params()));
+    assert(!api.enclosure.inspect(base, lid).ids.railSlot);
+    layers.undo();
+    assert(api.enclosure.inspect(base, lid).ids.railSlot);
+  } finally {
+    layers.dispose();
+  }
+});
+
+test("optional slide-on bumps grip at the entrance and stay editable in a project copy", async () => {
+  const { layers, api } = createHeadlessEditor();
+  try {
+    const p = params();
+    p.cornerRadiusMm = 0;
+    p.lid = { ...p.lid, type: "slide-on", clearanceMm: 0.25 };
+    const {
+      partIds: { base, lid },
+    } = ok(await create(api));
+    while (layers.project.layerStack.layers.length < 18) layers.create(64, true);
+    const original = bytes(layers);
+    const { renameNative } = await import("../work/test-build/library-codec.mjs");
+    const { IndependentLayers } = await import("../work/test-build/independent-layers.mjs");
+    const { ModellingAPI } = await import("../work/test-build/modelling-api.mjs");
+    const copy = openSculptProject(
+      renameNative(saveSculptProject(layers.project), "Retention test", true),
+    );
+    const editor = new IndependentLayers(copy);
+    try {
+      const copiedApi = new ModellingAPI(editor);
+      const a = copy.layerStack.layers.find(
+        (node) => node.assemblyPart?.enclosure?.role === "base",
+      ).id;
+      const b = copy.layerStack.layers.find(
+        (node) => node.assemblyPart?.enclosure?.role === "lid",
+      ).id;
+      assert.notEqual(a, base);
+      assert.notEqual(b, lid);
+      const update = (parameters) =>
+        copiedApi.enclosure.update(a, b, parameters, { expectedRevision: copiedApi.revision });
+      const withBumps = { ...p, lid: { ...p.lid, retentionBumps: true } };
+      ok(await update(withBumps));
+      assert.equal(editor.project.layerStack.layers.length, 21);
+      const { sources } = enclosurePlan(withBumps);
+      const { x, y, z, source } = sources.leftBump;
+      const peak = Math.abs(x) + source.width / 2 - 0.02;
+      const contactY = y + source.height / 2 - 0.02;
+      const baseField = sample(editor, a);
+      const lidField = sample(editor, b);
+      for (const side of [-1, 1]) {
+        assert(lidField(side * peak, contactY, z) < 0, "lid has a retention bump");
+        assert(baseField(side * peak, contactY, z) < 0, "bump contacts the rail wall");
+        assert(lidField(side * peak, contactY, 0) > 0, "central travel keeps the rail gap");
+      }
+      const { report } = await exportPartSTL(editor, b, undefined, "high");
+      assert.deepEqual(report.blocking, []);
+      assert.equal(report.components, 1);
+      const reopened = openSculptProject(saveSculptProject(editor.project));
+      assert.equal(
+        reopened.layerStack.get(b).assemblyPart.enclosure.parameters.lid.retentionBumps,
+        true,
+      );
+      ok(await update(p));
+      assert(!copiedApi.enclosure.inspect(a, b).ids.leftBump);
+      assert.deepEqual(bytes(layers), original);
+    } finally {
+      editor.dispose();
+    }
+  } finally {
+    layers.dispose();
+  }
+});
+
 test("enclosure validates dimensions, radius, rim clearance, lip opening/depth and strict malformed inputs", () => {
   for (const key of [
     "innerWidthMm",
@@ -102,7 +208,7 @@ test("recipe dry-run/commit use five independent sources, ordered live CSG, mark
     l.undo(true);
     assert.equal(
       l.project.layerStack.get(base).assemblyPart.enclosure.parameters.lid.clearanceMm,
-      0.3,
+      0.05,
     );
   } finally {
     l.dispose();
@@ -190,11 +296,13 @@ test("failed/cancelled/stale recipe batches preserve bytes and redo, capacity/fe
     const good = ok(await create(api));
     ok(await create(api));
     ok(await create(api));
-    assert.equal(l.project.layerStack.layers.length, 16);
-    assert.equal(openSculptProject(saveSculptProject(l.project)).layerStack.layers.length, 16);
+    ok(await create(api));
+    assert.equal(l.project.layerStack.layers.length, 21);
+    assert.equal(openSculptProject(saveSculptProject(l.project)).layerStack.layers.length, 21);
     const after = bytes(l);
     assert(!(await create(api)).ok);
     assert.deepEqual(bytes(l), after);
+    l.undo();
     l.undo();
     l.undo();
     l.undo();
@@ -292,7 +400,7 @@ test("sampled actual SDF sections explain wall, floor, ring and plate thickness 
       }
       return (lo + hi) / 2;
     };
-    near(12 - findOuter(sample(l, lid)), 0.3, 1e-7);
+    near(12 - findOuter(sample(l, lid)), 0.05, 1e-7);
     const p = params();
     p.lid.clearanceMm = 0.6;
     ok(await api.enclosure.update(base, lid, p, { expectedRevision: api.revision }));
@@ -352,7 +460,7 @@ test("native v24, real worker recovery, Save As and Project Library duplication 
       const restored = openSculptProject(recovered.data);
       assert.equal(
         restored.layerStack.get(base).assemblyPart.enclosure.parameters.lid.clearanceMm,
-        0.3,
+        0.05,
       );
       assert.equal(restored.layerStack.get(lid).booleanModifiers.length, 1);
     } finally {

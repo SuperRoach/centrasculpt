@@ -26,7 +26,7 @@ import {
   validatePrimitive,
 } from "./parametric-primitive";
 import { type PhysicalUnit, unitMM } from "./physical-units";
-import { MAX_PROJECT_LAYERS } from "./project";
+import { MAX_PROJECT_LAYERS, MAX_PROJECT_TRIANGLES } from "./project";
 import { type Vec3, type VolumeTransform, validateTransform } from "./transform";
 
 /** Dimensions are local, translations are sculpture-world coordinates, rotations XYZ radians.
@@ -99,6 +99,22 @@ export type ModellingResult<T> =
   | { ok: false; revision: string; error: { code: ErrorCode; message: string } };
 export type ObjectMetadata = ReturnType<ModellingAPI["objectMetadata"]>;
 export type SceneSummary = {
+  capacity: {
+    layers: number;
+    layerLimit: number;
+    sourceTriangles: number;
+    triangleLimit: number;
+    trackedBytes: number;
+  };
+  activeGrid: { layerId: string; dimensions: number[]; spacingMM: number[] };
+  reconstruction: {
+    pendingChunks: number;
+    booleanPending: boolean;
+    draft: boolean;
+    failed: boolean;
+    previewSpacingMM: number | null;
+    previewCapped: boolean;
+  };
   projectId: string;
   objects: number;
   millimetresPerModelUnit: number;
@@ -331,8 +347,33 @@ export class ModellingAPI {
             this.layers.project.layerStack.get(query.id).booleanModifiers ?? [],
           );
           break;
-        case "scene.summary":
+        case "scene.summary": {
+          const editor = this.layers,
+            { layer, volume } = editor.active,
+            layers = editor.project.layerStack.layers,
+            mm = editor.display.precision.millimetresPerUnit,
+            preview = editor.composite;
           value = {
+            capacity: {
+              layers: layers.length,
+              layerLimit: MAX_PROJECT_LAYERS,
+              sourceTriangles: layers.reduce((sum, l) => sum + editor.runtime(l.id).triangles, 0),
+              triangleLimit: MAX_PROJECT_TRIANGLES,
+              trackedBytes: editor.trackedBytes + preview.trackedBytes,
+            },
+            activeGrid: {
+              layerId: layer.id,
+              dimensions: volume.dimensions,
+              spacingMM: layer.transform.scale.map((s) => s * volume.step * mm),
+            },
+            reconstruction: {
+              pendingChunks: editor.pendingChunks,
+              booleanPending: preview.pending || preview.busy,
+              draft: preview.draftReady,
+              failed: preview.failed,
+              previewSpacingMM: preview.stats ? preview.stats.step * mm : null,
+              previewCapped: !!preview.stats?.capped,
+            },
             projectId: this.layers.project.id,
             objects:
               this.layers.project.layerStack.layers.length +
@@ -341,6 +382,7 @@ export class ModellingAPI {
             busy: !this.layers.recoveryReady,
           };
           break;
+        }
         case "object.list":
           value = [
             ...this.layers.project.layerStack.layers,
@@ -363,7 +405,7 @@ export class ModellingAPI {
   async batch(
     steps: readonly ModellingStep[],
     options: BatchOptions,
-    replaceEnclosureCutoutId?: string,
+    replaceEnclosureSourceIds: readonly string[] = [],
   ): Promise<ModellingResult<BatchReport>> {
     const profile = agentPerformanceEnabled();
     const profileStarted = profile ? performance.now() : 0;
@@ -504,7 +546,7 @@ export class ModellingAPI {
           api.executeCommand(
             command,
             { expectedRevision: api.revision, signal: options.signal },
-            replaceEnclosureCutoutId,
+            replaceEnclosureSourceIds,
             options.dryRun === true,
             options.coalesceSourceMeshYields === true,
           ),
@@ -748,7 +790,7 @@ export class ModellingAPI {
   private async executeCommand(
     command: ModellingCommand,
     options: { expectedRevision: string; signal?: AbortSignal },
-    replaceEnclosureCutoutId?: string,
+    replaceEnclosureSourceIds: readonly string[] = [],
     skipSourceMeshing = false,
     coalesceSourceMeshYields = false,
   ): Promise<ModellingResult<{ id: string; fit?: FitReport }>> {
@@ -892,7 +934,7 @@ export class ModellingAPI {
       }
       if (
         command.type === "primitive.update" &&
-        command.id !== replaceEnclosureCutoutId &&
+        !replaceEnclosureSourceIds.includes(command.id) &&
         source?.kind !== this.layers.runtime(command.id).layer.primitive?.kind
       )
         this.fail("unsupported", "Changing primitive type requires creating a new source.");

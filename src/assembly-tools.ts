@@ -1,12 +1,14 @@
 import { Box3, Euler, Group, type Material, Quaternion, Vector3 } from "three";
 import { inspectFit, layerSources, partMembers, partSources } from "./assembly";
 import { prepareBooleanExport } from "./boolean-export";
-import { BooleanComposite, compositeLayout } from "./compositor";
+import { BooleanComposite, BooleanEvaluationBudgetError, compositeLayout } from "./compositor";
 import {
   EXPORT_MEMORY_LIMIT,
+  ExportAdmissionBudgetError,
   type ExportProgress,
   type ExportQuality,
   ExportWork,
+  exportAdmission,
 } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, newId, SculptProject } from "./layers";
@@ -290,6 +292,7 @@ export async function withExportMemory<T>(
   layers.clearAssemblyPreview();
   layers.display.assemblyPreview = wanted;
   const release = await layers.composite.releaseForExport();
+  const restoreLayerMeshes = layers.beginExportDisplayLease();
   try {
     new ExportWork(
       undefined,
@@ -297,7 +300,15 @@ export async function withExportMemory<T>(
     ).check();
     return await action();
   } finally {
-    release();
+    try {
+      await restoreLayerMeshes();
+    } catch (error) {
+      warning?.(
+        `Layer preview unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      release();
+    }
     if (restore && layers.recoveryReady && layers.sourceRevision === revision) {
       try {
         await previewAssembly(layers);
@@ -344,19 +355,51 @@ async function encodePartSTL(
   const revision = layers.sourceRevision,
     current = () => layers.recoveryReady && layers.sourceRevision === revision;
   const start = performance.now();
+  const intent = layers.project.layerStack.get(id).assemblyPart?.enclosure;
   const sources = partSources(layers.project.layerStack, id);
   const project = new SculptProject(new LayerStack(sources), layers.project.settings);
   const sourcePreparationMs = performance.now() - start;
-  const prepared = await prepareBooleanExport(
-    layers,
-    project,
-    signal,
-    true,
-    options.progress,
-    memoryLimit,
-    options.diagnostics?.coarse ? 64 : resolution,
-  );
+  const targetStep =
+    intent && !options.diagnostics && resolution === 256
+      ? (intent.parameters.lid.clearanceMm * 0.98) / layers.display.precision.millimetresPerUnit
+      : undefined;
+  const prepare = (targetExportStep?: number) =>
+    prepareBooleanExport(
+      layers,
+      project,
+      signal,
+      true,
+      options.progress,
+      memoryLimit,
+      options.diagnostics?.coarse ? 64 : resolution,
+      undefined,
+      undefined,
+      targetExportStep,
+    );
+  const admit = (prepared: Awaited<ReturnType<typeof prepare>>) => {
+    const { estimatedBytes } = exportAdmission(prepared.sources, quality, Number.MAX_SAFE_INTEGER);
+    layers.reclaimExportDisplayBytes(estimatedBytes - prepared.availableBytes());
+    exportAdmission(prepared.sources, quality, prepared.availableBytes());
+  };
+  const prepared = await (async () => {
+    if (targetStep === undefined) return prepare();
+    let refined: Awaited<ReturnType<typeof prepare>> | undefined;
+    try {
+      refined = await prepare(targetStep);
+      admit(refined);
+      return refined;
+    } catch (error) {
+      refined?.dispose();
+      if (
+        !(error instanceof BooleanEvaluationBudgetError) &&
+        !(error instanceof ExportAdmissionBudgetError)
+      )
+        throw error;
+      return prepare();
+    }
+  })();
   try {
+    if (targetStep === undefined) admit(prepared);
     const exported = prepared.sources;
     const work = new ExportWork(signal, current, options.progress);
     const boundsStart = performance.now();
@@ -388,7 +431,6 @@ async function encodePartSTL(
     result.report.effectiveResolutionMM =
       Math.max(...exported.map((source) => source.step)) *
       layers.display.precision.millimetresPerUnit;
-    const intent = layers.project.layerStack.get(id).assemblyPart?.enclosure;
     if (intent) {
       const r = result.report;
       if (

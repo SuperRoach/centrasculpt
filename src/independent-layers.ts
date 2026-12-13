@@ -40,7 +40,7 @@ import {
   scaledEnclosureFeature,
   validateFeatureLinks,
 } from "./enclosure-features";
-import type { ExportSource } from "./export-mesh";
+import { type ExportSource, yieldExportTask } from "./export-mesh";
 import { anchoredBoxPose, checkedRectangularBox, type Face, resizeFace } from "./face-resize";
 import { SculptHistory } from "./history";
 import { type HierarchyState, LayerGroup, validateHierarchy } from "./layer-hierarchy";
@@ -77,7 +77,7 @@ import {
   MAX_PROJECT_VOXELS,
 } from "./project";
 import { applyRenderStyle } from "./render-style";
-import { resampleVolume } from "./resolution";
+import { refineSparse, resampleVolume } from "./resolution";
 import {
   copySculptMask,
   type MaskSnapshot,
@@ -126,6 +126,9 @@ export class LayerRuntime {
   metrics?: SculptMetrics;
   expansions = 0;
   lastExpansionMs = 0;
+  lastGrowthStages?: { validationMs: number; pageCopyMs: number; rebindMs: number };
+  lastBrushApplyMs = 0;
+  lastPublicationMs = 0;
   triangles = 0;
   lastMeshMs = 0;
   brushMeshFocus?: readonly Point3[];
@@ -152,16 +155,7 @@ export class LayerRuntime {
     this.surface = new ChunkSurface(this.material, true);
     registerMaskSurface(this.surface.group, () => this.volume);
     this.surface.group.userData.layerId = layer.id;
-    this.mesher = new IncrementalMesher(
-      volume,
-      16,
-      false,
-      typeof location !== "undefined" &&
-        new URLSearchParams(location.search).get("indexedLiveMesh") === "1",
-      !this.backgroundLiveMesh &&
-        typeof location !== "undefined" &&
-        new URLSearchParams(location.search).get("contiguousMeshCells") === "1",
-    );
+    this.mesher = this.createMesher();
     this.history = new SculptHistory(volume, 32 * 1024 * 1024, 100, layer.id, () => layer.editable);
     try {
       if (!deferMesh) this.rebuild(Infinity, Infinity);
@@ -171,6 +165,27 @@ export class LayerRuntime {
       this.material.dispose();
       throw error;
     }
+  }
+  private createMesher(): IncrementalMesher {
+    return new IncrementalMesher(
+      this.volume,
+      16,
+      false,
+      typeof location !== "undefined" &&
+        new URLSearchParams(location.search).get("indexedLiveMesh") === "1",
+      !this.backgroundLiveMesh &&
+        typeof location !== "undefined" &&
+        new URLSearchParams(location.search).get("contiguousMeshCells") === "1",
+    );
+  }
+  releaseDisplayMesh(): void {
+    const previous = this.mesher;
+    this.mesher = this.createMesher();
+    this.surface.clear();
+    previous.dispose();
+    this.primitiveGeometry?.dispose();
+    this.primitiveGeometry = undefined;
+    this.triangles = 0;
   }
   rebuild(
     maxChunks = this.volume instanceof SparseSDFVolume ? 4 : Infinity,
@@ -197,7 +212,9 @@ export class LayerRuntime {
             predictCost,
           );
     if (!update) return false;
+    const publicationStart = performance.now();
     this.surface.update(update.updates);
+    this.lastPublicationMs = performance.now() - publicationStart;
     this.triangles = update.triangles;
     this.lastMeshMs = update.stats.milliseconds;
     this.lastChanged = update.stats.chunks;
@@ -1035,6 +1052,10 @@ export class IndependentLayers {
       pending: queue.pending,
       oldestMs: queue.oldest === Infinity ? 0 : performance.now() - queue.oldest,
       brushMs: runtime.brushMs,
+      applyIncludingHistoryMs: runtime.lastBrushApplyMs,
+      publicationMs: runtime.lastPublicationMs,
+      expansions: runtime.expansions,
+      lastGrowth: runtime.lastGrowthStages,
       meshMs: runtime.lastMeshMs,
     };
   }
@@ -1042,8 +1063,9 @@ export class IndependentLayers {
     let bytes =
       (this.assemblyPreview?.bytes() ?? 0) +
       (this.personalStamp ? personalStampSource(this.personalStamp).bytes : 0);
-    const held = new Set(this.runtimes.values());
-    for (const entry of this.historyEntries())
+    const held = new Set(this.runtimes.values()),
+      timeline = this.historyEntries();
+    for (const entry of timeline)
       if (entry.kind === "bake") held.add(entry.runtime);
       else if (entry.kind === "hierarchy") for (const r of entry.removed) held.add(r);
       else if (entry.kind === "cut") {
@@ -1080,20 +1102,20 @@ export class IndependentLayers {
       }
     }
     const caches = new Set<VolumeStore>();
-    for (const e of this.historyEntries())
+    for (const e of timeline)
       if (e.kind === "tube") {
         caches.add(e.before.volume);
         caches.add(e.after.volume);
       }
     for (const v of caches)
       if (![...held].some((r) => r.volume === v)) bytes += volumeSampleCount(v) * 8;
-    for (const e of this.historyEntries()) {
+    for (const e of timeline) {
       if (e.kind === "hierarchy") bytes += e.bytes;
       if (e.kind === "name") bytes += (e.before.length + e.after.length) * 2;
     }
-    for (const e of this.historyEntries())
+    for (const e of timeline)
       if (e.kind === "mask") bytes += maskSnapshotBytes(e.before) + maskSnapshotBytes(e.after);
-    for (const e of this.historyEntries()) {
+    for (const e of timeline) {
       if (e.kind === "paint") bytes += paintSnapshotBytes(e.before) + paintSnapshotBytes(e.after);
       if (e.kind === "voxels" && e.paintBefore && e.paintAfter)
         bytes += paintSnapshotBytes(e.paintBefore) + paintSnapshotBytes(e.paintAfter);
@@ -1114,7 +1136,8 @@ export class IndependentLayers {
       oldest = Infinity,
       pending = 0;
     for (const candidate of this.runtimes.values()) {
-      if (!(candidate.volume instanceof SparseSDFVolume)) continue;
+      if (this.exportDisplayMeshes.has(candidate) || !(candidate.volume instanceof SparseSDFVolume))
+        continue;
       pending += candidate.mesher.pendingChunks;
       const queuedAt = candidate.mesher.oldestPendingAt;
       if (queuedAt !== undefined && queuedAt < oldest) {
@@ -1150,7 +1173,8 @@ export class IndependentLayers {
   }
   get pendingChunks(): number {
     let count = 0;
-    for (const r of this.runtimes.values()) count += r.mesher.pendingChunks;
+    for (const r of this.runtimes.values())
+      if (!this.exportDisplayMeshes.has(r)) count += r.mesher.pendingChunks;
     return count;
   }
   get active(): LayerRuntime {
@@ -1345,7 +1369,9 @@ export class IndependentLayers {
         );
     };
     check(0);
+    const validated = performance.now();
     const next = source.copyForGrowth(layout),
+      copied = performance.now(),
       snapshot = this.undoMesh;
     sculptMask(next).restore(sculptMask(source).snapshot(), check);
     sculptPaint(next).restore(sculptPaint(source).snapshot(), check);
@@ -1384,6 +1410,11 @@ export class IndependentLayers {
     );
     runtime.expansions++;
     runtime.lastExpansionMs = performance.now() - started;
+    runtime.lastGrowthStages = {
+      validationMs: validated - started,
+      pageCopyMs: copied - validated,
+      rebindMs: started + runtime.lastExpansionMs - copied,
+    };
     this.committedRevision++;
     this.composite.invalidateLayer(runtime.layer);
   }
@@ -1446,6 +1477,58 @@ export class IndependentLayers {
     dispose: () => void;
     bytes: () => number;
   };
+  private exportDisplayLeases = 0;
+  private readonly exportDisplayMeshes = new Set<LayerRuntime>();
+
+  beginExportDisplayLease(): () => Promise<void> {
+    this.exportDisplayLeases++;
+    return async () => {
+      if (--this.exportDisplayLeases > 0) return;
+      let failure: unknown;
+      for (const runtime of this.exportDisplayMeshes) {
+        try {
+          while (
+            this.exportDisplayLeases === 0 &&
+            !this.disposed &&
+            this.runtimes.get(runtime.layer.id) === runtime &&
+            runtime.rebuild(2, 2)
+          )
+            await yieldExportTask();
+        } catch (error) {
+          failure ??= error;
+        } finally {
+          if (this.exportDisplayLeases === 0) this.exportDisplayMeshes.delete(runtime);
+        }
+        if (this.exportDisplayLeases > 0) return;
+      }
+      if (failure !== undefined) throw failure;
+    };
+  }
+
+  /** Evict the largest layer meshes first until the encoder has enough headroom. */
+  reclaimExportDisplayBytes(shortfall: number): void {
+    if (shortfall <= 0 || this.exportDisplayLeases === 0) return;
+    const candidates = [...this.runtimes.values()]
+      .filter((runtime) => !this.exportDisplayMeshes.has(runtime))
+      .map((runtime) => ({
+        runtime,
+        bytes: runtime.mesher.ownedGeometryBytes + runtime.mesher.liveMeshBytes,
+      }))
+      .sort((a, b) => b.bytes - a.bytes);
+    const target = this.trackedBytes - shortfall;
+    for (const { runtime, bytes } of candidates) {
+      if (bytes <= 0 || this.trackedBytes <= target) break;
+      this.exportDisplayMeshes.add(runtime);
+      runtime.releaseDisplayMesh();
+    }
+  }
+
+  /** Release derived meshes while retaining model sources and the Undo timeline. */
+  releaseProjectDisplayMeshes(): void {
+    this.clearAssemblyPreview();
+    this.undoMesh = undefined;
+    for (const runtime of this.runtimes.values()) runtime.releaseDisplayMesh();
+  }
   clearAssemblyPreview(): void {
     this.display.assemblyPreview = false;
     const preview = this.assemblyPreview;
@@ -1680,6 +1763,7 @@ export class IndependentLayers {
     }
     const sparse = runtime.volume instanceof SparseSDFVolume;
     const record = sparse ? this.sparseStrokeRecorder(runtime) : runtime.history.record;
+    const applyStart = performance.now();
     const dirty = this.stroke.apply(
       runtime.layer.volume,
       point,
@@ -1695,6 +1779,7 @@ export class IndependentLayers {
       freeSpace,
       this.strokeMirror,
     );
+    runtime.lastBrushApplyMs = performance.now() - applyStart;
     this.strokePoint = { ...point };
     if (sparse && dirty && !this.maskBefore && !this.paintBefore)
       runtime.brushMeshFocus = this.strokeMirror.enabled
@@ -1817,7 +1902,7 @@ export class IndependentLayers {
     this.stroke.reset();
     this.strokePoint = null;
   }
-  finishStroke(): void {
+  finishStroke(): boolean | undefined {
     if (!this.strokeLayer) return;
     const runtime = this.runtime(this.strokeLayer),
       started = this.metrics.enabled ? performance.now() : 0;
@@ -1893,6 +1978,7 @@ export class IndependentLayers {
       this.undoMesh = snapshot;
     }
     this.metrics.endStroke(overhead);
+    return committed;
   }
   cancelStroke(): void {
     if (!this.strokeLayer) return;
@@ -3055,10 +3141,28 @@ export class IndependentLayers {
     }
   }
 
+  async refineActive(signal?: AbortSignal) {
+    const layer = this.active.layer;
+    if (
+      this.selectedGroupId ||
+      layer.assemblyPart ||
+      layer.primitive ||
+      layer.procedural ||
+      layer.array ||
+      layer.booleanModifiers?.length ||
+      layer.operation !== "union" ||
+      this.project.layerStack.layers.some((l) =>
+        l.booleanModifiers?.some((m) => m.sourceId === layer.id),
+      )
+    )
+      throw new Error("Choose independent additive clay for refinement.");
+    return this.duplicateSingleLayer(layer.id, signal, undefined, true);
+  }
   private async duplicateSingleLayer(
     id: string,
     signal?: AbortSignal,
     progress?: (text: string) => void,
+    refine = false,
   ): Promise<SdfLayer> {
     this.assertAvailable();
     this.finishStroke();
@@ -3074,13 +3178,14 @@ export class IndependentLayers {
     this.assertCapacity(sparse ? 0 : volumeSampleCount(original), undefined, 1);
     const before = this.bakeState(),
       metadata = source.metadata(),
-      copyBytes =
+      estimatedBytes =
         (sparse
           ? original.pageMemoryBytes + this.runtime(id).mesher.haloBytes
           : volumeSampleCount(original) * 8) +
         sculptMask(original).memoryBytes +
         sculptPaint(original).memoryBytes,
       memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2;
+    let copyBytes = refine ? this.runtime(id).mesher.haloBytes : estimatedBytes;
     const compositeBytes = sparse ? this.composite.trackedBytes : 0;
     if (this.trackedBytes + compositeBytes + copyBytes > memoryLimit)
       throw new Error("Duplicate exceeds the memory safety budget.");
@@ -3100,7 +3205,24 @@ export class IndependentLayers {
     try {
       check();
       let volume: VolumeStore;
-      if (sparse)
+      if (refine) {
+        if (!sparse) throw new Error("Refinement requires sparse clay.");
+        const baseBytes = this.trackedBytes - copyBytes;
+        volume = await refineSparse(
+          original,
+          (bytes) => {
+            copyBytes += bytes;
+            if (baseBytes + compositeBytes + copyBytes > memoryLimit)
+              throw new Error("Refinement exceeds the memory budget. Original kept.");
+            this.copyStagingBytes = copyBytes;
+          },
+          async () => {
+            await yieldBake();
+            check();
+          },
+        );
+        check();
+      } else if (sparse)
         volume = await original.copyResidentAsync(async () => {
           progress?.("Copying layer…");
           await yieldBake();
@@ -3124,15 +3246,19 @@ export class IndependentLayers {
         }
         volume = dense;
       }
-      copySculptMask(original, volume);
-      copySculptPaint(original, volume);
+      if (!refine) {
+        copySculptMask(original, volume);
+        copySculptPaint(original, volume);
+      }
       const { id: unused, ...copy } = metadata;
       void unused;
       const layer = new SdfLayer(volume, {
         ...copy,
         booleanModifiers: source.booleanModifiers?.map((m) => ({ ...m, id: newId() })),
         array: source.array ? { ...structuredClone(source.array), id: newId() } : undefined,
-        name: this.uniqueName(`${source.name.slice(0, 123)} copy`),
+        name: this.uniqueName(
+          refine ? `${source.name.slice(0, 120)} detail` : `${source.name.slice(0, 123)} copy`,
+        ),
       });
       candidate = new LayerRuntime(layer, this.neutral, volume, true);
       const triangleBudget =
@@ -3157,6 +3283,7 @@ export class IndependentLayers {
         this.project.layerStack.hierarchy.parent(id);
       this.project.layerStack.hierarchy.restore(state);
       this.install(candidate);
+      if (refine) source.visible = false;
       this.selectedGroupId = null;
       this.display.setColour(
         this.project.id,

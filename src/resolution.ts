@@ -1,7 +1,8 @@
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import { SDFVolume } from "./sdf";
-import { SparseSDFVolume } from "./sparse-sdf";
+import { SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
+import type { Vec3 } from "./transform";
 import type { VolumeStore } from "./volume-store";
 import { requireLegacyCubicGrid } from "./volume-store";
 export const DEFAULT_RESOLUTION = 64;
@@ -79,5 +80,83 @@ export function resampleVolume(
             nextPaint.channels[k].write(id, c.sample(p));
           });
         }
+  return target;
+}
+
+/** Insert one midpoint per interval. Even indices retain the exact original
+ * values and both ends of each expanded axis stay in the same place. */
+export async function refineSparse(
+  source: SparseSDFVolume,
+  reserve: (bytes: number) => void,
+  pause: () => Promise<void>,
+) {
+  const n = source.resolution * 2 - 1;
+  if (n > MAX_RESOLUTION)
+    throw new Error(
+      "Doubling detail would exceed the initial grid limit. Use a separate detail layer.",
+    );
+  const origin = source.latticeMin;
+  const dimensions = source.dimensions.map((d) => 2 * d - 1) as Vec3;
+  const target = new SparseSDFVolume(n, source.extent, undefined, {
+    dimensions,
+    latticeMin: origin.map((i) => 2 * i) as Vec3,
+  });
+  target.admitAllocation = reserve;
+  const read = source.prepareSampleReader();
+  let deadline = performance.now() + 4;
+  function midpoint(x: number, y: number, z: number, sample: typeof read) {
+    const i = x >> 1,
+      j = y >> 1,
+      k = z >> 1;
+    if (!((x | y | z) & 1)) return sample(i, j, k);
+    let sum = 0;
+    for (let dz = 0; dz <= (z & 1); dz++)
+      for (let dy = 0; dy <= (y & 1); dy++)
+        for (let dx = 0; dx <= (x & 1); dx++) sum += sample(i + dx, j + dy, k + dz);
+    return sum / (1 << ((x & 1) + (y & 1) + (z & 1)));
+  }
+  for (const key of source.pageIds()) {
+    const start = sparsePageCoordinates(key).map((v, a) => (v * 8 - origin[a]) * 2);
+    const end = start.map((v, a) => Math.min(v + 15, dimensions[a] - 1));
+    for (let z = Math.max(start[2] - 1, 0); z <= end[2]; z++)
+      for (let y = Math.max(start[1] - 1, 0); y <= end[1]; y++)
+        for (let x = Math.max(start[0] - 1, 0); x <= end[0]; x++) {
+          const value = midpoint(x, y, z, read);
+          if (value !== source.defaultValue) target.writeVoxel(target.index(x, y, z), value);
+        }
+    if (performance.now() >= deadline) {
+      await pause();
+      deadline = performance.now() + 4;
+    }
+  }
+  target.admitAllocation = undefined;
+  // Paint and mask can extend beyond stored SDF pages. Visit their own
+  // support, including the interpolation halo of each non-default sample.
+  const [nx, ny, nz] = source.dimensions;
+  const channels = [sculptMask(source), ...sculptPaint(source).channels];
+  const outputs = [sculptMask(target), ...sculptPaint(target).channels];
+  for (const [c, channel] of channels.entries()) {
+    const out = outputs[c],
+      snapshot = channel.snapshot();
+    out.restore({ ...snapshot, pages: new Map(), minimum: target.latticeMin, dimensions });
+    const sample = (x: number, y: number, z: number) => channel.read(source.index(x, y, z));
+    for (const [id, page] of snapshot.pages) {
+      for (let i = 0; i < page.length; i++) {
+        const index = id * page.length + i;
+        if (index >= nx * ny * nz || page[i] === snapshot.base) continue;
+        const a = 2 * (index % nx),
+          b = 2 * (Math.floor(index / nx) % ny),
+          d = 2 * Math.floor(index / (nx * ny));
+        for (let z = Math.max(0, d - 1); z <= Math.min(d + 1, dimensions[2] - 1); z++)
+          for (let y = Math.max(0, b - 1); y <= Math.min(b + 1, dimensions[1] - 1); y++)
+            for (let x = Math.max(0, a - 1); x <= Math.min(a + 1, dimensions[0] - 1); x++)
+              out.write(target.index(x, y, z), midpoint(x, y, z, sample), reserve);
+      }
+      if (performance.now() >= deadline) {
+        await pause();
+        deadline = performance.now() + 4;
+      }
+    }
+  }
   return target;
 }

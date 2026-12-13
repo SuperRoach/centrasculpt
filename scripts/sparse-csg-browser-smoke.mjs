@@ -34,6 +34,7 @@ try {
   await page.goto(origin);
   assert.equal(await page.locator("#new-layer-contents").inputValue(), "empty");
   await page.locator("#new-layer").click();
+  await page.click("#toggle-mesh-details");
   const mesh = page.locator("#mesh-info");
   await mesh.filter({ hasText: "Sparse" }).waitFor();
   await page.getByRole("button", { name: "Shape", exact: true }).click();

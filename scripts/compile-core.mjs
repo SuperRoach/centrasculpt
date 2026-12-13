@@ -155,6 +155,7 @@ for (const name of [
   "xr-brush-preview",
   "clay-path",
   "clay-volume",
+  "sculpt-guide",
   "clay-stroke-session",
   "xr-clay-stroke",
   "sdf",

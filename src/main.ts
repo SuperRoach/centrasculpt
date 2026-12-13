@@ -1,6 +1,11 @@
 import whatsNew from "../WHATS_NEW.md?raw";
 import { partOwner } from "./assembly";
-import { partBounds, restoreAssemblyPreview, withExportMemory } from "./assembly-tools";
+import {
+  partBounds,
+  previewAssembly,
+  restoreAssemblyPreview,
+  withExportMemory,
+} from "./assembly-tools";
 import { assemblyUI } from "./assembly-ui";
 import { exportNeedsEvaluation, exportResolution, prepareBooleanExport } from "./boolean-export";
 import { clayCreationOptions, newClayVolume } from "./clay-volume";
@@ -41,6 +46,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { AppLifecycle } from "./app-lifecycle";
 import { type BakePlan, yieldBake } from "./bake";
+import { fineBrushMinimum } from "./brush-settings";
 import { ClayStrokeSession } from "./clay-stroke-session";
 import { installDesktopColourPicker } from "./desktop-colour-picker";
 import { DesktopTubeTool } from "./desktop-tube-tool";
@@ -48,14 +54,14 @@ import { LayerDisplayPreferences } from "./display-preferences";
 import { EditorToolState } from "./editor-tool-state";
 import { exportGlbAsync } from "./export-client";
 import type { ExportQuality, ExportSource } from "./export-mesh";
-import { exportMemoryBudget } from "./export-mesh";
+import { exportAdmission, exportMemoryBudget } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
 import type { EditorMode } from "./interaction";
 import { handleLayerDeleteShortcut, InputOwnership } from "./interaction";
 import { DesktopLayerPalette } from "./layer-palette";
 import { pickEditableLayer } from "./layer-picking";
 import type { LayerOperation } from "./layers";
-import { createBaseProject } from "./layers";
+import { createBaseProject, SdfLayer } from "./layers";
 import { prepareLibrary } from "./library-worker-client";
 import { LightRig } from "./light-rig";
 import { lightingUI } from "./lighting-ui";
@@ -76,6 +82,8 @@ import { ReferenceView } from "./reference-view";
 import { RENDER_STYLES, type RenderStyle, validateRenderStyle } from "./render-style";
 import { DEFAULT_RESOLUTION } from "./resolution";
 import { SAVE_LABELS, saveState } from "./save-status";
+import { desktopGuide, headsetGuide } from "./sculpt-guide";
+import { mountWorkspace } from "./sculpt-workspace";
 import { reflectPoint } from "./sdf";
 import { applyKeyShadowState, fitKeyShadowFrustum, shouldCastKeyShadow } from "./shadows";
 import { placeShapeOnSurface, StampClickGesture } from "./shape-placement";
@@ -108,7 +116,7 @@ import {
 } from "./transform-tools";
 import { createUI } from "./ui";
 import { createViewportTools, type WorkspaceTool } from "./viewport-tools";
-import { volumeLabel } from "./volume-store";
+import { isLegacyCubicGrid, volumeLabel } from "./volume-store";
 import { worldSettingsUI } from "./world-settings-ui";
 import { XRBrushPreview } from "./xr-brush-preview";
 import { XRExperience } from "./xr-experience";
@@ -175,6 +183,8 @@ let ghostRotation: ShapeRotationTool | undefined;
 let componentTransform: ComponentTransformTool | undefined;
 let referenceEditor: ReferenceTransformTool | undefined;
 let viewportTools: ReturnType<typeof createViewportTools> | undefined;
+let lidAction: HTMLButtonElement | undefined;
+let lidPreviewPending = false;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#e9e9e3");
 scene.add(layers.group, layers.composite.group);
@@ -408,7 +418,7 @@ function syncStats() {
     ui.meshInfo(s?.triangles ?? 0, s?.resolution ?? 0, true);
     ui.performance(
       s
-        ? `COMPOSITE SAMPLE ${s.samplingMs.toFixed(1)} ms · MESH ${s.meshingMs.toFixed(1)} ms · ${s.chunks}/${s.totalChunks} CHUNKS`
+        ? `${layers.composite.draftReady ? "Draft" : "Preview"} · ${(s.step * layers.display.precision.millimetresPerUnit).toPrecision(3)} mm per voxel${s.capped ? " · Detail capped" : ""} · Sample ${s.samplingMs.toFixed(0)} ms · Mesh ${s.meshingMs.toFixed(0)} ms`
         : "COMPOSITE PENDING",
     );
   } else {
@@ -457,6 +467,7 @@ function refresh() {
   measurementUI?.sync();
   primitivesUI?.sync();
   ui.resolution(layers.active.layer.volume.resolution);
+  updateSpacing();
   syncRenderStyle();
   ui.viewportMode(display.mode);
   syncTransformUI();
@@ -467,6 +478,7 @@ const desktopStroke = new ClayStrokeSession(
   () => layers,
   () => refresh(),
 );
+desktopStroke.onCommit = (mode) => desktopGuide.mark(mode);
 function stopSculpt(commit = false) {
   const captured = activePointer;
   activePointer = null;
@@ -483,6 +495,7 @@ function stopSculpt(commit = false) {
     renderer.domElement.releasePointerCapture(captured);
 }
 function stop() {
+  if (detailTarget) cancelDetail();
   componentTransform?.setMode(null);
   referenceEditor?.setMode(null);
   stampClick.cancel();
@@ -740,7 +753,28 @@ renderer.domElement.addEventListener("pointermove", (event) => {
     }
   }
 });
+function selectedEnclosureLid() {
+  const stack = layers.project.layerStack;
+  if (layers.selectedGroupId) return undefined;
+  const owner = partOwner(stack, stack.activeLayerId);
+  const node = owner ? stack.get(owner) : undefined;
+  return node?.assemblyPart?.enclosure?.role === "lid" ? node : undefined;
+}
 function syncViewportTools(): void {
+  const lid = selectedEnclosureLid();
+  if (lidAction) {
+    lidAction.parentElement!.hidden = !lid;
+    lidAction.disabled =
+      loadingProject || ui.modalOpen || xrBlocked() || layers.modellingBusy || lidPreviewPending;
+    const label = lid?.visible ? "Hide lid" : "Show lid";
+    lidAction.title = label;
+    lidAction.setAttribute("aria-label", label);
+    lidAction.querySelector<SVGPathElement>(".lid-eye-slash")!.style.display = lid?.visible
+      ? "none"
+      : "";
+    if (lidAction.nextElementSibling!.textContent !== label)
+      lidAction.nextElementSibling!.textContent = label;
+  }
   viewportTools?.sync(
     editorTools?.active === "tube" || editorTools?.active === "edit-spline"
       ? "tube"
@@ -828,6 +862,30 @@ viewportTools = createViewportTools(ui.viewport, chooseWorkspace, chooseLayerMod
     syncViewportTools();
   },
 });
+const lidWheel = document.createElement("div");
+lidWheel.className = "tool-wheel lid-visibility-action";
+lidWheel.hidden = true;
+lidWheel.innerHTML =
+  '<button type="button" class="wheel-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="lid-eye-slash" d="M3 3l18 18"/></svg></button><span class="wheel-caption"></span>';
+lidAction = lidWheel.querySelector("button")!;
+lidAction.onclick = async () => {
+  const lid = selectedEnclosureLid();
+  if (!lid) return;
+  try {
+    const editor = layers;
+    const restorePreview = editor.assemblyPreviewActive;
+    editor.setFlag(lid.id, "visible", !lid.visible);
+    lidPreviewPending = restorePreview;
+    refresh();
+    if (restorePreview) await previewAssembly(editor);
+  } catch (error) {
+    ui.status(message(error));
+  } finally {
+    lidPreviewPending = false;
+    refresh();
+  }
+};
+ui.viewport.querySelector(".viewport-tools")!.append(lidWheel);
 syncViewportTools();
 renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 renderer.domElement.addEventListener("pointermove", (event) => {
@@ -857,7 +915,87 @@ renderer.domElement.addEventListener("pointerleave", () => {
   previousSnapHit = undefined;
   snapArrow.visible = false;
 });
+const placeDetail = document.querySelector<HTMLButtonElement>("#place-detail")!;
+let detailTarget: string | undefined;
+function cancelDetail() {
+  detailTarget = undefined;
+  placeDetail.setAttribute("aria-pressed", "false");
+  placeDetail.textContent = "Place detail sphere";
+}
+placeDetail.onclick = () => {
+  if (detailTarget) {
+    cancelDetail();
+    return;
+  }
+  if (
+    loadingProject ||
+    ui.modalOpen ||
+    xrBlocked() ||
+    layers.modellingBusy ||
+    primitivePreview?.active ||
+    layers.selectedGroupId
+  )
+    return;
+  chooseWorkspace("brush");
+  detailTarget = layers.project.activeLayerId;
+  placeDetail.setAttribute("aria-pressed", "true");
+  placeDetail.textContent = "Cancel placement";
+  ui.toast("Click on the active surface to start a separate detail layer. Escape cancels.");
+};
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cancelDetail();
+});
+async function addDetail(point: THREE.Vector3) {
+  const scale = Math.max(
+    0.001,
+    Math.min(
+      ui.radius / 0.85,
+      layers.active.volume.step * uniformScale(layers.active.layer.transform) * 8,
+    ),
+  );
+  const transform = identityTransform();
+  transform.position = layers.group.worldToLocal(point.clone()).toArray();
+  transform.scale = [scale, scale, scale];
+  loadingProject = true;
+  ui.projectBusy(true);
+  try {
+    const source = new SdfLayer(newClayVolume(64), { name: "Detail", transform });
+    await layers.insertPersonalShape(source, 1);
+    updateSpacing();
+    ui.setSettings({
+      ...ui.settings,
+      mode: "add",
+      radius: Math.max(ui.minimumRadius, scale * 0.25),
+    });
+    ui.toast("Detail sphere added on a separate layer. Undo removes it.");
+  } catch (error) {
+    ui.toast(message(error));
+  } finally {
+    loadingProject = false;
+    ui.projectBusy(false);
+    refresh();
+  }
+}
 renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (detailTarget && e.button === 0) {
+    const target = detailTarget;
+    cancelDetail();
+    if (
+      target !== layers.project.activeLayerId ||
+      !input.canSculpt(
+        layers.active.layer.editable,
+        loadingProject || ui.modalOpen || xrBlocked() || layers.modellingBusy,
+      ) ||
+      !hasUniformScale(layers.active.layer.transform)
+    )
+      return;
+    updatePointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObject(layers.active.surface.group, true)[0];
+    if (hit) void addDetail(hit.point);
+    else ui.toast("No surface here. Choose Place detail sphere and click on the active layer.");
+    return;
+  }
   if (primitivePreview?.active) return;
   if (precision?.primitives.placing) return;
   if (precision?.active) {
@@ -900,6 +1038,22 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     return;
   }
   if (
+    e.button === 0 &&
+    !loadingProject &&
+    !ui.modalOpen &&
+    !xrBlocked() &&
+    input.mode === "sculpt" &&
+    !input.referenceEditing &&
+    !shapeGhost.model.enabled &&
+    !layers.active.layer.editable
+  ) {
+    ui.toast(
+      layers.active.layer.visible
+        ? "Unlock this layer or its group in Layers to sculpt."
+        : "Show this layer and its group in Layers to sculpt.",
+    );
+  }
+  if (
     e.button !== 0 ||
     desktopStroke.active ||
     activePointer !== null ||
@@ -911,17 +1065,33 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     return;
   if (editorTools?.active === "tube" || editorTools?.active === "edit-spline") return;
   try {
-    desktopStroke.begin(ui.settings, editorTools!.path, performance.now());
+    if (precision?.primitives.assembly.ownsPointer) return;
+    // A tap can start and end between animation frames. Deposit one initial
+    // sample here, then measure the remainder on the same monotonic clock.
+    const pressed = performance.now();
+    desktopStroke.begin(ui.settings, editorTools!.path, pressed - 1000 / 90);
     if (!input.beginSculpt(layers.active.layer.editable, loadingProject)) {
       desktopStroke.cancel();
       return;
     }
     updatePointer(e);
+    const runtime = layers.active;
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObject(
+      booleanPreview && layers.composite.group.visible
+        ? layers.composite.group
+        : runtime.surface.group,
+      true,
+    )[0];
+    if (hit?.face)
+      desktopStroke.sample(runtime.surface.group.worldToLocal(hit.point.clone()), pressed);
+    else desktopStroke.pauseSurface(pressed);
     activePointer = e.pointerId;
     controls.enabled = input.cameraEnabled;
     renderer.domElement.setPointerCapture(e.pointerId);
   } catch (error) {
     desktopStroke.cancel();
+    activePointer = null;
     input.end("sculpt");
     controls.enabled = input.cameraEnabled;
     ui.status(message(error));
@@ -964,6 +1134,7 @@ function changeHistory(redo: boolean) {
     const id = layers.undo(redo);
     if (id) {
       cursor.visible = false;
+      if (!redo) desktopGuide.mark("undo");
       ui.status(`${redo ? "Redone" : "Undone"} on ${layers.active.layer.name}`);
     }
     refresh();
@@ -1472,9 +1643,71 @@ document.getElementById("reset")!.addEventListener("click", () => {
     ui.projectMessage(message(error), true);
   }
 });
+function updateSpacing() {
+  const { volume, layer } = layers.active;
+  const output = document.getElementById("detail-spacing")!;
+  const button = document.querySelector<HTMLButtonElement>("#refine-copy")!;
+  if (!hasUniformScale(layer.transform)) {
+    button.hidden = true;
+    output.textContent = "Set a uniform scale to sculpt.";
+    return;
+  }
+  const spacing = volume.step * uniformScale(layer.transform);
+  const minimum = fineBrushMinimum(spacing);
+  ui.setMinimumRadius(minimum);
+  const wheel = document.querySelector<HTMLInputElement>(".tool-radius");
+  if (wheel) {
+    wheel.step = "any";
+    wheel.min = String(minimum);
+  }
+  const expanded = !isLegacyCubicGrid(volume);
+  button.hidden =
+    !(volume instanceof SparseSDFVolume) ||
+    !!layer.primitive ||
+    !!layer.procedural ||
+    volume.resolution > 96;
+  button.title = "Keep the original hidden and halve voxel spacing. Undo restores the original.";
+  output.textContent =
+    layer.primitive || layer.procedural
+      ? "Bake a copy to sculpt this source."
+      : `${spacing.toPrecision(3)} units per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${expanded ? " · Expanded layer" : ""}${ui.radius < 0.12 ? " · Fine radius for this session" : 2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ""}`;
+}
+document.getElementById("radius")!.addEventListener("input", updateSpacing);
+document.getElementById("refine-copy")!.addEventListener("click", async () => {
+  if (loadingProject || xrBlocked() || ui.modalOpen) return;
+  stop();
+  const controller = new AbortController();
+  const cancel = document.getElementById("cancel-refine")!;
+  const abort = () => controller.abort();
+  cancel.hidden = false;
+  cancel.addEventListener("click", abort);
+  loadingProject = true;
+  ui.projectBusy(true);
+  ui.status("Refining clay… Original retained.");
+  try {
+    const copy = await layers.refineActive(controller.signal);
+    ui.toast(`${copy.name} · half voxel spacing. Undo restores the original.`);
+  } catch (error) {
+    ui.toast(controller.signal.aborted ? "Refinement cancelled. Original kept." : message(error));
+  } finally {
+    cancel.hidden = true;
+    cancel.removeEventListener("click", abort);
+    loadingProject = false;
+    ui.projectBusy(false);
+    refresh();
+  }
+});
 document.getElementById("apply-resolution")!.addEventListener("click", () => {
   const requested = Number(document.querySelector<HTMLSelectElement>("#resolution")!.value);
   if (requested === layers.active.layer.volume.resolution) return;
+  if (!isLegacyCubicGrid(layers.active.volume)) {
+    ui.toast(
+      layers.active.volume instanceof SparseSDFVolume && layers.active.volume.resolution <= 96
+        ? "Use Refine a copy to preserve expanded bounds."
+        : "This expanded layer cannot be resampled. Add a separate detail layer.",
+    );
+    return;
+  }
   void heavy("Resampling only the active layer…", () => {
     const name = layers.active.layer.name,
       start = performance.now();
@@ -1646,6 +1879,20 @@ function projectLoadFeedback(action: "open" | "import") {
     },
   };
 }
+async function rebuildProjectMeshes(editor: IndependentLayers, check: () => void) {
+  const priority = (layer: { id: string; visible: boolean }) =>
+    layer.id === editor.project.activeLayerId ? 0 : layer.visible ? 1 : 2;
+  for (const layer of [...editor.project.layerStack.layers].sort(
+    (a, b) => priority(a) - priority(b),
+  )) {
+    const runtime = editor.runtime(layer.id);
+    while (runtime.rebuild(2, 2)) {
+      check();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    check();
+  }
+}
 async function openProjectFile(
   file: File,
   buffer?: ArrayBuffer,
@@ -1675,6 +1922,8 @@ async function openProjectFile(
   let candidate: IndependentLayers | undefined;
   let releaseDisplayCache: (() => void) | undefined;
   let previewWarning = "";
+  let restoreOldMeshes = false;
+  const oldAssemblyPreview = layers.assemblyPreviewActive;
   const { signal, progress, finish } = projectLoadFeedback("open");
   try {
     await recovery?.settle();
@@ -1692,16 +1941,24 @@ async function openProjectFile(
     // reclaim its allocation while keeping the old project, sources and Undo intact.
     if (prepared.nativeBudget) releaseDisplayCache = await layers.composite.releaseForExport();
     if (signal.aborted) throw new Error("Project open cancelled.");
-    const stagingBudget = prepared.nativeBudget
-      ? 256 * 1024 ** 2 - layers.trackedBytes - layers.composite.trackedBytes
-      : undefined;
+    const memoryLimit = 256 * 1024 ** 2;
+    const availableStagingBytes = () =>
+      memoryLimit - layers.trackedBytes - layers.composite.trackedBytes;
+    let stagingBudget = prepared.nativeBudget ? availableStagingBytes() : undefined;
     const assertStagingBytes = (bytes: number) => {
-      if (stagingBudget !== undefined && bytes > stagingBudget)
-        throw new Error(
-          "Opening this project exceeds the editor memory budget. Try from a smaller project.",
-        );
+      if (stagingBudget === undefined || bytes <= stagingBudget) return;
+      if (!restoreOldMeshes && bytes <= memoryLimit) {
+        restoreOldMeshes = true;
+        layers.releaseProjectDisplayMeshes();
+        clearPreparedExport();
+        stagingBudget = availableStagingBytes();
+        if (bytes <= stagingBudget) return;
+      }
+      throw new Error(
+        "Opening this project exceeds the editor memory budget. Try opening it from a fresh Centra Sculpt tab.",
+      );
     };
-    if (stagingBudget !== undefined)
+    if (prepared.nativeBudget)
       assertStagingBytes(
         snapshot.layers.reduce(
           (sum, layer) =>
@@ -1716,19 +1973,12 @@ async function openProjectFile(
     candidate = new IndependentLayers(project, new LayerDisplayPreferences(), true);
     const checkStaging = () => {
       if (signal.aborted) throw new Error("Project open cancelled.");
-      if (stagingBudget !== undefined && candidate)
+      if (candidate && prepared.nativeBudget)
         assertStagingBytes(candidate.trackedBytes + candidate.composite.trackedBytes);
     };
     checkStaging();
     progress("Rebuilding viewport meshes…");
-    for (const layer of project.layerStack.layers) {
-      const runtime = candidate.runtime(layer.id);
-      while (runtime.rebuild(2, 2)) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        checkStaging();
-      }
-      checkStaging();
-    }
+    await rebuildProjectMeshes(candidate, checkStaging);
     candidate.viewMode = layers.viewMode;
     try {
       await restoreAssemblyPreview(candidate, signal, stagingBudget);
@@ -1743,6 +1993,7 @@ async function openProjectFile(
     layers.dispose();
     layers = candidate;
     candidate = undefined;
+    restoreOldMeshes = false;
     layers.setUndoMeshCacheEnabled(undoMeshCache.checked);
     clearPreparedExport();
     display = layers.display;
@@ -1753,6 +2004,7 @@ async function openProjectFile(
     );
     xrExperience!.rig.sculptureRoot.add(layers.group, layers.composite.group);
     syncView();
+    ui.setMinimumRadius(0.12);
     ui.setSettings(project.settings);
     editorTools?.restorePreferences(project.toolPreferences);
     controls.dispose();
@@ -1781,9 +2033,18 @@ async function openProjectFile(
     if (libraryOpen) throw error;
     return false;
   } finally {
-    finish();
     candidate?.dispose();
     releaseDisplayCache?.();
+    if (restoreOldMeshes) {
+      progress("Restoring the current project view…");
+      try {
+        await rebuildProjectMeshes(layers, () => {});
+        if (oldAssemblyPreview) await previewAssembly(layers);
+      } catch (error) {
+        ui.status(`Current project kept. View rebuild failed: ${message(error)}`);
+      }
+    }
+    finish();
     loadingProject = false;
     refresh();
     ui.projectBusy(false);
@@ -2036,6 +2297,10 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
           const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
             .value as ExportQuality;
           exportStage = "mesh encoding";
+          if (prepared) {
+            const { estimatedBytes } = exportAdmission(sources, quality, Number.MAX_SAFE_INTEGER);
+            layers.reclaimExportDisplayBytes(estimatedBytes - prepared.availableBytes());
+          }
           const result = await exportGlbAsync(sources, quality, {
             signal,
             stlMM,
@@ -2388,6 +2653,7 @@ syncExportFormat();
 editorTools = new EditorToolState({
   layers: () => layers,
   shape: shapeGhost.model,
+  minimumRadius: () => ui.minimumRadius,
   settings: () => ui.settings,
   setSettings: (value) => ui.setSettings(value),
   mode: () => input.mode,
@@ -3338,7 +3604,7 @@ const projectBrowser = new ProjectBrowser(
       try {
         await recovery?.settle();
         const settings: ProjectSettings = {
-          ...ui.settings,
+          ...ui.archiveSettings,
           camera: xrBlocked()
             ? source.project.settings.camera
             : cameraForProjectSave(
@@ -3370,11 +3636,12 @@ const projectBrowser = new ProjectBrowser(
         manualSaving = false;
       }
     },
+    saved: () => (xrBlocked() ? headsetGuide : desktopGuide).mark("save"),
     thumbnail: async () => {
       if (
         layers.project.layerStack.layers.some((l) => l.booleanModifiers?.length || l.array?.enabled)
       ) {
-        await layers.composite.flush();
+        if (layers.composite.pending || layers.composite.busy || layers.composite.failed) return;
         return captureProjectThumbnail(renderer, layers.composite.group);
       }
       return captureProjectThumbnail(renderer, layers.group);
@@ -3391,7 +3658,10 @@ const projectBrowser = new ProjectBrowser(
             kind: "new",
             resolution,
             contents,
-            settings: { ...ui.settings, camera: { position: [2.4, 1.7, 3.3], target: [0, 0, 0] } },
+            settings: {
+              ...ui.archiveSettings,
+              camera: { position: [2.4, 1.7, 3.3], target: [0, 0, 0] },
+            },
           },
           libraryAbort.signal,
         )
@@ -3581,7 +3851,7 @@ xrExperience = new XRExperience(
       if (blocked) {
         recovery?.cancelJob();
         layers.project.settings = {
-          ...ui.settings,
+          ...ui.archiveSettings,
           camera: { position: camera.position.toArray(), target: controls.target.toArray() },
         };
         stop();
@@ -3665,7 +3935,7 @@ const recoveryKey = () =>
   JSON.stringify(
     [
       layers.recoveryKey(),
-      ui.settings,
+      ui.archiveSettings,
       display.snapshot(layers.project.id, layers.project.layerStack.layers),
       editorTools?.snapshotPreferences(),
     ],
@@ -3693,8 +3963,16 @@ function updateSaveIndicator(): void {
   button.disabled = loadingProject || xrBlocked() || ui.modalOpen || !layers.recoveryReady;
   const label = SAVE_LABELS[state],
     title = `${label}${projectBrowser.error ? " · " + projectBrowser.status : manualSaveError ? " · " + manualSaveError : recoveryWarning ? " · " + recoveryWarning : ""} · Click to save in this browser · Hold to download .form`;
-  if (button.dataset.state !== state) {
+  if (button.dataset.state !== state || !button.dataset.label) {
     button.dataset.state = state;
+    button.dataset.label = {
+      saved: "Saved in browser",
+      autosaved: "Recovery saved",
+      unsaved: "Unsaved changes",
+      saving: "Saving…",
+      error: "Check save",
+      recovery: "Recovery available",
+    }[state];
     document.getElementById("header-save-status")!.textContent = label;
   }
   if (button.title !== title) {
@@ -3780,7 +4058,7 @@ recovery = new RecoveryController(
       return encodeRecovery(
         source,
         {
-          ...ui.settings,
+          ...ui.archiveSettings,
           camera: {
             position: xrBlocked()
               ? layers.project.settings.camera.position
@@ -4051,6 +4329,35 @@ function resizeDesktop() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
+mountWorkspace(
+  () => chooseWorkspace("brush"),
+  () => {
+    if (
+      loadingProject ||
+      ui.modalOpen ||
+      xrBlocked() ||
+      !input.cameraEnabled ||
+      desktopStroke.active
+    )
+      return;
+    const bounds = xrRig.visibleBounds();
+    if (bounds.isEmpty()) {
+      ui.toast("Show a layer to frame your sculpture.");
+      return;
+    }
+    xrRig.sculptureRoot.updateWorldMatrix(true, false);
+    frameAgentBounds(camera, controls, bounds.applyMatrix4(xrRig.sculptureRoot.matrixWorld));
+  },
+);
+let orbitStart: THREE.Vector3 | undefined;
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (e.button === 2 && controls.enabled) orbitStart = camera.position.clone();
+});
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (e.button === 2 && orbitStart && !camera.position.equals(orbitStart))
+    desktopGuide.mark("inspect");
+  orbitStart = undefined;
+});
 new ResizeObserver(resizeDesktop).observe(ui.viewport);
 refresh();
 let previous = performance.now();
@@ -4258,7 +4565,7 @@ renderer.setAnimationLoop((now, frame) => {
           const local = hit.point
             .clone()
             .applyMatrix4(runtime.surface.group.matrixWorld.clone().invert());
-          desktopStroke.sample(local, now);
+          desktopStroke.sample(local, performance.now());
           ui.status(`${ui.mode} · ${runtime.layer.name} · ${Math.round(ui.strength * 100)}%`);
         } catch (error) {
           desktopStroke.cancel();
@@ -4266,8 +4573,10 @@ renderer.setAnimationLoop((now, frame) => {
           ui.status(message(error));
         }
       }
-    } else if (desktopStroke.phase === "drawing") desktopStroke.pauseSurface(now);
-    else layers.breakStrokePath();
+    } else if (desktopStroke.phase === "drawing") {
+      desktopStroke.pauseSurface(performance.now());
+      ui.status("Drag on visible clay to sculpt. Use Frame selected to find the layer.");
+    } else layers.breakStrokePath();
     if (layers.drawing && now - lastRebuild >= 1000 / 30) {
       runtime.rebuildLive();
       syncStats();
@@ -4275,7 +4584,8 @@ renderer.setAnimationLoop((now, frame) => {
     }
   } else {
     cursor.visible = false;
-    if (desktopStroke.phase === "drawing" && !pointerInside) desktopStroke.pauseSurface(now);
+    if (desktopStroke.phase === "drawing" && !pointerInside)
+      desktopStroke.pauseSurface(performance.now());
     else layers.breakStrokePath();
   }
   if (!loadingProject) {
@@ -4358,6 +4668,7 @@ renderer.setAnimationLoop((now, frame) => {
     questCapture.tick(time, time - cpuStart, NaN, layers.pendingChunks);
     questCapture.sample(time, () => ({
       mode: "desktop",
+      lastSave: projectBrowser.lastSave ? { ...projectBrowser.lastSave } : undefined,
       sparse: layers.sparseDiagnostics(),
       resources: layers.resourceStats(),
       trackedBytes: layers.trackedBytes,

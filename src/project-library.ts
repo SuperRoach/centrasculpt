@@ -224,6 +224,26 @@ export class ProjectLibrary {
       signal,
     );
   }
+  /** A thumbnail belongs to a specific payload. Never advance the editing revision. */
+  async attachThumbnail(saved: ProjectRecord, thumbnail: string): Promise<boolean> {
+    if (
+      !saved.writeToken ||
+      thumbnail.length > 32768 ||
+      !/^data:image\/(png|jpeg|webp);base64,/.test(thumbnail)
+    )
+      return false;
+    return this.transaction(true, (tx, done) => {
+      const records = tx.objectStore("records"),
+        request = records.get(saved.id);
+      request.onsuccess = () => {
+        const record: ProjectRecord | undefined = request.result;
+        if (!record || record.revision !== saved.revision || record.writeToken !== saved.writeToken)
+          return done(false);
+        records.put({ ...record, thumbnail }, saved.id);
+        done(true);
+      };
+    });
+  }
   async metadata(
     id: string,
     revision: number,

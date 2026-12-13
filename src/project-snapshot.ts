@@ -141,7 +141,8 @@ export async function captureProject(
         const release = v.pinResidentPages();
         try {
           for (const [id, page] of v.residentPages()) {
-            check();
+            // No edits can interleave within a synchronous slice. Revalidate
+            // the full project after each yield and before publication.
             sparse.pages.set(id, page.slice());
             if (performance.now() >= deadline) await pause();
           }
@@ -150,7 +151,6 @@ export async function captureProject(
         }
       } else if (dense && values) {
         for (let i = 0; i < values.length; i += 16384) {
-          check();
           values.set(dense.subarray(i, i + 16384), i);
           if (performance.now() >= deadline) await pause();
         }

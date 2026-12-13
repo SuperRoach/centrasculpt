@@ -21,11 +21,11 @@ const create = { type: "primitive.create", unit: "mm", source };
 const job = (name, args = {}) => ({ name, args, id: "test", deadline: Date.now() + 10000 });
 const signal = () => new AbortController().signal;
 
-test("20 layers round-trip natively and the twenty-first is refused without history changes", async () => {
+test("24 layers round-trip natively and the twenty-fifth is refused without history changes", async () => {
   const { layers, api } = createHeadlessEditor();
   try {
-    assert.equal(MAX_PROJECT_LAYERS, 20);
-    while (layers.project.layerStack.layers.length < 19) layers.create(64);
+    assert.equal(MAX_PROJECT_LAYERS, 24);
+    while (layers.project.layerStack.layers.length < 23) layers.create(64);
     assert((await api.execute(create, { expectedRevision: api.revision })).ok);
     const native = saveSculptProject(layers.project);
     const opened = openSculptProject(native);
@@ -34,12 +34,12 @@ test("20 layers round-trip natively and the twenty-first is refused without hist
       layers.project.layerStack.layers.map((l) => l.id),
     );
     const history = layers.undoCount;
-    assert.throws(() => layers.create(64), /20 independent layers/);
+    assert.throws(() => layers.create(64), /24 independent layers/);
     assert.equal(layers.undoCount, history);
     layers.undo();
-    assert.equal(layers.project.layerStack.layers.length, 19);
+    assert.equal(layers.project.layerStack.layers.length, 23);
     layers.undo(true);
-    assert.equal(layers.project.layerStack.layers.length, 20);
+    assert.equal(layers.project.layerStack.layers.length, 24);
   } finally {
     layers.dispose();
   }
@@ -343,6 +343,15 @@ test("loopback bridge rejects disabled, authentication, origin, malformed, read-
     assert.equal((await post(bridge, "/call", { data: "a".repeat(65537) })).status, 413);
     await post(bridge, "/approve", { client: "editor" }, true);
     assert.equal((await post(bridge, "/approve", { client: "other" }, true)).status, 409);
+    assert.equal(
+      (await post(bridge, "/permission", { client: "other", editing: true }, true)).status,
+      403,
+    );
+    for (const editing of [true, false]) {
+      const response = await post(bridge, "/permission", { client: "editor", editing }, true);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { approved: true, editing });
+    }
     assert.equal(
       (
         await post(bridge, "/call", {

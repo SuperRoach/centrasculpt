@@ -48,6 +48,7 @@ export async function prepareBooleanExport(
   // Pass false to retain the original chunk pipeline for diagnosis/rollback.
   optimisedChunks = true,
   ready = () => layers.recoveryReady,
+  targetExportStep?: number,
 ) {
   if (!Number.isFinite(memoryLimit) || memoryLimit <= 0 || memoryLimit > EXPORT_MEMORY_MAX)
     throw new Error(`Invalid export memory budget; maximum is ${EXPORT_MEMORY_MAX_MIB} MiB.`);
@@ -59,6 +60,7 @@ export async function prepareBooleanExport(
     composite = new BooleanComposite(project, material, resolution, material, current, {
       analyticPrimitives: true,
       stagedEvaluation: true,
+      targetExportStep,
       samplingProgress: (completed, total, stage, stages) => {
         work.check();
         work.progress({

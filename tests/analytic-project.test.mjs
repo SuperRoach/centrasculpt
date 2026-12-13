@@ -251,7 +251,12 @@ test("native accounting keeps the voxel triangle cap and admits twenty exact 63Â
   for (const layer of restored.layerStack.layers)
     assert.deepEqual(layer.volume.values, template.values);
   assert.throws(
-    () => openSculptProject(mutate(data, (m) => m.layers.push(m.layers[0]))),
+    () =>
+      openSculptProject(
+        mutate(data, (m) => {
+          while (m.layers.length <= 24) m.layers.push(m.layers[0]);
+        }),
+      ),
     /layer count/,
   );
 });

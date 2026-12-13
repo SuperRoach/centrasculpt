@@ -83,6 +83,9 @@ export function extractRegion(
       }
   if (!negative || !exterior) return { positions, normals, mixedSigns: false };
   const values = new Array<number>(8);
+  const edges: (Point | undefined)[] = new Array(64);
+  const indices = new Array<number>(8);
+  const points: Point[] = corners.map(() => [0, 0, 0]);
   const inside = new Array<number>(4),
     outside = new Array<number>(4);
   const sharedEdges = indexed ? new Map<number, Point>() : undefined;
@@ -94,9 +97,9 @@ export function extractRegion(
       if (vertex.vertexIndex !== undefined) return;
       vertex.vertexIndex = index;
     }
-    positions.push(...vertex);
-    // biome-ignore lint/suspicious/noAssignInExpressions: Lazy normal caching avoids repeating the volume sample.
-    normals.push(...(vertex.normal ??= normal(vertex)));
+    positions.push(vertex[0], vertex[1], vertex[2]);
+    vertex.normal ??= normal(vertex);
+    normals.push(vertex.normal[0], vertex.normal[1], vertex.normal[2]);
   }
   function triangle(
     a: Point,
@@ -143,15 +146,19 @@ export function extractRegion(
         if (values.every((v) => v >= 0)) continue;
         for (let i = 0; i < 8; i++) if (Math.abs(values[i]) <= zeroTolerance) values[i] = 0;
         if (values.every((v) => v >= 0) || values.every((v) => v < 0)) continue;
-        const points: Point[] = corners.map((c) => [
-          volume.coordinate(x + c[0], 0),
-          volume.coordinate(y + c[1], 1),
-          volume.coordinate(z + c[2], 2),
-        ]);
-        // Corner order follows global linear sample order, so either cell sharing
-        // an edge performs precisely the same arithmetic, regardless of tet winding.
-        const indices = corners.map((c) => volume.index(x + c[0], y + c[1], z + c[2]));
-        const edges: (Point | undefined)[] = new Array(64);
+        // Reuse the eight corners and edge table within the region. Indexed
+        // intersections surviving this cell must own their endpoint data.
+        edges.fill(undefined);
+        for (let i = 0; i < 8; i++) {
+          if (sharedEdges) points[i] = [0, 0, 0];
+          const c = corners[i],
+            point = points[i];
+          point[0] = volume.coordinate(x + c[0], 0);
+          point[1] = volume.coordinate(y + c[1], 1);
+          point[2] = volume.coordinate(z + c[2], 2);
+          point.normal = undefined;
+          indices[i] = volume.index(x + c[0], y + c[1], z + c[2]);
+        }
         const edge = (a: number, b: number): Point => {
           if (indices[a] > indices[b]) [a, b] = [b, a];
           const key = a * 8 + b;
@@ -172,12 +179,16 @@ export function extractRegion(
             return shared;
           }
           const t = values[a] / (values[a] - values[b]);
-          const vertex =
-            t === 0
-              ? points[a]
-              : t === 1
-                ? points[b]
-                : (points[a].map((v, i) => v + t * (points[b][i] - v)) as Point);
+          const start = points[a],
+            end = points[b];
+          const endpoint = t === 0 ? start : t === 1 ? end : undefined;
+          const vertex: Point = endpoint
+            ? endpoint
+            : [
+                start[0] + t * (end[0] - start[0]),
+                start[1] + t * (end[1] - start[1]),
+                start[2] + t * (end[2] - start[2]),
+              ];
           edges[key] = vertex;
           sharedEdges?.set(sharedKey, vertex);
           return vertex;
@@ -191,8 +202,6 @@ export function extractRegion(
             else if (value >= 0) outside[outsideCount++] = i;
           }
           if (!insideCount || !outsideCount) continue;
-          outside.length = outsideCount;
-          inside.length = insideCount;
           const exteriorPoint = points[outside[0]],
             interiorPoint = points[inside[0]];
           if (insideCount === 1)

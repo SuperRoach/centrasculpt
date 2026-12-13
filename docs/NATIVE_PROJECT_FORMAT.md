@@ -62,7 +62,7 @@ interoperability with older builds or an untested platform is required.
 
 ### Resource admission and publication
 
-- The existing 182,517,776-byte archive limit, 20-layer limit,
+- The existing 182,517,776-byte archive limit, 24-layer limit,
   192 initial-resolution limit and 14,155,776 aggregate sample limit still
   apply. The sample limit covers stored and regenerated fields together.
 - Analytic reconstruction is bounded to `20 × 63³ = 5,000,940` samples.

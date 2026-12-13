@@ -9,7 +9,9 @@ export function renameNative(data: ArrayBuffer, name: string, duplicate = false)
   const view = new DataView(data),
     length = view.getUint32(12, true),
     metadata = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 16, length)));
-  metadata.name = libraryName(name);
+  const validatedName = libraryName(name);
+  if (!duplicate && metadata.name === validatedName) return data;
+  metadata.name = validatedName;
   if (duplicate) {
     const ids = new Map<string, string>();
     const add = (id: string) => ids.set(id, newId());

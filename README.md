@@ -1,5 +1,7 @@
 # Centra Sculpt
 
+[Phase 11 workspace, measurements and outstanding validation](docs/PHASE_11_SCULPT_WORKSPACE.md)
+
 ## Help and user guide
 
 Click **Centra Sculpt → Help ↗** to open the guide in a new tab. It is served at

@@ -11,6 +11,7 @@ import {
   BooleanComposite,
   compositeLayout,
   compositeSamplingStages,
+  prepareComposite,
 } from "../work/test-build/compositor.mjs";
 import { encodeExport } from "../work/test-build/glb-export.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
@@ -44,6 +45,28 @@ const box = (width, height, depth, order, position = [0, 0, 0], operation = "uni
     transform: { ...identityTransform(), position },
   });
 };
+test("export bounds exclude a through-cutter and retain an added solid", () => {
+  const body = box(4, 2, 2, 0);
+  const cutter = box(1.5, 12, 1.5, 1);
+  const added = box(2, 2, 2, 2, [2.5, 0, 0]);
+  body.booleanModifiers = [
+    { id: "cut", sourceId: cutter.id, enabled: true, operation: "difference" },
+    { id: "add", sourceId: added.id, enabled: true, operation: "union" },
+  ];
+  const sources = [body, cutter, added];
+  const sample = prepareComposite(sources);
+  assert(sample(0, 0, 0) > 0, "the cutter still removes material");
+  assert(sample(3, 0, 0) < 0, "the addition remains solid");
+  for (const cap of [192, 256]) {
+    const layout = compositeLayout(sources, cap, true, true);
+    assert(layout.extent < 3.2, "the long cutter does not set export bounds");
+    assert(layout.center[0] + layout.extent > 3.5, "the added solid is covered");
+    assert(layout.center[0] - layout.extent < -2, "the original solid is covered");
+  }
+  assert.equal(compositeLayout(sources, 256, true, true, false, false, 0.01).resolution, 256);
+  assert(compositeLayout(sources).extent > 6, "preview still includes the cutter's bounds");
+});
+
 const fixture = () => {
   const empty = new SDFVolume(17, 1.6, false);
   empty.values.fill(1);

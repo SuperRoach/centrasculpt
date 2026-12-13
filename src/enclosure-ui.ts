@@ -97,6 +97,29 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
     body.append(section);
     groups[id] = grid;
   }
+  const styleLabel = document.createElement("label");
+  styleLabel.textContent = "Lid style";
+  const lidStyle = document.createElement("select");
+  lidStyle.add(new Option("Lift-off", "friction-fit"));
+  lidStyle.add(new Option("Slide-on", "slide-on"));
+  styleLabel.append(lidStyle);
+  groups.lid.prepend(styleLabel);
+  lidStyle.title = "Slide-on uses square corners and front-loading rails.";
+  lidStyle.onchange = () => {
+    tools.setLidType(lidStyle.value === "slide-on" ? "slide-on" : "friction-fit");
+    sync();
+  };
+  const retentionLabel = document.createElement("label");
+  retentionLabel.textContent = "Retention bumps";
+  retentionLabel.title = "Two small bumps at the rail entrance grip the lid when closed.";
+  const retention = document.createElement("input");
+  retention.type = "checkbox";
+  retentionLabel.append(retention);
+  groups.lid.append(retentionLabel);
+  retention.onchange = () => {
+    tools.setRetentionBumps(retention.checked);
+    sync();
+  };
   const labels: Record<EnclosureField, string> = {
     innerWidthMm: "Width",
     innerDepthMm: "Depth",
@@ -185,12 +208,24 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
       for (const input of inputs)
         input.value = String(tools.value(input.dataset.enclosureField as EnclosureField));
     }
+    const sliding = tools.parameters.lid.type === "slide-on";
+    lidStyle.value = tools.parameters.lid.type;
+    lidStyle.disabled = busy() || tools.pending;
+    retentionLabel.hidden = !sliding;
+    retention.disabled = busy() || tools.pending || !sliding;
+    retention.checked = !!tools.parameters.lid.retentionBumps;
     name.disabled = busy() || tools.pending;
     for (const b of buttons) b.disabled = b !== cancel && (busy() || tools.pending);
-    for (const i of inputs) i.disabled = busy() || tools.pending;
+    for (const i of inputs) {
+      const unavailable =
+        sliding && ["cornerRadiusMm", "lipDepthMm"].includes(i.dataset.enclosureField ?? "");
+      i.disabled = busy() || tools.pending || unavailable;
+      i.parentElement!.hidden = unavailable;
+    }
     const invalid =
-      inputs.some((i) => !i.value.trim() || !Number.isFinite(Number(i.value))) ||
-      !name.value.trim();
+      inputs.some(
+        (i) => !i.parentElement!.hidden && (!i.value.trim() || !Number.isFinite(Number(i.value))),
+      ) || !name.value.trim();
     stage.disabled ||= invalid;
     confirm.disabled = busy() || tools.pending || !tools.ready || tools.featureReady || invalid;
     confirm.textContent = tools.mode === "Update" ? "Apply changes" : "Create enclosure";

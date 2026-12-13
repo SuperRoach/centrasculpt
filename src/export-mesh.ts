@@ -12,12 +12,12 @@ export const EXPORT_PRESETS = Object.freeze({
 });
 export const EXPORT_MEMORY_LIMIT = 256 * 1024 * 1024;
 /** Temporary export workspace; editing and preview limits remain independent. */
-export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 512, 768] as const;
-export const EXPORT_MEMORY_MAX_MIB = EXPORT_MEMORY_BUDGETS_MIB[3];
+export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 768] as const;
+export const EXPORT_MEMORY_MAX_MIB = EXPORT_MEMORY_BUDGETS_MIB[2];
 export const EXPORT_MEMORY_MAX = EXPORT_MEMORY_MAX_MIB * 1024 * 1024;
 export function exportMemoryBudget(mib: number): number {
   if (!EXPORT_MEMORY_BUDGETS_MIB.some((choice) => choice === mib))
-    throw new Error("Choose an export memory budget of 256, 384, 512 or 768 MiB.");
+    throw new Error("Choose an export memory budget of 256, 384 or 768 MiB.");
   return mib * 1024 * 1024;
 }
 export type ExportChunk = {
@@ -99,6 +99,8 @@ export class ExportWork {
     }
   }
 }
+export class ExportAdmissionBudgetError extends Error {}
+
 export function exportAdmission(
   sources: readonly ExportSource[],
   quality: ExportQuality,
@@ -127,11 +129,11 @@ export function exportAdmission(
   if (!corners) throw new Error("No surface to export.");
   const estimatedBytes = corners * EXPORT_PRESETS[quality].bytesPerCorner + sources.length * 4096;
   if (corners / 3 > EXPORT_PRESETS[quality].maxTriangles)
-    throw new Error(
+    throw new ExportAdmissionBudgetError(
       `Too many triangles for ${quality} export (${corners / 3}; limit ${EXPORT_PRESETS[quality].maxTriangles}). Choose Fast or export fewer layers. Your model is unchanged.`,
     );
   if (estimatedBytes > maxBytes)
-    throw new Error(
+    throw new ExportAdmissionBudgetError(
       `Not enough memory for ${quality} export. Needs about ${Math.ceil(estimatedBytes / 1048576)} MiB; ${Math.floor(maxBytes / 1048576)} MiB available. Increase export memory or choose Fast. Your model is unchanged.`,
     );
   return { corners, estimatedBytes };

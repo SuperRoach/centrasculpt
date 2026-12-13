@@ -26,6 +26,8 @@ import { copyTransform, transformMatrix, uniformScale, type VolumeTransform } fr
 // intermediate triangles use about 144 MiB for positions and normals.
 const MAX_INTERMEDIATE_TRIANGLES = 2_000_000;
 
+export class BooleanEvaluationBudgetError extends Error {}
+
 export function combineSdf(a: number, b: number, operation: LayerOperation): number {
   if (operation === "union") return Math.min(a, b);
   if (operation === "difference") return Math.max(a, -b);
@@ -285,6 +287,7 @@ export function prepareCompositeColour(
     unpainted: boolean;
   };
   const prepared = new Map<string, ColourNode>();
+  let sampleNumber = 0;
   function prepare(layer: SdfLayer): ColourNode {
     const cached = prepared.get(layer.id);
     if (cached) return cached;
@@ -302,10 +305,13 @@ export function prepareCompositeColour(
         if (!operand) throw new Error("Boolean source does not exist.");
         return { operation: m.operation, source: prepare(operand) };
       });
-    // One mutable result per graph node. Copy the winner before evaluating another edge:
-    // the same node can be visited again through a shared modifier.
+    // A shared cutter is evaluated once per position, in the same world frame.
+    // Operation order and strict tie-breaking remain local to each parent.
     const result = { distance: 0, readColour };
+    let evaluated = -1;
     const evaluate = (p: Vector3) => {
+      if (evaluated === sampleNumber) return result;
+      evaluated = sampleNumber;
       result.distance = sample(p.x, p.y, p.z);
       result.readColour = readColour;
       for (const { operation, source } of modifiers) {
@@ -328,6 +334,7 @@ export function prepareCompositeColour(
   if ([...prepared.values()].every((node) => node.unpainted && node.colour.equals(first.colour)))
     return (_p, out) => out.copy(first.colour);
   return (p, out) => {
+    sampleNumber++;
     const initial = first.evaluate(p);
     let distance = initial.distance,
       readColour = initial.readColour;
@@ -404,12 +411,14 @@ export function compositeLayout(
   stagedEvaluation = false,
   boundedPreview = false,
   interactivePrimitives = false,
+  targetExportStep?: number,
 ): CompositeLayout {
   const exportLayout = analyticPrimitives && stagedEvaluation;
   const primitiveLayout = exportLayout || interactivePrimitives;
   if (!Number.isInteger(cap) || cap < 8 || cap > (exportLayout ? 256 : 192))
     throw new Error("Composite resolution cap must be 8–192, or up to 256 for staged export.");
   const live = layers.some((l) => l.booleanModifiers?.length || l.array?.enabled);
+  const roots = live || exportLayout ? booleanRoots(layers) : [];
   const reachable = new Set<string>();
   const visit = (l: SdfLayer) => {
     if (reachable.has(l.id)) return;
@@ -421,7 +430,26 @@ export function compositeLayout(
         visit(source);
       }
   };
-  if (live) booleanRoots(layers).forEach(visit);
+  if (live) roots.forEach(visit);
+  const solidSources = new Set<string>();
+  if (exportLayout) {
+    const ordering = layers[0]?.hierarchy?.compositionOrder;
+    if (ordering) roots.sort((a, b) => ordering.indexOf(a.id) - ordering.indexOf(b.id));
+    // Only the initial operand and unions can put solid outside the current bounds.
+    // Keep all reachable operands in the evaluator and feature-spacing calculation.
+    const include = (layer: SdfLayer) => {
+      if (solidSources.has(layer.id)) return;
+      solidSources.add(layer.id);
+      for (const modifier of layer.booleanModifiers ?? []) {
+        if (!modifier.enabled || modifier.operation !== "union") continue;
+        const source = layers.find((candidate) => candidate.id === modifier.sourceId);
+        if (source) include(source);
+      }
+    };
+    roots.forEach((layer, index) => {
+      if (index === 0 || layer.operation === "union") include(layer);
+    });
+  }
   const visible = layers.filter((l) => {
       if (!(live ? reachable.has(l.id) : l.visible)) return false;
       if ((!live && !exportLayout) || l.primitive || l.procedural) return true;
@@ -528,12 +556,13 @@ export function compositeLayout(
           }
       }
     }
+    if (exportLayout && !solidSources.has(layer.id)) continue;
     for (let i = 0; i < 3; i++) {
       min[i] = Math.min(min[i], bounds.min[i]);
       max[i] = Math.max(max[i], bounds.max[i]);
     }
   }
-  if (!visible.length)
+  if (!Number.isFinite(min[0]))
     return { resolution: 8, extent: 1, center: [0, 0, 0], desiredStep: 2 / 7, capped: false };
   const center = min.map((v, i) => (v + max[i]) / 2) as [number, number, number],
     span = Math.max(...max.map((v, i) => v - min[i]));
@@ -547,11 +576,17 @@ export function compositeLayout(
       center[axis] += Math.min(desiredStep, span / (cap - 5)) * fraction;
     });
   const desired = Math.ceil((2 * extent) / desiredStep) + 1;
-  let resolution = Math.max(8, Math.min(cap, desired));
   const sourcesPerPoint =
     boundedPreview && !stagedEvaluation
       ? previewSourceWork(layers)
       : layers.reduce((sum, layer) => sum + (layer.array?.enabled ? layer.array.count : 1), 0);
+  let resolution = Math.max(8, Math.min(cap, desired));
+  // Refine for an explicit fit target while respecting the existing source-work quota.
+  if (exportLayout && targetExportStep !== undefined) {
+    const targetResolution = Math.min(cap, Math.ceil((2 * extent) / targetExportStep) + 1);
+    if (targetResolution > resolution && sourcesPerPoint * targetResolution ** 3 <= 256_000_000)
+      resolution = targetResolution;
+  }
   let previewWorkCapped = false;
   if (boundedPreview && !stagedEvaluation && sourcesPerPoint * resolution ** 3 > 64_000_000) {
     resolution = Math.min(resolution, Math.floor(Math.cbrt(64_000_000 / sourcesPerPoint)));
@@ -644,6 +679,9 @@ export class BooleanComposite {
     }
     return out;
   }
+  // Non-indexed triangles repeat many exact corners. Store only indices into
+  // this chunk's output. Hash collisions cost a sample, never a colour change.
+  private readonly colourSlots = new Uint16Array(4096);
   /** Colour work follows the same cooperative deadline as field sampling. */
   private async cooperativeColours(
     geometry: import("three").BufferGeometry,
@@ -655,11 +693,36 @@ export class BooleanComposite {
     const colours = new Float32Array(p.count * 3),
       point = new Vector3(),
       colour = new Color();
+    const slots = this.colourSlots;
+    slots.fill(0);
+    const bits =
+      p.array instanceof Float32Array && p.itemSize === 3 && p.count <= 65535
+        ? new Uint32Array(p.array.buffer, p.array.byteOffset, p.array.length)
+        : undefined;
     let batch = performance.now(),
       maxSliceMs = 0;
     for (let i = 0; i < p.count; i++) {
-      point.fromBufferAttribute(p, i).add(this.group.position);
-      sample(point, colour).toArray(colours, i * 3);
+      const offset = i * 3;
+      let previous = -1;
+      if (bits) {
+        const x = bits[offset],
+          y = bits[offset + 1],
+          z = bits[offset + 2];
+        const slot =
+          (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 20;
+        const index = (slots[slot] - 1) * 3;
+        if (index >= 0 && bits[index] === x && bits[index + 1] === y && bits[index + 2] === z)
+          previous = index;
+        slots[slot] = i + 1;
+      }
+      if (previous >= 0) {
+        colours[offset] = colours[previous];
+        colours[offset + 1] = colours[previous + 1];
+        colours[offset + 2] = colours[previous + 2];
+      } else {
+        point.fromBufferAttribute(p, i).add(this.group.position);
+        sample(point, colour).toArray(colours, offset);
+      }
       if (i % 128 === 127 && performance.now() - batch >= 3) {
         maxSliceMs = Math.max(maxSliceMs, performance.now() - batch);
         await yieldUI();
@@ -812,6 +875,7 @@ export class BooleanComposite {
       analyticPrimitives?: boolean;
       colours?: boolean;
       stagedEvaluation?: boolean;
+      targetExportStep?: number;
       boundedPreview?: boolean;
       samplingProgress?: (completed: number, total: number, stage: number, stages: number) => void;
       meshingProgress?: (completed: number, total: number) => void;
@@ -1117,6 +1181,7 @@ export class BooleanComposite {
         this.options.stagedEvaluation,
         this.options.boundedPreview,
         this.interactive,
+        this.options.targetExportStep,
       );
     let layout = layoutAt(this.interactive ? Math.min(this.interactiveCap, this.cap) : this.cap);
     const refining = this.draftReady;
@@ -1155,7 +1220,9 @@ export class BooleanComposite {
       gridBytes + (this.retained?.bytes ?? (keepSurface ? this.trackedBytes : 0)) >
       this.availableBytes()
     )
-      throw new Error("Boolean evaluation exceeds the available memory budget.");
+      throw new BooleanEvaluationBudgetError(
+        "Boolean evaluation exceeds the available memory budget.",
+      );
     if (layoutChanged || !this.volume || this.adaptive) {
       if (
         keepSurface &&
@@ -1334,10 +1401,12 @@ export class BooleanComposite {
         this.group.add(surface.group);
       }
       if (this.trackedBytes > this.availableBytes())
-        throw new Error("Boolean evaluation exceeds the available memory budget.");
+        throw new BooleanEvaluationBudgetError(
+          "Boolean evaluation exceeds the available memory budget.",
+        );
       if (triangles > MAX_INTERMEDIATE_TRIANGLES) {
         this.group.visible = false;
-        throw new Error(
+        throw new BooleanEvaluationBudgetError(
           `Boolean evaluation exceeds ${MAX_INTERMEDIATE_TRIANGLES.toLocaleString()} intermediate triangles (${triangles.toLocaleString()} reached). Reduce source complexity or export fewer parts.`,
         );
       }

@@ -101,7 +101,9 @@ export class EnclosureControls {
   }
   value(key: EnclosureField): number {
     return key in this.parameters.lid
-      ? this.parameters.lid[key as keyof Omit<EnclosureParameters["lid"], "type">]
+      ? this.parameters.lid[
+          key as keyof Omit<EnclosureParameters["lid"], "type" | "retentionBumps">
+        ]
       : this.parameters[key as keyof Omit<EnclosureParameters, "units" | "name" | "lid">];
   }
   set(key: EnclosureField, value: number) {
@@ -110,6 +112,25 @@ export class EnclosureControls {
       throw new Error("Enter a finite dimension.");
     if (key in this.parameters.lid) Object.assign(this.parameters.lid, { [key]: value });
     else Object.assign(this.parameters, { [key]: value });
+    this.clearStage();
+  }
+  setLidType(type: EnclosureParameters["lid"]["type"]) {
+    if (this.pending || this.parameters.lid.type === type) return;
+    this.parameters = {
+      ...this.parameters,
+      cornerRadiusMm: type === "slide-on" ? 0 : this.parameters.cornerRadiusMm,
+      lid: {
+        ...this.parameters.lid,
+        type,
+        retentionBumps: type === "slide-on" && this.parameters.lid.retentionBumps,
+        clearanceMm: type === "slide-on" ? 0.15 : DEFAULT_ENCLOSURE.lid.clearanceMm,
+      },
+    };
+    this.clearStage();
+  }
+  setRetentionBumps(enabled: boolean) {
+    if (this.pending || this.parameters.lid.type !== "slide-on") return;
+    this.parameters.lid.retentionBumps = enabled;
     this.clearStage();
   }
   sync() {
@@ -227,9 +248,13 @@ export class EnclosureControls {
           )
         : undefined;
       for (const [role, def] of Object.entries(plan.sources)) {
-        if (def.source.kind !== "box") continue;
+        if (!def) continue;
+        const x = ("x" in def ? def.x : 0) ?? 0;
+        const z = ("z" in def ? def.z : 0) ?? 0;
         const mesh = new Mesh(
-          roundedBoxGeometry(def.source),
+          def.source.kind === "box"
+            ? roundedBoxGeometry(def.source)
+            : primitiveGeometry(def.source),
           new MeshBasicMaterial({
             color: role === "base" || role === "lid" ? 0x70d5ba : 0xffbd70,
             wireframe: true,
@@ -239,12 +264,15 @@ export class EnclosureControls {
           }),
         );
         mesh.scale.setScalar(1 / mm);
-        mesh.position.y = def.y / mm;
+        mesh.position.set(x / mm, def.y / mm, z / mm);
         if (pair && previous) {
-          const basePart = role === "base" || role === "cavity";
+          const basePart = role === "base" || role === "cavity" || role === "railSlot";
           const root = editor.project.layerStack.get(basePart ? pair.base : pair.lid).transform;
           const offset = def.y - (basePart ? 0 : previous.sources.lid.y);
-          mesh.position.copy(new Vector3(0, offset / mm, 0).applyMatrix4(transformMatrix(root)));
+          const offsetZ = z - (basePart ? 0 : (previous.sources.lid.z ?? 0));
+          mesh.position.copy(
+            new Vector3(x / mm, offset / mm, offsetZ / mm).applyMatrix4(transformMatrix(root)),
+          );
           mesh.rotation.set(...root.rotation, "XYZ");
           mesh.scale.set(...(root.scale.map((v) => v / mm) as [number, number, number]));
         }
@@ -494,6 +522,9 @@ export class EnclosureControls {
         this.clearStage();
       } else if (a === "new") this.newRecipe();
       else if (a === "edit") this.editSelected();
+      else if (a === "lid-style")
+        this.setLidType(this.parameters.lid.type === "slide-on" ? "friction-fit" : "slide-on");
+      else if (a === "retention-bumps") this.setRetentionBumps(!this.parameters.lid.retentionBumps);
       else if (a === "stage") void this.stage();
       else if (a === "confirm") void this.confirm();
       else if (a.startsWith("field:")) {
@@ -548,7 +579,9 @@ export class EnclosureControls {
     } else {
       add("home", "‹ Primitives", 0);
       add("new", "New enclosure", 1, this.pending);
+      const sliding = this.parameters.lid.type === "slide-on";
       Object.entries(ENCLOSURE_FIELDS).forEach(([k, label], i) => {
+        if (sliding && (k === "cornerRadiusMm" || k === "lipDepthMm")) return;
         add(`field:${k}`, `${label} · ${this.value(k as EnclosureField)} mm`, i + 2, this.pending);
       });
       add("edit", "Edit selected enclosure", 11, this.pending);
@@ -560,6 +593,14 @@ export class EnclosureControls {
         this.pending || !this.ready,
       );
       add("cancel", "Cancel", 14);
+      add("lid-style", sliding ? "Lid · Slide-on" : "Lid · Lift-off", 15, this.pending);
+      if (sliding)
+        add(
+          "retention-bumps",
+          this.parameters.lid.retentionBumps ? "Retention bumps · On" : "Retention bumps · Off",
+          9,
+          this.pending,
+        );
     }
     return {
       title: "ENCLOSURE",

@@ -62,6 +62,31 @@ async function setup(distance = 0.3, resolution = 17) {
   l.setAssemblyPart(b.id, { clearanceMM: 0.3 });
   return { l, a, b };
 }
+test("releasing project display meshes preserves saved data and undo when an open is cancelled", async () => {
+  const { l, a } = await setup();
+  try {
+    const before = Buffer.from(saveSculptProject(l.project));
+    const bytes = l.trackedBytes;
+    const undoCount = l.undoCount;
+    const triangles = l.runtime(a.id).triangles;
+    l.releaseProjectDisplayMeshes();
+    assert(l.trackedBytes < bytes);
+    assert.equal(l.runtime(a.id).triangles, 0);
+    assert.equal(l.undoCount, undoCount);
+    assert.deepEqual(Buffer.from(saveSculptProject(l.project)), before);
+    for (const layer of l.project.layerStack.layers) {
+      const runtime = l.runtime(layer.id);
+      while (runtime.rebuild(2, 2)) {}
+    }
+    assert.equal(l.runtime(a.id).triangles, triangles);
+    assert(l.undo());
+    assert(l.undo(true));
+    assert.deepEqual(Buffer.from(saveSculptProject(l.project)), before);
+  } finally {
+    l.dispose();
+  }
+});
+
 test("native budget counts hidden voxel-backed primitive caches and rejects a batch before commit", async () => {
   const primitive = { kind: "sphere", diameter: 0.06, width: 0.06, height: 0.06, depth: 0.059 };
   const evaluate = evaluatePrimitive(primitive, 64, 64 ** 3);
@@ -1521,6 +1546,16 @@ test("export memory leases evict stale display grids, pause background rebuilds 
         assert(l.trackedBytes < before);
         assert.equal(l.composite.trackedBytes, 0);
         assert.equal(l.composite.tick(), null);
+        const beforeReclaim = l.trackedBytes;
+        const originalTriangles = l.runtime(a.id).triangles;
+        l.reclaimExportDisplayBytes(0);
+        assert.equal(l.runtime(a.id).triangles, originalTriangles);
+        assert.equal(l.trackedBytes, beforeReclaim);
+        l.reclaimExportDisplayBytes(1);
+        assert(l.trackedBytes < beforeReclaim);
+        assert(l.recoveryReady, "released display meshes do not block export");
+        const stillDisplayed = [a.id, b.id].filter((id) => l.runtime(id).triangles > 0);
+        assert(stillDisplayed.length >= 1, "a small shortfall preserves other layer meshes");
         await assert.rejects(l.composite.flush(), /paused/);
         await withExportMemory(l, async () => {
           assert.equal(l.composite.tick(), null);
@@ -1531,6 +1566,7 @@ test("export memory leases evict stale display grids, pause background rebuilds 
       /cancelled/,
     );
     assert(l.assemblyPreviewActive && l.display.assemblyPreview);
+    assert(l.runtime(a.id).triangles > 0 && l.runtime(b.id).triangles > 0);
     assert.equal(l.recoveryKey(), key);
   } finally {
     l.dispose();

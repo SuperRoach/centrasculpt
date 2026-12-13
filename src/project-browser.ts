@@ -16,6 +16,7 @@ export interface BrowserPort {
   pristine?(): boolean;
   encode(): Promise<ArrayBuffer>;
   open(data: ArrayBuffer, name: string): Promise<boolean>;
+  saved?(): void;
   thumbnail?(): string | undefined | Promise<string | undefined>;
   create(resolution: number, contents: NewClayContents): Promise<ArrayBuffer>;
   handoff(action: "import" | "export", data?: ArrayBuffer, name?: string): Promise<void>;
@@ -73,19 +74,13 @@ export class ProjectBrowser {
       this.port.changed();
     }
   }
+  lastSave?: { prepareMs: number; storeMs: number; thumbnailMs?: number; bytes: number };
   private async save(asNew = false) {
+    const started = performance.now();
     if (!this.port.ready()) throw new Error("Finish the current edit before saving.");
     const key = this.port.key(),
       name = libraryName(asNew ? this.draft : this.name),
       data = renameNative(await this.port.encode(), name, asNew);
-    if (this.port.key() !== key || !this.port.ready())
-      throw new Error("Save cancelled: current work changed. Previous save kept.");
-    let thumbnail: string | undefined;
-    try {
-      thumbnail = await this.port.thumbnail?.();
-    } catch {
-      /* Preview failure must never prevent the explicit project save. */
-    }
     if (this.port.key() !== key || !this.port.ready())
       throw new Error("Save cancelled: current work changed. Previous save kept.");
     const record = describeNative(data, name);
@@ -94,21 +89,57 @@ export class ProjectBrowser {
     record.opened = Date.now();
     record.sourceVersion =
       this.current && !asNew ? this.current.sourceVersion : record.sourceVersion;
-    if (thumbnail && thumbnail.length <= 32768) record.thumbnail = thumbnail;
-    else if (!asNew && this.current?.thumbnail) record.thumbnail = this.current.thumbnail;
+    if (!asNew && this.current?.thumbnail) record.thumbnail = this.current.thumbnail;
+    const prepared = performance.now();
     const stored = await this.store.put(
       record,
       data,
       asNew || legacy ? null : (this.current?.revision ?? null),
     );
+    this.lastSave = {
+      prepareMs: prepared - started,
+      storeMs: performance.now() - prepared,
+      bytes: data.byteLength,
+    };
     this.current = stored;
     this.name = name;
     this.savedKey = key;
+    this.port.saved?.();
+    const preview = () => void this.updateThumbnail(stored, key);
+    if (typeof requestIdleCallback === "function") requestIdleCallback(preview, { timeout: 1500 });
+    else preview();
     this.status =
       legacy && !asNew
         ? `Saved as a v${record.version} Library entry. The legacy entry remains available.`
         : "Saved in this browser. Download a portable backup from project details.";
     await this.refresh();
+  }
+  private async updateThumbnail(saved: ProjectRecord, key: string) {
+    try {
+      if (
+        !this.port.thumbnail ||
+        this.current?.writeToken !== saved.writeToken ||
+        this.port.key() !== key ||
+        !this.port.ready()
+      )
+        return;
+      const started = performance.now(),
+        timings = this.lastSave;
+      const thumbnail = await this.port.thumbnail();
+      if (timings) timings.thumbnailMs = performance.now() - started;
+      if (!thumbnail || this.port.key() !== key || !this.port.ready()) return;
+      if (!(await this.store.attachThumbnail(saved, thumbnail))) return;
+      for (const row of [this.current, ...this.records]) {
+        if (
+          row?.id === saved.id &&
+          row.writeToken === saved.writeToken &&
+          row.revision === saved.revision
+        )
+          row.thumbnail = thumbnail;
+      }
+    } catch {
+      // The payload is already safe. A later save can refresh the preview.
+    }
   }
   private async replace(action: () => Promise<void>) {
     if (!this.port.ready())

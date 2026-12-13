@@ -1,5 +1,9 @@
 # Centra Sculpt roadmap
 
+[Continue Phase 11 with the remaining work and acceptance checks](PHASE_11_CONTINUATION.md)
+
+[Phase 11 workspace, measurements and outstanding validation](PHASE_11_SCULPT_WORKSPACE.md)
+
 ## Phase 8.9c — Boolean rendering performance
 
 The dense Boolean preview uses conservative cutter culling and regional

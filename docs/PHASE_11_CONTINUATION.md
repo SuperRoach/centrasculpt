@@ -1,0 +1,103 @@
+# Phase 11 continuation plan
+
+Use this as the handoff for the next implementation session. Start with [the implemented work and benchmark tables](PHASE_11_SCULPT_WORKSPACE.md). The section numbers below are proposed work packages. Check off an item only after recording the relevant test, measurement or user observation. A connected headset alone does not establish performance.
+
+## Starting point
+
+The aim is for someone new to sculpt, inspect, correct and save a recognisable object within five minutes on desktop and Quest. Keep the current SDF architecture, editable enclosure sources and MCP approval flow. Existing work includes Sculpt and Build layouts, a seven-action guide, scale-aware brush sizing, desktop detail spheres and refinement, shared sparse growth pages, Boolean colour reuse, staged open ordering, faster snapshots and deferred thumbnails. The green canvas readout now starts with a rounded triangle count. The right chevron reveals exact counts and diagnostics. The left chevron collapses the bar. Preserve this behaviour across layer changes and test narrow screens with the bar open.
+
+Before changing code, read AGENTS.md and inspect the working tree. The original baseline was a modified b591cc2 with existing fit, native staging, export and layer capacity changes. Preserve those changes. Record the actual revision, diff, host, browser, battery state, thermal conditions and flags for each new run. Use disposable projects and a separate origin for automated replay. Keep the user's active project and private files out of fixtures and reports.
+
+## 11.1 · First five minutes and usable canvas
+
+- [ ] Observe first-time users without coaching. Ask them to make a face with two eyes and a mouth, look behind it, undo one change, save and reopen. Record time to first intentional mark and completed task, unsuccessful inputs, requests for help and accidental tool changes. Test mouse, trackpad, narrow screens and both Quest hand assignments separately.
+- [ ] Make tips respond to the current selection. Handle empty clay, hidden or locked layers, assemblies and a selected analytic source. Show the next safe action, including a route back to editable clay. Preserve dismissal, replay and out-of-order progress. Avoid marking progress for a failed edit.
+- [ ] Check available canvas at laptop sizes, portrait and browser zoom. Keep compact statistics, saving feedback and the brush reachable without covering the contact point. Test keyboard focus, touch targets, reduced motion and help discovery. Make recovery and portable backup distinctions clear.
+- [ ] Validate short taps, continuous strokes, quick changes of direction, orbit, frame and Undo while reconstruction is pending. Track lost first marks, gaps, duplicate dabs and unexpected jumps. Extend the production browser smoke for each reproduced issue.
+
+**Exit evidence** Record actual unassisted completion rates and time distributions by device. Verify that the saved object reopens correctly. A scripted guide pass only establishes that the controls work.
+
+## 11.2 · Quest interaction and hardware measurements
+
+- [ ] Capture compact and 1 m branch workloads using the [10.6 protocol](PHASE_10_6_HARDWARE_PERFORMANCE.md). Establish a current default run first. Pair the reader experiment in alternating order, then repeat the separate [10.5 worker comparison](PHASE_10_5_BACKGROUND_MESHING.md). Verify the instrumentation still matches the current source. Record actual session rate, render size, foveation readback and runtime version.
+- [ ] Compare per-edit application and history, growth validation/copy/rebind, extraction, publication, pending age, CPU frame intervals, missed frames, memory peaks and long pauses. Use p50/p95/p99, worst case and sample counts. Separate compositor telemetry from host callbacks. Use through-lens capture if making controller-to-display latency claims.
+- [ ] Test 30 minutes of sculpting, movement, growth, tool switching, Undo, save and reopen. Check thermal changes, sleep/resume, tracking loss, controller swaps, grip/trigger release, recentering and leaving XR mid-operation. Confirm no stuck brush or accidental commit after a lost pose.
+- [ ] Revise menu hit targets, distance, contrast and occlusion from observed misses. Keep frequent actions within reach. Test one-handed menu pointing, support-hand navigation, fine radius control and alternate carve feedback. Verify tips never hide warnings. Explore headset equivalents of detail placement and refinement with preview, explicit cancel and one Undo.
+
+**Exit evidence** Compare at matched refresh and workload with identical output digests. Keep foreground defaults if tail latency, memory or stability worsens. Report controller usability and automated replay separately.
+
+### Short Quest smoke run
+
+This isolated two-trace run checks that the headset can finish a default replay. Use the longer alternating protocol above for performance decisions. Check for an existing listener and USB mapping before starting another one. Use a fresh output path for every capture.
+
+```sh
+adb devices -l
+adb reverse --list
+mkdir -p work/phase-11
+TRACE=work/narrow-band-perf/cost-aware/growth-exact-3-narrow-cap8-1-1.json
+CENTRA_INDEX_PROFILE=baseline PHASE97_GROWTH=1 node scripts/profile-sparse-readiness.mjs serve "$TRACE" work/phase-11/quest-default.json
+```
+
+In a second terminal, with the headset awake and tracking, open the dedicated localhost page.
+
+```sh
+adb reverse tcp:5387 tcp:5387
+adb shell 'am start -a android.intent.action.VIEW -d "http://127.0.0.1:5387/?phase97Replay=1&phase97Auto=1" -p com.oculus.browser'
+```
+
+Enter Studio in the headset, leave controllers idle and keep the headset on until the session exits. Verify that the JSON state is `complete` with two results. Stop the server with Ctrl+C and remove only the mapping created for this test with `adb reverse --remove tcp:5387`. Use the original trace generator in the Phase 10.6 notes if the fixture is missing.
+
+## 11.3 · Sparse stroke responsiveness and working area
+
+- [ ] Reproduce the mixed tails in the Phase 11 report. Compact p99 reached 34.67 and 42.48 ms against 30.39 ms. Repeat alternating baseline and candidate builds at idle. Isolate page sharing, extraction scratch reuse, history accounting and diagnostic cost independently. The five-stroke islands traces are too short for reliable tail estimates.
+- [ ] Profile near-brush versus distant dirty chunks. Prototype interruptible extraction within a single expensive chunk, resuming from a stable cell boundary. Keep a work budget tied to actual frame time. Prefer currently touched surfaces, bound starvation and invalidate stale generations after Undo, replacement or another stroke.
+- [ ] Evaluate scheduling distant work separately. Keep the current pickable mesh until a complete current replacement is ready. Coalesce redundant requests and bound queue age, scratch buffers, transfers and history memory. Test fast crossing of signed page seams, cancelled growth, Cut, Move, mask, paint and overlapping edits.
+- [ ] Measure remaining working area at fixed spacing. Explain which limit is near and offer smaller detail layers or an explicit alternative before refusal. Test long branches, islands, negative coordinates, transformed groups and growth beyond legacy cube bounds.
+
+**Exit evidence** Preserve samples, triangle order, normals, topology, archive round trips, cancellation and one-stroke Undo. Report dropped frames and queue age as well as throughput. Keep experiments switchable until the desktop and Quest results agree.
+
+## 11.4 · Save, reopen and recovery
+
+- [ ] Profile click to durable Library commit, portable download, recovery, import to first visible surface and first safe edit. Split validation, copy, worker transfer, encode, decode, IndexedDB, mesh build, preview and thumbnail. Report cold and warm timings, long tasks and peak live bytes. Repeat the loaded 10.64 s electronics import observation on an idle browser.
+- [ ] Prototype reuse of unchanged encoded layer or page records. Include geometry, metadata, transforms, masks, paint, references, source dependencies and format version in invalidation. Bound cache size and evict before rejecting an edit. Compare canonical bytes with full encoding after Undo, Save As and branching history. Keep full encoding as fallback.
+- [ ] Prototype deferred reconstruction of hidden layers. Resolve visible Boolean operands, hierarchy and assembly dependencies first. Allow camera navigation during staging. Only admit edits once the target and dependencies are safe. Gate picking, show, export, MCP and Undo on the correct generation. Ensure cancellation restores the previous project and releases reservations.
+- [ ] Exercise interrupted writes, stale thumbnails, rapid successive saves, quota exhaustion, interrupted import, corrupt input, disconnection and reload. Check older native projects against [format documentation](NATIVE_PROJECT_FORMAT.md). Preserve previous valid saves and recovery checkpoints.
+
+**Exit evidence** Compare end-to-end times and memory on starter 64/128, the 20-source enclosure and all three local rail files if available. Never overwrite originals. Verify canonical reopen and resave, editable associations, colour and masks.
+
+## 11.5 · Resolution and Boolean inspection
+
+- [ ] Explain world spacing, physical spacing, brush diameter in voxels, preview cap and expected memory cost before refinement. Test cancellation and refusal with transformed, masked and painted clay. Ensure the retained original is recoverable and excluded from unintended output.
+- [ ] Prototype a separate user-requested high-detail Boolean inspection for a selected region. Estimate sample and memory cost, include the required halo and dependencies, allow cancellation, discard stale revisions and identify draft versus settled results. Keep editable sources and export settings unchanged.
+- [ ] Benchmark box, enclosure, repeated and moving cutters, patterns, dense and 192 fixtures. Compare draft and settled publication separately, including worst slice, allocations and peak geometry. Check cutter colour at transient poses, subtraction order, seams, thin walls and the smallest openings.
+- [ ] Verify STL and GLB dimensions, winding, manifold checks, part identity and clearances against actual exports. Document when a locally finer clay layer becomes limited by final sampling. Keep preview quality separate from print quality.
+
+**Exit evidence** Require field, mesh and colour equality for performance-only changes. For deliberate quality changes use measured dimensional error and topology against the agreed reference. A nicer preview cannot establish printable fit.
+
+## 11.6 · Guided enclosures and MCP
+
+- [ ] Build an optional guided path through component selection, housing dimensions, wall and lid clearance, posts, cutouts, fit review and export. Reuse the current recipe and validation code. Preserve direct expert editing. Show a repairable reason for a blocked step and preview the affected parts before committing.
+- [ ] Use the existing scene summary to check capacity, units, pending work, preview cap and current revision before a proposal. Give actionable refusal messages. Keep connection approval, edit permission and exact-plan approval distinct. Test revoke, disconnect, stale project, cancelled proposal, Undo/Redo and reconnect after reopen.
+- [ ] Exercise the same design through desktop and MCP. Check Pi 4, rotated ESP32, tactile button, refit after moving a reference, stable cutter identity, native reopen and independent exports. Verify production builds still exclude the development bridge.
+- [ ] Print a representative lid, rail and opening coupon. Record material, printer, settings, measured tolerances and assembly result before changing fit defaults.
+
+**Exit evidence** A fresh user can create and revise an enclosure without losing editable relationships. A rejected plan leaves the scene untouched. Approved changes remain reversible. Store measured physical evidence separately from simulation.
+
+## 11.7 · Release and next handoff
+
+Run these from the repository root. The browser checks need a current production build, Playwright and local ports. See the [benchmark recipes](PHASE_11_SCULPT_WORKSPACE.md#reproduction) for trace and fixture paths.
+
+```sh
+npm run test:quick
+npm run check
+npm run test:studio:browser
+node scripts/sparse-persistence-browser-smoke.mjs
+node scripts/sparse-csg-browser-smoke.mjs
+node scripts/sparse-move-browser-smoke.mjs
+CENTRA_COMPONENT_REPORT=work/phase-11/components node scripts/component-mcp-smoke.mjs --model-only
+npm run benchmark:studio
+```
+
+- [ ] Run the component browser export scenarios separately without `--model-only`. Compare matched JSON reports with `npm run benchmark:studio:compare -- before.json after.json`. Save raw traces under an ignored work directory.
+- [ ] Update the user guide, status, roadmap and this checklist. For each change record the fixture, revision, device, repetitions, baseline, candidate, tail regressions, correctness evidence, fallback and next unresolved question.
+- [ ] Keep paging, indexed live geometry, background workers and contiguous reads opt-in unless paired evidence supports promotion. WebGPU, adaptive resolution and replacing the SDF engine remain separate research.

@@ -1013,3 +1013,53 @@ test("packed signed master pages reopen independently and promote on the first e
   assert(Object.is(detached.read(12, 12, 8), -0));
   assert(Object.is(raw.readSample(12, 12, 8), -0));
 });
+test("growth detaches pages on first write on either side, including cached readers", () => {
+  const original = new SparseSDFVolume(17);
+  original.writeVoxel(original.index(3, 4, 5), -0.1);
+  original.writeVoxel(original.index(13, 4, 5), -0.2);
+  const old = original.prepareSampleReader();
+  const next = original.copyForGrowth({ dimensions: [33, 17, 17], latticeMin: [-16, 0, 0] });
+  const read = next.prepareSampleReader();
+  assert.equal(old(3, 4, 5), read(19, 4, 5));
+  next.writeVoxel(next.index(19, 4, 5), -0.3);
+  assert.equal(read(19, 4, 5), Math.fround(-0.3));
+  assert.equal(old(3, 4, 5), Math.fround(-0.1));
+  original.writeVoxel(original.index(13, 4, 5), -0.4);
+  assert.equal(read(29, 4, 5), Math.fround(-0.2));
+  assert.equal(old(13, 4, 5), Math.fround(-0.4));
+  assert.throws(() => next.assertGrowthFrom(original), /stale/);
+});
+test("refine expanded sparse clay preserves bounds, original samples, paint, mask and undo", async () => {
+  const v = new SparseSDFVolume(17, 1.6, undefined, {
+    dimensions: [33, 17, 17],
+    latticeMin: [-16, 0, 0],
+  });
+  v.writeVoxel(v.index(8, 8, 8), -0.1);
+  sculptMask(v).write(v.index(8, 8, 8), 0.75);
+  sculptPaint(v).channels[3].write(v.index(8, 8, 8), 0.5);
+  const l = new IndependentLayers(createBaseProject(v, settings));
+  try {
+    const source = l.active.layer;
+    await assert.rejects(l.refineActive(AbortSignal.abort()), /cancelled/);
+    assert.equal(l.project.layerStack.layers.length, 1);
+    const layer = await l.refineActive();
+    const refined = layer.volume;
+    assert.equal(source.visible, false);
+    assert.equal(refined.step, v.step / 2);
+    assert.deepEqual(refined.bounds, v.bounds);
+    assert.equal(refined.readVoxel(refined.index(16, 16, 16)), Math.fround(-0.1));
+    assert.equal(sculptMask(refined).read(refined.index(16, 16, 16)), 0.75);
+    assert.equal(sculptPaint(refined).channels[3].read(refined.index(17, 16, 16)), 0.25);
+    assert.deepEqual(
+      openSculptProject(saveSculptProject(l.project)).activeLayer.volume.bounds,
+      v.bounds,
+    );
+    assert(l.undo());
+    assert.equal(l.active.volume, v);
+    assert.equal(source.visible, true);
+    assert(l.undo(true));
+    assert.equal(l.active.volume, refined);
+  } finally {
+    l.dispose();
+  }
+});

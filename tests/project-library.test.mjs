@@ -814,3 +814,27 @@ test("a paged Library binding rejects a replacement with the same numeric revisi
     library.close();
   }
 });
+test("a slow thumbnail cannot delay a save or overwrite a newer revision", async () => {
+  const f = fixture();
+  try {
+    const { promise, resolve } = Promise.withResolvers();
+    f.port.thumbnail = () => promise;
+    await f.b.activate("library:save");
+    const first = f.b.current;
+    assert.equal(first.revision, 1);
+    f.edit();
+    f.port.thumbnail = async () => "data:image/png;base64,Ag==";
+    await f.b.activate("library:save");
+    resolve("data:image/png;base64,AA==");
+    assert.equal(await f.s.attachThumbnail(first, "data:image/png;base64,AA=="), false);
+    const { record } = await f.s.read(first.id);
+    assert.equal(record.revision, 2);
+    assert.equal(record.thumbnail, "data:image/png;base64,Ag==");
+    assert.equal(
+      await f.s.attachThumbnail({ ...record, writeToken: "old" }, "data:image/png;base64,AA=="),
+      false,
+    );
+  } finally {
+    f.s.close();
+  }
+});

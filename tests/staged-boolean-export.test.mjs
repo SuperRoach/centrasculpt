@@ -68,7 +68,7 @@ test("house unified STL preserves winding when admitted or refuses denser output
         undefined,
         true,
         undefined,
-        exportMemoryBudget(512),
+        512 * 1024 ** 2,
       );
     } catch (error) {
       if (!/intermediate triangles/.test(error.message)) throw error;
@@ -102,8 +102,7 @@ test("house unified STL preserves winding when admitted or refuses denser output
         assert.equal(result.report.degenerateTriangles, 0);
         assert.equal(Math.max(...result.report.dimensions), mm);
       }
-      const defaultAvailable =
-        prepared.availableBytes() - (exportMemoryBudget(512) - EXPORT_MEMORY_LIMIT);
+      const defaultAvailable = prepared.availableBytes() - (512 * 1024 ** 2 - EXPORT_MEMORY_LIMIT);
       for (const quality of ["standard", "high"])
         await assert.rejects(
           encodeSTL(prepared.sources, quality, defaultAvailable, 100),
@@ -319,7 +318,7 @@ test("mixed organic SDF and three-slot holder export evaluated surfaces, not pri
     undefined,
     true,
     undefined,
-    exportMemoryBudget(512),
+    512 * 1024 ** 2,
   );
   try {
     const dims = physicalExportDimensionsMM(prepared.sources, 100);

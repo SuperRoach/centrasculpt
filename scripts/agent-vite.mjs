@@ -80,7 +80,14 @@ export function agentPlugin() {
           }),
         );
       });
-      const browserRoutes = new Set(["/approve", "/poll", "/result", "/revoke", "/preview-image"]);
+      const browserRoutes = new Set([
+        "/approve",
+        "/permission",
+        "/poll",
+        "/result",
+        "/revoke",
+        "/preview-image",
+      ]);
       server.middlewares.use("/__centra_agent", (req, res) => {
         const path = req.url.split("?", 1)[0];
         if (

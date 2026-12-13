@@ -1,4 +1,10 @@
-# Phase 10.1 — Experimental sparse paging
+# Centra Sculpt development status
+
+[Continue Phase 11 with the remaining work and acceptance checks](PHASE_11_CONTINUATION.md)
+
+[Phase 11 workspace, measurements and outstanding validation](PHASE_11_SCULPT_WORKSPACE.md)
+
+## Phase 10.1 — Experimental sparse paging
 
 The opt-in desktop workspace at `/paging.html?cache=16` supports a single
 fixed-lattice Clay layer, exact signed Float32 pages in worker-backed OPFS,

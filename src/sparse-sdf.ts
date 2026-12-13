@@ -50,6 +50,9 @@ export type SparsePageState =
   | "loading"
   | "evicted";
 
+// A retired source can still be read or edited by a retained reference.
+// Sharing lasts until either volume first writes a different value.
+const sharedGrowthPages = new WeakSet<Float32Array>();
 const MAX_BRUSH_SAMPLES = 2 * 1024 ** 2;
 
 /** Exact resident storage. Implicit pages may be reclaimed once replay and readers release them. */
@@ -484,12 +487,22 @@ export class SparseSDFVolume extends LatticeVolume {
     detachedPages?: Map<number, Float32Array>,
   ): SparseSDFVolume {
     if (this.durable) throw new Error("Paging does not support sparse lattice replacement.");
-    const next = new SparseSDFVolume(this.resolution, this.extent, this.maxPages, layout, {
-      defaultValue: this.defaultValue,
-      pages:
-        detachedPages ??
-        new Map([...this.pages].map(([id, values]) => [id, this.clonePage(values)])),
-    });
+    const next = new SparseSDFVolume(
+      this.resolution,
+      this.extent,
+      this.maxPages,
+      layout,
+      detachedPages ? { defaultValue: this.defaultValue, pages: detachedPages } : undefined,
+    );
+    if (!detachedPages) {
+      this.assertAllResident();
+      for (const [id, page] of this.pages) {
+        if (page instanceof Float32Array) sharedGrowthPages.add(page);
+        next.pages.set(id, page);
+      }
+      next.packedSavings = this.packedSavings;
+      next.reclaimCandidates = new Set([...this.reclaimCandidates, ...this.historyPinned]);
+    }
     for (const id of this.dirtyPages.keys()) next.dirtyPages.set(id, 0);
 
     next.growthSource = { volume: this, revision: this.writeRevision };
@@ -607,6 +620,10 @@ export class SparseSDFVolume extends LatticeVolume {
         this.packedSavings -= extra;
         this.pageMapChanged();
         page = unpacked;
+      } else if (sharedGrowthPages.has(page)) {
+        page = page.slice();
+        this.pages.set(key, page);
+        this.pageMapChanged();
       }
       page[offset] = next;
       this.dirtyPages.set(key, ++this.writeRevision);
