@@ -82,6 +82,7 @@ import { ReferenceView } from "./reference-view";
 import { RENDER_STYLES, type RenderStyle, validateRenderStyle } from "./render-style";
 import { DEFAULT_RESOLUTION } from "./resolution";
 import { SAVE_LABELS, saveState } from "./save-status";
+import { mountRegions } from "./sculpt-detail-ui";
 import { desktopGuide, headsetGuide } from "./sculpt-guide";
 import { mountWorkspace } from "./sculpt-workspace";
 import { reflectPoint } from "./sdf";
@@ -453,7 +454,9 @@ function syncTransformUI() {
   syncStats();
 }
 let synchronizeShadows: (boundsChanged?: boolean) => void = () => {};
+let syncRegions: (() => void) | undefined;
 function refresh() {
+  syncRegions?.();
   synchronizeShadows(true);
   layers.personalStamp = shapeGhost.model.definition.personal;
   exportEstimate();
@@ -859,6 +862,7 @@ viewportTools = createViewportTools(ui.viewport, chooseWorkspace, chooseLayerMod
   },
   brush: (field, value) => {
     ui.setSettings({ ...ui.settings, [field]: value });
+    updateSpacing();
     syncViewportTools();
   },
 });
@@ -1080,7 +1084,9 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     const hit = raycaster.intersectObject(
       booleanPreview && layers.composite.group.visible
         ? layers.composite.group
-        : runtime.surface.group,
+        : runtime.layer.detail
+          ? layers.runtime(runtime.layer.detail.hostId).surface.group
+          : runtime.surface.group,
       true,
     )[0];
     if (hit?.face)
@@ -1643,6 +1649,34 @@ document.getElementById("reset")!.addEventListener("click", () => {
     ui.projectMessage(message(error), true);
   }
 });
+const diameterInput = document.querySelector<HTMLInputElement>("#diameter-mm")!;
+diameterInput.onchange = () => {
+  const requested = diameterInput.valueAsNumber,
+    mm = layers.display.precision.millimetresPerUnit;
+  if (
+    !loadingProject &&
+    !xrBlocked() &&
+    !ui.modalOpen &&
+    !layers.drawing &&
+    Number.isFinite(requested) &&
+    requested > 0
+  ) {
+    const radius = Math.min(
+      Number(document.querySelector<HTMLInputElement>("#radius")!.max),
+      Math.max(ui.minimumRadius, requested / (2 * mm)),
+    );
+    ui.setSettings({ ...ui.settings, radius });
+    if (requested < 4 * layers.active.volume.step * layers.active.layer.transform.scale[0] * mm)
+      ui.toast(
+        `Requested diameter spans fewer than four voxels and may disappear. Using ${(2 * radius * mm).toPrecision(3)} mm.`,
+      );
+    else if (Math.abs(2 * radius * mm - requested) > 1e-6)
+      ui.toast(
+        "Outside brush range. Diameter adjusted to " + (2 * radius * mm).toPrecision(3) + " mm.",
+      );
+  }
+  updateSpacing();
+};
 function updateSpacing() {
   const { volume, layer } = layers.active;
   const output = document.getElementById("detail-spacing")!;
@@ -1653,15 +1687,30 @@ function updateSpacing() {
     return;
   }
   const spacing = volume.step * uniformScale(layer.transform);
-  const minimum = fineBrushMinimum(spacing);
+  const mm = layers.display.precision.millimetresPerUnit;
+  const minimum = layer.detail ? Math.min(0.12, 2 * spacing) : fineBrushMinimum(spacing);
+  const radiusInput = document.querySelector<HTMLInputElement>("#radius")!;
+  radiusInput.max = "0.5";
   ui.setMinimumRadius(minimum);
+  const edge = volume.extent * 2 * uniformScale(layer.transform);
+  if (layer.detail && ui.radius > edge * 0.4) ui.setSettings({ ...ui.settings, radius: edge / 10 });
+  radiusInput.max = String(layer.detail ? Math.min(0.5, edge * 0.4) : 0.5);
+  document.querySelector<HTMLButtonElement>("#apply-resolution")!.disabled = !!layer.detail;
   const wheel = document.querySelector<HTMLInputElement>(".tool-radius");
   if (wheel) {
     wheel.step = "any";
     wheel.min = String(minimum);
+    wheel.max = radiusInput.max;
   }
+  diameterInput.value = String(Number((ui.radius * 2 * mm).toPrecision(6)));
+  const previewStep = layer.detail && booleanPreview ? layers.composite.stats?.step : undefined;
+  const warning =
+    previewStep && previewStep > spacing
+      ? ` · Preview ${(previewStep * mm).toPrecision(3)} mm per voxel may hide fine marks`
+      : "";
   const expanded = !isLegacyCubicGrid(volume);
   button.hidden =
+    !!layer.detail ||
     !(volume instanceof SparseSDFVolume) ||
     !!layer.primitive ||
     !!layer.procedural ||
@@ -1669,8 +1718,10 @@ function updateSpacing() {
   button.title = "Keep the original hidden and halve voxel spacing. Undo restores the original.";
   output.textContent =
     layer.primitive || layer.procedural
-      ? "Bake a copy to sculpt this source."
-      : `${spacing.toPrecision(3)} units per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${expanded ? " · Expanded layer" : ""}${ui.radius < 0.12 ? " · Fine radius for this session" : 2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ""}`;
+      ? layer.assemblyPart?.enclosure
+        ? "Choose Sculpt enclosure detail below to keep this part editable."
+        : "Bake a copy to sculpt this source."
+      : `${layer.detail ? (layer.operation === "difference" ? "Add carves · Subtract erases the recess. " : "Add raises clay. ") : ""}Radius ${(ui.radius * mm).toPrecision(3)} mm · ${(spacing * mm).toPrecision(3)} mm per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${warning}${expanded ? " · Expanded layer" : ""}${2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ui.radius < 0.12 ? " · Fine radius for this session" : ""}`;
 }
 document.getElementById("radius")!.addEventListener("input", updateSpacing);
 document.getElementById("refine-copy")!.addEventListener("click", async () => {
@@ -1979,7 +2030,7 @@ async function openProjectFile(
     checkStaging();
     progress("Rebuilding viewport meshes…");
     await rebuildProjectMeshes(candidate, checkStaging);
-    candidate.viewMode = layers.viewMode;
+    candidate.viewMode = candidate.active.layer.detail ? "boolean" : layers.viewMode;
     try {
       await restoreAssemblyPreview(candidate, signal, stagingBudget);
     } catch (error) {
@@ -2004,6 +2055,7 @@ async function openProjectFile(
     );
     xrExperience!.rig.sculptureRoot.add(layers.group, layers.composite.group);
     syncView();
+    document.querySelector<HTMLInputElement>("#radius")!.max = "0.5";
     ui.setMinimumRadius(0.12);
     ui.setSettings(project.settings);
     editorTools?.restorePreferences(project.toolPreferences);
@@ -2655,7 +2707,10 @@ editorTools = new EditorToolState({
   shape: shapeGhost.model,
   minimumRadius: () => ui.minimumRadius,
   settings: () => ui.settings,
-  setSettings: (value) => ui.setSettings(value),
+  setSettings: (value) => {
+    ui.setSettings(value);
+    updateSpacing();
+  },
   mode: () => input.mode,
   selectTool: (tool) => {
     if (
@@ -4329,6 +4384,29 @@ function resizeDesktop() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
+syncRegions = mountRegions(
+  xrRig.sculptureRoot,
+  () => layers,
+  () => loadingProject || xrBlocked() || ui.modalOpen || layers.modellingBusy,
+  (size) => {
+    chooseWorkspace("brush");
+    updateSpacing();
+    ui.setSettings({
+      ...ui.settings,
+      mode: "add",
+      radius: Math.max(
+        ui.minimumRadius,
+        Math.min(0.5, size / 10 / layers.display.precision.millimetresPerUnit),
+      ),
+    });
+    refresh();
+    ui.toast(
+      layers.active.layer.operation === "difference"
+        ? "Use Add to carve inside the outline. Subtract erases the recess."
+        : "Use Add to raise clay inside the outline.",
+    );
+  },
+);
 mountWorkspace(
   () => chooseWorkspace("brush"),
   () => {
@@ -4402,6 +4480,7 @@ function pollComposite(now: number): void {
             syncStats();
             synchronizeShadows(true);
           }
+          if (changed && layers.active.layer.detail) updateSpacing();
           if (changed && s)
             ui.compositeInfo(
               layers.composite.interactionActive
@@ -4538,7 +4617,9 @@ renderer.setAnimationLoop((now, frame) => {
     const hit = raycaster.intersectObject(
       booleanPreview && layers.composite.group.visible
         ? layers.composite.group
-        : runtime.surface.group,
+        : runtime.layer.detail
+          ? layers.runtime(runtime.layer.detail.hostId).surface.group
+          : runtime.surface.group,
       true,
     )[0];
     cursor.visible = !!hit;

@@ -1,5 +1,7 @@
 # Centra Sculpt
 
+[Sculpt enclosure detail, paired grips, MCP and measured limits](docs/PHASE_11_SCULPT_DETAIL.md)
+
 [Phase 11 workspace, measurements and outstanding validation](docs/PHASE_11_SCULPT_WORKSPACE.md)
 
 ## Help and user guide

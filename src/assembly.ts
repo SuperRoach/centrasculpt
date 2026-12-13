@@ -2,6 +2,7 @@ import { compositeLayout, prepareComposite } from "./compositor";
 import { ExportWork } from "./export-mesh";
 import { type LayerStack, SdfLayer } from "./layers";
 import { validateBooleanGraph } from "./live-boolean";
+import { SparseSDFVolume } from "./sparse-sdf";
 import type { Vec3 } from "./transform";
 
 /** A printable part is a marked layer and its hierarchy descendants. No second graph. */
@@ -17,6 +18,28 @@ export function partOwner(stack: LayerStack, id: string): string | null {
 export function validateAssembly(stack: LayerStack): void {
   for (const l of stack.layers) {
     l.metadata();
+    if (l.detail) {
+      const host = stack.get(l.detail.hostId);
+      if (
+        !host.assemblyPart?.enclosure ||
+        !host.primitive ||
+        stack.hierarchy.parent(l.id) !== host.id ||
+        l.assemblyPart ||
+        l.primitive ||
+        l.procedural ||
+        l.booleanModifiers?.length ||
+        l.array ||
+        l.operation === "intersect" ||
+        !(l.volume instanceof SparseSDFVolume) ||
+        l.volume.dimensions.some(
+          (n, i) => n !== l.volume.resolution || l.volume.latticeMin?.[i] !== 0,
+        ) ||
+        stack.layers.some((other) => other.booleanModifiers?.some((m) => m.sourceId === l.id))
+      )
+        throw new Error(
+          "Keep sculpt detail as independent sparse clay under its original enclosure part.",
+        );
+    }
     const parent = stack.hierarchy.parent(l.id);
     if (l.assemblyPart && parent && partOwner(stack, parent))
       throw new Error("Printable parts cannot be nested. Detach the part first.");
@@ -26,6 +49,7 @@ export function validateAssembly(stack: LayerStack): void {
       if (b && b !== a) throw new Error("Boolean operands cannot cross printable part boundaries.");
     }
   }
+  if (stack.layers.some((l) => l.detail)) validateBooleanGraph(stack.compositionLayers);
 }
 export function partMembers(stack: LayerStack, id: string): string[] {
   if (!stack.get(id).assemblyPart) throw new Error("Select a printable part.");
@@ -48,8 +72,9 @@ function sourcesForMembers(stack: LayerStack, ids: string[]): SdfLayer[] {
   validateBooleanGraph(stack.layers);
   const members = new Set(ids),
     needed = new Set(members);
+  const composition = stack.compositionLayers;
   const visit = (source: string) => {
-    for (const m of stack.get(source).booleanModifiers ?? []) {
+    for (const m of composition.find((l) => l.id === source)?.booleanModifiers ?? []) {
       if (!needed.has(m.sourceId)) {
         needed.add(m.sourceId);
         visit(m.sourceId);
@@ -57,19 +82,21 @@ function sourcesForMembers(stack: LayerStack, ids: string[]): SdfLayer[] {
     }
   };
   for (const member of members) visit(member);
-  return stack.compositionLayers
+  return composition
     .filter((l) => needed.has(l.id))
-    .map(
-      (l) =>
-        new SdfLayer(l.volume, {
-          ...l.metadata(),
-          assemblyPart: undefined,
-          transform: l.transform,
-          visible: members.has(l.id) && l.visible,
-          // Retain saved member ordering and legacy CSG operations inside this boundary.
-          operation: l.operation,
-        }),
-    );
+    .map((l) => {
+      const result = new SdfLayer(l.volume, {
+        ...l.metadata(),
+        assemblyPart: undefined,
+        detail: undefined,
+        transform: l.transform,
+        visible: members.has(l.id) && l.visible,
+        // Retain saved member ordering and legacy CSG operations inside this boundary.
+        operation: l.operation,
+      });
+      result.detailContext = l.detailContext;
+      return result;
+    });
 }
 export type FitReport = {
   units: "mm";
@@ -106,8 +133,10 @@ export async function inspectFit(
     throw new Error("Show both parts before inspecting fit.");
   const fa = prepareComposite(sa),
     fb = prepareComposite(sb);
-  const la = compositeLayout(sa),
-    lb = compositeLayout(sb);
+  // The probe loop is fixed at 32³. Borrow the bounded preview layout
+  // for its extent and conservative resolution, without requesting a full grid.
+  const la = compositeLayout(sa, 192, false, false, true),
+    lb = compositeLayout(sb, 192, false, false, true);
   const lo = la.center.map((v, i) => Math.min(v - la.extent, lb.center[i] - lb.extent));
   const hi = la.center.map((v, i) => Math.max(v + la.extent, lb.center[i] + lb.extent));
   const step = Math.max(...hi.map((v, i) => (v - lo[i]) / 31));

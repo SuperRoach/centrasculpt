@@ -13,12 +13,13 @@ import {
 import { validateBooleanGraph } from "./live-boolean";
 import { validatePrimitiveCache } from "./parametric-primitive";
 import {
+  assertLayerCapacity,
+  DETAIL_PROJECT_VERSION,
   MAGIC,
   MAX_ANALYTIC_SAMPLES,
   MAX_METADATA_BYTES,
   MAX_NATIVE_DECODE_BYTES,
   MAX_PROJECT_BYTES,
-  MAX_PROJECT_LAYERS,
   MAX_PROJECT_RESOLUTION,
   MAX_PROJECT_TRIANGLES,
   MAX_PROJECT_VOXELS,
@@ -48,11 +49,13 @@ export function saveSculptProject(
   validateBooleanGraph(project.layerStack.layers);
   const settings = validateSettings(project.settings),
     layers = project.layerStack.layers;
-  if (layers.length < 1 || layers.length > MAX_PROJECT_LAYERS)
-    throw new Error(`Projects support 1–${MAX_PROJECT_LAYERS} stored layer records.`);
-  const version = layers.some(({ volume }) => volume instanceof SparseSDFVolume)
-    ? SPARSE_PROJECT_VERSION
-    : PROJECT_VERSION;
+  if (!layers.length) throw new Error("Projects require a layer.");
+  assertLayerCapacity(layers);
+  const version = layers.some((l) => l.detail)
+    ? DETAIL_PROJECT_VERSION
+    : layers.some(({ volume }) => volume instanceof SparseSDFVolume)
+      ? SPARSE_PROJECT_VERSION
+      : PROJECT_VERSION;
   let sparseBytes = 0;
   let offset = 0,
     totalSamples = 0,

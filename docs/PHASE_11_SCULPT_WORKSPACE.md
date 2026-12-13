@@ -1,5 +1,7 @@
 # Phase 11 · Sculpting workspace and performance
 
+[Sculpt enclosure detail, paired grips, MCP and measured limits](PHASE_11_SCULPT_DETAIL.md)
+
 [Continue Phase 11 with the remaining work and acceptance checks](PHASE_11_CONTINUATION.md)
 
 13 December 2026 · Local implementation on b591cc2 with the existing fit, export and capacity changes in the working tree. The measurements below use the pre-Phase 11 working tree for comparison. Headset and first-time user validation remain open.

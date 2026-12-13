@@ -1,6 +1,6 @@
 import { compositeLayout, prepareComposite } from "./compositor";
 import { type SculptProject, SdfLayer, validateName } from "./layers";
-import { MAX_PROJECT_LAYERS, MAX_PROJECT_VOXELS } from "./project";
+import { layerCapacity, MAX_PROJECT_LAYERS, MAX_PROJECT_VOXELS } from "./project";
 import { SDFVolume } from "./sdf";
 import { SparseSDFVolume } from "./sparse-sdf";
 import type { Vec3 } from "./transform";
@@ -46,24 +46,27 @@ export function bakeSources(project: SculptProject, ids?: readonly string[]) {
     (project.layerStack.get(ids[0]).booleanModifiers?.length ||
       project.layerStack.get(ids[0]).array?.enabled)
   ) {
+    const composition = project.layerStack.compositionLayers;
     const needed = new Set<string>();
     const visit = (id: string) => {
       if (needed.has(id)) return;
       needed.add(id);
-      for (const m of project.layerStack.get(id).booleanModifiers ?? []) visit(m.sourceId);
+      for (const m of composition.find((l) => l.id === id)?.booleanModifiers ?? [])
+        visit(m.sourceId);
     };
     visit(ids[0]);
-    return project.layerStack.compositionLayers
+    return composition
       .filter((l) => needed.has(l.id))
-      .map(
-        (l) =>
-          new SdfLayer(l.volume, {
-            ...l.metadata(),
-            transform: l.transform,
-            visible: l.id === ids[0],
-            operation: "union",
-          }),
-      );
+      .map((l) => {
+        const result = new SdfLayer(l.volume, {
+          ...l.metadata(),
+          transform: l.transform,
+          visible: l.id === ids[0],
+          operation: "union",
+        });
+        result.detailContext = l.detailContext;
+        return result;
+      });
   }
   if (ids.length !== 2 || new Set(ids).size !== 2 || ids.some((id) => typeof id !== "string"))
     throw new Error("Choose two different layers to merge.");
@@ -88,7 +91,7 @@ export function planBake(
     sources = bakeSources(project, sourceIds),
     visible = sources.filter((l) => l.visible);
   if (!visible.length) throw new Error("Show at least one source layer before baking.");
-  if (layers.length >= MAX_PROJECT_LAYERS)
+  if (layerCapacity(project.layerStack.layers).layers >= MAX_PROJECT_LAYERS)
     throw new Error(
       `Bake needs room for a new layer (maximum ${MAX_PROJECT_LAYERS}). Original layers are never deleted.`,
     );

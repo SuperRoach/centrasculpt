@@ -242,7 +242,7 @@ test("Clay/Smooth options update the same desktop settings without voxel/history
     f.tools.select("clay");
     assert.equal(f.settings.mode, "subtract");
     f.tools.port.setSettings({ ...f.settings, radius: 0.3 });
-    assert.equal(f.tools.options().find((o) => o.id === "radius").value, "0.300");
+    assert.equal(f.tools.options().find((o) => o.id === "radius").value, "30.0 mm");
     f.input.mode = "rotate";
     assert.equal(f.tools.active, "transform");
     f.shape.setEnabled(true, f.layers.project.layerStack);

@@ -787,3 +787,10 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 @media(pointer:coarse) {
   #viewport:has(#mesh-details[hidden]) .viewport-tools { bottom:66px }
 }
+#diameter-mm,#sculpt-regions input,#sculpt-regions select {min-width:0;width:100%;font:inherit;color:inherit;background:white;border:1px solid #bbcbb6;border-radius:5px;padding:7px}
+#diameter-mm {width:82px}
+#sculpt-regions {font-size:12px;margin:10px 0;padding:10px;border:1px solid #afc2ab;border-radius:7px}
+#sculpt-regions summary {cursor:pointer;font-weight:600}
+#sculpt-regions div {display:flex;gap:6px}
+#sculpt-regions label {display:block;flex:1;min-width:0;margin-top:8px}
+#sculpt-regions p {font-size:11px;line-height:1.5}

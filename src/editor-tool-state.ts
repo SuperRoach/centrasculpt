@@ -713,7 +713,10 @@ export class EditorToolState {
         min,
         max,
         step,
-        format: (v) => (id === "radius" ? Number(v).toFixed(3) : `${Math.round(Number(v) * 100)}%`),
+        format: (v) =>
+          id === "radius"
+            ? (Number(v) * l.display.precision.millimetresPerUnit).toPrecision(3) + " mm"
+            : `${Math.round(Number(v) * 100)}%`,
       });
     if (
       active === "paint" ||
@@ -807,7 +810,15 @@ export class EditorToolState {
           choices: ["free", "surface"],
           names: ["Free space", "Surface follow"],
         });
-      brush("radius", "Brush radius", this.minimumRadius, BRUSH_RADIUS_LIMITS.max, 0.02);
+      brush(
+        "radius",
+        "Brush radius",
+        this.minimumRadius,
+        l.active.layer.detail
+          ? Math.min(0.5, l.active.volume.extent * 0.8 * uniformScale(l.active.layer.transform))
+          : BRUSH_RADIUS_LIMITS.max,
+        l.active.layer.detail ? this.minimumRadius / 2 : 0.02,
+      );
       brush(
         "strength",
         active === "paint"
@@ -863,7 +874,9 @@ export class EditorToolState {
         label: "Geometry quality",
         read: () => {
           const v = l.active.volume;
-          return `Radius ${(settings.radius / uniformScale(l.active.layer.transform) / v.step).toFixed(1)} voxels · finer new layers: 128³ / 192³`;
+          const mm = l.display.precision.millimetresPerUnit;
+          const step = uniformScale(l.active.layer.transform) * v.step;
+          return `Ø ${(2 * settings.radius * mm).toPrecision(3)} mm · ${(step * mm).toPrecision(3)} mm/voxel${settings.radius < 2 * step ? " · Undersampled" : ""}`;
         },
         disabled: true,
       });

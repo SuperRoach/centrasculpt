@@ -19,7 +19,8 @@ import {
 } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
 import type { BatchOptions, ModellingAPI, ModellingStep } from "./modelling-api";
-import type { PrimitiveSource } from "./parametric-primitive";
+import { type PrimitiveSource, primitiveDimensions } from "./parametric-primitive";
+import { detailAxis } from "./sculpt-detail";
 import { identityTransform, transformMatrix, type Vec3 } from "./transform";
 
 export type EnclosureParameters = {
@@ -1025,6 +1026,59 @@ export class EnclosureRecipes {
       for (const key of retentionBumpKeys)
         if (refs[key] && !old?.ids[key])
           steps.push({ command: { type: "part.assign", objectId: refs[key], partId: refs.lid } });
+      // Keep the signed distance from the edited outer face. The lid can
+      // also translate relative to its old assembled position.
+      if (old && !edit) {
+        const previous = enclosurePlan(old.parameters);
+        for (const layer of this.layers.project.layerStack.layers) {
+          if (!layer.detail) continue;
+          const role =
+            layer.detail.hostId === old.ids.base
+              ? "base"
+              : layer.detail.hostId === old.ids.lid
+                ? "lid"
+                : undefined;
+          if (!role) continue;
+          const root = this.layers.project.layerStack.get(layer.detail.hostId);
+          const { axis, sign } = detailAxis(layer.detail.face);
+          const source = plan.sources[role].source;
+          if (source.kind !== "box" && source.kind !== "tapered-box")
+            throw new Error("Unsupported detail host shape.");
+          const dims = [
+            source.kind === "box" ? source.width : Math.max(source.bottomWidth, source.topWidth),
+            source.height,
+            source.kind === "box" ? source.depth : Math.max(source.bottomDepth, source.topDepth),
+          ];
+          const local = layer.localTransform.position.map((v) => v * mm) as Vec3;
+          if (local.some((v, i) => i !== axis && Math.abs(v) > dims[i] / 2 + 1e-6))
+            throw new Error(
+              "Resize would move sculpt detail off its face. Reposition the region first.",
+            );
+          local[axis] +=
+            (sign * (dims[axis] - primitiveDimensions(root.primitive!)[axis] * mm)) / 2;
+          if (role === "lid") {
+            local[1] += plan.sources.lid.y - previous.sources.lid.y;
+            local[2] += (plan.sources.lid.z ?? 0) - (previous.sources.lid.z ?? 0);
+          }
+          const transform = structuredClone(layer.transform);
+          transform.position = new Vector3(...local)
+            .divideScalar(mm)
+            .applyMatrix4(transformMatrix(root.transform))
+            .multiplyScalar(mm)
+            .toArray();
+          if (!layer.localVisible)
+            steps.push({
+              command: { type: "object.flag", id: layer.id, flag: "visible", value: true },
+            });
+          steps.push({
+            command: { type: "object.transform", id: layer.id, unit: "mm", transform },
+          });
+          if (!layer.localVisible)
+            steps.push({
+              command: { type: "object.flag", id: layer.id, flag: "visible", value: false },
+            });
+        }
+      }
       // A final no-op rename selects the base through the normal command boundary.
       steps.push({
         command: {

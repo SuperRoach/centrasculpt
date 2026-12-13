@@ -14,7 +14,7 @@ import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, newId, SculptProject } from "./layers";
 import { booleanRoots } from "./live-boolean";
 import { primitiveDimensions, validatePrimitive } from "./parametric-primitive";
-import { MAX_PROJECT_LAYERS } from "./project";
+import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import { encodeSTL } from "./stl-export";
 import { copyTransform, identityTransform, transformMatrix, type Vec3 } from "./transform";
 export type PartExportOptions = {
@@ -190,7 +190,7 @@ export async function generateConnector(
   [...o.positionMM, ...o.rotationRadians, ...(o.socketPositionMM ?? [])].forEach((v) => {
     finite(v);
   });
-  if (stack.layers.length + 2 > MAX_PROJECT_LAYERS)
+  if (layerCapacity(stack.layers).layers + 2 > MAX_PROJECT_LAYERS)
     throw new Error(
       `Connector needs room for two editable sources (${MAX_PROJECT_LAYERS}-layer limit).`,
     );
@@ -444,6 +444,18 @@ async function encodePartSTL(
       )
         throw new Error(
           `Enclosure export requires one closed, consistently wound manifold shell. Sampled mesh: ${r.boundaryEdges} boundary, ${r.nonManifoldEdges} non-manifold, ${r.inconsistentEdges} winding, ${r.degenerateTriangles} degenerate; ${r.components} components. Adjust dimensions/resolution or export quality and retry.`,
+        );
+      if (
+        layers.project.layerStack.layers.some(
+          (l) =>
+            l.visible &&
+            l.detail?.hostId === id &&
+            l.volume.step * l.transform.scale[0] * layers.display.precision.millimetresPerUnit <
+              r.effectiveResolutionMM!,
+        )
+      )
+        r.warnings.push(
+          "Export spacing is coarser than sculpt detail. Fine marks may disappear. Inspect the mesh before printing.",
         );
       if (intent.parameters.lid.clearanceMm < (r.effectiveResolutionMM ?? Infinity))
         r.warnings.push(

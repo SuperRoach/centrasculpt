@@ -212,7 +212,7 @@ export class XRClayStroke implements XRStrokeInteraction {
     const mode = this.tools.active,
       layers = this.layers(),
       placement = mode === "paint" ? "surface" : this.tools.path.placement,
-      canGrow = this.tools.port.settings().mode === "add";
+      canGrow = this.tools.port.settings().mode === "add" && !layers.active.layer.detail;
     if (placement === "free" && gripPose) pose = gripPose;
     const valid =
       enabled &&
@@ -232,7 +232,7 @@ export class XRClayStroke implements XRStrokeInteraction {
       pose &&
       pose.elements.every(Number.isFinite) &&
       Math.abs(pose.determinant()) > 1e-10 &&
-      layers.viewMode === "separate" &&
+      (layers.viewMode === "separate" || (!!layers.active.layer.detail && mode !== "paint")) &&
       layers.project.layerStack.layers.some((l) => l.id === layers.project.activeLayerId) &&
       layers.active.layer.editable;
     if (
@@ -333,7 +333,15 @@ export class XRClayStroke implements XRStrokeInteraction {
         }
       } else {
         this.hits.length = 0;
-        this.raycaster.intersectObject(runtime.surface.group, true, this.hits);
+        this.raycaster.intersectObject(
+          runtime.layer.detail
+            ? layers.viewMode === "boolean" && layers.composite.group.visible
+              ? layers.composite.group
+              : layers.runtime(runtime.layer.detail.hostId).surface.group
+            : runtime.surface.group,
+          true,
+          this.hits,
+        );
         const hit = this.hits[0];
         if (hit) {
           this.local.copy(hit.point).applyMatrix4(this.inverse);

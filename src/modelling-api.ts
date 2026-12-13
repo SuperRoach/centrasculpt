@@ -26,7 +26,12 @@ import {
   validatePrimitive,
 } from "./parametric-primitive";
 import { type PhysicalUnit, unitMM } from "./physical-units";
-import { MAX_PROJECT_LAYERS, MAX_PROJECT_TRIANGLES } from "./project";
+import {
+  layerCapacity,
+  MAX_DETAIL_LAYERS,
+  MAX_PROJECT_LAYERS,
+  MAX_PROJECT_TRIANGLES,
+} from "./project";
 import { type Vec3, type VolumeTransform, validateTransform } from "./transform";
 
 /** Dimensions are local, translations are sculpture-world coordinates, rotations XYZ radians.
@@ -102,6 +107,9 @@ export type SceneSummary = {
   capacity: {
     layers: number;
     layerLimit: number;
+    detailLayers: number;
+    detailLayerLimit: number;
+    totalLayers: number;
     sourceTriangles: number;
     triangleLimit: number;
     trackedBytes: number;
@@ -171,7 +179,7 @@ export type BatchReport = {
   aliases: Record<string, string>;
   objects: ObjectMetadata[];
   changes: { created: string[]; modified: string[]; deleted: string[] };
-  limits: { commands: number; layers: number; memoryBytes: number };
+  limits: { commands: number; layers: number; detailLayers?: number; memoryBytes: number };
   evaluatedBounds?: Awaited<ReturnType<typeof measuredMeshBounds>> & { id: string };
   geometryValidation: "source_caches_only";
   limitations: string[];
@@ -220,6 +228,17 @@ export class ModellingAPI {
     const layer = group ? undefined : this.layers.runtime(id).layer;
     return {
       id,
+      ...(layer?.detail
+        ? {
+            sculptRegion: {
+              ...layer.detail,
+              operation: layer.operation,
+              resolution: layer.volume.resolution,
+              sizeMm: 2 * layer.volume.extent * layer.transform.scale[0] * mm,
+              spacingMm: layer.volume.step * layer.transform.scale[0] * mm,
+            },
+          }
+        : {}),
       partId: partOwner(this.layers.project.layerStack, id),
       array: layer?.array ? this.externalArray(layer.array) : null,
       arrayUnit: "mm" as const,
@@ -355,8 +374,7 @@ export class ModellingAPI {
             preview = editor.composite;
           value = {
             capacity: {
-              layers: layers.length,
-              layerLimit: MAX_PROJECT_LAYERS,
+              ...layerCapacity(layers),
               sourceTriangles: layers.reduce((sum, l) => sum + editor.runtime(l.id).triangles, 0),
               triangleLimit: MAX_PROJECT_TRIANGLES,
               trackedBytes: editor.trackedBytes + preview.trackedBytes,
@@ -621,7 +639,12 @@ export class ModellingAPI {
               .map((o) => o.id),
             deleted: [...beforeObjects.keys()].filter((id) => !objects.some((o) => o.id === id)),
           },
-          limits: { commands: 64, layers: MAX_PROJECT_LAYERS, memoryBytes: 256 * 1024 ** 2 },
+          limits: {
+            commands: 64,
+            layers: MAX_PROJECT_LAYERS,
+            detailLayers: MAX_DETAIL_LAYERS,
+            memoryBytes: 256 * 1024 ** 2,
+          },
           geometryValidation: "source_caches_only",
           limitations: [
             "Source caches are evaluated with backend resource limits; final Boolean/STL topology and physical fit are not validated.",

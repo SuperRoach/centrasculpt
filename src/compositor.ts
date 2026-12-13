@@ -35,7 +35,9 @@ export function combineSdf(a: number, b: number, operation: LayerOperation): num
 }
 /** Prepared inverse matrix and borrowed READ-ONLY grid. No source grid is resampled or written. */
 export function prepareLayerSampler(layer: SdfLayer): (x: number, y: number, z: number) => number {
-  const source = prepareSingleLayerSampler(layer),
+  const source = layer.detailContext
+      ? protectedDetailSampler(layer, layer.detailContext)
+      : prepareSingleLayerSampler(layer),
     array = layer.array;
   if (!array?.enabled || array.count <= 1) return source;
   const axis = array.axis,
@@ -115,6 +117,58 @@ export function prepareLayerSampler(layer: SdfLayer): (x: number, y: number, z: 
       }
     }
     return result;
+  };
+}
+// A through-wall tool ends just beyond the original blank. Continue its
+// outer profile through raised clay, without changing the editable cutter.
+function protectedDetailSampler(
+  layer: SdfLayer,
+  context: NonNullable<SdfLayer["detailContext"]>,
+): FieldSampler {
+  const sample = prepareSingleLayerSampler(layer),
+    host = context.host;
+  const pose = host.transform,
+    inverse = transformMatrix(pose).invert().elements;
+  const intent = host.assemblyPart!.enclosure!;
+  const height = primitiveDimensions(host.primitive!)[1],
+    scale = uniformScale(pose);
+  const base = intent.role === "base";
+  const p = intent.parameters;
+  const unit = height / (base ? p.innerHeightMm + p.floorThicknessMm : p.lid.thicknessMm);
+  // Reserve the mating band and the underside of the lid.
+  const rim =
+    height / 2 -
+    unit *
+      (p.lid.type === "slide-on"
+        ? p.wallThicknessMm / 2 + p.lid.clearanceMm + p.lid.thicknessMm
+        : p.lid.lipDepthMm);
+  const openings = context.openings.flatMap(({ layer: tool, axis }) => {
+    if (!tool.primitive) return [];
+    const cutter = tool.primitive,
+      m = transformMatrix(tool.transform).invert().elements,
+      s = uniformScale(tool.transform);
+    const half = primitiveDimensions(cutter)[axis] / 2;
+    return [
+      (wx: number, wy: number, wz: number) => {
+        const x = m[0] * wx + m[4] * wy + m[8] * wz + m[12],
+          y = m[1] * wx + m[5] * wy + m[9] * wz + m[13],
+          z = m[2] * wx + m[6] * wy + m[10] * wz + m[14];
+        const outward = axis === 1 ? y : z;
+        if (outward < 0) return -Infinity;
+        // Stay inside the end cap so the section has a strictly negative interior.
+        const section = Math.min(outward, half * 0.98);
+        return (
+          -s * primitiveDistance(cutter, x, axis === 1 ? section : y, axis === 2 ? section : z)
+        );
+      },
+    ];
+  });
+  return (x, y, z) => {
+    let d = sample(x, y, z);
+    const localY = inverse[1] * x + inverse[5] * y + inverse[9] * z + inverse[13];
+    d = Math.max(d, scale * (base ? localY - rim : -localY));
+    for (const opening of openings) d = Math.max(d, opening(x, y, z));
+    return d;
   };
 }
 function prepareSingleLayerSampler(layer: SdfLayer): (x: number, y: number, z: number) => number {
@@ -556,6 +610,14 @@ export function compositeLayout(
           }
       }
     }
+    // A recessed region cannot extend the part. Its spacing still matters,
+    // but the empty portion outside the wall need not enlarge the preview.
+    if (
+      layer.detailContext &&
+      layer.operation === "difference" &&
+      reachable.has(layer.detailContext.host.id)
+    )
+      continue;
     if (exportLayout && !solidSources.has(layer.id)) continue;
     for (let i = 0; i < 3; i++) {
       min[i] = Math.min(min[i], bounds.min[i]);

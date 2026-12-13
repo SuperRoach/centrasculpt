@@ -498,6 +498,27 @@ tools.propose_enclosure = {
       recipe: z.discriminatedUnion("type", [
         z
           .object({
+            type: z.literal("sculpt-regions"),
+            hostId: id,
+            regions: z
+              .array(
+                z
+                  .object({
+                    face: z.enum(["+X", "-X", "+Y", "-Y", "+Z", "-Z"]),
+                    name: z.string().trim().min(1).max(128),
+                    operation: z.enum(["union", "difference"]),
+                    sizeMm: number.min(1).max(200),
+                    resolution: z.union([z.literal(64), z.literal(128), z.literal(192)]),
+                    offsetMm: z.tuple([number, number]).optional(),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(4),
+          })
+          .strict(),
+        z
+          .object({
             type: z.literal("create"),
             parameters,
             features: z.array(featureDefinition).max(10).optional(),
@@ -520,7 +541,7 @@ tools.propose_enclosure = {
     })
     .strict(),
   description:
-    "Stage one standalone enclosure recipe. A new enclosure may include up to ten cutout and mounting definitions in the same atomic proposal. Set waitForPreview:false to return while the browser shows Previewing…, then poll get_proposal until it reaches awaiting approval or rejected/error. Separate browser approval required; it cannot nest in apply_changes/propose_changes or combine with connector commands.",
+    "Stage one standalone enclosure recipe. For paired sculpt grips use sculpt-regions with the base hostId, -X and +X faces, sizeMm cube edge and optional offsets from face centre along the remaining local axes in XYZ order, in physical mm. Creates empty sparse layers before recipe cuts. Inspect sculptRegion via list_objects. A new enclosure may include up to ten cutout and mounting definitions in the same atomic proposal. Set waitForPreview:false to return while the browser shows Previewing…, then poll get_proposal until it reaches awaiting approval or rejected/error. Separate browser approval required; it cannot nest in apply_changes/propose_changes or combine with connector commands.",
 };
 const componentLength = number.min(0).max(1000);
 const componentCoordinate = number.min(-1000).max(1000);

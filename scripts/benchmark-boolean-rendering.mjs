@@ -62,7 +62,7 @@ for (const fixture of fixtures) {
     const stack = layers.project.layerStack;
     try {
       let cutter;
-      if (fixture === "enclosure" && stack.layers.length !== 20)
+      if (fixture === "enclosure" && stack.layers.filter((l) => !l.detail).length !== 20)
         throw new Error("Expected the 20-source electronics enclosure");
       if (fixture !== "enclosure") {
         const box = await layers.regeneratePrimitive({

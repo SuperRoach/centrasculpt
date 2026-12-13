@@ -178,7 +178,15 @@ export class XRBrushSizing implements XRAnalogToolControl {
     this.changing = changed;
     const effective = this.tools.brushRadius;
     this.showRadius(effective, minimum, BRUSH_RADIUS_LIMITS.max, time);
-    const shown = effective.toFixed(3);
+    const layers = this.tools.port.layers();
+    const mm = layers.display.precision.millimetresPerUnit;
+    const spacing = layers.active.volume.step * layers.active.layer.transform.scale[0];
+    const shown =
+      (effective * mm).toPrecision(3) +
+      " mm · Ø " +
+      (2 * effective * mm).toPrecision(3) +
+      " mm" +
+      (effective < 2 * spacing ? " · Undersampled" : "");
     if (shown !== this.shownRadius || !this.feedback) {
       this.feedback = `${mode === "move" ? "Move influence" : "Radius"} ${shown}`;
       this.shownRadius = shown;

@@ -71,13 +71,16 @@ import { snapValue } from "./physical-units";
 import { type CutPlane, splitSdfByPlaneSteps } from "./plane-cut";
 import { evaluateTube, type TubeSource, validateTube } from "./procedural-tube";
 import {
+  assertLayerCapacity,
   assertProjectTriangleBudget,
+  layerCapacity,
   MAX_PROJECT_LAYERS,
   MAX_PROJECT_TRIANGLES,
   MAX_PROJECT_VOXELS,
 } from "./project";
 import { applyRenderStyle } from "./render-style";
 import { refineSparse, resampleVolume } from "./resolution";
+import { type DetailRegion, planRegion } from "./sculpt-detail";
 import {
   copySculptMask,
   type MaskSnapshot,
@@ -1290,6 +1293,8 @@ export class IndependentLayers {
       throw new Error("Sparse growth exceeds the logical lattice limit. Existing sculpture kept.");
     // A stamp/Boolean can replace even positive face distances. Such faces have
     // no defined implicit continuation in this growth policy.
+    if (runtime.layer.detail)
+      throw new Error("Outside the detail region. Use a smaller brush or add another region.");
     source.assertGrowthBoundary(layout);
     // A pending redo could restore a non-default old face after capacity grows.
     // Reject such history on a moving face, regardless of the live field.
@@ -1423,6 +1428,7 @@ export class IndependentLayers {
     replacing?: string,
     extraLayers = 0,
     reactivating?: string,
+    detail = false,
   ): void {
     const layers = this.project.layerStack.layers;
     const held = new Set<LayerRuntime>();
@@ -1464,8 +1470,7 @@ export class IndependentLayers {
         (sum, r) => sum + (r.volume instanceof SparseSDFVolume ? 0 : volumeSampleCount(r.volume)),
         0,
       );
-    if (layers.length + extraLayers > MAX_PROJECT_LAYERS)
-      throw new Error(`Maximum of ${MAX_PROJECT_LAYERS} independent layers reached.`);
+    assertLayerCapacity(layers, detail ? 0 : extraLayers, detail ? extraLayers : 0);
     if (samples > MAX_PROJECT_VOXELS)
       throw new Error(
         "Project voxel budget exceeded. Explicitly reduce a layer resolution or delete a layer; existing layers were kept.",
@@ -1728,6 +1733,8 @@ export class IndependentLayers {
       dt <= 0
     )
       return null;
+    // Surface-guided dabs must seed an empty region on the first tap.
+    if (runtime.layer.detail && (mode === "add" || mode === "subtract")) freeSpace = true;
     const start = performance.now();
     if (
       mode === "add" &&
@@ -2347,6 +2354,7 @@ export class IndependentLayers {
             undefined,
             1,
             r.layer.id,
+            !!r.layer.detail,
           );
           stack.insert(r.layer);
           this.install(r);
@@ -2718,12 +2726,92 @@ export class IndependentLayers {
     }
     return result;
   }
+  sculptRegions(
+    hostId: string,
+    regions: DetailRegion[],
+    options: {
+      expectedRevision: string;
+      dryRun?: boolean;
+      preserveSelection?: boolean;
+      signal?: AbortSignal;
+    },
+  ) {
+    options.signal?.throwIfAborted();
+    if (options.expectedRevision !== this.modellingRevision)
+      throw new Error("Scene changed. Preview the regions again.");
+    if (!this.recoveryReady) throw new Error("Finish the current edit first.");
+    if (!Array.isArray(regions) || regions.length < 1 || regions.length > 4)
+      throw new Error("Choose one to four sculpt regions.");
+    this.assertCapacity(0, undefined, regions.length, undefined, true);
+    const stack = this.project.layerStack,
+      host = stack.get(hostId);
+    const planned = regions.map((region) =>
+      planRegion(host, region, this.display.precision.millimetresPerUnit),
+    );
+    const fieldBytes = planned.reduce((n, r) => n + r.fieldBytes, 0);
+    if (this.trackedBytes + this.composite.trackedBytes + fieldBytes > this.sparseMemoryLimit)
+      throw new Error(
+        "Detail fields exceed the memory budget. Use fewer regions or a lower resolution.",
+      );
+    const ids: string[] = [];
+    if (options.dryRun) return { planned, fieldBytes, ids };
+    const active = stack.activeLayerId,
+      group = this.selectedGroupId,
+      start = this.assemblyCheckpoint();
+    try {
+      for (const r of planned) {
+        options.signal?.throwIfAborted();
+        const before = this.bakeState();
+        const layer = this.createLayer(r.resolution, true, "sparse", true);
+        ids.push(layer.id);
+        this.viewMode = "boolean";
+        this.past.push({
+          kind: "bake",
+          layerId: layer.id,
+          runtime: this.runtime(layer.id),
+          before,
+          after: this.bakeState(),
+          index: stack.layers.length - 1,
+        });
+        layer.name = this.uniqueName(r.name);
+        layer.operation = r.operation;
+        layer.transform = r.world;
+        stack.hierarchy.reparent(layer.id, hostId);
+        layer.detail = { hostId, face: r.face };
+        validateAssembly(stack);
+        const entry = this.past.at(-1);
+        if (entry?.kind === "bake") entry.after = this.bakeState();
+      }
+      options.signal?.throwIfAborted();
+      if (options.preserveSelection) {
+        stack.select(active);
+        this.selectedGroupId = group;
+      }
+      this.committedRevision++;
+      this.finishAssemblyTransaction(start);
+    } catch (error) {
+      this.rollbackAssemblyTransaction(start);
+      throw error;
+    }
+    this.clearAssemblyPreview();
+    this.syncPresentation();
+    this.composite.invalidate();
+    return { planned, fieldBytes, ids };
+  }
   create(resolution = 64, empty = false, backend: ClayBackend = DEFAULT_CLAY_BACKEND): SdfLayer {
+    return this.createLayer(resolution, empty, backend, false);
+  }
+  private createLayer(
+    resolution: number,
+    empty: boolean,
+    backend: ClayBackend,
+    detail: boolean,
+  ): SdfLayer {
     this.assertAvailable();
     this.finishStroke();
     this.finishTransform();
     if (![64, 128, 192].includes(resolution)) throw new Error("Choose 64³, 128³ or 192³.");
-    this.assertCapacity(backend === "dense" ? resolution ** 3 : 0, undefined, 1);
+    this.assertCapacity(backend === "dense" ? resolution ** 3 : 0, undefined, 1, undefined, detail);
     const sparseBudget = this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes;
     const assertSparseBytes = (bytes: number) => {
       if (bytes > sparseBudget)
@@ -2785,6 +2873,7 @@ export class IndependentLayers {
     const originals = targets.map((layer) => {
       const runtime = this.editableRuntime(layer.id);
       this.assertSculptable(layer);
+      if (layer.detail) throw new Error("Use the brush to carve a bounded detail region.");
       this.assertBooleanUnreferenced(layer.id);
       if (layer.operation === "intersect")
         throw new Error(
@@ -3145,6 +3234,7 @@ export class IndependentLayers {
     const layer = this.active.layer;
     if (
       this.selectedGroupId ||
+      layer.detail ||
       layer.assemblyPart ||
       layer.primitive ||
       layer.procedural ||
@@ -3175,7 +3265,13 @@ export class IndependentLayers {
       );
     const original = source.volume,
       sparse = original instanceof SparseSDFVolume;
-    this.assertCapacity(sparse ? 0 : volumeSampleCount(original), undefined, 1);
+    this.assertCapacity(
+      sparse ? 0 : volumeSampleCount(original),
+      undefined,
+      1,
+      undefined,
+      !!source.detail,
+    );
     const before = this.bakeState(),
       metadata = source.metadata(),
       estimatedBytes =
@@ -3342,7 +3438,13 @@ export class IndependentLayers {
         sculptMask(original).memoryBytes +
         sculptPaint(original).memoryBytes,
       memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2;
-    this.assertCapacity(sparse ? 0 : volumeSampleCount(original), undefined, 1);
+    this.assertCapacity(
+      sparse ? 0 : volumeSampleCount(original),
+      undefined,
+      1,
+      undefined,
+      !!source.detail,
+    );
     const compositeBytes = sparse ? this.composite.trackedBytes : 0;
     if (this.trackedBytes + compositeBytes + copyBytes > memoryLimit)
       throw new Error("Duplicate exceeds the memory safety budget.");
@@ -3426,7 +3528,12 @@ export class IndependentLayers {
     return true;
   }
   /** Undoable leaf deletion using the same retained-runtime hierarchy history as groups. */
+  private checkDetailHost(id: string) {
+    if (this.project.layerStack.layers.some((l) => l.detail?.hostId === id))
+      throw new Error("Delete the attached sculpt regions before removing their enclosure part.");
+  }
   deleteObject(id: string): void {
+    this.checkDetailHost(id);
     if (
       this.project.layerStack.layers.some(
         (l) =>
@@ -3486,6 +3593,7 @@ export class IndependentLayers {
     );
   }
   remove(id: string): void {
+    this.checkDetailHost(id);
     this.assertBooleanUnreferenced(id);
     this.assertAvailable();
     this.finishStroke();
@@ -3739,6 +3847,7 @@ export class IndependentLayers {
     this.finishTransform();
     const layer = this.project.layerStack.get(id);
     layer.assertEditable();
+    if (layer.detail) throw new Error("Arrays require independent layers outside sculpt regions.");
     const before = layer.array,
       after = value === undefined || value === null ? undefined : validateArrayDefinition(value);
     if (JSON.stringify(before) === JSON.stringify(after)) return;
@@ -3776,6 +3885,8 @@ export class IndependentLayers {
     if (layer.locked) throw new Error("Unlock the layer to change its operation.");
     if (!["union", "difference", "intersect"].includes(operation))
       throw new Error("Invalid Boolean operation.");
+    if (layer.detail && operation === "intersect")
+      throw new Error("Choose Union or Difference for sculpt detail.");
     if (layer.operation === operation) return;
     const before = layer.operation;
     layer.operation = operation;
@@ -3787,10 +3898,20 @@ export class IndependentLayers {
     this.finishTransform();
     if (this.project.layerStack.hierarchy.parentsLocked(id))
       throw new Error("Unlock the parent group.");
-    this.project.layerStack.get(id)[flag] = value;
+    const layer = this.project.layerStack.get(id);
+    if (layer.detail && flag === "visible") {
+      if (layer.localVisible !== value)
+        this.hierarchyEdit(() => {
+          layer.visible = value;
+        });
+      return;
+    }
+    layer[flag] = value;
     this.syncPresentation();
   }
   resampleActive(resolution: number): void {
+    if (this.active.layer.detail)
+      throw new Error("Create another detail region at the desired resolution.");
     this.assertAvailable();
     this.finishStroke();
     this.finishTransform();
@@ -3936,6 +4057,7 @@ export class IndependentLayers {
         undefined,
         1,
         entry.layerId,
+        !!entry.runtime.layer.detail,
       );
       stack.insert(entry.runtime.layer, Math.min(entry.index, stack.layers.length));
       this.install(entry.runtime);
@@ -3980,7 +4102,7 @@ export class IndependentLayers {
       available = memoryLimit - this.trackedBytes - this.composite.trackedBytes,
       copyBytes = sparse ? original.pageMemoryBytes * 2 : volumeSampleCount(original) * 16;
     if (
-      stack.layers.length >= MAX_PROJECT_LAYERS ||
+      layerCapacity(stack.layers).layers >= MAX_PROJECT_LAYERS ||
       (!sparse &&
         stack.layers.reduce(
           (n, l) => n + (l.volume instanceof SparseSDFVolume ? 0 : volumeSampleCount(l.volume)),
@@ -4527,7 +4649,7 @@ export class IndependentLayers {
           (l.id === id || l.volume instanceof SparseSDFVolume ? 0 : volumeSampleCount(l.volume)),
         0,
       );
-      if (!old && this.project.layerStack.layers.length >= MAX_PROJECT_LAYERS)
+      if (!old && layerCapacity(this.project.layerStack.layers).layers >= MAX_PROJECT_LAYERS)
         throw new Error(`Maximum of ${MAX_PROJECT_LAYERS} independent layers reached.`);
       const maxSamples = Math.min(
         MAX_PROJECT_VOXELS - otherSamples,

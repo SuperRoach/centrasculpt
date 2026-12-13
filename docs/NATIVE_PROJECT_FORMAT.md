@@ -1,15 +1,33 @@
 # Native project format
 
-Centra Sculpt reads `.form` versions 1–25. Versions 1–2 store one sculpt
+Centra Sculpt reads `.form` versions 1–26. Versions 1–2 store one sculpt
 volume. Versions 3–23 add independent layers and successive metadata
 features. Version 9 introduced STL reference assets. Version 10 introduced
 layer parenting. The Phase 8.8e electronics enclosure uses version 19 for
 associative attachments.
 
+## Version 26 enclosure detail
+
+Version 26 allows up to 24 modelling layers plus eight attached sparse
+regions per project. Each record counts once even when hidden. Readers
+check both counts before allocating fields and validate host links before
+publication. Versions 1–25 retain their original limits. All layers share
+the same metadata, memory, geometry and archive budgets.
+
+Projects with attached sculpt regions use v26 for Library saves, downloads and recovery.
+The binary layout and page encoding match v25. Each region has a layer-level
+`detail` object containing `hostId` and a signed `face` such as `-X`.
+The host must be its direct enclosure parent. The sparse lattice is cubic,
+with zero origin. The existing transform, visibility and union or difference
+operation determine placement and contribution. The evaluator derives Boolean
+operands from these links. They are never appended to the stored recipe.
+Duplicate and import remap both IDs together. Older readers must reject v26
+to avoid interpreting clay as a standalone part or a global cutter.
+
 ## Version 24 native storage
 
 Centra Sculpt writes version 24 when every layer uses dense or analytic
-storage. Projects containing a sparse layer use version 25 for manual saves,
+storage. Sparse projects without linked detail use version 25 for manual saves,
 Library projects and recovery checkpoints. New sculpt projects default to
 sparse clay and offer explicit dense creation. Opening a file keeps its
 original field backend.

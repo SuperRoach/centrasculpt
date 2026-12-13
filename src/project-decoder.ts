@@ -15,8 +15,11 @@ import { validateBooleanGraph } from "./live-boolean";
 import { validatePrimitiveCache } from "./parametric-primitive";
 import {
   ANALYTIC_ENCODING,
+  assertLayerCapacity,
+  DETAIL_PROJECT_VERSION,
   MAGIC,
   MAX_ANALYTIC_SAMPLES,
+  MAX_DETAIL_LAYERS,
   MAX_METADATA_BYTES,
   MAX_NATIVE_DECODE_BYTES,
   MAX_PROJECT_BYTES,
@@ -59,8 +62,8 @@ export function openSculptProject(
     const legacy = openLegacyProject(buffer);
     return createBaseProject(legacy.volume, legacy.settings, true);
   }
-  if (version < 3 || version > SPARSE_PROJECT_VERSION)
-    throw new Error("Unsupported project version. This app supports versions 1–25.");
+  if (version < 3 || version > DETAIL_PROJECT_VERSION)
+    throw new Error("Unsupported project version. This app supports versions 1–26.");
   const length = view.getUint32(12, true);
   if (length < 2 || length > MAX_METADATA_BYTES || 16 + length > buffer.byteLength)
     throw new Error("Invalid project metadata length.");
@@ -80,7 +83,8 @@ export function openSculptProject(
   if (
     !Array.isArray(metadata.layers) ||
     metadata.layers.length < 1 ||
-    metadata.layers.length > MAX_PROJECT_LAYERS
+    metadata.layers.length >
+      MAX_PROJECT_LAYERS + (version === DETAIL_PROJECT_VERSION ? MAX_DETAIL_LAYERS : 0)
   )
     throw new Error("Invalid stored layer count.");
   let expectedOffset = 0,
@@ -91,16 +95,19 @@ export function openSculptProject(
   const records = metadata.layers.map((value) => {
     const record = object(value);
     const layer = validateLayerMetadata(record);
+    if (layer.detail && version < DETAIL_PROJECT_VERSION)
+      throw new Error("Detail requires project version 26.");
     if (version < PROJECT_VERSION) validateLegacyLayerVersion(layer, version);
     return { record, layer };
   });
+  assertLayerCapacity(records.map((r) => r.layer));
   const plans = records.map(({ record, layer }) => {
     const grid = object(record.grid),
       dimensions = grid.dimensions,
       isSparse = record.sparse !== undefined;
     if (
       isSparse &&
-      (version !== SPARSE_PROJECT_VERSION || layer.primitive || record.source !== undefined)
+      (version < SPARSE_PROJECT_VERSION || layer.primitive || record.source !== undefined)
     )
       throw new Error("Unsupported sparse SDF layer encoding.");
     if (
@@ -192,7 +199,15 @@ export function openSculptProject(
   });
   // Validate identities, hierarchy and linked metadata against lightweight holders.
   // These validators depend on definitions and poses. No source grid is allocated here.
-  const layers = plans.map(({ layer }) => new SdfLayer(new SDFVolume(3, 1, false), layer));
+  const layers = plans.map(
+    ({ layer, sparse, n, extent, dims, latticeMin }) =>
+      new SdfLayer(
+        layer.detail && sparse
+          ? new SparseSDFVolume(n, extent, 0, { dimensions: dims, latticeMin: latticeMin as Vec3 })
+          : new SDFVolume(3, 1, false),
+        layer,
+      ),
+  );
   const stack = new LayerStack(layers, active);
   if (metadata.hierarchy !== undefined) {
     if (version < 7) throw new Error("Hierarchy requires project version 7.");

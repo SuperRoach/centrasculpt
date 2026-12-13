@@ -2,8 +2,11 @@ export { openProject, openSculptProject } from "./project-decoder";
 export { saveProject, saveSculptProject } from "./project-encoder";
 export {
   ANALYTIC_PROJECT_VERSION,
+  assertLayerCapacity,
   cameraForProjectSave,
   isCanonicalProjectVersion,
+  layerCapacity,
+  MAX_DETAIL_LAYERS,
   MAX_PROJECT_BYTES,
   MAX_PROJECT_LAYERS,
   MAX_PROJECT_RESOLUTION,

@@ -22,7 +22,16 @@ export function validateAssemblyPart(v: unknown): AssemblyPart {
     ...(enclosure === undefined ? {} : { enclosure: validateEnclosureIntent(enclosure) }),
   };
 }
+export const detailFaces = ["-X", "+X", "-Y", "+Y", "-Z", "+Z"] as const;
+export type DetailFace = (typeof detailFaces)[number];
+export type DetailLink = { hostId: string; face: DetailFace };
+function validateDetail(value: unknown): DetailLink {
+  const link = value as DetailLink;
+  if (!detailFaces.includes(link?.face)) throw new Error("Invalid detail face.");
+  return { hostId: validateId(link.hostId), face: link.face };
+}
 export type LayerMetadata = {
+  detail?: DetailLink;
   assemblyPart?: AssemblyPart;
   array?: ArrayDefinition;
   booleanModifiers?: BooleanModifier[];
@@ -84,6 +93,7 @@ export function validateLayerMetadata(value: unknown): LayerMetadata {
   )
     throw new Error("Original primitive parameters must match the source type.");
   return {
+    ...(m.detail === undefined ? {} : { detail: validateDetail(m.detail) }),
     assemblyPart: m.assemblyPart === undefined ? undefined : validateAssemblyPart(m.assemblyPart),
     array: m.array === undefined ? undefined : validateArrayDefinition(m.array),
     ...(m.booleanModifiers === undefined
@@ -103,6 +113,9 @@ export function validateLayerMetadata(value: unknown): LayerMetadata {
   };
 }
 export class SdfLayer {
+  // Derived only for evaluation. Keep the exact links out of the native payload.
+  detailContext?: { host: SdfLayer; openings: { layer: SdfLayer; axis: 1 | 2 }[] };
+  detail?: DetailLink;
   assemblyPart?: AssemblyPart;
   array?: ArrayDefinition;
   booleanModifiers?: BooleanModifier[];
@@ -166,6 +179,7 @@ export class SdfLayer {
       throw new Error("A layer cannot contain two procedural sources.");
     this.booleanModifiers = m.booleanModifiers;
     this.array = m.array;
+    this.detail = m.detail;
     this.assemblyPart = m.assemblyPart;
     this.primitiveOriginal = m.primitiveOriginal;
     this.primitive = m.primitive;
@@ -194,6 +208,7 @@ export class SdfLayer {
   metadata(): LayerMetadata {
     return validateLayerMetadata({
       array: this.array,
+      detail: this.detail,
       assemblyPart: this.assemblyPart,
       ...(this.booleanModifiers === undefined ? {} : { booleanModifiers: this.booleanModifiers }),
       primitiveOriginal: this.primitiveOriginal,
@@ -229,7 +244,56 @@ export class LayerStack {
   private selected: string;
   readonly hierarchy: LayerHierarchy;
   get compositionLayers(): readonly SdfLayer[] {
-    return this.hierarchy.compositionOrder.map((id) => this.get(id));
+    const ordered = this.hierarchy.compositionOrder.map((id) => this.get(id));
+    const details = ordered.filter((l) => l.detail && l.visible);
+    if (!details.length) return ordered;
+    // Fold clay into the outer blank before the authoritative cavity, posts,
+    // lip and opening operations. Never mutate the saved recipe stack.
+    return ordered.map((host) => {
+      if (host.detail && host.visible) {
+        const parent = this.get(host.detail.hostId);
+        const evaluated = new SdfLayer(host.volume, {
+          ...host.metadata(),
+          transform: host.transform,
+          visible: true,
+        });
+        const openings: NonNullable<SdfLayer["detailContext"]>["openings"] = [];
+        for (const feature of parent.assemblyPart?.enclosure?.features ?? []) {
+          const d = feature.definition;
+          if (d.kind !== "cutout") continue;
+          const id = feature.sourceIds[0];
+          if (
+            !parent.booleanModifiers?.some(
+              (m) => m.enabled && m.operation === "difference" && m.sourceId === id,
+            )
+          )
+            continue;
+          openings.push({
+            layer: this.get(id),
+            axis: d.shape === "round" || d.cornerRadiusMm || d.outsideFlareMm ? 1 : 2,
+          });
+        }
+        evaluated.detailContext = { host: parent, openings };
+        return evaluated;
+      }
+      const children = details.filter((l) => l.detail?.hostId === host.id);
+      if (!children.length) return host;
+      const evaluated = new SdfLayer(host.volume, {
+        ...host.metadata(),
+        transform: host.transform,
+        visible: host.visible,
+        booleanModifiers: [
+          ...children.map((l) => ({
+            id: "detail." + l.id,
+            sourceId: l.id,
+            operation: l.operation,
+            enabled: true,
+          })),
+          ...(host.booleanModifiers ?? []),
+        ],
+      });
+      return evaluated;
+    });
   }
   constructor(layers: SdfLayer[], activeLayerId = layers[0]?.id) {
     if (

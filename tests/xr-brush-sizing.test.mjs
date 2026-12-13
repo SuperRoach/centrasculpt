@@ -195,7 +195,10 @@ test("palette and thumbstick use one settings object; resizing does not reset Cl
     assert.equal(f.settings.hardness, before.hardness);
     assert.equal(f.tools.path.steady, 75);
     assert(f.tools.path.straightLine);
-    assert.equal(f.tools.options().find((o) => o.id === "radius").value, f.radius.toFixed(3));
+    assert.equal(
+      f.tools.options().find((o) => o.id === "radius").value,
+      `${(f.radius * 100).toPrecision(3)} mm`,
+    );
     assert.equal(f.changes, 1, "analogue writes do not rebuild all desktop panels");
     const radius = f.radius;
     f.tools.adjust("radius", 1);
@@ -788,6 +791,44 @@ test("shared ruler reports size across supported tools, fades, follows either ha
     assert.equal(disposed, 2);
     assert.equal(root.children.length, 0);
   } finally {
+    f.dispose();
+  }
+});
+
+test("XR Surface follow seeds empty enclosure detail in Boolean view and undo removes the stroke", async () => {
+  const f = fixture(),
+    stroke = new XRClayStroke(() => f.layers, f.tools, new Group());
+  try {
+    const { ModellingAPI } = await import("../work/test-build/modelling-api.mjs");
+    const { DEFAULT_ENCLOSURE } = await import("../work/test-build/enclosure-recipe.mjs");
+    const api = new ModellingAPI(f.layers);
+    const created = await api.enclosure.create(DEFAULT_ENCLOSURE, {
+      expectedRevision: api.revision,
+    });
+    assert.ok(created.ok);
+    const host = created.value.partIds.base;
+    f.layers.sculptRegions(
+      host,
+      [{ face: "+Z", operation: "difference", sizeMm: 12, name: "Grip", resolution: 64 }],
+      { expectedRevision: api.revision },
+    );
+    const pose = new Matrix4().makeTranslation(0, 0, 1.5);
+    f.tools.port.setSettings({ ...f.settings, radius: 0.01 });
+    f.layers.composite.group.visible = false;
+    const history = f.layers.undoCount;
+    stroke.update(f.s, pose, 0, true);
+    f.s.buttons.trigger = { pressed: true, justPressed: true, rawValue: 1 };
+    stroke.update(f.s, pose, 16, true);
+    assert.ok(stroke.active, stroke.feedback);
+    f.s.buttons.trigger = { pressed: false, justPressed: false, rawValue: 0 };
+    for (let time = 32; time <= 2000 && stroke.active; time += 16)
+      stroke.update(f.s, pose, time, true);
+    assert.equal(f.layers.undoCount, history + 1);
+    assert.ok(f.layers.active.volume.hasInterior());
+    f.layers.undo();
+    assert.ok(!f.layers.active.volume.hasInterior());
+  } finally {
+    stroke.dispose();
     f.dispose();
   }
 });

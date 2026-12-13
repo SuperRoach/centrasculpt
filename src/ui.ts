@@ -2,7 +2,7 @@ import { activityLogo } from "./activity-logo";
 import { BRUSH_RADIUS_LIMITS } from "./brush-settings";
 import { NEW_CLAY_CONTENTS } from "./clay-volume";
 import { EXPORT_MEMORY_BUDGETS_MIB } from "./export-mesh";
-import { MAX_PROJECT_LAYERS } from "./project";
+import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import type { RenderStyle } from "./render-style";
 import { volumeLabel } from "./volume-store";
 import "./style.css";
@@ -49,6 +49,7 @@ export function createUI() {
     <div id="recovery-slot"></div><div id="shape-library-slot"></div>
     <details id="sculpt-brush" open><summary>Sculpt Brush</summary><section class="sculpt-brush-body"><div class="modes"><button id="add" title="Add clay to the surface." class="active" aria-pressed="true"><b>＋</b> Add</button><button id="subtract" title="Remove clay from the surface." aria-pressed="false"><b>−</b> Subtract</button><button id="smooth" title="Soften bumps and blend the surface." aria-pressed="false"><b>≈</b> Smooth</button><button id="flatten" title="Level the surface toward a plane.">Flatten</button><button id="inflate" title="Expand the surface along its normals.">Inflate</button><button id="scrape" title="Scrape away raised areas.">Scrape</button><button id="pinch" title="Pull nearby clay into a sharper ridge.">Pinch</button><button id="crease" title="Carve a narrow crease into the surface.">Crease</button><button id="paint" title="Paint colour onto clay without changing its shape.">Paint Colour</button><button id="paint-erase" title="Erase painted colour.">Erase Colour</button><button id="mask" title="Protect painted areas from sculpting.">Mask Paint</button><button id="mask-erase" title="Remove protection from masked areas.">Mask Erase</button></div>
     <div class="range-label"><label for="radius">BRUSH RADIUS · WORLD</label><output id="radius-value">0.220</output></div><input id="radius" type="range" min="${BRUSH_RADIUS_LIMITS.min}" max="${BRUSH_RADIUS_LIMITS.max}" step="0.01" value="0.22"/><div class="range-ends"><span>Fine detail</span><span>Broad strokes</span></div>
+    <div class="range-label"><label for="diameter-mm">Diameter (mm)</label><input id="diameter-mm" type="number" step="any" min="0"></div>
     <div class="range-label strength-label"><label for="strength">BRUSH STRENGTH</label><output id="strength-value">35%</output></div><input id="strength" type="range" min="0.01" max="1" step="0.01" value="0.35"/><div class="range-ends"><span>Gentle</span><span>Strong</span></div>
     <div class="range-label strength-label"><label for="hardness">BRUSH HARDNESS</label><output id="hardness-value">0%</output></div><input id="hardness" type="range" min="0" max="1" step="0.01" value="0"/><div class="range-ends"><span>Soft clay</span><span>Sharp edge · Smooth unchanged</span></div>
     <label for="resolution" class="strength-label">VOXEL RESOLUTION</label><div class="resolution-controls"><select id="resolution"><option value="64">Quick · 64³</option><option value="128">Balanced · 128³</option><option value="192">Fine · 192³</option></select><button id="apply-resolution">Resample</button></div><p id="detail-spacing"></p><button type="button" id="place-detail" aria-pressed="false">Place detail sphere</button><button type="button" id="refine-copy">Refine a copy · 2× detail</button><button type="button" id="cancel-refine" hidden>Cancel refinement</button><p class="resolution-note">Higher resolution allows finer detail. Resampling clears sculpt undo for this layer.</p></section></details>
@@ -544,7 +545,7 @@ export function createUI() {
         list.append(row);
       }
       const create = document.querySelector<HTMLButtonElement>("#new-layer")!;
-      create.disabled = layers.length >= MAX_PROJECT_LAYERS;
+      create.disabled = layerCapacity(layers).layers >= MAX_PROJECT_LAYERS;
       create.dataset.unavailable = String(create.disabled);
     },
     get hardness() {

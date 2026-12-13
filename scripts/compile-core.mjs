@@ -31,6 +31,7 @@ for (const name of [
   "personal-shapes",
   "shape-backup",
   "assembly",
+  "sculpt-detail",
   "assembly-tools",
   "boolean-export",
   "assembly-ui",

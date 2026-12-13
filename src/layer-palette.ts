@@ -3,7 +3,7 @@ import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerGroup, validateHierarchy } from "./layer-hierarchy";
 import { newId } from "./layers";
-import { MAX_PROJECT_LAYERS } from "./project";
+import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 
 const PAGE = 4;
@@ -545,6 +545,7 @@ export class LayerPaletteModel {
       );
       add(`hier:node:${n.id}`, "More", 944, y, 168, 112, busy);
     });
+    const full = layerCapacity(l.project.layerStack.layers).layers >= MAX_PROJECT_LAYERS;
     add(
       "new-layer",
       "＋ Add New Layer",
@@ -552,10 +553,8 @@ export class LayerPaletteModel {
       960,
       524,
       78,
-      busy || l.project.layerStack.layers.length >= MAX_PROJECT_LAYERS,
-      l.project.layerStack.layers.length >= MAX_PROJECT_LAYERS
-        ? `Maximum of ${MAX_PROJECT_LAYERS} layers reached`
-        : "Empty clay volume · 64³",
+      busy || full,
+      full ? `Maximum of ${MAX_PROJECT_LAYERS} layers reached` : "Empty clay volume · 64³",
     );
     add(
       "merge-layers",
@@ -564,9 +563,7 @@ export class LayerPaletteModel {
       960,
       524,
       78,
-      busy ||
-        l.project.layerStack.layers.length >= MAX_PROJECT_LAYERS ||
-        l.project.layerStack.layers.length < 2,
+      busy || full || l.project.layerStack.layers.length < 2,
     );
     return {
       title: "LAYERS",

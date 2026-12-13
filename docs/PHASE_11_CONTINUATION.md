@@ -1,5 +1,7 @@
 # Phase 11 continuation plan
 
+[Sculpt enclosure detail, paired grips, MCP and measured limits](PHASE_11_SCULPT_DETAIL.md)
+
 Use this as the handoff for the next implementation session. Start with [the implemented work and benchmark tables](PHASE_11_SCULPT_WORKSPACE.md). The section numbers below are proposed work packages. Check off an item only after recording the relevant test, measurement or user observation. A connected headset alone does not establish performance.
 
 ## Starting point

@@ -128,13 +128,18 @@ async function place(preset, baseId, positionMm, rotation, gapMm) {
   return componentId;
 }
 async function stage(recipe, expectedRevision) {
-  return call(recipe.type === "create" ? "propose_enclosure" : "propose_component_feature", {
-    expectedRevision: expectedRevision ?? (await scene()).revision,
-    title: recipe.type,
-    description:
-      "Disposable electronics fixture. Review dimensions and generated sources before approval.",
-    recipe,
-  });
+  return call(
+    ["create", "sculpt-regions"].includes(recipe.type)
+      ? "propose_enclosure"
+      : "propose_component_feature",
+    {
+      expectedRevision: expectedRevision ?? (await scene()).revision,
+      title: recipe.type,
+      description:
+        "Disposable electronics fixture. Review dimensions and generated sources before approval.",
+      recipe,
+    },
+  );
 }
 async function apply(proposal) {
   await showAgent();
@@ -733,6 +738,41 @@ try {
       },
     );
 
+    await scenario("Two bounded grip regions require approval and undo together", async () => {
+      const before = (await scene()).value.capacity;
+      assert.equal(before.layerLimit, 24);
+      assert.equal(before.detailLayerLimit, 8);
+      const hostId = report.geometry[0].definition.association.partId;
+      const recipe = {
+        type: "sculpt-regions",
+        hostId,
+        regions: ["-X", "+X"].map((face) => ({
+          face,
+          name: "Grip " + face,
+          sizeMm: 12,
+          resolution: 128,
+          operation: "difference",
+        })),
+      };
+      const cancelled = ok(await stage(recipe));
+      ok(await call("cancel_proposal", { proposalId: cancelled.value.id }));
+      const proposal = ok(await stage(recipe));
+      await apply(proposal.value);
+      const read = async () => ok(await call("list_objects")).value.filter((o) => o.sculptRegion);
+      const grips = await read();
+      const after = (await scene()).value.capacity;
+      assert.equal(after.layers, before.layers);
+      assert.equal(after.totalLayers, before.totalLayers + 2);
+      assert.equal(after.detailLayers, 2);
+      assert.equal(grips.length, 2);
+      assert.ok(grips.every((o) => o.sculptRegion.hostId === hostId));
+      const undo = ok(await call("undo", { expectedRevision: (await scene()).revision }));
+      assert.equal((await read()).length, 0);
+      assert.equal((await scene()).value.capacity.detailLayers, 0);
+      ok(await call("redo", { expectedRevision: undo.revision }));
+      assert.deepEqual(await read(), grips);
+      ok(await call("undo", { expectedRevision: (await scene()).revision }));
+    });
     if (!modelOnly) await verifyBrowserExports();
   }
   assert.deepEqual(errors, []);

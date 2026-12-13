@@ -250,7 +250,18 @@ export function mountAgentAccess(
     if (p) {
       if (p.recipe) {
         const item = document.createElement("li");
-        item.textContent = `${p.recipe.type} · ${"parameters" in p.recipe ? p.recipe.parameters.name : "definition" in p.recipe ? p.recipe.definition.name : "attachmentId" in p.recipe ? p.recipe.attachmentId : p.recipe.componentId} · standalone recipe transaction`;
+        const recipe = p.recipe;
+        if (recipe.type === "sculpt-regions") {
+          const host = p.before.find((o) => o.id === recipe.hostId);
+          item.textContent = `Sculpt detail on ${host?.name ?? recipe.hostId}`;
+          for (const r of recipe.regions) {
+            const row = document.createElement("p");
+            row.textContent = `${r.name} · ${r.face} · ${r.operation} · ${r.sizeMm} mm cube · ${r.resolution}³ · offset ${(r.offsetMm ?? [0, 0]).join(", ")} mm`;
+            item.append(row);
+          }
+        } else {
+          item.textContent = `${recipe.type} · ${"parameters" in recipe ? recipe.parameters.name : "definition" in recipe ? recipe.definition.name : "attachmentId" in recipe ? recipe.attachmentId : recipe.componentId} · standalone recipe transaction`;
+        }
         operations.append(item);
       }
       for (const step of p.steps) {

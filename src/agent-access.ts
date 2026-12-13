@@ -30,7 +30,8 @@ import {
 } from "./modelling-api";
 import { ARRAY_MAX_INSTANCES } from "./object-array";
 import { type PhysicalUnit, unitMM } from "./physical-units";
-import { MAX_PROJECT_LAYERS } from "./project";
+import { layerCapacity, MAX_DETAIL_LAYERS, MAX_PROJECT_LAYERS } from "./project";
+import type { DetailRegion } from "./sculpt-detail";
 import type { Vec3 } from "./transform";
 import { scaledPrimitive } from "./transform-tools";
 
@@ -56,6 +57,7 @@ export type AgentProposal = {
   steps: ModellingStep[];
   recipe?:
     | ComponentRecipe
+    | { type: "sculpt-regions"; hostId: string; regions: DetailRegion[] }
     | { type: "create"; parameters: EnclosureParameters; features?: FeatureDefinition[] }
     | { type: "update"; baseId: string; lidId: string; parameters: EnclosureParameters }
     | {
@@ -77,6 +79,51 @@ async function executeProposal(
   options: BatchOptions,
 ) {
   const recipe = proposal.recipe;
+  if (recipe?.type === "sculpt-regions") {
+    if (api.revision !== options.expectedRevision)
+      return {
+        ok: false as const,
+        revision: api.revision,
+        error: { code: "revision_conflict", message: "Scene changed." },
+      };
+    try {
+      const { planned, fieldBytes, ids } = layers.sculptRegions(
+        recipe.hostId,
+        recipe.regions,
+        options,
+      );
+      const capacity = layerCapacity(layers.project.layerStack.layers);
+      const created = options.dryRun ? planned.map((_, i) => `region-${i + 1}`) : ids;
+      const value: BatchReport & { regions: typeof planned } = {
+        regions: planned,
+        dryRun: !!options.dryRun,
+        results: created.map((id) => ({ id })),
+        aliases: {},
+        changes: { created, modified: [recipe.hostId], deleted: [] },
+        objects: [recipe.hostId, ...ids].map((id) => api.objectMetadata(id)),
+        limits: {
+          commands: planned.length,
+          layers: capacity.layers,
+          detailLayers: capacity.detailLayers + (options.dryRun ? planned.length : 0),
+          memoryBytes: fieldBytes,
+        },
+        geometryValidation: "source_caches_only",
+        limitations: [
+          "Empty bounded clay. Add draws the selected operation before recipe cuts. Fine features may be lost at preview or export spacing. Check wall thickness and fit.",
+        ],
+      };
+      return { ok: true as const, revision: api.revision, value };
+    } catch (e) {
+      return {
+        ok: false as const,
+        revision: api.revision,
+        error: {
+          code: options.signal?.aborted ? "cancelled" : "invalid_input",
+          message: e instanceof Error ? e.message : String(e),
+        },
+      };
+    }
+  }
   if (recipe?.type === "create")
     return recipe.features?.length
       ? api.enclosure.createWithFeatures(recipe.parameters, recipe.features, options)
@@ -349,7 +396,11 @@ export function agentExecutor(
             ? p.result.error
             : undefined;
         const appliedResult = p.result as
-          | { ok: true; revision: string; value: { partIds?: unknown; features?: unknown } }
+          | {
+              ok: true;
+              revision: string;
+              value: { partIds?: unknown; features?: unknown; changes?: BatchReport["changes"] };
+            }
           | undefined;
         return {
           id: p.id,
@@ -363,6 +414,9 @@ export function agentExecutor(
                   ok: true,
                   revision: appliedResult.revision,
                   value: {
+                    ...(p.recipe?.type === "sculpt-regions"
+                      ? { regionIds: appliedResult.value.changes?.created }
+                      : {}),
                     ...(appliedResult.value.partIds
                       ? { partIds: appliedResult.value.partIds }
                       : {}),
@@ -578,6 +632,16 @@ export function agentExecutor(
         ok: true,
         revision: api.revision,
         value: {
+          sculptRegions: {
+            proposal: "propose_enclosure",
+            type: "sculpt-regions",
+            inspect: "list_objects",
+            units: "mm",
+            resolution: [64, 128, 192],
+            maxPerProposal: 4,
+            order: "Before enclosure cavity, openings and mounting features",
+            pairedGrips: "Use -X and +X on the same host. Add clay to draw the chosen operation.",
+          },
           namedOpeningEdits: "edit_enclosure_opening",
           diagnostics: {
             jobs: ["start_diagnostics_job", "get_diagnostics_job", "cancel_diagnostics_job"],
@@ -595,6 +659,7 @@ export function agentExecutor(
           },
           limits: {
             layers: MAX_PROJECT_LAYERS,
+            detailLayers: MAX_DETAIL_LAYERS,
             arrayInstances: ARRAY_MAX_INSTANCES,
             batchCommands: 64,
             requestBytes: 65536,

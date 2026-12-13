@@ -2,7 +2,7 @@ import { Euler, Vector3 } from "three";
 import type { EditorTool, EditorToolState } from "./editor-tool-state";
 import { MOVE_VARIANT_LABELS, VR_WHEEL_TOOLS } from "./editor-tool-state";
 import { LayerPaletteModel } from "./layer-palette";
-import { MAX_PROJECT_LAYERS } from "./project";
+import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import { PAINT_SWATCHES } from "./sculpt-paint";
 import { MOVE_VARIANTS, type MoveVariant } from "./tool-preferences";
 import { volumeLabel } from "./volume-store";
@@ -541,7 +541,7 @@ export class XRMenuModel {
       add("options", "Options", 436, 518, 280, 144, false, false, this.tools.contextLabel);
     } else if (this.page === "layers") {
       const layers = this.tools.port.layers();
-      const full = layers.project.layerStack.layers.length >= MAX_PROJECT_LAYERS;
+      const full = layerCapacity(layers.project.layerStack.layers).layers >= MAX_PROJECT_LAYERS;
       add(
         "new-layer",
         "＋ Add New Layer",

@@ -1,5 +1,7 @@
 # Centra Sculpt roadmap
 
+[Sculpt enclosure detail, paired grips, MCP and measured limits](PHASE_11_SCULPT_DETAIL.md)
+
 [Continue Phase 11 with the remaining work and acceptance checks](PHASE_11_CONTINUATION.md)
 
 [Phase 11 workspace, measurements and outstanding validation](PHASE_11_SCULPT_WORKSPACE.md)

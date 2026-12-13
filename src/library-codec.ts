@@ -33,6 +33,7 @@ export function renameNative(data: ArrayBuffer, name: string, duplicate = false)
     metadata.activeLayerId = ids.get(metadata.activeLayerId);
     for (const l of metadata.layers) {
       l.id = ids.get(l.id);
+      if (l.detail) l.detail.hostId = ids.get(l.detail.hostId);
       for (const feature of l.assemblyPart?.enclosure?.features ?? []) {
         feature.sourceIds = feature.sourceIds.map((id: string) => ids.get(id));
         const association = feature.definition.association;

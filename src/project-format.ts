@@ -15,9 +15,12 @@ export const MAGIC = [70, 79, 82, 77, 83, 68, 70, 0]; // FORMSDF\0
 export const PROJECT_VERSION = 24;
 /** Compatibility alias for the first analytic format. */
 export const ANALYTIC_PROJECT_VERSION = PROJECT_VERSION;
+export const DETAIL_PROJECT_VERSION = 26;
 export const SPARSE_PROJECT_VERSION = 25;
 export const isCanonicalProjectVersion = (version: number) =>
-  version === PROJECT_VERSION || version === SPARSE_PROJECT_VERSION;
+  version === DETAIL_PROJECT_VERSION ||
+  version === PROJECT_VERSION ||
+  version === SPARSE_PROJECT_VERSION;
 export const ANALYTIC_ENCODING = "primitive-sdf-v1";
 export const MAX_ANALYTIC_SAMPLES = 20 * 63 ** 3;
 export const MAX_NATIVE_DECODE_BYTES = 256 * 1024 ** 2;
@@ -29,6 +32,31 @@ export const SPARSE_PAGE_BYTES = 4 * SPARSE_PAGE_SAMPLES + 64;
 export const MAX_PROJECT_RESOLUTION = MAX_RESOLUTION;
 export const MAX_PROJECT_TRIANGLES = 1_000_000;
 export const MAX_PROJECT_LAYERS = 24;
+export const MAX_DETAIL_LAYERS = 8;
+export function layerCapacity(records: readonly { detail?: unknown }[]) {
+  const detailLayers = records.filter((l) => l.detail).length;
+  return {
+    layers: records.length - detailLayers,
+    layerLimit: MAX_PROJECT_LAYERS,
+    detailLayers,
+    detailLayerLimit: MAX_DETAIL_LAYERS,
+    totalLayers: records.length,
+  };
+}
+
+export function assertLayerCapacity(
+  records: readonly { detail?: unknown }[],
+  extraModels = 0,
+  extraDetails = 0,
+) {
+  const { layers, detailLayers } = layerCapacity(records);
+  if (layers + extraModels > MAX_PROJECT_LAYERS)
+    throw new Error(`Maximum of ${MAX_PROJECT_LAYERS} independent layers reached.`);
+  if (detailLayers + extraDetails > MAX_DETAIL_LAYERS)
+    throw new Error(
+      `Maximum of ${MAX_DETAIL_LAYERS} sculpt regions reached. Remove a region to make room.`,
+    );
+}
 export const MAX_PROJECT_VOXELS = 2 * MAX_PROJECT_RESOLUTION ** 3;
 export const MAX_PROJECT_BYTES =
   16 + MAX_METADATA_BYTES + MAX_PROJECT_VOXELS * 12 + REFERENCE_LIMITS.totalBytes;
