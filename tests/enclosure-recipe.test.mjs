@@ -834,3 +834,143 @@ test("USB-style live Boolean cutters and added part members survive enclosure re
     l.dispose();
   }
 });
+
+const settleLive = async (
+  controls,
+  done = () => controls.feedback.includes("Solid preview samples"),
+) => {
+  const end = performance.now() + 15000;
+  while (!done() && performance.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.ok(done(), controls.feedback);
+};
+test("automatic enclosure preview coalesces changes, cleans edges and keeps invalid drafts out of history", async (t) => {
+  const { layers, api } = createHeadlessEditor();
+  const c = new EnclosureControls(() => layers);
+  t.after(() => {
+    c.dispose();
+    layers.dispose();
+  });
+  const before = bytes(layers),
+    revision = api.revision;
+  c.set("cornerRadiusMm", 0);
+  c.requestPreview();
+  const base = c.preview.getObjectByName("base");
+  assert.equal(base.material.wireframe, false);
+  assert.equal(
+    base.children[0].geometry.getAttribute("position").count,
+    24,
+    "only twelve box edges",
+  );
+  let disposed = 0;
+  base.children[0].geometry.addEventListener("dispose", () => disposed++);
+  c.set("innerWidthMm", 45, true);
+  c.requestPreview();
+  assert.equal(disposed, 1);
+  c.set("innerWidthMm", 37, true);
+  c.requestPreview();
+  const valid = c.preview.getObjectByName("base");
+  c.set("innerWidthMm", -2, true);
+  c.requestPreview();
+  assert.equal(c.preview.getObjectByName("base"), valid);
+  assert.match(c.feedback, /last valid/);
+  assert(!c.ready);
+  c.set("innerWidthMm", 38, true);
+  c.requestPreview();
+  await settleLive(c);
+  assert(c.ready);
+  assert.equal(c.preview.visible, false);
+  c.setView("X-ray");
+  assert.equal(c.preview.visible, true);
+  assert(!c.preview.children[0].material.depthTest);
+  c.setView("Technical");
+  assert(!c.preview.children[0].material.visible);
+  const visible = layers.group.visible;
+  assert.throws(
+    () =>
+      c.renderDesktop(() => {
+        assert.equal(layers.group.visible, false);
+        throw Error("render failed");
+      }),
+    /render failed/,
+  );
+  assert.equal(layers.group.visible, visible);
+  assert.equal(api.revision, revision);
+  assert.deepEqual(bytes(layers), before);
+  await c.confirm();
+  assert.equal(layers.undoCount, 1);
+  const part = layers.project.layerStack.layers.find((l) => l.assemblyPart?.enclosure);
+  assert.equal(part.assemblyPart.enclosure.parameters.innerWidthMm, 38);
+  layers.undo();
+  assert.deepEqual(bytes(layers), before);
+});
+test("live cutout cancels during evaluation and a changed revision invalidates pending previews", async (t) => {
+  const { layers, api } = createHeadlessEditor();
+  const {
+    partIds: { base },
+  } = ok(await create(api));
+  const c = new EnclosureControls(() => layers);
+  t.after(() => {
+    c.dispose();
+    layers.dispose();
+  });
+  c.editPart(base);
+  const before = bytes(layers),
+    history = layers.undoCount;
+  const definition = {
+    kind: "cutout",
+    name: "USB",
+    anchor: "enclosure.base.wall.right",
+    shape: "rectangle",
+    uMm: 0,
+    vMm: 5.5,
+    widthMm: 4,
+    heightMm: 3,
+    insetMm: 0,
+  };
+  c.requestPreview({ definition });
+  await settleLive(c, () => c.featureReady);
+  c.cancel();
+  assert.equal(c.preview.parent, null);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert(!c.ready);
+  assert.deepEqual(bytes(layers), before);
+  assert.equal(layers.undoCount, history);
+  c.requestPreview();
+  layers.renameNode(base, "Other base");
+  c.sync();
+  assert(!c.hasPreview);
+  await new Promise((resolve) => setTimeout(resolve, 340));
+  assert(!c.ready);
+  assert.equal(c.preview.children.length, 0);
+});
+
+test("XR keypad stages editable outlines without a solid pass and tracking loss clears the draft", async (t) => {
+  const { layers, api } = createHeadlessEditor();
+  const c = new EnclosureControls(() => layers);
+  t.after(() => {
+    c.dispose();
+    layers.dispose();
+  });
+  const revision = api.revision;
+  c.activate("enclosure:open");
+  c.observeController({
+    connected: true,
+    tracked: true,
+    role: "tool",
+    connectionId: 1,
+    handedness: "right",
+  });
+  for (const action of ["field:innerWidthMm", "key:3", "key:2", "apply"])
+    c.activate("enclosure:" + action);
+  assert.equal(c.liveKind, "housing");
+  assert(!c.desktopLive);
+  await settleLive(c, () => c.ready);
+  assert(c.preview.visible);
+  assert.equal(c.preview.getObjectByName("base").userData.sizeMm[0], 38);
+  c.observeController(undefined);
+  assert(!c.ready);
+  assert(!c.hasPreview);
+  assert.equal(api.revision, revision);
+  assert.equal(layers.undoCount, 0);
+});

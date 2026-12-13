@@ -1,18 +1,18 @@
-import {
-  BoxGeometry,
-  type BufferGeometry,
-  CylinderGeometry,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  Vector3,
-} from "three";
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, Group, Vector3 } from "three";
 import { partOwner } from "./assembly";
 import { previewAssembly } from "./assembly-tools";
 import type { OpeningEnvelope, OpeningPiece, Plunger } from "./component-openings";
 import { type FeatureDefinition, featurePlan, featureWorldPose } from "./enclosure-features";
+import {
+  disposeGhost,
+  type EnclosureView,
+  ghost,
+  SolidPreview,
+  styleGhost,
+} from "./enclosure-preview";
 import { DEFAULT_ENCLOSURE, type EnclosureParameters, enclosurePlan } from "./enclosure-recipe";
 import type { IndependentLayers } from "./independent-layers";
+import type { LayerStack } from "./layers";
 import { ModellingAPI } from "./modelling-api";
 import {
   type PrimitiveSource,
@@ -37,7 +37,7 @@ export const ENCLOSURE_FIELDS = {
   thicknessMm: "Lid plate thickness",
 } as const;
 export type EnclosureField = keyof typeof ENCLOSURE_FIELDS;
-/** Shared staged workflow: provisional wire sources and review, then one command transaction. */
+/** Shared staged workflow: provisional shaded sources and review, then one command transaction. */
 export class EnclosureControls {
   open = false;
   parameters = structuredClone(DEFAULT_ENCLOSURE);
@@ -106,15 +106,15 @@ export class EnclosureControls {
         ]
       : this.parameters[key as keyof Omit<EnclosureParameters, "units" | "name" | "lid">];
   }
-  set(key: EnclosureField, value: number) {
+  set(key: EnclosureField, value: number, live = false) {
     if (this.pending) return;
     if (!Object.hasOwn(ENCLOSURE_FIELDS, key) || !Number.isFinite(value))
       throw new Error("Enter a finite dimension.");
     if (key in this.parameters.lid) Object.assign(this.parameters.lid, { [key]: value });
     else Object.assign(this.parameters, { [key]: value });
-    this.clearStage();
+    if (!live) this.clearStage();
   }
-  setLidType(type: EnclosureParameters["lid"]["type"]) {
+  setLidType(type: EnclosureParameters["lid"]["type"], live = false) {
     if (this.pending || this.parameters.lid.type === type) return;
     this.parameters = {
       ...this.parameters,
@@ -126,12 +126,12 @@ export class EnclosureControls {
         clearanceMm: type === "slide-on" ? 0.15 : DEFAULT_ENCLOSURE.lid.clearanceMm,
       },
     };
-    this.clearStage();
+    if (!live) this.clearStage();
   }
-  setRetentionBumps(enabled: boolean) {
+  setRetentionBumps(enabled: boolean, live = false) {
     if (this.pending || this.parameters.lid.type !== "slide-on") return;
     this.parameters.lid.retentionBumps = enabled;
-    this.clearStage();
+    if (!live) this.clearStage();
   }
   sync() {
     const p = this.layers().project;
@@ -142,6 +142,9 @@ export class EnclosureControls {
     }
     this.project = p;
     if (
+      (this.live &&
+        (this.live.editor !== this.layers() ||
+          this.live.revision !== this.layers().modellingRevision)) ||
       (this.staged && this.staged.revision !== this.layers().modellingRevision) ||
       (this.featureStage && this.featureStage.revision !== this.layers().modellingRevision)
     )
@@ -150,13 +153,260 @@ export class EnclosureControls {
   private clearStage() {
     this.staged = undefined;
     this.featureStage = undefined;
-    this.preview.removeFromParent();
-    for (const child of [...this.preview.children]) {
-      const mesh = child as Mesh;
-      mesh.geometry.dispose();
-      (mesh.material as MeshBasicMaterial).dispose();
-      this.preview.remove(mesh);
+    this.stopLive();
+    disposeGhost(this.preview);
+    this.preview.visible = true;
+  }
+  private drawPlan(
+    plan: ReturnType<typeof enclosurePlan>,
+    features: readonly { definition: FeatureDefinition }[],
+  ) {
+    const editor = this.layers(),
+      pair = this.pair,
+      parameters = plan.parameters;
+    const mm = editor.display.precision.millimetresPerUnit;
+    // Preview sources are unpickable presentation meshes, never members of a part or export input.
+    const previous = pair
+      ? enclosurePlan(editor.project.layerStack.get(pair.base).assemblyPart!.enclosure!.parameters)
+      : undefined;
+    for (const [role, def] of Object.entries(plan.sources)) {
+      if (!def) continue;
+      const x = ("x" in def ? def.x : 0) ?? 0;
+      const z = ("z" in def ? def.z : 0) ?? 0;
+      // Show only the useful length of through-cutters, without the Boolean overshoot.
+      let source = def.source,
+        y = def.y;
+      if (source.kind === "box") {
+        if (role === "cavity") {
+          source = { ...source, height: parameters.innerHeightMm };
+          y = parameters.floorThicknessMm / 2;
+        } else if (
+          (role === "lipCavity" || role === "lip") &&
+          parameters.lid.type === "friction-fit"
+        ) {
+          source = { ...source, height: parameters.lid.lipDepthMm };
+          y = (parameters.innerHeightMm + parameters.floorThicknessMm - source.height) / 2;
+        }
+      }
+      const mesh = ghost(
+        source.kind === "box" ? roundedBoxGeometry(source) : primitiveGeometry(source),
+        role === "cavity" || role === "lipCavity" || role === "railSlot" ? 0xffa351 : 0x55d5bd,
+        source.kind === "box" ? source.cornerRadius : 0,
+      );
+      mesh.scale.setScalar(1 / mm);
+      mesh.position.set(x / mm, y / mm, z / mm);
+      if (pair && previous) {
+        const basePart = role === "base" || role === "cavity" || role === "railSlot";
+        const root = editor.project.layerStack.get(basePart ? pair.base : pair.lid).transform;
+        const offset = y - (basePart ? 0 : previous.sources.lid.y);
+        const offsetZ = z - (basePart ? 0 : (previous.sources.lid.z ?? 0));
+        mesh.position.copy(
+          new Vector3(x / mm, offset / mm, offsetZ / mm).applyMatrix4(transformMatrix(root)),
+        );
+        mesh.rotation.set(...root.rotation, "XYZ");
+        mesh.scale.set(...(root.scale.map((v) => v / mm) as [number, number, number]));
+      }
+      if (role === "base") {
+        mesh.userData.localDimensions = plan.outerDimensionsMm;
+        mesh.userData.sizeMm = plan.outerDimensionsMm.map(
+          (v, i) => v * mesh.scale.getComponent(i) * mm,
+        );
+      }
+      mesh.name = role;
+      mesh.raycast = () => {};
+      this.preview.add(mesh);
     }
+    if (pair)
+      for (const feature of features)
+        this.featureOutlines(feature.definition, parameters, editor, pair.base);
+    styleGhost(this.preview, this.view);
+    (editor.group.parent ?? editor.group).add(this.preview);
+  }
+  view: EnclosureView = "Solid";
+  private live?: {
+    editor: IndependentLayers;
+    revision: string;
+    abort: AbortController;
+    timer?: ReturnType<typeof setTimeout>;
+    feature: boolean;
+    xr: boolean;
+    solid?: SolidPreview;
+  };
+  get desktopLive() {
+    return !!this.live && !this.live.xr;
+  }
+  get liveKind() {
+    return this.live ? (this.live.feature ? "feature" : "housing") : undefined;
+  }
+  get hasPreview() {
+    return !!this.preview.parent || !!this.live;
+  }
+  private stopLive() {
+    const job = this.live;
+    this.live = undefined;
+    if (!job) return;
+    clearTimeout(job.timer);
+    job.abort.abort();
+    job.solid?.dispose();
+    this.preview.visible = true;
+  }
+  setView(view: EnclosureView) {
+    this.view = view;
+    styleGhost(this.preview, view);
+    const solid = this.live?.solid?.group;
+    if (solid?.parent) {
+      solid.visible = view === "Solid";
+      this.preview.visible = !solid.visible;
+    }
+  }
+  /** Isolate only during the desktop draw. No changes to saved visibility or picking. */
+  renderDesktop(draw: () => void, grid?: { visible: boolean }) {
+    const live = this.live;
+    if (
+      (!live && !this.staged) ||
+      (this.pair && this.view === "X-ray") ||
+      (live?.feature && (this.view !== "Solid" || !live.solid?.group.parent)) ||
+      !this.preview.parent
+    )
+      return draw();
+    const { group, composite } = this.layers();
+    const gridVisible = grid?.visible;
+    const visible = group.visible,
+      combined = composite.group.visible;
+    try {
+      if (grid) grid.visible = false;
+      group.visible = composite.group.visible = false;
+      draw();
+    } finally {
+      if (grid) grid.visible = !!gridVisible;
+      group.visible = visible;
+      composite.group.visible = combined;
+    }
+  }
+  invalidPreview(message: string, feature = false) {
+    if (this.pending) return;
+    const retain = this.live?.feature === feature && !!this.preview.parent;
+    if (retain) {
+      this.staged = this.featureStage = undefined;
+      this.stopLive();
+      this.live = {
+        editor: this.layers(),
+        revision: this.layers().modellingRevision,
+        abort: new AbortController(),
+        feature,
+        xr: false,
+      };
+    } else this.clearStage();
+    this.feedback = message + (retain ? " Showing the last valid outline." : "");
+  }
+  requestPreview(feature?: { definition: FeatureDefinition; attachmentId?: string }, xr = false) {
+    if (this.pending) return;
+    this.sync();
+    const editor = this.layers(),
+      revision = editor.modellingRevision,
+      pair = this.pair;
+    const parameters = structuredClone(this.parameters);
+    try {
+      const plan =
+        feature && pair
+          ? enclosurePlan(
+              editor.project.layerStack.get(pair.base).assemblyPart!.enclosure!.parameters,
+            )
+          : enclosurePlan(parameters);
+      if (feature) {
+        if (!pair) throw new Error("Select an enclosure first.");
+        featurePlan(plan.parameters, feature.definition);
+      }
+      const features = feature ? [] : this.attachments;
+      for (const f of features) featurePlan(plan.parameters, f.definition);
+      this.clearStage();
+      if (feature && pair) {
+        this.featureOutlines(feature.definition, plan.parameters, editor, pair.base);
+        styleGhost(this.preview, this.view);
+        (editor.group.parent ?? editor.group).add(this.preview);
+      } else this.drawPlan(plan, features);
+    } catch (error) {
+      this.invalidPreview(error instanceof Error ? error.message : String(error), !!feature);
+      return;
+    }
+    const job: NonNullable<typeof this.live> = {
+      editor,
+      revision,
+      abort: new AbortController(),
+      feature: !!feature,
+      xr,
+    };
+    this.live = job;
+    const current = () =>
+      this.live === job &&
+      editor === this.layers() &&
+      revision === editor.modellingRevision &&
+      !job.abort.signal.aborted;
+    this.feedback = "Draft · Checking dimensions…";
+    job.timer = setTimeout(async () => {
+      if (!current()) return;
+      let draft: LayerStack | undefined,
+        stagingBytes = 0;
+      try {
+        const api = new ModellingAPI(editor);
+        if (!feature) this.preflight();
+        const options = {
+          expectedRevision: revision,
+          dryRun: true,
+          signal: job.abort.signal,
+          inspectDraft: (stack: LayerStack, bytes: number) => {
+            stagingBytes = bytes;
+            draft = stack;
+          },
+        };
+        const result =
+          feature && pair
+            ? await api.enclosure.setFeature(
+                pair.base,
+                pair.lid,
+                feature.definition,
+                options,
+                feature.attachmentId,
+              )
+            : pair
+              ? await api.enclosure.update(pair.base, pair.lid, parameters, options)
+              : await api.enclosure.create(parameters, options);
+        if (!current()) return;
+        if (!result.ok) throw new Error(result.error.message);
+        if (feature && pair) this.featureStage = { editor, revision, pair, ...feature };
+        else this.staged = { editor, revision, pair, parameters };
+        const ready = feature
+          ? "Ready to save feature."
+          : pair
+            ? "Ready to apply changes."
+            : "Ready to create enclosure.";
+        this.feedback = ready;
+        this.changed();
+        if (!draft || xr || !current()) return;
+        const solid = new SolidPreview(editor, current);
+        job.solid = solid;
+        try {
+          const { base, lid } = result.value.partIds;
+          const spacing = await solid.build(draft, [base, lid], stagingBytes);
+          if (!current()) return;
+          (editor.group.parent ?? editor.group).add(solid.group);
+          this.setView(this.view);
+          this.feedback =
+            ready +
+            " Solid preview samples up to " +
+            spacing.toFixed(2) +
+            " mm apart. Check fine gaps in Fit.";
+        } catch {
+          solid.dispose();
+          if (current())
+            this.feedback = ready + " Showing outlines only. Review fit after applying.";
+        }
+      } catch (error) {
+        if (current()) this.feedback = error instanceof Error ? error.message : String(error);
+      } finally {
+        if (current()) this.changed();
+      }
+    }, 300);
   }
   cancel() {
     this.abort?.abort();
@@ -171,7 +421,14 @@ export class EnclosureControls {
   }
   openSelected(followSelection = false) {
     this.sync();
-    if (this.pending || (!followSelection && this.pair) || this.staged || this.featureStage) return;
+    if (
+      this.pending ||
+      (!followSelection && this.pair) ||
+      this.staged ||
+      this.featureStage ||
+      this.live
+    )
+      return;
     const stack = this.layers().project.layerStack,
       root = partOwner(stack, stack.activeLayerId);
     if (
@@ -215,8 +472,7 @@ export class EnclosureControls {
     this.pair = pair;
     this.parameters = structuredClone(intent.parameters);
     this.clearStage();
-    this.feedback =
-      "Editing this enclosure. Change a size, then choose Preview changes and Apply changes.";
+    this.feedback = "Editing this enclosure. Review the preview before applying changes.";
   }
   preflight() {
     return new ModellingAPI(this.layers()).enclosure.preflight(
@@ -245,53 +501,11 @@ export class EnclosureControls {
       if (this.abort.signal.aborted || this.layers() !== editor || api.revision !== revision)
         throw new Error("Preview cancelled or scene changed.");
       this.staged = { revision, parameters, editor, pair };
-      const plan = result.value.plan,
-        mm = editor.display.precision.millimetresPerUnit;
-      // Preview sources are unpickable presentation meshes, never members of a part or export input.
-      const previous = pair
-        ? enclosurePlan(
-            editor.project.layerStack.get(pair.base).assemblyPart!.enclosure!.parameters,
-          )
-        : undefined;
-      for (const [role, def] of Object.entries(plan.sources)) {
-        if (!def) continue;
-        const x = ("x" in def ? def.x : 0) ?? 0;
-        const z = ("z" in def ? def.z : 0) ?? 0;
-        const mesh = new Mesh(
-          def.source.kind === "box"
-            ? roundedBoxGeometry(def.source)
-            : primitiveGeometry(def.source),
-          new MeshBasicMaterial({
-            color: role === "base" || role === "lid" ? 0x70d5ba : 0xffbd70,
-            wireframe: true,
-            transparent: true,
-            opacity: 0.65,
-            depthTest: false,
-          }),
-        );
-        mesh.scale.setScalar(1 / mm);
-        mesh.position.set(x / mm, def.y / mm, z / mm);
-        if (pair && previous) {
-          const basePart = role === "base" || role === "cavity" || role === "railSlot";
-          const root = editor.project.layerStack.get(basePart ? pair.base : pair.lid).transform;
-          const offset = def.y - (basePart ? 0 : previous.sources.lid.y);
-          const offsetZ = z - (basePart ? 0 : (previous.sources.lid.z ?? 0));
-          mesh.position.copy(
-            new Vector3(x / mm, offset / mm, offsetZ / mm).applyMatrix4(transformMatrix(root)),
-          );
-          mesh.rotation.set(...root.rotation, "XYZ");
-          mesh.scale.set(...(root.scale.map((v) => v / mm) as [number, number, number]));
-        }
-        mesh.name = role;
-        mesh.raycast = () => {};
-        this.preview.add(mesh);
-      }
-      if (pair)
-        for (const feature of result.value.features)
-          this.featureOutlines(feature.definition, parameters, editor, pair.base);
-      (editor.group.parent ?? editor.group).add(this.preview);
+      const plan = result.value.plan;
+      this.drawPlan(plan, result.value.features);
       this.feedback = `Preview: ${plan.outerDimensionsMm.join(" × ")} mm outside. Inside ${parameters.innerWidthMm} wide × ${parameters.innerDepthMm} deep × ${parameters.innerHeightMm} high. Lid gap ${parameters.lid.clearanceMm} mm per side. The coloured lines show the new size. Choose ${pair ? "Apply changes" : "Create enclosure"} to keep it.`;
     } catch (e) {
+      this.clearStage();
       if (this.layers() === editor) this.feedback = e instanceof Error ? e.message : String(e);
     } finally {
       this.pending = false;
@@ -325,16 +539,7 @@ export class EnclosureControls {
       ) as PrimitiveSource;
       geometry = primitiveGeometry(source, 32);
     }
-    const mesh = new Mesh(
-      geometry,
-      new MeshBasicMaterial({
-        color: colour,
-        wireframe: true,
-        depthTest: false,
-        transparent: true,
-        opacity: 0.65,
-      }),
-    );
+    const mesh = ghost(geometry, colour);
     const pose = featureWorldPose(def, editor.project.layerStack.get(base).transform, mm);
     mesh.position.set(...(pose.position.map((v) => v / mm) as [number, number, number]));
     mesh.rotation.set(...pose.rotation, "XYZ");
@@ -422,6 +627,7 @@ export class EnclosureControls {
           if (accessory.plunger?.retainer)
             this.outline(accessory.plunger.retainer[0], editor, pair.base, 0xff95c4);
         }
+        styleGhost(this.preview, this.view);
         (editor.group.parent ?? editor.group).add(this.preview);
       }
       this.feedback = definition
@@ -544,6 +750,8 @@ export class EnclosureControls {
         this.set(this.field, Number(this.entry));
         this.field = "";
       } else if (a === "cancel-field") this.field = "";
+      if (["apply", "lid-style", "retention-bumps", "new"].includes(a))
+        this.requestPreview(undefined, true);
     } catch (e) {
       this.feedback = e instanceof Error ? e.message : String(e);
     }
@@ -557,7 +765,7 @@ export class EnclosureControls {
         ? `${tool.connectionId}:${tool.handedness}`
         : "";
     if (!current || (this.controllerOwner && current !== this.controllerOwner)) {
-      if (this.staged || this.featureStage || this.pending) {
+      if (this.live || this.staged || this.featureStage || this.pending) {
         this.cancel();
         this.feedback = "Controller changed or tracking lost. Preview your changes again.";
         this.changed();

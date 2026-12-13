@@ -4,7 +4,12 @@ import {
   type EnclosureField,
 } from "./enclosure-controls";
 import { enclosureFeatureUI } from "./enclosure-feature-ui";
-export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: () => boolean) {
+export function enclosureUI(
+  tools: EnclosureControls,
+  host: HTMLElement,
+  busy: () => boolean,
+  frame: () => void,
+) {
   const panel = document.createElement("details"),
     title = document.createElement("summary");
   panel.className = "assembly-panel enclosure-panel";
@@ -23,7 +28,7 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
   panel.append(body);
   const intro = document.createElement("p");
   intro.className = "enclosure-intro";
-  intro.textContent = "Box + removable lid";
+
   body.append(intro);
   const modes = document.createElement("div");
   modes.className = "enclosure-modes";
@@ -64,19 +69,67 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
   name.value = tools.parameters.name;
   name.setAttribute("aria-label", "Name");
   name.oninput = () => {
-    tools.cancel();
     tools.parameters.name = name.value;
+    updatePreview();
     sync();
   };
   nameLabel.append(name);
   body.append(nameLabel);
-  const newMode = action(modes, "New enclosure", () => tools.newRecipe());
+  const newMode = action(modes, "New enclosure", () => {
+    tools.newRecipe();
+    sync();
+    updatePreview();
+  });
   const editMode = action(modes, "Edit selected", () => {
     tools.editSelected();
+    sync();
+    updatePreview();
     for (const input of inputs)
       input.value = String(tools.value(input.dataset.enclosureField as EnclosureField));
   });
   editMode.setAttribute("aria-label", "Edit selected enclosure");
+  const live = document.createElement("input");
+  live.type = "checkbox";
+  live.checked = true;
+  const liveLabel = document.createElement("label");
+  liveLabel.append(live, "Live preview");
+  intro.replaceChildren(liveLabel);
+  const frameButton = action(intro, "Frame preview", frame);
+  const views = document.createElement("div");
+  views.className = "enclosure-modes enclosure-views";
+  views.setAttribute("role", "group");
+  views.setAttribute("aria-label", "Preview display");
+  const viewButtons = (["Solid", "X-ray", "Technical"] as const).map((view) =>
+    action(views, view, () => {
+      tools.setView(view);
+      if (!tools.hasPreview && live.checked) updatePreview();
+    }),
+  );
+  body.append(views);
+  const key = document.createElement("div");
+  key.className = "enclosure-key";
+  key.innerHTML = "<span>Added</span><span>Removed</span>";
+  body.append(key);
+  function updatePreview() {
+    if (!live.checked || busy() || !panel.open) {
+      tools.cancel();
+      return;
+    }
+    if (
+      !name.value.trim() ||
+      inputs.some((i) => !i.parentElement!.hidden && !Number.isFinite(i.valueAsNumber))
+    ) {
+      tools.invalidPreview("Enter a name and all visible dimensions.");
+      return;
+    }
+    tools.requestPreview();
+  }
+  live.onchange = () => {
+    if (!live.checked) tools.cancel();
+    else if (features.panel.open && tools.selectedPair) features.previewLive();
+    else updatePreview();
+    sync();
+  };
   const groups: Record<string, HTMLElement> = {};
   for (const [id, label] of [
     ["inside", "Inside size"],
@@ -106,7 +159,9 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
   groups.lid.prepend(styleLabel);
   lidStyle.title = "Slide-on uses square corners and front-loading rails.";
   lidStyle.onchange = () => {
-    tools.setLidType(lidStyle.value === "slide-on" ? "slide-on" : "friction-fit");
+    tools.setLidType(lidStyle.value === "slide-on" ? "slide-on" : "friction-fit", live.checked);
+    sync();
+    updatePreview();
     sync();
   };
   const retentionLabel = document.createElement("label");
@@ -117,7 +172,8 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
   retentionLabel.append(retention);
   groups.lid.append(retentionLabel);
   retention.onchange = () => {
-    tools.setRetentionBumps(retention.checked);
+    tools.setRetentionBumps(retention.checked, live.checked);
+    updatePreview();
     sync();
   };
   const labels: Record<EnclosureField, string> = {
@@ -146,10 +202,11 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
       input.title = "From the floor to the top edge. The lid lip uses some space at the top.";
     input.oninput = () => {
       try {
-        tools.set(key as EnclosureField, input.value.trim() ? Number(input.value) : NaN);
+        tools.set(key as EnclosureField, input.valueAsNumber, live.checked);
       } catch (e) {
         tools.feedback = String(e);
       }
+      updatePreview();
       sync();
     };
     row.append(input);
@@ -174,6 +231,7 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
   actions.className = "enclosure-actions";
   body.append(actions);
   const stage = action(actions, "Preview changes", () => {
+    if (live.checked) return updatePreview();
     for (const input of inputs)
       tools.set(
         input.dataset.enclosureField as EnclosureField,
@@ -182,7 +240,12 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
     return tools.stage();
   });
   const confirm = action(actions, "Create enclosure", () => tools.confirm());
-  const cancel = action(body, "Cancel", () => tools.cancel()),
+  const cancel = action(body, "Cancel preview", () => {
+      const pair = tools.selectedPair;
+      const restore = pair && tools.liveKind === "housing";
+      tools.cancel();
+      if (restore) tools.editPart(pair.base);
+    }),
     status = document.createElement("p");
   status.setAttribute("role", "status");
   cancel.className = "enclosure-cancel";
@@ -194,8 +257,9 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
     () => sync(),
     busy,
     () => panel.open,
+    () => live.checked,
   );
-  modes.after(features.panel);
+  key.after(features.panel);
   const guide = document.createElement("details");
   guide.className = "enclosure-guide";
   guide.innerHTML = "<summary>Guide me through an enclosure</summary><p></p>";
@@ -244,6 +308,8 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
   guide.ontoggle = () => sync();
   function sync() {
     tools.sync();
+    if (tools.desktopLive && (busy() || !panel.open || !panel.getClientRects().length))
+      tools.cancel();
     if (displayedProject !== tools.layers().project) {
       guide.open = false;
       displayedProject = tools.layers().project;
@@ -305,15 +371,22 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
       }
       if (readiness.textContent !== hint) readiness.textContent = hint;
     }
+    frameButton.disabled ||= !tools.preview.parent;
+    live.disabled = busy() || tools.pending;
+    for (const b of viewButtons)
+      b.setAttribute("aria-pressed", String(b.textContent === tools.view));
+    key.hidden = !tools.preview.parent || (tools.view === "Solid" && !tools.preview.visible);
     stage.disabled ||= invalid;
     confirm.disabled = busy() || tools.pending || !tools.ready || tools.featureReady || invalid;
     confirm.textContent = tools.mode === "Update" ? "Apply changes" : "Create enclosure";
     const ready = tools.ready;
     newMode.setAttribute("aria-pressed", String(tools.mode === "Create"));
     editMode.setAttribute("aria-pressed", String(tools.mode === "Update"));
-    stage.classList.toggle("enclosure-primary", !ready);
-    confirm.classList.toggle("enclosure-primary", ready);
-    cancel.hidden = !ready && !tools.pending;
+    stage.classList.toggle("enclosure-primary", !ready && !live.checked);
+    stage.textContent = live.checked ? "Refresh" : "Preview changes";
+    stage.setAttribute("aria-label", "Preview changes");
+    confirm.classList.toggle("enclosure-primary", ready || live.checked);
+    cancel.hidden = !ready && !tools.pending && !tools.hasPreview;
     const p = tools.parameters,
       outer = [
         p.innerWidthMm + 2 * p.wallThicknessMm,
@@ -323,11 +396,16 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
     dimensionsValue.textContent = outer.every((v) => Number.isFinite(v) && v > 0)
       ? `${outer.map((v) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })).join(" × ")} mm`
       : "—";
-    status.textContent = tools.feedback;
+    if (status.textContent !== tools.feedback) status.textContent = tools.feedback;
     features.sync();
   }
   panel.ontoggle = () => {
-    if (panel.open) tools.openSelected();
+    if (panel.open) {
+      tools.openSelected();
+      sync();
+      if (live.checked && !tools.hasPreview && !tools.pending && !features.panel.open && !busy())
+        updatePreview();
+    } else if (tools.liveKind) tools.cancel();
     sync();
   };
   sync();

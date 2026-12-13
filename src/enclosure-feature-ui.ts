@@ -11,6 +11,7 @@ export function enclosureFeatureUI(
   refresh: () => void,
   busy: () => boolean,
   enclosureOpen: () => boolean,
+  live: () => boolean,
 ) {
   const panel = document.createElement("details"),
     title = document.createElement("summary");
@@ -265,13 +266,23 @@ export function enclosureFeatureUI(
         };
   }
   const preview = action(actions, "Preview", "Preview attachment", () =>
-    tools.stageFeature(definition(), selected.value || undefined),
+    live() ? previewLive() : tools.stageFeature(definition(), selected.value || undefined),
   );
-  const apply = action(actions, "Add feature", "Apply attachment", () =>
-    tools.featureReady
-      ? tools.confirm()
-      : tools.saveFeature(definition(), selected.value || undefined),
-  );
+  const apply = action(actions, "Add feature", "Apply attachment", async () => {
+    const before = new Set(cached.map((f) => f.sourceIds[0]));
+    const adding = !selected.value && !removing;
+    const project = tools.layers().project;
+    if (tools.featureReady) await tools.confirm();
+    else await tools.saveFeature(definition(), selected.value || undefined);
+    if (adding && project === tools.layers().project) {
+      sync();
+      const created = cached.find((f) => !before.has(f.sourceIds[0]));
+      if (created) {
+        selected.value = created.sourceIds[0];
+        loadFeature(created);
+      }
+    }
+  });
   const cancel = action(secondary, "Cancel preview", "Cancel attachment preview", () =>
     tools.cancel(),
   );
@@ -285,9 +296,27 @@ export function enclosureFeatureUI(
   feedback.className = "feature-hint feature-association";
   feedback.setAttribute("role", "status");
   body.append(feedback);
+  function previewLive() {
+    if (
+      !live() ||
+      !panel.open ||
+      !enclosureOpen() ||
+      busy() ||
+      tools.pending ||
+      !tools.selectedPair
+    )
+      return;
+    try {
+      tools.requestPreview({ definition: definition(), attachmentId: selected.value || undefined });
+    } catch (error) {
+      tools.invalidPreview(error instanceof Error ? error.message : String(error), true);
+    }
+  }
   const invalidate = () => {
     removing = false;
-    if (tools.featureReady) tools.cancel();
+    if (!live() && tools.featureReady) tools.cancel();
+    visibility();
+    previewLive();
     refresh();
     sync();
   };
@@ -323,7 +352,7 @@ export function enclosureFeatureUI(
   function loadFeature(feature: EnclosureControls["attachments"][number] | undefined) {
     removing = false;
     selectedDefinition = feature && JSON.stringify(feature.definition);
-    if (tools.featureReady) tools.cancel();
+    if (tools.featureReady || tools.liveKind === "feature") tools.cancel();
     reset();
     if (feature) {
       const d = feature.definition;
@@ -345,6 +374,7 @@ export function enclosureFeatureUI(
   }
   selected.onchange = () => {
     loadFeature(cached.find((feature) => feature.sourceIds[0] === selected.value));
+    previewLive();
     refresh();
     sync();
   };
@@ -427,12 +457,13 @@ export function enclosureFeatureUI(
     for (const el of [...controls, ...buttons]) el.disabled = disabled;
     cancel.disabled = false;
     const ready = tools.featureReady;
-    cancel.hidden = !ready && !tools.pending;
+    cancel.hidden = !ready && !tools.pending && tools.liveKind !== "feature";
     remove.hidden = !selected.value;
     apply.textContent =
       removing && ready ? "Remove feature" : selected.value ? "Save feature" : "Add feature";
     apply.classList.add("enclosure-primary");
-    preview.textContent = "Preview in 3D";
+    apply.disabled ||= tools.liveKind === "feature" && !ready;
+    preview.textContent = live() ? "Refresh" : "Preview in 3D";
     visibility();
     if (base && panel.open) {
       const parameters = base.assemblyPart?.enclosure?.parameters ?? tools.parameters;
@@ -457,12 +488,14 @@ export function enclosureFeatureUI(
   }
   panel.ontoggle = () => {
     if (panel.open) previousSelection = undefined;
+    else if (tools.liveKind === "feature") tools.cancel();
     refresh();
     sync();
   };
   sync();
   return {
     sync,
+    previewLive,
     focusSelected() {
       const active = tools.layers().project.activeLayerId;
       if (

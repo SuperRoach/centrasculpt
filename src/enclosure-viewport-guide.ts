@@ -129,7 +129,42 @@ export class EnclosureViewportGuide {
     return { ...direction, arrow, label };
   });
 
-  constructor() {
+  private readonly sizes = ["W", "H", "D"].map((axis) => {
+    const label = document.createElement("span");
+    label.className = "enclosure-size-tag";
+    label.hidden = true;
+    return { axis, label };
+  });
+  syncDimensions(preview: Group | undefined, camera: Camera) {
+    const base = preview?.getObjectByName("base");
+    if (!base) {
+      for (const { label } of this.sizes) if (!label.hidden) label.hidden = true;
+      return;
+    }
+    camera.updateWorldMatrix(true, false);
+    base.updateWorldMatrix(true, false);
+    const size = base.userData.sizeMm;
+    // Source geometry uses unscaled recipe dimensions. matrixWorld already applies calibration.
+    const [x, y, z] = base.userData.localDimensions.map((s: number) => s / 2);
+    const positions = [
+      [0, -y, z],
+      [-x, 0, z],
+      [x, -y, 0],
+    ];
+    this.sizes.forEach(({ axis, label }, i) => {
+      const pt = new Vector3()
+        .fromArray(positions[i])
+        .applyMatrix4(base.matrixWorld)
+        .project(camera);
+      label.hidden = Math.abs(pt.z) > 1;
+      const text = axis + " " + Number(size[i].toFixed(2)) + " mm";
+      if (label.textContent !== text) label.textContent = text;
+      label.style.left = 50 + pt.x * 50 + "%";
+      label.style.top = 50 - pt.y * 50 + "%";
+    });
+  }
+  constructor(viewport: HTMLElement) {
+    for (const { label } of this.sizes) viewport.append(label);
     this.group.name = "Enclosure viewport guide";
     this.group.visible = false;
     this.name.sprite.center.y = -0.25;
@@ -206,6 +241,7 @@ export class EnclosureViewportGuide {
 
   dispose() {
     this.group.removeFromParent();
+    for (const { label } of this.sizes) label.remove();
     this.arrowGeometry.dispose();
     this.arrowMaterial.dispose();
     for (const { label } of this.markers) label.dispose();

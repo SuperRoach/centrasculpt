@@ -1,5 +1,7 @@
 # Centra Sculpt
 
+[Live enclosure previews and display modes](docs/PHASE_11_8_LIVE_ENCLOSURE.md)
+
 [Sculpt enclosure detail, paired grips, MCP and measured limits](docs/PHASE_11_SCULPT_DETAIL.md)
 
 [Phase 11 workspace, measurements and outstanding validation](docs/PHASE_11_SCULPT_WORKSPACE.md)

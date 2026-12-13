@@ -538,6 +538,22 @@ renderer.domElement.addEventListener(
   },
   true,
 );
+// A preview is never a sculpt target. Dismiss before editing the underlying scene.
+renderer.domElement.addEventListener(
+  "pointerdown",
+  (event) => {
+    const enclosure = precision?.primitives.enclosure;
+    if (event.button !== 0 || !enclosure?.desktopLive || xrBlocked()) return;
+    enclosure.cancel();
+    enclosureControlsUI?.sync();
+    if (!precision?.primitives.assembly.ownsPointer && !componentsUI?.pickingWall) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      ui.status("Preview dismissed. The model is unchanged.");
+    }
+  },
+  true,
+);
 // Inspection owns scene taps before gizmos, Tube and sculpt listeners receive them.
 renderer.domElement.addEventListener(
   "pointerdown",
@@ -1200,6 +1216,12 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && (precision?.active || precision?.primitives.placing)) {
     precision.start(0);
     ui.status("Measurement off");
+    return;
+  }
+  if (event.key === "Escape" && precision?.primitives.enclosure.desktopLive) {
+    event.preventDefault();
+    precision.primitives.enclosure.cancel();
+    enclosureControlsUI?.sync();
     return;
   }
   if (event.key === "Escape" && shapeGhost.model.enabled && !loadingProject) {
@@ -3453,8 +3475,12 @@ enclosureControlsUI = enclosureUI(
   precision.primitives.enclosure,
   sidebarTools,
   () => loadingProject || ui.modalOpen || xrBlocked(),
+  () => {
+    const bounds = new THREE.Box3().setFromObject(precision.primitives.enclosure.preview);
+    if (!bounds.isEmpty()) frameAgentBounds(camera, controls, bounds);
+  },
 );
-const enclosureViewportGuide = new EnclosureViewportGuide();
+const enclosureViewportGuide = new EnclosureViewportGuide(ui.viewport);
 xrRig.sculptureRoot.add(enclosureViewportGuide.group);
 if (__AGENT_ENABLED__) {
   void import("./agent-browser").then(({ mountAgentAccess, frameAgentBounds }) => {
@@ -4760,7 +4786,14 @@ renderer.setAnimationLoop((now, frame) => {
   transformPreview.sync(layers, !xrBlocked());
   layers.updateMaskOverlays();
   // Mesh-heavy MCP work holds the last desktop frame while input and state sync continue.
-  if (!agentEvaluatingMesh && !renderAgentFeedback?.()) renderer.render(scene, camera);
+  if (!agentEvaluatingMesh && !renderAgentFeedback?.()) {
+    const enclosure = precision.primitives.enclosure;
+    enclosureViewportGuide.syncDimensions(
+      enclosure.view === "Technical" && enclosure.preview.parent ? enclosure.preview : undefined,
+      camera,
+    );
+    enclosure.renderDesktop(() => renderer.render(scene, camera), grid);
+  }
   if (questCapture.active) {
     const time = performance.now();
     questCapture.tick(time, time - cpuStart, NaN, layers.pendingChunks);

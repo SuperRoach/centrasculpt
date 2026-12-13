@@ -155,7 +155,10 @@ try {
   await guide.locator(".build-shortcuts").getByText("Enclosure").click();
   const walkthrough = guide.locator(".enclosure-guide");
   await walkthrough.locator("summary").click();
-  await guide.locator(".enclosure-actions").getByText("Preview changes").click();
+  await guide
+    .locator(".enclosure-actions")
+    .getByRole("button", { name: "Preview changes" })
+    .click();
   await guide.locator(".enclosure-actions").getByText("Create enclosure").click();
   await walkthrough.getByText("3 · Posts and cutouts").click({ timeout: 45000 });
   await guide.getByLabel("Feature kind", { exact: true }).selectOption("mounting");

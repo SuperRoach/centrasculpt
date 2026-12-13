@@ -173,6 +173,8 @@ export type BatchOptions = {
   preserveSelection?: boolean;
   coalesceSourceMeshYields?: boolean;
   measureBounds?: string;
+  /** Internal presentation hook. Only called on an isolated, validated dry run. */
+  inspectDraft?: (stack: LayerStack, bytes: number) => void;
 };
 export type BatchReport = {
   dryRun: boolean;
@@ -601,6 +603,8 @@ export class ModellingAPI {
           (n) => api.objectMetadata(n.id),
         ),
       );
+      if (temporary && typeof options.inspectDraft === "function")
+        options.inspectDraft(temporary.project.layerStack, temporary.trackedBytes);
       const commitStarted = profile ? performance.now() : 0;
       target.withModellingLease(owner, () => {
         if (options.preserveSelection) {
