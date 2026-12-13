@@ -863,6 +863,10 @@ test("standalone enclosure proposals stage and apply the retained recipe in one 
       }).args,
     );
     assert(stage.ok, JSON.stringify(stage));
+    assert.equal(stage.value.preflight.required, 5);
+    assert.equal(stage.value.preflight.free, 23);
+    assert.equal(stage.value.preflight.revision, api.revision);
+    assert.equal(stage.value.preflight.reconstruction.previewCap, 192);
     assert.equal(stage.value.preview.value.changes.created.length, 5);
     assert.deepEqual(saveSculptProject(layers.project), before);
     assert.equal(layers.undoCount, count);
@@ -1381,4 +1385,37 @@ test("a short heartbeat interruption preserves approval for the same editor and 
   } finally {
     await bridge.close();
   }
+});
+
+test("enclosure preflight refuses stale and over-capacity plans before staging, preserving history", async (t) => {
+  const { DEFAULT_ENCLOSURE } = await import("../work/test-build/enclosure-recipe.mjs");
+  const { layers, api } = createHeadlessEditor();
+  t.after(() => layers.dispose());
+  const proposals = new AgentProposals();
+  const run = agentExecutor(
+    layers,
+    () => true,
+    () => false,
+    () => {},
+    proposals,
+  );
+  const propose = (expectedRevision) =>
+    run(
+      job("propose_enclosure", {
+        expectedRevision,
+        title: "Box",
+        description: "Check housing",
+        recipe: { type: "create", parameters: DEFAULT_ENCLOSURE },
+      }),
+      signal(),
+    );
+  const stale = api.revision;
+  while (layers.project.layerStack.layers.length < 20) layers.create(64, true, "sparse");
+  const before = saveSculptProject(layers.project),
+    history = layers.undoCount;
+  assert.match((await propose(stale)).error.message, /scene_summary/);
+  assert.match((await propose(api.revision)).error.message, /5 modelling slots.*4 are free/);
+  assert.ok(!proposals.current);
+  assert.equal(history, layers.undoCount);
+  assert.deepEqual(saveSculptProject(layers.project), before);
 });

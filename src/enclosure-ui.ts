@@ -196,9 +196,56 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
     () => panel.open,
   );
   modes.after(features.panel);
+  const guide = document.createElement("details");
+  guide.className = "enclosure-guide";
+  guide.innerHTML = "<summary>Guide me through an enclosure</summary><p></p>";
+  intro.after(guide);
+  const readiness = guide.querySelector("p")!;
+  const jump = (label: string, hint: string, selector: string) => {
+    const row = document.createElement("div");
+    guide.append(row);
+    const button = action(row, label, () => {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (!target) throw new Error("Open Build to access this tool.");
+      if (target instanceof HTMLDetailsElement) target.open = true;
+      if (target.id === "open-export") {
+        target.click();
+        return;
+      }
+      for (let parent = target.parentElement; parent; parent = parent.parentElement)
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+      (target.querySelector("summary") ?? target).focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    });
+    row.append(document.createTextNode(hint));
+    return button;
+  };
+  jump("1 · Components", "Choose a reference or use your own measurements.", "#component-panel");
+  jump(
+    "2 · Housing",
+    "Allow room for the board and cables. Set walls and per-side lid clearance, then preview both parts.",
+    '[data-enclosure-field="innerWidthMm"]',
+  );
+  const mounting = jump(
+    "3 · Posts and cutouts",
+    "Create the housing first. Preview each mounting pattern and wall opening.",
+    ".enclosure-feature-panel",
+  );
+  const fit = jump(
+    "4 · Review fit",
+    "Choose Check fit and select the base and lid. Review the sampling limits.",
+    '[data-assembly-action="pick-fit"]',
+  );
+  const output = jump(
+    "5 · Export",
+    "Use STL at 1:1 and choose Marked printable parts. Check each report.",
+    "#open-export",
+  );
+  guide.ontoggle = () => sync();
   function sync() {
     tools.sync();
     if (displayedProject !== tools.layers().project) {
+      guide.open = false;
       displayedProject = tools.layers().project;
       if (panel.open) tools.openSelected();
     }
@@ -226,6 +273,38 @@ export function enclosureUI(tools: EnclosureControls, host: HTMLElement, busy: (
       inputs.some(
         (i) => !i.parentElement!.hidden && (!i.value.trim() || !Number.isFinite(Number(i.value))),
       ) || !name.value.trim();
+    if (panel.open && guide.open) {
+      const creating = tools.mode === "Create";
+      mounting.disabled ||= creating;
+      fit.disabled ||= creating;
+      output.disabled ||= creating;
+      let hint = "";
+      try {
+        if (invalid) throw new Error("Enter a name and a number for every visible dimension.");
+        const {
+          required,
+          free,
+          reconstruction: r,
+          millimetresPerModelUnit: mm,
+          usableHeightMm,
+        } = tools.preflight();
+        const capacity =
+          required === undefined
+            ? `Editing existing parts · ${free} free slots`
+            : `${required} of ${free} free slots needed · ${Number(usableHeightMm?.toFixed(2))} mm under lid`;
+        const state = r.failed
+          ? "Preview unavailable. Check the source layers."
+          : r.pendingChunks || r.booleanPending || r.draft
+            ? "Preview pending"
+            : r.previewCapped
+              ? "Reduced preview detail"
+              : "Preview ready";
+        hint = `${capacity} · ${mm} mm/unit · ${state} · ${r.previewCap}³ cap`;
+      } catch (e) {
+        hint = e instanceof Error ? e.message : String(e);
+      }
+      if (readiness.textContent !== hint) readiness.textContent = hint;
+    }
     stage.disabled ||= invalid;
     confirm.disabled = busy() || tools.pending || !tools.ready || tools.featureReady || invalid;
     confirm.textContent = tools.mode === "Update" ? "Apply changes" : "Create enclosure";

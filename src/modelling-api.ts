@@ -122,6 +122,7 @@ export type SceneSummary = {
     failed: boolean;
     previewSpacingMM: number | null;
     previewCapped: boolean;
+    previewCap: number;
   };
   projectId: string;
   objects: number;
@@ -391,6 +392,7 @@ export class ModellingAPI {
               failed: preview.failed,
               previewSpacingMM: preview.stats ? preview.stats.step * mm : null,
               previewCapped: !!preview.stats?.capped,
+              previewCap: preview.qualityCap,
             },
             projectId: this.layers.project.id,
             objects:

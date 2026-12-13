@@ -982,6 +982,9 @@ export class BooleanComposite {
   ) {
     this.group.name = "Boolean Preview";
   }
+  get qualityCap() {
+    return this.cap;
+  }
   setQuality(cap: number): void {
     if (![64, 128, 192].includes(cap))
       throw new Error("Choose a composite cap of 64³, 128³ or 192³.");

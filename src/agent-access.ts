@@ -68,6 +68,7 @@ export type AgentProposal = {
         attachmentId?: string;
       }
     | { type: "feature-remove"; baseId: string; lidId: string; attachmentId: string };
+  preflight?: ReturnType<ModellingAPI["enclosure"]["preflight"]>;
   before: ObjectMetadata[];
   preview?: { ok: boolean; value?: BatchReport; [key: string]: unknown };
   result?: unknown;
@@ -316,10 +317,28 @@ export function agentExecutor(
           ["preview computing", "awaiting approval", "approved", "applying"].includes(p.state)
         )
           return error("busy", "Cancel the existing proposal first.");
+        let preflight: AgentProposal["preflight"];
+        if (job.name !== "propose_changes") {
+          if (a.expectedRevision !== api.revision)
+            return error(
+              "revision_conflict",
+              "Scene changed. Read scene_summary and review the plan against its revision before retrying.",
+            );
+          const recipe = a.recipe as AgentProposal["recipe"];
+          try {
+            preflight =
+              recipe?.type === "create"
+                ? api.enclosure.preflight(recipe.parameters, recipe.features)
+                : api.enclosure.preflight();
+          } catch (e) {
+            return error("invalid_input", e instanceof Error ? e.message : String(e));
+          }
+        }
         const stagingStarted = performance.now();
         const proposal: AgentProposal = {
           id: newId(),
           state: "preview computing",
+          ...(preflight ? { preflight } : {}),
           title: a.title as string,
           description: a.description as string,
           expectedRevision: a.expectedRevision as string,
@@ -407,6 +426,7 @@ export function agentExecutor(
           state: p.state,
           title: p.title,
           expectedRevision: p.expectedRevision,
+          ...(p.preflight ? { preflight: p.preflight } : {}),
           expiresAt: p.expiresAt,
           ...(p.state === "applied" && appliedResult?.ok
             ? {

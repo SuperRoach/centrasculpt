@@ -218,6 +218,11 @@ export class EnclosureControls {
     this.feedback =
       "Editing this enclosure. Change a size, then choose Preview changes and Apply changes.";
   }
+  preflight() {
+    return new ModellingAPI(this.layers()).enclosure.preflight(
+      this.pair ? undefined : this.parameters,
+    );
+  }
   async stage() {
     if (this.pending) return;
     this.sync();
@@ -231,6 +236,7 @@ export class EnclosureControls {
     this.abort = new AbortController();
     this.feedback = "Preparing preview…";
     try {
+      this.preflight();
       const options = { expectedRevision: revision, dryRun: true, signal: this.abort.signal };
       const result = pair
         ? await api.enclosure.update(pair.base, pair.lid, parameters, options)

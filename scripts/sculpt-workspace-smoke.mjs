@@ -16,7 +16,7 @@ const server = spawn(process.execPath, [
 ]);
 let browser;
 try {
-  await mkdir("work/phase-11", { recursive: true });
+  await mkdir("work/phase-11-6", { recursive: true });
   await new Promise((resolve, reject) => {
     server.stdout.on("data", (data) => {
       if (data.toString().includes(origin)) resolve();
@@ -36,7 +36,7 @@ try {
   page.setDefaultTimeout(10000);
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await page.locator("#sculpt-layout").waitFor();
-  await page.screenshot({ path: "work/phase-11/starter.png" });
+  await page.screenshot({ path: "work/phase-11-6/starter.png" });
   const canvas = page.locator("#viewport > canvas").first();
   const box = await canvas.boundingBox();
   const x = box.x + box.width / 2,
@@ -59,6 +59,28 @@ try {
   assert(await page.locator(".layers-panel").isVisible());
   await page.locator(".build-shortcuts").getByText("Enclosure").click();
   await page.locator(".enclosure-panel[open]").waitFor();
+  const steps = page.locator(".enclosure-guide");
+  await steps.locator("summary").click();
+  await steps
+    .locator("p")
+    .filter({ hasText: /5 of 23 free slots/ })
+    .waitFor();
+  assert.ok(await steps.getByText("4 · Review fit").isDisabled());
+  await steps.getByText("2 · Housing").click();
+  const widthField = page.locator('[data-enclosure-field="innerWidthMm"]');
+  await widthField.fill("-1");
+  assert.doesNotMatch(await steps.locator("p").innerText(), /free slots/);
+  await widthField.fill("24");
+  await page.getByRole("button", { name: "Preview changes", exact: true }).click();
+  await page
+    .locator(".enclosure-actions button:enabled")
+    .filter({ hasText: "Create enclosure" })
+    .waitFor();
+  await page.locator(".enclosure-cancel").click();
+  assert.ok(await steps.getByText("4 · Review fit").isDisabled());
+  await steps.getByText("1 · Components").click();
+  await page.locator("#component-panel[open]").waitFor();
+  await steps.locator("summary").click();
   await page.locator(".build-shortcuts").getByText("Components").click();
   await page.locator("#component-panel[open]").waitFor();
   await page.click("#sculpt-layout");
@@ -92,11 +114,11 @@ try {
   assert((await width()) <= 390);
   const controls = await page.locator(".viewport-tools").boundingBox();
   assert(controls.y + controls.height < (await page.locator(".bottom-label").boundingBox()).y);
-  await page.screenshot({ path: "work/phase-11/narrow-expanded.png" });
+  await page.screenshot({ path: "work/phase-11-6/narrow-expanded.png" });
   await toggle.click();
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   assert(await short.isVisible());
-  await page.screenshot({ path: "work/phase-11/narrow.png" });
+  await page.screenshot({ path: "work/phase-11-6/narrow.png" });
   await page.close();
   // Use a fresh context so the earlier Undo and save have no guide progress.
   const guide = await browser.newPage({ viewport: { width: 1366, height: 850 } });
@@ -129,6 +151,22 @@ try {
   await guide.locator("#header-save[data-state=saved]").waitFor();
   await guide.locator(".first-strokes").waitFor({ state: "hidden" });
   console.log("All seven guide actions completed, including orbit and save.");
+  await guide.click("#build-layout");
+  await guide.locator(".build-shortcuts").getByText("Enclosure").click();
+  const walkthrough = guide.locator(".enclosure-guide");
+  await walkthrough.locator("summary").click();
+  await guide.locator(".enclosure-actions").getByText("Preview changes").click();
+  await guide.locator(".enclosure-actions").getByText("Create enclosure").click();
+  await walkthrough.getByText("3 · Posts and cutouts").click({ timeout: 45000 });
+  await guide.getByLabel("Feature kind", { exact: true }).selectOption("mounting");
+  await guide.getByLabel("Feature kind", { exact: true }).selectOption("cutout");
+  await walkthrough.getByText("4 · Review fit").click();
+  await guide.locator('[data-assembly-action="pick-fit"]').waitFor();
+  await guide.screenshot({ path: "work/phase-11-6/enclosure.png" });
+  await walkthrough.getByText("5 · Export").click();
+  await guide.locator("#export-dialog[open]").waitFor();
+  await guide.click("#close-export");
+  console.log("Guided enclosure created and fit and export tools reached.");
   assert.deepEqual(errors, []);
   console.log("Workspace, stroke, guidance, refinement, undo and save passed.");
 } finally {

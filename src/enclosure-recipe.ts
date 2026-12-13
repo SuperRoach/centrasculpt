@@ -321,6 +321,34 @@ export class EnclosureRecipes {
     private readonly api: ModellingAPI,
     private readonly layers: IndependentLayers,
   ) {}
+  /** Cheap creation estimate. Updates reuse existing IDs and need the exact dry run.
+   * Pending display work never changes the authoritative recipe or blocks a proposal. */
+  preflight(parameters?: EnclosureParameters, features: readonly FeatureDefinition[] = []) {
+    const result = this.api.query({ type: "scene.summary" });
+    if (!result.ok) throw new Error(result.error.message);
+    const { capacity, reconstruction, millimetresPerModelUnit: mm, busy } = result.value;
+    if (busy) throw new Error("Finish or cancel the current edit before previewing.");
+    if (!Number.isFinite(mm) || mm <= 0)
+      throw new Error("Set a positive physical scale in Precision before previewing.");
+    const free = capacity.layerLimit - capacity.layers;
+    const plan = parameters ? enclosurePlan(parameters) : undefined;
+    const required = plan
+      ? Object.keys(plan.sources).length +
+        features.reduce((n, f) => n + featurePlan(plan.parameters, f).length, 0)
+      : undefined;
+    if (required !== undefined && required > free)
+      throw new Error(
+        `This enclosure needs ${required} modelling slots. Only ${free} are free. Remove unused layers or start in a new project. Hiding layers keeps their slots.`,
+      );
+    return {
+      revision: result.revision,
+      free,
+      required,
+      millimetresPerModelUnit: mm,
+      reconstruction,
+      usableHeightMm: plan?.usableHeightUnderLipMm,
+    };
+  }
   inspect(baseId: string, lidId: string) {
     const stack = this.layers.project.layerStack,
       base = stack.get(baseId),
