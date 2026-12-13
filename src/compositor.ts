@@ -285,6 +285,38 @@ export function prepareComposite(layers: readonly SdfLayer[]): FieldSampler {
     const culled = operation === "difference" ? prepareLeafDifference(layer) : undefined;
     if (culled) return culled;
     const sample = prepare(layer);
+    // Exterior extension is strictly positive and at least the largest
+    // outside axis distance. Rim and opening protection only take maxima.
+    if (
+      layer.detailContext &&
+      !layer.primitive &&
+      !layer.array?.enabled &&
+      !layer.booleanModifiers?.some((m) => m.enabled) &&
+      operation !== "intersect"
+    ) {
+      const m = transformMatrix(layer.transform).invert().elements;
+      const { min, max } = layer.volume.bounds,
+        scale = uniformScale(layer.transform);
+      return (left, wx, wy, wz) => {
+        const x = m[0] * wx + m[4] * wy + m[8] * wz + m[12],
+          y = m[1] * wx + m[5] * wy + m[9] * wz + m[13],
+          z = m[2] * wx + m[6] * wy + m[10] * wz + m[14];
+        const outside = Math.max(
+          min[0] - x,
+          x - max[0],
+          min[1] - y,
+          y - max[1],
+          min[2] - z,
+          z - max[2],
+        );
+        if (
+          outside > 0 &&
+          outside * scale * (1 - 16 * Number.EPSILON) > (operation === "union" ? left : -left)
+        )
+          return left;
+        return combineSdf(left, sample(wx, wy, wz), operation);
+      };
+    }
     return (left, x, y, z) => combineSdf(left, sample(x, y, z), operation);
   };
   function prepare(layer: SdfLayer): FieldSampler {
@@ -431,7 +463,7 @@ export function compositeSamplingStages(
 }
 /** Actual sampler calls per lattice point, including shared modifier references.
  * Hidden roots do no work; referenced hidden operands still do. Preview only. */
-function previewSourceWork(layers: readonly SdfLayer[]): number {
+export function previewSourceWork(layers: readonly SdfLayer[]): number {
   validateBooleanGraph(layers);
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   const count = (layer: SdfLayer): number => {
@@ -787,7 +819,7 @@ export class BooleanComposite {
       }
       if (i % 128 === 127 && performance.now() - batch >= 3) {
         maxSliceMs = Math.max(maxSliceMs, performance.now() - batch);
-        await yieldUI();
+        await (this.options.boundedPreview ? yieldExportTask() : yieldUI());
         this.syncMetadata();
         if (!this.buildCurrent(version)) return null;
         batch = performance.now();
@@ -918,6 +950,10 @@ export class BooleanComposite {
       }
     };
   }
+  /** A modal inspection owns the preview time until the editor resumes polling. */
+  interruptPreview(): void {
+    if (this.running && this.options.boundedPreview) this.invalidate();
+  }
   setSuspended(value: boolean): void {
     if (this.suspended === value) return;
     this.suspended = value;
@@ -939,6 +975,7 @@ export class BooleanComposite {
       stagedEvaluation?: boolean;
       targetExportStep?: number;
       boundedPreview?: boolean;
+      inspectionLayout?: CompositeLayout;
       samplingProgress?: (completed: number, total: number, stage: number, stages: number) => void;
       meshingProgress?: (completed: number, total: number) => void;
     } = {},
@@ -1160,7 +1197,7 @@ export class BooleanComposite {
     return this.full || this.regions.length > 0;
   }
   /** Debounced metadata/stroke preview. UI calls without awaiting; only one job can run. */
-  tick(): Promise<boolean> | null {
+  tick(detailStroke = false): Promise<boolean> | null {
     this.syncMetadata();
     if (
       this.disposed ||
@@ -1168,12 +1205,14 @@ export class BooleanComposite {
       this.running ||
       this.failedVersion === this.version ||
       !this.pending ||
-      (!this.interactive && performance.now() - this.lastEdit < 120)
+      (detailStroke
+        ? this.full || !this.stats
+        : !this.interactive && performance.now() - this.lastEdit < 120)
     )
       return null;
-    return this.rebuild(true);
+    return this.rebuild(true, detailStroke);
   }
-  rebuild(progressive = false): Promise<boolean> {
+  rebuild(progressive = false, partialOnly = false): Promise<boolean> {
     if (this.disposed || this.paused) return Promise.resolve(false);
     this.syncMetadata();
     if (this.running) return this.running;
@@ -1181,7 +1220,7 @@ export class BooleanComposite {
     this.buildContentVersion = this.contentVersion;
     const profile = agentPerformanceEnabled();
     const started = profile ? performance.now() : 0;
-    const build = this.build(progressive);
+    const build = this.build(progressive, partialOnly);
     this.running = (
       profile
         ? build.then((finished) => {
@@ -1230,12 +1269,13 @@ export class BooleanComposite {
       this.syncMetadata();
     }
   }
-  private async build(progressive: boolean): Promise<boolean> {
+  private async build(progressive: boolean, partialOnly: boolean): Promise<boolean> {
     if (!this.pending) return false;
     const version = this.version,
       start = performance.now(),
       layers = this.previewLayers;
     const layoutAt = (cap: number) =>
+      this.options.inspectionLayout ??
       compositeLayout(
         layers,
         cap,
@@ -1255,6 +1295,7 @@ export class BooleanComposite {
     let draft = false;
     if (
       progressive &&
+      !this.options.inspectionLayout &&
       this.options.boundedPreview &&
       !this.interactive &&
       !refining &&
@@ -1271,6 +1312,9 @@ export class BooleanComposite {
     }
     const layoutChanged = JSON.stringify(layout) !== JSON.stringify(this.layout);
     const full = draft || this.adaptive || this.full || layoutChanged || !this.volume;
+    // First occupation can change spacing or expand additive bounds. Leave
+    // that grid replacement until release, retaining the last usable surface.
+    if (partialOnly && full) return false;
     const gridBytes = layout.resolution ** 3 * 8;
     const keepDraft = refining && gridBytes + this.trackedBytes <= this.availableBytes();
     if (refining && !keepDraft) {
@@ -1340,6 +1384,8 @@ export class BooleanComposite {
         total + region.max.reduce((count, max, axis) => count * (max - region.min[axis] + 1), 1),
       0,
     );
+    // Dirty boxes remain queued until success. A superseded partial build
+    // replays them with the new edits, including any already meshed chunks.
     const pass = draft ? "draft" : refining ? "refinement" : undefined;
     const samplingProgress: BooleanPreviewProgress = {
       phase: "sampling",
@@ -1348,7 +1394,8 @@ export class BooleanComposite {
       total: totalSamples,
     };
     this.buildProgress = samplingProgress;
-    const yieldBuild = this.options.stagedEvaluation ? yieldExportTask : yieldUI;
+    const yieldBuild =
+      this.options.stagedEvaluation || this.options.boundedPreview ? yieldExportTask : yieldUI;
     let maxSamplingSliceMs = 0,
       maxMeshingSliceMs = 0;
     let samplingMs = 0,
@@ -1371,7 +1418,7 @@ export class BooleanComposite {
               await yieldBuild();
               this.syncMetadata();
               if (!this.buildCurrent(version)) {
-                this.full = true;
+                this.full ||= full;
                 return false;
               }
               batch = performance.now();
@@ -1400,7 +1447,7 @@ export class BooleanComposite {
           await yieldBuild();
           this.syncMetadata();
           if (!this.buildCurrent(version)) {
-            this.full = true;
+            this.full ||= full;
             return false;
           }
         }
@@ -1435,7 +1482,7 @@ export class BooleanComposite {
         for (const u of update.updates) {
           const result = await this.cooperativeColours(u.geometry, version, colour);
           if (!result || !this.buildCurrent(version)) {
-            this.full = true;
+            this.full ||= full;
             return false;
           }
           if (result.colours) mesher.setChunkColours(u, result.colours);
@@ -1495,7 +1542,7 @@ export class BooleanComposite {
       chunksSinceYield = 0;
       this.syncMetadata();
       if (!this.buildCurrent(version)) {
-        this.full = true;
+        this.full ||= full;
         return false;
       }
     }

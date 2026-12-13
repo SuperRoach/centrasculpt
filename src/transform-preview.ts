@@ -7,7 +7,10 @@ export class TransformPreview {
     if (adaptiveBoolean) {
       layers.composite.setInteractive(
         layers.viewMode === "boolean" &&
-          (layers.transforming || layers.drawing || layers.generatingTube || layers.previewing),
+          (layers.transforming ||
+            (layers.drawing && !layers.active.layer.detail) ||
+            layers.generatingTube ||
+            layers.previewing),
       );
       if (layers.viewMode === "boolean" && !layers.composite.failed) {
         layers.group.visible = !layers.composite.stats;

@@ -69,10 +69,12 @@ Enter Studio in the headset, leave controllers idle and keep the headset on unti
 
 ## 11.5 · Resolution and Boolean inspection
 
-- [ ] Explain world spacing, physical spacing, brush diameter in voxels, preview cap and expected memory cost before refinement. Test cancellation and refusal with transformed, masked and painted clay. Ensure the retained original is recoverable and excluded from unintended output.
-- [ ] Prototype a separate user-requested high-detail Boolean inspection for a selected region. Estimate sample and memory cost, include the required halo and dependencies, allow cancellation, discard stale revisions and identify draft versus settled results. Keep editable sources and export settings unchanged.
-- [ ] Benchmark box, enclosure, repeated and moving cutters, patterns, dense and 192 fixtures. Compare draft and settled publication separately, including worst slice, allocations and peak geometry. Check cutter colour at transient poses, subtraction order, seams, thin walls and the smallest openings.
-- [ ] Verify STL and GLB dimensions, winding, manifold checks, part identity and clearances against actual exports. Document when a locally finer clay layer becomes limited by final sampling. Keep preview quality separate from print quality.
+- [x] Explain world spacing, physical spacing, brush diameter in voxels, preview cap and expected memory cost before refinement. Test cancellation and refusal with transformed, masked and painted clay. Ensure the retained original is recoverable and excluded from unintended output.
+- [x] Prototype a separate user-requested high-detail Boolean inspection for a selected region. Estimate sample and memory cost, include the required halo and dependencies, allow cancellation, discard stale revisions and identify draft versus settled results. Keep editable sources and export settings unchanged.
+- [x] Benchmark box, enclosure, repeated and moving cutters, patterns, dense and 192 fixtures. Compare draft and settled publication separately, including worst slice, allocations and peak geometry. Check cutter colour at transient poses, subtraction order, seams, thin walls and the smallest openings.
+- [x] Verify STL and GLB dimensions, winding, manifold checks, part identity and clearances against actual exports. Document when a locally finer clay layer becomes limited by final sampling. Keep preview quality separate from print quality.
+
+[Phase 11.5 implementation, measurements, regression results and remaining limits](PHASE_11_5_BOOLEAN_INSPECTION.md). Desktop inspection and aligned section checks are complete. Open work includes off-axis accuracy, Quest interaction and frame times, and a printed fit coupon.
 
 **Exit evidence** Require field, mesh and colour equality for performance-only changes. For deliberate quality changes use measured dimensional error and topology against the agreed reference. A nicer preview cannot establish printable fit.
 

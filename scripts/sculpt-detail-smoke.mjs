@@ -19,7 +19,7 @@ const server = spawn(process.execPath, [
 ]);
 let browser;
 try {
-  await mkdir("work/phase-11-detail", { recursive: true });
+  await mkdir("work/phase-11-5", { recursive: true });
   await new Promise((resolve, reject) => {
     server.stdout.on("data", (data) => {
       if (data.toString().includes(origin)) resolve();
@@ -71,8 +71,20 @@ try {
   assert.equal(Number(await page.inputValue("#radius")), 0.01);
   const box = await page.locator("#viewport > canvas").first().boundingBox();
   await page.locator("#triangle-count").filter({ hasText: /[1-9]/ }).waitFor();
-  await page.screenshot({ path: "work/phase-11-detail/region.png" });
+  await page.screenshot({ path: "work/phase-11-5/region.png" });
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const inspection = page.locator(".detail-inspection");
+  await page.click("#inspect-region");
+  await inspection.getByText("Build inspection").click();
+  await inspection.getByText("Cancel inspection").click();
+  await inspection.waitFor({ state: "detached" });
+  await page.click("#inspect-region");
+  await inspection.getByText("Build inspection").click();
+  await inspection.getByText(/Local result/).waitFor();
+  console.log(await inspection.innerText());
+  await page.screenshot({ path: "work/phase-11-5/local.png" });
+  await inspection.getByText("Back to sculpt").click();
+  await inspection.waitFor({ state: "detached" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await button("Centra Sculpt project menu").click();
   const [download] = await Promise.all([

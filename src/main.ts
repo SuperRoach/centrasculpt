@@ -15,6 +15,7 @@ import { ComponentView } from "./component-view";
 import { frameAgentBounds } from "./desktop-navigation";
 import { DesktopPreviewPerformance } from "./desktop-preview-performance";
 import { bindDesktopSavePress } from "./desktop-save-press";
+import { inspectRegion } from "./detail-inspection-ui";
 import { EnclosureControls } from "./enclosure-controls";
 import { enclosureUI } from "./enclosure-ui";
 import { EnclosureViewportGuide } from "./enclosure-viewport-guide";
@@ -1560,6 +1561,7 @@ document.getElementById("composition-mode")!.addEventListener("click", (event) =
 document.getElementById("composite-quality")!.addEventListener("change", (event) => {
   if (xrBlocked()) return;
   layers.composite.setQuality(Number((event.target as HTMLSelectElement).value));
+  updateSpacing();
 });
 const undoMeshCache = document.querySelector<HTMLInputElement>("#undo-mesh-cache")!;
 layers.setUndoMeshCacheEnabled(undoMeshCache.checked);
@@ -1715,6 +1717,7 @@ function updateSpacing() {
     !!layer.primitive ||
     !!layer.procedural ||
     volume.resolution > 96;
+  document.getElementById("inspect-region")!.hidden = !layer.detail;
   button.title = "Keep the original hidden and halve voxel spacing. Undo restores the original.";
   output.textContent =
     layer.primitive || layer.procedural
@@ -1722,7 +1725,21 @@ function updateSpacing() {
         ? "Choose Sculpt enclosure detail below to keep this part editable."
         : "Bake a copy to sculpt this source."
       : `${layer.detail ? (layer.operation === "difference" ? "Add carves · Subtract erases the recess. " : "Add raises clay. ") : ""}Radius ${(ui.radius * mm).toPrecision(3)} mm · ${(spacing * mm).toPrecision(3)} mm per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${warning}${expanded ? " · Expanded layer" : ""}${2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ui.radius < 0.12 ? " · Fine radius for this session" : ""}`;
+  if (!button.hidden) {
+    const samples = volume.dimensions.reduce((n, d) => n * (2 * d - 1), 1);
+    const cap = document.querySelector<HTMLSelectElement>("#composite-quality")!.value;
+    output.textContent += ` · Refined step ${(spacing / 2).toPrecision(3)} world units (${((spacing * mm) / 2).toPrecision(3)} mm) · ${((samples * 4) / 2 ** 20).toFixed(1)} MiB field at full occupancy before page overhead, paint and mesh · Preview cap ${cap}³. Original hidden, Undo restores it.`;
+  }
 }
+document.getElementById("inspect-region")!.addEventListener("click", () => {
+  if (loadingProject || xrBlocked() || ui.modalOpen || layers.drawing) return;
+  const editor = layers;
+  try {
+    inspectRegion(editor, () => editor === layers && !xrBlocked() && !loadingProject);
+  } catch (error) {
+    ui.toast(message(error));
+  }
+});
 document.getElementById("radius")!.addEventListener("input", updateSpacing);
 document.getElementById("refine-copy")!.addEventListener("click", async () => {
   if (loadingProject || xrBlocked() || ui.modalOpen) return;
@@ -4454,10 +4471,10 @@ function pollComposite(now: number): void {
       )) &&
     !loadingProject &&
     !ui.modalOpen &&
-    now - lastCompositePoll > 100
+    now - lastCompositePoll > (layers.drawing && layers.active.layer.detail ? 32 : 100)
   ) {
     lastCompositePoll = now;
-    const job = layers.composite.tick();
+    const job = layers.composite.tick(layers.drawing && !!layers.active.layer.detail);
     if (layers.composite.busy && !layers.composite.failed) {
       const progress = layers.composite.progress;
       const label =

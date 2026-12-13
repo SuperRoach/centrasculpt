@@ -6,10 +6,12 @@ import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
 import { partSources } from "../work/test-build/assembly.mjs";
 import { exportPartSTL } from "../work/test-build/assembly-tools.mjs";
 import { prepareComposite } from "../work/test-build/compositor.mjs";
+import { planInspection } from "../work/test-build/detail-inspection.mjs";
 import { DEFAULT_ENCLOSURE } from "../work/test-build/enclosure-recipe.mjs";
 import { renameNative } from "../work/test-build/library-codec.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
+import { TransformPreview } from "../work/test-build/transform-preview.mjs";
 
 installFileReader();
 const regions = ["-X", "+X"].map((face, i) => ({
@@ -261,4 +263,148 @@ test("grips preserve the last fit slot and all 24 modelling layers plus eight re
   assert.ok(text.includes('"detail":'));
   json.set(new TextEncoder().encode(text.replace('"detail":', '"ignore":')));
   assert.throws(() => openSculptProject(data), /24 independent layers/);
+});
+
+test("detail strokes supersede dirty previews without dropping edits or restarting the whole grid", async (t) => {
+  const { layers, add } = await fixture(t);
+  add();
+  const c = layers.composite;
+  c.setQuality(64);
+  layers.beginStroke();
+  layers.applyStrokeLocal({ x: 0, y: 0.55, z: 0 }, 0.24, "add", 1, 1 / 90, 0.5);
+  layers.finishStroke();
+  await c.flush();
+  const view = new TransformPreview();
+  layers.beginStroke();
+  const dab = (z) => layers.applyStrokeLocal({ x: 0, y: 0, z }, 0.3, "add", 1, 1 / 90, 0.5);
+  dab(-0.45);
+  view.sync(layers, true);
+  assert.equal(c.interactionActive, false);
+  const pending = c.tick(true);
+  assert.ok(pending);
+  dab(0.45);
+  assert.equal(await pending, false);
+
+  assert.ok(await c.tick(true));
+  assert.equal(c.stats.full, false);
+  assert.ok(c.stats.samples < 1000);
+  layers.finishStroke();
+  const snapshot = () => [
+    c.volume.values.slice(),
+    ...c.mesher
+      .snapshotUpdates()
+      .flatMap(({ geometry }) =>
+        ["position", "normal", "color"].map((name) => geometry.getAttribute(name)?.array.slice()),
+      ),
+  ];
+  const result = snapshot();
+  c.invalidate();
+  await c.flush();
+  assert.deepEqual(snapshot(), result);
+});
+
+test("inspection refuses low memory and discards cancelled and superseded sources", async (t) => {
+  const { layers, add, base } = await fixture(t);
+  add();
+  const available = layers.composite.availableBytes;
+  layers.composite.availableBytes = () => 1;
+  assert.throws(() => planInspection(layers), /memory/);
+  layers.composite.availableBytes = available;
+  for (const abort of [true, false]) {
+    const controller = new AbortController();
+    const job = planInspection(layers).create(controller.signal);
+    t.after(() => job.dispose());
+    const pending = job.composite.rebuild();
+    if (abort) controller.abort();
+    else layers.select(base);
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(job.composite.stats, null);
+  }
+});
+
+test("local Boolean zero crossings match finer wall, opening, relief and recess sections", async (t) => {
+  const { layers, api, base, lid, stack, mm, add } = await fixture(t);
+  const { ids } = add();
+  for (const id of ids) {
+    layers.select(id);
+    layers.beginStroke();
+    layers.applyStrokeLocal({ x: 0, y: 0, z: 0 }, 0.37, "add", 1, 0.01, 1);
+    layers.finishStroke();
+    while (layers.active.mesher.pendingChunks) layers.active.rebuild();
+  }
+  const check = async (index, label, axis, fixed, count) => {
+    layers.select(ids[index]);
+    const before = saveSculptProject(layers.project);
+    const plan = planInspection(layers);
+    const job = plan.create(new AbortController().signal);
+    try {
+      const c = job.composite;
+      assert.ok(await c.rebuild());
+      assert.equal(c.stats.resolution, regions[index].resolution + 4);
+      const v = c.volume,
+        n = v.resolution;
+      const exact = prepareComposite(partSources(stack, base));
+      const point = fixed.map((a, i) =>
+        Math.round((a / mm - plan.layout.center[i] + v.extent) / v.step),
+      );
+      const line = (i) => {
+        const idx = [...point];
+        idx[axis] = i;
+        return idx;
+      };
+      const crossings = (steps, read) => {
+        const xs = [];
+        let prev = read(0);
+        for (let i = 1; i < steps; i++) {
+          const d = read(i);
+          if (prev < 0 !== d < 0)
+            xs.push(((i - 1 + prev / (prev - d)) * 2 * v.extent * mm) / (steps - 1));
+          prev = d;
+        }
+        return xs;
+      };
+      const measured = crossings(n, (i) => v.values[v.index(...line(i))]);
+      const reference = crossings(8 * (n - 1) + 1, (i) =>
+        exact(...line(i / 8).map((k, a) => v.coordinate(k) + plan.layout.center[a])),
+      );
+      assert.equal(reference.length, count, label);
+      assert.equal(measured.length, count, label);
+      const error = Math.max(...reference.map((x, i) => Math.abs(x - measured[i])));
+      t.diagnostic(
+        JSON.stringify({
+          label,
+          measured,
+          reference,
+          error,
+          step: v.step * mm,
+          ms: c.stats.elapsedMs,
+          bytes: c.trackedBytes,
+        }),
+      );
+      assert.ok(error <= v.step * mm);
+      assert.deepEqual(saveSculptProject(layers.project), before);
+    } finally {
+      job.dispose();
+    }
+  };
+  await check(0, "raised", 0, [0, 0, 0], 2);
+  await check(1, "recess", 0, [0, 0, 0], 2);
+  ok(
+    await api.enclosure.update(
+      base,
+      lid,
+      { ...DEFAULT_ENCLOSURE, wallThicknessMm: 0.8 },
+      { expectedRevision: api.revision },
+    ),
+  );
+  await check(1, "thin wall", 0, [0, 0, 3], 2);
+  ok(
+    await api.enclosure.setFeature(
+      base,
+      lid,
+      { ...usb, widthMm: 0.8, uMm: 3 },
+      { expectedRevision: api.revision },
+    ),
+  );
+  await check(1, "narrow opening", 2, [12.4, 0.8, 0], 4);
 });

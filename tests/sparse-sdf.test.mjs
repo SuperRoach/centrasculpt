@@ -1040,10 +1040,18 @@ test("refine expanded sparse clay preserves bounds, original samples, paint, mas
   const l = new IndependentLayers(createBaseProject(v, settings));
   try {
     const source = l.active.layer;
+    const pose = { position: [1, 2, 3], rotation: [0, 0.4, 0], scale: [1.5, 1.5, 1.5] };
+    l.setActiveTransform(pose);
+    const originalPose = source.transform;
+    l.growthLimits = { maxTransientBytes: 1 };
+    await assert.rejects(l.refineActive(), /budget/);
+    l.growthLimits = {};
     await assert.rejects(l.refineActive(AbortSignal.abort()), /cancelled/);
     assert.equal(l.project.layerStack.layers.length, 1);
     const layer = await l.refineActive();
     const refined = layer.volume;
+    assert.deepEqual(layer.transform, originalPose);
+    assert.equal(l.exportSources().length, 1);
     assert.equal(source.visible, false);
     assert.equal(refined.step, v.step / 2);
     assert.deepEqual(refined.bounds, v.bounds);

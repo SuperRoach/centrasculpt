@@ -794,3 +794,11 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 #sculpt-regions div {display:flex;gap:6px}
 #sculpt-regions label {display:block;flex:1;min-width:0;margin-top:8px}
 #sculpt-regions p {font-size:11px;line-height:1.5}
+.detail-inspection { width:min(520px,90vw); max-height:92vh; border:0; border-radius:16px; color:#233933; background:#f7faf7; padding:20px }
+.detail-inspection::backdrop { background:#10201ccc }
+.detail-inspection h2 { margin:0; font-size:18px }
+.detail-inspection p { font-size:13px; line-height:1.5 }
+.detail-inspection canvas { display:block; width:min(100%,52vh); margin:auto; border-radius:10px }
+.detail-inspection button,#inspect-region { padding:9px 12px; border-radius:8px; background:#244f43; color:white }
+#inspect-region { width:100%; margin-bottom:8px }
+#inspect-region[hidden],.detail-inspection button[hidden] { display:none }
