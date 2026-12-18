@@ -59,7 +59,8 @@ export function createUI() {
     <label><input type="checkbox" id="sound-enabled" checked> Enable sculpt sounds</label>
     <div class="range-label"><label for="sound-volume">VOLUME</label><output id="sound-level">35%</output></div>
     <input type="range" id="sound-volume" min="0" max="100" value="35">
-    <label><input type="checkbox" id="sound-pressure" checked> Vary pitch with VR trigger pressure</label>
+    <label for="sound-pitch">CLAY SPRAY PITCH</label>
+    <select id="sound-pitch"><option value="higher">Larger brush, higher pitch</option><option value="lower">Larger brush, lower pitch</option><option value="fixed">Fixed pitch</option></select>
     <label for="sound-choice">PREVIEW SOUND</label>
     <select id="sound-choice"><option value="stamp">Stamp / Move</option><option value="layer">Layer release</option><option value="tube">Tube finish</option><option value="connector">Connector</option><option value="duplicate">Duplicate</option><option value="merge">Layer merge</option></select>
     <button type="button" id="sound-preview" disabled>Play sound</button><p id="sound-status" role="status"></p></details>

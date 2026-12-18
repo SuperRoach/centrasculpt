@@ -197,7 +197,7 @@ export class XRClayStroke implements XRStrokeInteraction {
         !this.pausedForNavigation &&
         tool?.buttons.trigger.pressed
       )
-        spray(tool.buttons.trigger.value);
+        spray(this.tools.brushRadius, tool.buttons.trigger.value);
       else quietClay();
       this.session.accountFrameCPU(performance.now() - start);
       if (metrics.enabled && this.processingMeasured && (wasActive || this.active)) {

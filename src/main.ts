@@ -4912,7 +4912,7 @@ renderer.setAnimationLoop((now, frame) => {
       (ui.mode === "add" || ui.mode === "subtract") &&
       pointerInside
     )
-      spray(0.725);
+      spray(ui.radius);
     else quietClay();
   }
   desktopPaths.visible = desktopStroke.active && desktopStroke.preview.length > 0;

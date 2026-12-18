@@ -1,8 +1,21 @@
 let context: AudioContext | undefined, master: GainNode | undefined;
 let foam: AudioBuffer | undefined, tup: AudioBuffer | undefined;
 let voice: { source: AudioBufferSourceNode; gain: GainNode } | undefined;
-let linked = true,
-  enabled = false;
+type PitchMode = "higher" | "lower" | "fixed";
+let pitchMode: PitchMode = "higher";
+let enabled = false;
+
+// Match the logarithmic XR sizing ruler. Compress the extra range on fine layers
+// so very small brushes still sound like spray.
+export function brushRate(radius: number, mode: PitchMode): number {
+  if (mode === "fixed" || !Number.isFinite(radius) || radius <= 0) return 1;
+  const octaves = Math.log2(radius / 0.22);
+  const semitones = Math.max(
+    -10,
+    Math.min(6, octaves < -1 ? -4 + 1.5 * (octaves + 1) : 4 * octaves),
+  );
+  return 2 ** ((mode === "lower" ? -semitones : semitones) / 12);
+}
 
 export function quietClay() {
   if (!voice || !context) return;
@@ -11,21 +24,23 @@ export function quietClay() {
   voice.source.stop(t + 0.09);
   voice = undefined;
 }
-export function spray(value: number) {
+export function spray(radius: number, pressure = 0.725) {
   if (!enabled || !context || !master || !foam || context.state !== "running") return;
   const t = context.currentTime;
+  const rate = brushRate(radius, pitchMode);
   if (!voice) {
     const source = context.createBufferSource(),
       gain = context.createGain();
     source.buffer = foam;
     source.loop = true;
+    source.playbackRate.value = rate;
     gain.gain.value = 0;
     source.connect(gain).connect(master);
     source.start();
     voice = { source, gain };
   }
-  const p = Number.isFinite(value) ? Math.max(0, Math.min(1, (value - 0.45) / 0.55)) : 0;
-  voice.source.playbackRate.setTargetAtTime(linked ? 2 ** (p / 12) : 1, t, 0.035);
+  const p = Number.isFinite(pressure) ? Math.max(0, Math.min(1, (pressure - 0.45) / 0.55)) : 0;
+  voice.source.playbackRate.setTargetAtTime(rate, t, 0.035);
   voice.gain.gain.setTargetAtTime(0.9 + 0.1 * p, t, 0.012);
 }
 // One short source per action. Resonance adds a hollow body or a harder contact.
@@ -62,21 +77,26 @@ export function installSound() {
   const toggle = document.querySelector<HTMLInputElement>("#sound-enabled")!;
   const volume = document.querySelector<HTMLInputElement>("#sound-volume")!;
   const level = document.querySelector<HTMLOutputElement>("#sound-level")!;
-  const pitch = document.querySelector<HTMLInputElement>("#sound-pressure")!;
+  const pitch = document.querySelector<HTMLSelectElement>("#sound-pitch")!;
   const hit = document.querySelector<HTMLButtonElement>("#sound-preview")!;
   const status = document.querySelector<HTMLElement>("#sound-status")!;
   const key = "sculpt.audio.v1";
   try {
     const prefs = JSON.parse(localStorage.getItem(key) ?? "null");
     toggle.checked = prefs?.enabled !== false;
-    pitch.checked = prefs?.linked !== false;
+    pitch.value =
+      prefs?.pitchMode === "lower" || prefs?.pitchMode === "fixed"
+        ? prefs.pitchMode
+        : prefs?.linked === false
+          ? "fixed"
+          : "higher";
     if (Number.isFinite(prefs?.volume)) volume.valueAsNumber = prefs.volume;
   } catch {
     /* Settings still work without storage. */
   }
   function sync() {
     enabled = toggle.checked;
-    linked = pitch.checked;
+    pitchMode = pitch.value === "lower" || pitch.value === "fixed" ? pitch.value : "higher";
     level.value = volume.value + "%";
     hit.disabled = !enabled;
     if (!enabled) {
@@ -122,7 +142,10 @@ export function installSound() {
   function change() {
     sync();
     try {
-      localStorage.setItem(key, JSON.stringify({ enabled, linked, volume: volume.valueAsNumber }));
+      localStorage.setItem(
+        key,
+        JSON.stringify({ enabled, pitchMode, volume: volume.valueAsNumber }),
+      );
     } catch {
       /* Session only. */
     }
