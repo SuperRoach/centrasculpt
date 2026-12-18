@@ -2,6 +2,16 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+## 19 December 2026 · Voice and measurements · G02
+
+**Feedback.** Use the words you’d say to someone sitting beside you. Skip unnecessary decimal places and leave room for the occasional joke.
+
+**What changed.** Updated [the editorial guide](EDITORIAL_GUIDE.md), all four tutorials and the enclosure, assembly, text and FAQ pages. Smiley can look a little sceptical. Fit warnings still say what to check. The lettering lesson gives a rough width and shows how to recognise a good join. The detailed measurements from the first pass are still below.
+
+**What we checked.** Compared the instructions with the existing screenshots and capture steps. The remaining decimals in tutorial instructions are values to enter for clearance, letter spacing, depth and position. The capture script still checks the actual mesh dimensions. No screenshots or project settings changed. All nine guide tests, the 29-page browser check and 1,955 repository tests passed. Verified the updated wording in both the standalone guide and the combined app build (editor-DkXawk3V.js).
+
+**What to try next.** G02 stays open. Watch a first-time reader reach the lettering step. Can they tell which numbers to enter and which are just a quick check? Do they know where to look when the word first disappears inside the case?
+
 ## 19 December 2026 · First desktop pass
 
 **Scope.** Reviewed the content and navigation of all 29 public routes. Reworked four projects for a first-time desktop reader. Preserved the public filenames, same-site Help path, optional agent example and static search. The [November audit](SOURCE_AUDIT.md) documents the earlier version.

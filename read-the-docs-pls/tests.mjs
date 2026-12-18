@@ -212,9 +212,11 @@ test("the four projects can be started from home and each has a result and check
   assert.equal(tutorials[0].body.match(/<h2>\d+\. /g).length, 8);
   assert.match(tutorials[1].body, /110 × 27 × 50 mm/);
   assert.match(tutorials[2].body, /Marked printable parts/);
-  assert.match(tutorials[2].body, /1\.19 mm/);
+  assert.match(tutorials[2].body, /0\.3 mm/);
+  assert.match(tutorials[2].body, /overlap/i);
   assert.match(tutorials[3].body, /Middle · 384 MiB/);
-  assert.match(tutorials[3].body, /30 × 17 × 26\.9 mm/);
+  assert.match(tutorials[3].body, /Z 13\.3 mm/);
+  assert.match(tutorials[3].body, /about <strong>30 × 17 × 27 mm/);
 });
 
 test("screenshots match the local capture record and have meaningful captions", async () => {

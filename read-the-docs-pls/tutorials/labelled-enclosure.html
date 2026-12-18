@@ -19,15 +19,15 @@
   <li><strong>Depth</strong> 1.2 mm</li>
 </ul>
 <figure data-shot="text">The creation button includes your word. Check the spelling here.</figure>
-<p>Click <strong>Create Text · FORM</strong> and wait for the selected text layer to appear. The word starts inside the case, so it may be hidden. Check the physical bounds. FORM measures about <strong>16.04 × 4.27 × 1.20 mm</strong>. The 4 mm field sets the font size and the actual outlines can be a little taller.</p>
+<p>Click <strong>Create Text · FORM</strong> and wait for the selected text layer to appear. Can’t see the word yet? It’s inside the box. You’ll see it when we move it to the front wall. For now, look for a width of about <strong>16 mm</strong> beside “physical bounds”.</p>
 
 <h2>3. Bring the letters through the wall</h2>
 <p>With the new text selected, open <strong>Position, rotation &amp; scale</strong> in Primitives. Set <strong>X 0, Y 0, Z 13.3 mm</strong>. Keep rotation at zero and scale at 1.</p>
-<figure data-shot="label-position">The letters overlap the wall by 0.3 mm and rise 0.9 mm above it.</figure>
+<figure data-shot="label-position">The backs of the letters sit just inside the wall so they join the case.</figure>
 <p>Leave the text layer’s operation at <strong>Union</strong>. Close Primitives and press <kbd>B</kbd>. Scroll down in Layers to <strong>Preview settings</strong>. Choose <strong>128³ · Balanced</strong> for the composite quality cap. This controls the preview. You’ll choose export detail separately.</p>
 <figure data-shot="preview-quality">Balanced helps keep the preview responsive while you place the word.</figure>
 <p>Switch <strong>Surface View → Boolean</strong>. Wait for <strong>Preview ready</strong>. Right-drag to face the lettering and scroll to look closely.</p>
-<p class="checkpoint"><strong>Check the join.</strong> The fronts of the letters should sit proud of the wall. If they float, recheck Z and Depth. If they disappear, check that the layer is visible and you used the millimetre fields in Primitives.</p>
+<p class="checkpoint"><strong>Check the join.</strong> Look from the side. The letters should stick out a little, with no gap behind them. If they float, recheck Z and Depth. If they disappear, check that the layer is visible and you used the millimetre fields in Primitives.</p>
 
 <h2>4. See the shadow</h2>
 <p>In the left panel open <strong>World Settings · Lighting</strong> and turn on <strong>Three-Point Lighting</strong>. Expand <strong>Key Light</strong>. Switch <strong>Key shadows · Cast shadows</strong> off and on to compare the edges of the letters.</p>
@@ -40,8 +40,8 @@
 <figure data-shot="export-memory">This case exceeded the Low setting during STL preparation on our test run.</figure>
 <p>Click <strong>Unified Boolean</strong> to combine the visible base and lettering. Preparation can take a few minutes. The progress display can start over when the next stage begins.</p>
 <figure data-shot="scopes">The text is a separate layer. This export includes it with the visible base.</figure>
-<p>Open <strong>Extra info</strong> and read the <strong>Print report</strong>. Expect about <strong>30 × 17 × 26.9 mm</strong> in XYZ order. The last 0.9 mm is the lettering. If the depth is only 26 mm, check the text layer’s visibility and Z position before exporting again.</p>
-<p class="checkpoint"><strong>Check the join in the report.</strong> Our file had one connected surface and zero open edges. If you see a warning about the sample limit, check the spacing in Print report. Ours was 0.1604 mm. Small details can disappear between samples.</p>
-<p>Download the STL. Inspect a cross-section through the lettering in your slicer. Check that the letters join the wall and the hole in the O is open. If strokes vanish, try larger letters in a copy. If export runs out of memory, save your .form, check the message and try <strong>Fast</strong> at actual size. Verify the prepared file again.</p>
+<p>Open <strong>Extra info</strong> and read the <strong>Print report</strong>. Look for about <strong>30 × 17 × 27 mm</strong> in XYZ order. The lettering adds almost a millimetre to the depth. If the depth is only 26 mm, check the text layer’s visibility and Z position before exporting again.</p>
+<p class="checkpoint"><strong>Check the join in the report.</strong> Look for one connected surface and zero open edges. If the report warns that you’ve reached the sample limit, check the O and R closely in your slicer. Small openings can close up.</p>
+<p>Download the STL. Inspect a cross-section through the lettering in your slicer. Check that the letters join the wall. You should still see the wall inside the O and the loop of the R. If strokes vanish, try larger letters in a copy. If export runs out of memory, save your .form, check the message and try <strong>Fast</strong> at actual size. Verify the prepared file again.</p>
 <p><strong>On Quest</strong> you can inspect the case and move lights. Edit the word and its spacing on desktop.</p>
 <p>Try <a href="text.html">engraving a word</a> in a copy, or learn about <a href="lighting.html">lighting and shadows</a>.</p>
