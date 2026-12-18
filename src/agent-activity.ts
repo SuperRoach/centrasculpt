@@ -28,6 +28,7 @@ const actions: Record<string, string> = {
   apply_approved_proposal: "Apply approved plan",
   create_enclosure: "Create enclosure",
   apply_component_feature: "Generate component feature",
+  refit_component_features: "Refit linked component features",
   create_sculpt_regions: "Create sculpt detail",
   set_enclosure_feature: "Set enclosure feature",
   remove_enclosure_feature: "Remove enclosure feature",

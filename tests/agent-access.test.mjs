@@ -386,6 +386,9 @@ test("loopback bridge rejects disabled, authentication, origin, malformed, read-
     const pending = post(bridge, "/call", call);
     await pollJob(bridge);
     assert.equal((await post(bridge, "/call", call)).status, 409);
+    const busyStatus = (await (await post(bridge, "/status", {})).json()).value;
+    assert.equal(busyStatus.requestPending, true);
+    assert.match(busyStatus.nextAction, /Wait for the current transport request/);
     await post(bridge, "/revoke", { client: "editor" }, true);
     assert.equal((await (await pending).json()).ok, false);
     assert.equal(
@@ -406,7 +409,7 @@ test("loopback bridge rejects disabled, authentication, origin, malformed, read-
   await assert.rejects(fetch(bridge.url));
 });
 
-test("official stdio MCP process drives the active authoritative editor and shutdown revokes access", async () => {
+test("official stdio MCP drives the active editor and closing one client preserves shared approval", async () => {
   const bridge = await startAgentBridge();
   const { layers, api } = createHeadlessEditor();
   const execute = agentExecutor(
@@ -421,6 +424,7 @@ test("official stdio MCP process drives the active authoritative editor and shut
     stderr: "pipe",
   });
   const client = new Client({ name: "centra-test", version: "1" });
+  const second = new Client({ name: "centra-test-second", version: "1" });
   try {
     await client.connect(transport);
     const listed = (await client.listTools()).tools;
@@ -502,11 +506,46 @@ test("official stdio MCP process drives the active authoritative editor and shut
     assert.deepEqual((await call("get_object", { id })).value.dimensionsMM, [20, 30, 40]);
     assert((await call("undo", { expectedRevision: api.revision })).ok);
     assert.equal(layers.project.layerStack.layers.length, 1);
+    await second.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [resolve("scripts/agent-mcp.mjs"), bridge.sessionFile],
+        stderr: "pipe",
+      }),
+    );
+    assert.equal(
+      (await second.callTool({ name: "get_connection_status", arguments: {} })).structuredContent
+        .value.state,
+      "editing",
+    );
+    const otherRequest = second.callTool({ name: "scene_summary", arguments: {} });
+    const otherWork = await pollJob(bridge);
     await client.close();
+    assert.equal(
+      (
+        await post(
+          bridge,
+          "/result",
+          { client: "editor", id: otherWork.id, result: await execute(otherWork, signal()) },
+          true,
+        )
+      ).status,
+      200,
+    );
+    assert((await otherRequest).structuredContent.ok);
+    assert.equal(
+      (await second.callTool({ name: "get_connection_status", arguments: {} })).structuredContent
+        .value.state,
+      "editing",
+    );
+    await second.close();
+    assert.equal((await (await post(bridge, "/status", {})).json()).value.state, "editing");
+    await post(bridge, "/revoke", { client: "editor" }, true);
     assert.equal((await post(bridge, "/call", { name: "scene_summary", args: {} })).status, 403);
     assert((await api.execute(create, { expectedRevision: api.revision })).ok);
   } finally {
     await client.close();
+    await second.close();
     await bridge.close();
     layers.dispose();
   }
@@ -1263,11 +1302,19 @@ test("one approved enclosure create can atomically include a cutout and mounting
       "permission_denied",
     );
     assert(proposals.approve(layers, api.revision));
+    // Admission before review expiry gives an independent execution window.
+    proposals.current.expiresAt = Date.now() + 25;
     const applying = await call("apply_approved_proposal", {
       proposalId: staged.value.id,
       waitForApply: false,
     });
     assert(applying.ok, JSON.stringify(applying));
+    assert(applying.value.applyDeadline > applying.value.expiresAt + 290000);
+    assert(
+      (await call("list_agent_jobs")).value.active.some(
+        (item) => item.id === staged.value.id && item.state === "applying",
+      ),
+    );
     assert.equal(applying.value.state, "applying");
     let completed = applying.value;
     while (completed.state === "applying") {
@@ -1276,6 +1323,11 @@ test("one approved enclosure create can atomically include a cutout and mounting
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     assert.equal(completed.state, "applied");
+    assert(
+      (await call("list_agent_jobs")).value.recent.some(
+        (item) => item.id === staged.value.id && item.state === "applied",
+      ),
+    );
     const applied = completed.result;
     assert.equal(layers.undoCount, beforeUndo + 1);
     const { base, lid } = applied.value.partIds;
@@ -1730,6 +1782,83 @@ test("generic async modelling and preview receipts support cancellation, retries
       "invalid_input",
     );
   } finally {
+    layers.dispose();
+  }
+});
+
+test("job discovery stays available while modelling, reports busy to the bridge, and retains compact idempotent receipts", async () => {
+  const { layers, api } = createHeadlessEditor();
+  const bridge = await startAgentBridge();
+  let editing = true;
+  const run = agentExecutor(
+    layers,
+    () => editing,
+    () => false,
+    () => {},
+  );
+  const call = (name, args = {}) => run(job(name, args), signal());
+  try {
+    await post(bridge, "/approve", { client: "editor", editing: true }, true);
+    const args = {
+      expectedRevision: api.revision,
+      parameters: pi5Parameters,
+      features: pi5Features,
+      transactionId: "old-pi5",
+      waitForApply: false,
+    };
+    assert((await call("create_enclosure", args)).ok);
+    await post(bridge, "/poll", { client: "editor", busy: run.transactionRunning() }, true);
+    assert.equal((await (await post(bridge, "/status", {})).json()).value.busy, true);
+    editing = false;
+    const jobs = await call("list_agent_jobs");
+    assert(jobs.ok);
+    assert(
+      jobs.value.active.some(
+        (item) => item.id === args.transactionId && item.kind === "transaction",
+      ),
+    );
+    editing = true;
+    const receipt = await waitForTransaction(call, args.transactionId);
+    assert.equal(receipt.status, "committed");
+    await post(bridge, "/poll", { client: "editor", busy: run.transactionRunning() }, true);
+    assert.equal((await (await post(bridge, "/status", {})).json()).value.busy, false);
+    const before = layers.undoCount;
+    for (let i = 0; i < 17; i++) {
+      const preview = await call("dry_run_changes", {
+        expectedRevision: api.revision,
+        transactionId: `preview-${i}`,
+        steps: [
+          {
+            command: {
+              type: "object.rename",
+              id: receipt.result.value.partIds.base,
+              name: `Preview ${i}`,
+            },
+          },
+        ],
+      });
+      assert(preview.ok, JSON.stringify(preview));
+    }
+    const compact = (await call("get_transaction", { transactionId: args.transactionId })).value;
+    assert.equal(compact.compacted, true);
+    assert.deepEqual(compact.result.value.changes, receipt.result.value.changes);
+    assert.deepEqual(compact.result.value.partIds, receipt.result.value.partIds);
+    assert.equal(compact.result.value.objects, undefined);
+    assert.deepEqual(await call("create_enclosure", args), compact.result);
+    assert.equal(
+      (
+        await call("create_enclosure", {
+          ...args,
+          parameters: { ...args.parameters, innerWidthMm: 91 },
+        })
+      ).error.code,
+      "invalid_input",
+    );
+    assert.equal(layers.undoCount, before);
+    assert.equal((await call("list_agent_jobs", { limit: 2 })).value.recent.length, 2);
+    assert.equal((await call("list_agent_jobs", { limit: 50 })).value.recent.length, 18);
+  } finally {
+    await bridge.close();
     layers.dispose();
   }
 });

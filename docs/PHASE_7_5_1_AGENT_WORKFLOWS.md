@@ -2,7 +2,7 @@
 
 ## Start with live discovery
 
-1. Call `get_connection_status` for bridge state and next action. Start `npm run dev:agent` if disconnected. Reapprove only when the current session requires it. Call `scene_summary` and retain its exact `revision`. After a code/schema update, refresh the client's MCP tools or restart its connection.
+1. Call `get_connection_status` for bridge state and next action. Start `npm run dev:agent` if disconnected. Reapprove only when the current session requires it. An adapter restart preserves the same approved editor grant. If status is busy or a previous call lost its ID, use `list_agent_jobs` to find active work and recent outcomes. Call `scene_summary` and retain its exact `revision`. After a code/schema update, refresh the client's MCP tools or restart its connection.
 2. Read `get_capabilities`; compare its adapter `version`, `buildVersion` and
    non-secret `sessionId` with the MCP server info. Compare its `tools` list with
    the actual `tools/list`. A changed build/session or missing tool means the

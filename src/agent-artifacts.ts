@@ -1,3 +1,4 @@
+import { type AgentJobSummary, compactOlder, compactResult } from "./agent-jobs";
 import type { ExportProgress } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 
@@ -17,7 +18,8 @@ type ArtifactJob = {
   controller: AbortController;
   progress: ExportProgress;
   started: number;
-  finished?: number;
+  finishedAt?: number;
+  compacted?: boolean;
   result?: ArtifactResult;
   blob?: Blob;
 };
@@ -41,11 +43,27 @@ export class AgentArtifactJobs {
       revision: item.revision,
       current: item.owner.modellingRevision === item.revision,
       progress: item.progress,
-      elapsedMs: (item.finished ?? Date.now()) - item.started,
+      elapsedMs: (item.finishedAt ?? Date.now()) - item.started,
       cancellationRequested: item.state === "running" && item.controller.signal.aborted,
       result: item.result,
+      compacted: item.compacted,
       imageAvailable: !!item.blob,
     };
+  }
+  list(owner: IndependentLayers): AgentJobSummary[] {
+    return [...(this.records.get(owner)?.values() ?? [])].map((item) => ({
+      id: item.id,
+      kind: "artifact",
+      operation: item.kind,
+      state: item.state,
+      revision: item.revision,
+      startedAt: item.started,
+      finishedAt: item.finishedAt,
+      stageProgress: item.progress,
+      cancellationRequested: item.state === "running" && item.controller.signal.aborted,
+      compacted: item.compacted,
+      result: compactResult(item.result, false),
+    }));
   }
   cancel(item: ArtifactJob) {
     if (item.state === "running") item.controller.abort("Artifact job cancelled by request.");
@@ -145,7 +163,10 @@ export class AgentArtifactJobs {
       })
       .finally(() => {
         clearTimeout(timer);
-        item.finished = Date.now();
+        item.finishedAt = Date.now();
+        compactOlder(records.values(), (record) => {
+          record.result = compactResult(record.result) as ArtifactResult;
+        });
         if (this.active === item) this.active = undefined;
       });
     return this.describe(item);

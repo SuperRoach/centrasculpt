@@ -34,13 +34,11 @@ Restart the development agent server and reconnect the stdio adapter after upgra
    metadata with local MCP clients holding this session credential. Default is read-only.
 7. Check **Allow editing (includes Undo)** to allow writes. Uncheck it to revoke
    write permission; choose **Revoke access** to revoke all access. Revocation aborts
-   in-flight cooperative operations. A disconnected/restarted client may require
-   browser approval again. These controls are development tools, not project data.
+   in-flight cooperative operations. Closing or restarting an MCP client preserves
+   the same browser and project grant. A new bridge session requires approval. These controls are development tools, not project data.
 
 Only one browser tab owns the bridge at a time. Revoke the original tab before
-approving another. Multiple MCP clients share the one approved session; this POC
-does not offer separate identities or grants per client. Only one request is admitted
-at a time. This is local developer access, not an internet or multi-user security boundary.
+approving another. Multiple MCP clients share the one approved session. Each adapter identifies its own outstanding request so closing one client leaves other clients and background jobs connected. The browser still owns the shared grant. Only one transport request is admitted at a time. This is local developer access, not an internet or multi-user security boundary.
 The development editor and temporary bridge are reachable by devices on the local
 network. Approve only a browser session you control and stop the server when finished.
 
@@ -101,7 +99,8 @@ and `structuredContent`: `{ok:true, revision, value}` or
 | `move_object` | `{id, unit, translation:[x,y,z], mode?:"by" or "set"}`; default adds a world-axis offset |
 | `rotate_object` | `{id, rotationDegrees:[x,y,z], mode?:"by" or "set"}`; default composes world XYZ rotation about object origin |
 | `scale_object` | `{id, scale:[x,y,z]}`; absolute world scale, preserving position/orientation |
-| `get_connection_status` | `{}`; bridge/grant state and next action, even before editor approval |
+| `get_connection_status` | `{}`; bridge/grant state, background busy state and next action, even before editor approval |
+| `list_agent_jobs` | Optional `limit` (1–50, default 20); active and recent transactions, proposals, diagnostics and artifact job IDs and outcomes |
 | `create_enclosure` | `{parameters, features?, dryRun?, transactionId?, waitForApply?}`; shell and up to ten feature definitions, one Undo |
 | `update_enclosure` | `{baseId, lidId, parameters?, featureChanges?, dryRun?, transactionId?, waitForApply?}`; atomic dimensions and add/update/remove features |
 | `get_transaction` / `cancel_transaction` | `{transactionId}`; progress, retained result or cancellation request |
@@ -205,19 +204,14 @@ one Undo entry. Enclosure recipes execute directly through their standalone tool
   operation deadline, 12-second bridge timeout, 15-second MCP HTTP timeout. Editor
   heartbeat expires after 2.5 seconds; 250 ms polling (subject to browser scheduling).
   Background-tab throttling may disconnect. Keep the approved editor visible.
-- An interrupted request is never replayed. The browser aborts running work on
-  transport failure or local revocation. Query `get_transaction` for an interrupted write with a transaction ID, or `get_proposal` for an interrupted reviewed change. Retained results include the commit revision, stable changes and part IDs. For direct modelling or dry-runs, a transaction ID and `waitForApply:false` support asynchronous application for up to five minutes, with `cancel_transaction` and polling. The receipt includes command progress and the current engine stage for expensive generation, baking or bounds evaluation. A brief heartbeat interruption can reuse the same approved
+- An interrupted request is never replayed. The browser aborts cooperative work on editor connection loss or local revocation. Closing a stdio adapter releases its own outstanding request; an admitted asynchronous operation can finish under the existing browser grant. Query `get_transaction` for an interrupted write with a transaction ID, or `get_proposal` for an interrupted reviewed change. Retained results include the commit revision, stable changes and part IDs. For direct modelling or dry-runs, a transaction ID and `waitForApply:false` support asynchronous application for up to five minutes, with `cancel_transaction` and polling. The receipt includes command progress and the current engine stage for expensive generation, baking or bounds evaluation. If a receipt ID was lost, `list_agent_jobs` identifies active and recent work even while scene queries are busy. Full results are retained for the newest 16 terminal jobs of each kind; older jobs keep compact outcomes, revisions and IDs. Transaction and artifact retry fingerprints remain for the project instance, and old IDs never start a duplicate job. A brief heartbeat interruption can reuse the same approved
   browser, project and bridge session for up to 30 seconds after heartbeat expiry.
 - `permission_denied` / read-only: approve the tab and enable editing. `busy`: finish
   an existing stroke, modal, transform, project operation or transaction. `revision_conflict`:
   inspect again and rebuild the request. HTTP 401: old/wrong credential; restart agent mode and reload the editor. HTTP 403: wrong origin/host, expired or unapproved access. HTTP 409:
   another tab/request or an expired result. HTTP 400: malformed/schema-invalid request.
   HTTP 413: oversized request. `cancelled`: timed out or revoked; query before retrying.
-- MCP shutdown revokes bridge permission while leaving Vite/editor running. Stopping
-  Vite closes the bridge, settles pending work and deletes the temporary directory.
-  Forced OS termination can leave an inert credential file; it has no running listener
-  and can be deleted manually. SIGKILL of an idle MCP process cannot send revocation;
-  use the browser's Revoke access control to clear the shared session grant.
+- Closing an MCP client leaves the approved editor grant available to another client or a restarted adapter. Use the browser’s **Revoke access** control to clear the shared grant. Stopping Vite closes the bridge, settles pending transport work and deletes the temporary directory. Forced OS termination can leave an inert credential file; it has no running listener and can be deleted manually.
 
 ## Verify
 
@@ -643,3 +637,9 @@ session. The repeatable local `npm run test:agent:codex` starts a new Codex app-
 against a synthetic editor and checks the exact catalogue fingerprint, creation,
 refinement, approval and Undo. It requires the local `codex` executable, or set
 `CODEX_EXECUTABLE` to its path. It does not alter a real editor session.
+
+### Refit linked component features
+
+After moving one or more references on the same enclosure base, inspect `inspect_components` for stale mounting patterns and measured openings. Call `refit_component_features` with `expectedRevision`, `baseId`, `lidId`, and `componentIds` (one to ten distinct references). This recomputes every existing link for those references, including independently printable button pieces, using the current placements and saved measurement data. It keeps attachment and printable-part IDs and applies in one Undo. Explicit unlinked features are unaffected. If any selected component is detached, has no links, has an incompatible hole count or fails fit validation, the plan is refused atomically.
+
+Use `dryRun:true` to check the whole plan or a fresh `transactionId` with `waitForApply:false` to apply and poll a long refit. For exact human review use `propose_component_feature` with `recipe: {type: "component-refit", baseId, lidId, componentIds}`, then obtain approval and apply. Moving the reference itself is a separate undoable `edit_component` operation. Reinspect the resulting openings and posts at the committed revision; manufacturer nominal dimensions still require measurement for physical fit.

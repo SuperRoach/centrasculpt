@@ -50,6 +50,7 @@ for (const name of [
   "modelling-api",
   "agent-access",
   "agent-artifacts",
+  "agent-jobs",
   "agent-components",
   "agent-performance",
   "agent-preview",

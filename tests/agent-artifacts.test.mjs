@@ -82,3 +82,32 @@ test("artifact cancellation and stale capture are terminal; a completed save or 
   assert.equal(jobs.lookup(editor, "export").state, "complete");
   assert.equal(jobs.lookup(editor, "export").result.value.status, "download_requested");
 });
+
+test("artifact list retains compact terminal outcomes and exact retry keys after full reports age out", async () => {
+  const jobs = new AgentArtifactJobs(),
+    editor = owner();
+  let runs = 0;
+  const run = async () => ({
+    ok: true,
+    revision: "r1",
+    value: {
+      status: "download_requested",
+      filename: "part.stl",
+      bytes: ++runs,
+      report: { samples: new Array(1000).fill(1) },
+    },
+  });
+  for (let i = 0; i < 18; i++) {
+    jobs.start(editor, spec(`export-${i}`, "export"), run);
+    assert(jobs.list(editor).some((item) => item.id === `export-${i}` && item.state === "running"));
+    await wait(jobs);
+  }
+  const first = jobs.describe(jobs.lookup(editor, "export-0"));
+  assert.equal(first.compacted, true);
+  assert.equal(first.result.value.report, undefined);
+  assert.equal(first.result.value.filename, "part.stl");
+  assert.deepEqual(jobs.start(editor, spec("export-0", "export"), run), first);
+  assert.equal(runs, 18);
+  assert.equal(jobs.list(owner()).length, 0);
+  assert.equal(jobs.list(editor).length, 18);
+});

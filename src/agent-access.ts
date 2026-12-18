@@ -9,10 +9,19 @@ import {
 import {
   type ComponentEdit,
   type ComponentRecipe,
+  type ComponentRefitRecipe,
   editComponent,
   inspectComponents,
   planComponentFeature,
+  planComponentRefit,
 } from "./agent-components";
+import {
+  AGENT_OPERATION_TIMEOUT_MS,
+  type AgentJobSummary,
+  compactOlder,
+  compactResult,
+  summarizeJobs,
+} from "./agent-jobs";
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
 import { inspectComponentFit } from "./component-fit";
 import type { EnclosureFeatureChange, FeatureDefinition, OpeningEdit } from "./enclosure-features";
@@ -39,6 +48,7 @@ import { scaledPrimitive } from "./transform-tools";
 
 export type AgentJob = {
   write?: boolean;
+  requestFingerprint?: string;
   id: string;
   deadline: number;
   name: string;
@@ -57,9 +67,16 @@ export type AgentProposal = {
   description: string;
   expectedRevision: string;
   expiresAt: number;
+  startedAt: number;
+  finishedAt?: number;
+  applyDeadline?: number;
+  progress?: { completed: number; total: number };
+  stageProgress?: ExportProgress;
+  compacted?: boolean;
   steps: ModellingStep[];
   recipe?:
     | ComponentRecipe
+    | ComponentRefitRecipe
     | { type: "sculpt-regions"; hostId: string; regions: DetailRegion[] }
     | { type: "create"; parameters: EnclosureParameters; features?: FeatureDefinition[] }
     | {
@@ -164,6 +181,22 @@ export async function executeProposal(
           revision: api.revision,
           error: { code: "revision_conflict", message: "Scene changed." },
         };
+      if (recipe.type === "component-refit") {
+        const { changes, plungers } = planComponentRefit(layers, recipe);
+        const result = await api.enclosure.updateWithFeatures(
+          recipe.baseId,
+          recipe.lidId,
+          undefined,
+          changes,
+          options,
+          plungers,
+        );
+        if (result.ok)
+          Object.assign(result.value, {
+            refittedAttachmentIds: changes.map((change) => change.attachmentId),
+          });
+        return result;
+      }
       const { definition, plunger, attachmentId, fit } = planComponentFeature(layers, recipe);
       const result = await api.enclosure.setFeature(
         recipe.baseId,
@@ -199,6 +232,32 @@ export class AgentProposals {
     }
     records.set(proposal.id, proposal);
   }
+  finish(owner: IndependentLayers, proposal: AgentProposal) {
+    proposal.finishedAt ??= Date.now();
+    compactOlder(this.records.get(owner)?.values() ?? [], (item) => {
+      item.before = [];
+      item.steps = [];
+      item.recipe = undefined;
+      if (!item.result && item.preview && !item.preview.ok) item.result = item.preview;
+      item.preview = undefined;
+      item.result = compactResult(item.result);
+    });
+  }
+  list(owner: IndependentLayers): AgentJobSummary[] {
+    return [...(this.records.get(owner)?.values() ?? [])].map((p) => ({
+      id: p.id,
+      kind: "proposal",
+      operation: p.title,
+      state: p.state,
+      revision: p.expectedRevision,
+      startedAt: p.startedAt,
+      finishedAt: p.finishedAt,
+      progress: p.progress,
+      stageProgress: p.stageProgress,
+      compacted: p.compacted,
+      result: compactResult(p.result ?? (p.preview?.ok === false ? p.preview : undefined), false),
+    }));
+  }
   lookup(owner: IndependentLayers, id: string) {
     return this.records.get(owner)?.get(id);
   }
@@ -221,6 +280,7 @@ export class AgentProposals {
           revision: p.expectedRevision,
           error: { code: "cancelled", message },
         };
+        if (this.owner) this.finish(this.owner, p);
       }
     }
     this.notify();
@@ -254,6 +314,10 @@ export function agentExecutor(
   // Owned by the browser executor, so revoking or restarting the bridge cannot erase a commit.
   type Receipt = {
     request: string;
+    operation: string;
+    startedAt: number;
+    finishedAt?: number;
+    compacted?: boolean;
     status: "applying" | "previewed" | "committed" | "failed" | "cancelled";
     revision: string;
     result?: unknown;
@@ -263,17 +327,53 @@ export function agentExecutor(
   };
   const receipts = new WeakMap<IndependentLayers, Map<string, Receipt>>();
   const pendingTransactions = new Set<AbortController>();
-  const diagnostics = new Map<
-    string,
-    {
-      owner: IndependentLayers;
-      revision: string;
-      controller: AbortController;
-      state: "running" | "complete" | "failed" | "cancelled";
-      progress: ExportProgress;
-      result?: unknown;
-    }
-  >();
+  type DiagnosticReceipt = {
+    owner: IndependentLayers;
+    revision: string;
+    startedAt: number;
+    finishedAt?: number;
+    compacted?: boolean;
+    controller: AbortController;
+    state: "running" | "complete" | "failed" | "cancelled";
+    progress: ExportProgress;
+    result?: unknown;
+  };
+  const diagnostics = new WeakMap<IndependentLayers, Map<string, DiagnosticReceipt>>();
+  const activeDiagnostics = new Set<DiagnosticReceipt>();
+  const listJobs = (owner: IndependentLayers, extra: AgentJobSummary[] = [], limit = 20) => {
+    const transactions: AgentJobSummary[] = [...(receipts.get(owner)?.entries() ?? [])].map(
+      ([id, r]) => ({
+        id,
+        kind: "transaction",
+        operation: r.operation,
+        state: r.status,
+        revision: r.revision,
+        startedAt: r.startedAt,
+        finishedAt: r.finishedAt,
+        progress: r.progress,
+        stageProgress: r.stageProgress,
+        cancellationRequested: r.controller?.signal.aborted,
+        compacted: r.compacted,
+        result: compactResult(r.result, false),
+      }),
+    );
+    const checks: AgentJobSummary[] = [...(diagnostics.get(owner)?.entries() ?? [])].map(
+      ([id, r]) => ({
+        id,
+        kind: "diagnostics",
+        operation: "Geometry diagnostics",
+        state: r.state,
+        revision: r.revision,
+        startedAt: r.startedAt,
+        finishedAt: r.finishedAt,
+        stageProgress: r.progress,
+        compacted: r.compacted,
+        cancellationRequested: r.state === "running" && r.controller.signal.aborted,
+        result: compactResult(r.result, false),
+      }),
+    );
+    return summarizeJobs([...transactions, ...proposals.list(owner), ...checks, ...extra], limit);
+  };
   const notifyChanged = () => {
     const started = performance.now();
     try {
@@ -295,11 +395,17 @@ export function agentExecutor(
     if (signal.aborted || Date.now() >= job.deadline)
       return error("cancelled", "Request expired or connection revoked.");
     const a = job.args;
-    for (const item of diagnostics.values())
+    if (job.name === "list_agent_jobs")
+      return {
+        ok: true,
+        revision: api.revision,
+        value: listJobs(layers, [], a.limit as number | undefined),
+      };
+    for (const item of activeDiagnostics)
       if (item.state === "running" && (item.owner !== layers || item.revision !== api.revision))
         item.controller.abort("Editor or revision changed.");
     if (job.name === "get_diagnostics_job" || job.name === "cancel_diagnostics_job") {
-      const item = diagnostics.get(a.jobId as string);
+      const item = diagnostics.get(layers)?.get(a.jobId as string);
       if (!item || item.owner !== layers) return error("invalid_input", "Unknown diagnostics job.");
       if (job.name === "cancel_diagnostics_job" && item.state === "running")
         item.controller.abort("Diagnostics cancelled by request.");
@@ -310,6 +416,7 @@ export function agentExecutor(
           jobId: a.jobId,
           current: item.revision === api.revision,
           state: item.state,
+          compacted: item.compacted,
           progress: item.progress,
           cancellationRequested: item.state === "running" && item.controller.signal.aborted,
           result: item.result,
@@ -336,6 +443,7 @@ export function agentExecutor(
               revision: receipt.revision,
               progress: receipt.progress,
               stageProgress: receipt.stageProgress,
+              compacted: receipt.compacted,
               result: receipt.result,
             }
           : { status: "unknown", transactionId },
@@ -343,7 +451,9 @@ export function agentExecutor(
     }
     const track = supportsAgentTransaction(job.name) && transactionId !== undefined;
     const { waitForApply: _wait, ...requestArgs } = a;
-    const request = track ? JSON.stringify({ name: job.name, args: requestArgs }) : "";
+    const request = track
+      ? (job.requestFingerprint ?? JSON.stringify({ name: job.name, args: requestArgs }))
+      : "";
     if (track) {
       if (!canEdit()) return error("permission_denied", "Enable editing in Local agent access.");
       const receipt = ledger.get(transactionId);
@@ -416,6 +526,7 @@ export function agentExecutor(
           description: a.description as string,
           expectedRevision: a.expectedRevision as string,
           expiresAt: Date.now() + 120000,
+          startedAt: Date.now(),
           steps: structuredClone((a.steps ?? []) as ModellingStep[]),
           ...(job.name !== "propose_changes"
             ? { recipe: structuredClone(a.recipe as AgentProposal["recipe"]) }
@@ -449,6 +560,13 @@ export function agentExecutor(
             api.revision === proposal.expectedRevision
               ? "awaiting approval"
               : "rejected/error";
+          if (proposal.state === "rejected/error") {
+            if (!proposal.result)
+              proposal.result = preview.ok
+                ? error("cancelled", "Proposal invalidated during staging.")
+                : preview;
+            proposals.finish(layers, proposal);
+          }
           if (proposals.current === proposal) proposals.notify();
           return preview.ok && proposal.state === "awaiting approval"
             ? { ok: true, revision: api.revision, value: structuredClone(proposal) }
@@ -503,6 +621,10 @@ export function agentExecutor(
           expectedRevision: p.expectedRevision,
           ...(p.preflight ? { preflight: p.preflight } : {}),
           expiresAt: p.expiresAt,
+          applyDeadline: p.applyDeadline,
+          progress: p.progress,
+          stageProgress: p.stageProgress,
+          compacted: p.compacted,
           resultRevision:
             (p.result as { revision?: string } | undefined)?.revision ?? p.preview?.revision,
           ...(p.state === "applied" && appliedResult?.ok
@@ -537,7 +659,10 @@ export function agentExecutor(
         ["applying", "applied", "rejected/error"].includes(p.state)
       )
         return { ok: true, revision: api.revision, value: proposalValue() };
-      if (job.name === "apply_approved_proposal" && ["applying", "applied"].includes(p.state)) {
+      if (
+        job.name === "apply_approved_proposal" &&
+        ["applying", "applied", "rejected/error"].includes(p.state)
+      ) {
         if (!canEdit()) return error("permission_denied", "Editing permission was revoked.");
         return p.result ?? { ok: true, revision: api.revision, value: proposalValue() };
       }
@@ -546,7 +671,7 @@ export function agentExecutor(
         p.expectedRevision !== api.revision ||
         Date.now() >= p.expiresAt
       ) {
-        proposals.invalidate();
+        if (p === proposals.current) proposals.invalidate();
         return error(
           "revision_conflict",
           "Proposal expired or editor changed; submit a new proposal.",
@@ -565,14 +690,22 @@ export function agentExecutor(
       if (p !== proposals.current || p.state !== "approved")
         return error("permission_denied", "Explicit browser proposal approval required.");
       p.state = "applying";
+      p.applyDeadline = Date.now() + AGENT_OPERATION_TIMEOUT_MS;
+      p.progress = { completed: 0, total: 1 };
       proposals.notify();
       const controller = new AbortController();
       proposals.controller = controller;
       const applyStarted = performance.now();
-      const timeout = AbortSignal.timeout(Math.max(1, p.expiresAt - Date.now()));
+      const timeout = AbortSignal.timeout(AGENT_OPERATION_TIMEOUT_MS);
       const apply = executeProposal(layers, api, p, {
         expectedRevision: p.expectedRevision,
         preserveSelection: true,
+        onProgress: (completed, total) => {
+          p.progress = { completed, total };
+        },
+        onStageProgress: (progress) => {
+          p.stageProgress = progress;
+        },
         coalesceSourceMeshYields:
           p.recipe !== undefined &&
           !(agentPerformanceEnabled() && window.__centraAgentProfileReferenceMeshScheduling),
@@ -594,6 +727,9 @@ export function agentExecutor(
           });
         p.result = result;
         p.state = result.ok ? "applied" : "rejected/error";
+        if (result.ok && p.progress) p.progress.completed = p.progress.total;
+        if (result.ok) p.stageProgress = { stage: "Complete", completed: 1, total: 1 };
+        proposals.finish(layers, p);
         if (proposals.current === p) proposals.notify();
         if (result.ok) notifyChanged();
         if (
@@ -730,19 +866,24 @@ export function agentExecutor(
     }
     if (job.name === "start_diagnostics_job") {
       if (a.expectedRevision !== api.revision) return error("revision_conflict", "Scene changed.");
-      if ([...diagnostics.values()].some((item) => item.state === "running"))
-        return error("busy", "A diagnostics job is already running.");
-      const oldest = diagnostics.keys().next().value;
-      if (oldest !== undefined && diagnostics.size >= 8) diagnostics.delete(oldest);
+      if (activeDiagnostics.size > 0) return error("busy", "A diagnostics job is already running.");
+      let diagnosticLedger = diagnostics.get(layers);
+      if (!diagnosticLedger) {
+        diagnosticLedger = new Map();
+        diagnostics.set(layers, diagnosticLedger);
+      }
+      const records = diagnosticLedger;
       const jobId = newId();
-      const item: NonNullable<ReturnType<typeof diagnostics.get>> = {
+      const item: DiagnosticReceipt = {
         owner: layers,
         revision: api.revision,
+        startedAt: Date.now(),
         controller: new AbortController(),
         state: "running",
         progress: { stage: "Preparing diagnostics", completed: 0, total: 1 },
       };
-      diagnostics.set(jobId, item);
+      records.set(jobId, item);
+      activeDiagnostics.add(item);
       const timer = setTimeout(
         () => item.controller.abort("Diagnostics exceeded five minutes."),
         300_000,
@@ -774,7 +915,14 @@ export function agentExecutor(
               }
             : result;
         })
-        .finally(() => clearTimeout(timer));
+        .finally(() => {
+          item.finishedAt = Date.now();
+          activeDiagnostics.delete(item);
+          compactOlder(records.values(), (record) => {
+            record.result = compactResult(record.result);
+          });
+          clearTimeout(timer);
+        });
       return { ok: true, revision: item.revision, value: { jobId, state: item.state } };
     }
     if (job.name === "get_geometry_diagnostics")
@@ -918,6 +1066,8 @@ export function agentExecutor(
     const receipt: Receipt | undefined = track
       ? {
           request,
+          operation: job.name,
+          startedAt: Date.now(),
           status: "applying",
           revision: api.revision,
           progress: { completed: 0, total: 1 },
@@ -931,7 +1081,7 @@ export function agentExecutor(
     const options: BatchOptions = {
       expectedRevision,
       signal: controller
-        ? AbortSignal.any([controller.signal, AbortSignal.timeout(300000)])
+        ? AbortSignal.any([controller.signal, AbortSignal.timeout(AGENT_OPERATION_TIMEOUT_MS)])
         : signal,
       coalesceSourceMeshYields: true,
       onProgress: (completed, total) => {
@@ -966,6 +1116,10 @@ export function agentExecutor(
       if (outcome.ok) receipt.stageProgress = { stage: "Complete", completed: 1, total: 1 };
       if (receipt.controller) pendingTransactions.delete(receipt.controller);
       receipt.controller = undefined;
+      receipt.finishedAt = Date.now();
+      compactOlder(ledger.values(), (item) => {
+        item.result = compactResult(item.result);
+      });
       return completed;
     };
     const perform = async () => {
@@ -1128,6 +1282,22 @@ export function agentExecutor(
             : made;
           break;
         }
+        case "refit_component_features":
+          result = await executeProposal(
+            layers,
+            api,
+            {
+              recipe: {
+                type: "component-refit",
+                baseId: a.baseId as string,
+                lidId: a.lidId as string,
+                componentIds: a.componentIds as string[],
+              },
+              steps: [],
+            },
+            { ...options, dryRun: a.dryRun === true, preserveSelection: true },
+          );
+          break;
         case "apply_component_feature":
         case "create_sculpt_regions":
           result = await executeProposal(
@@ -1313,15 +1483,15 @@ export function agentExecutor(
     return result;
   };
   return Object.assign(run, {
+    listJobs,
     transactionRunning: () => pendingTransactions.size > 0,
-    diagnosticsRunning: () => [...diagnostics.values()].some((item) => item.state === "running"),
+    diagnosticsRunning: () => activeDiagnostics.size > 0,
     cancelTransactions() {
       for (const controller of pendingTransactions)
         controller.abort("Agent editing access revoked or disconnected.");
     },
     clearDiagnostics() {
-      for (const item of diagnostics.values()) item.controller.abort("Agent disconnected.");
-      diagnostics.clear();
+      for (const item of activeDiagnostics) item.controller.abort("Agent disconnected.");
     },
   });
 }

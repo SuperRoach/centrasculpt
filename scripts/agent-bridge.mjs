@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -26,7 +26,8 @@ export async function startAgentBridge({
     owner = null,
     project = null,
     pending = null,
-    heartbeat = 0;
+    heartbeat = 0,
+    editorBusy = false;
   const fail = (message) => ({ ok: false, error: { code: "agent_access", message } });
   function failPending(message) {
     if (pending) {
@@ -38,6 +39,7 @@ export async function startAgentBridge({
   function revoke(message = "Access revoked; approve a new connection in the editor.") {
     approved = editing = false;
     owner = project = null;
+    editorBusy = false;
     failPending(message);
   }
   function checkHeartbeat() {
@@ -172,6 +174,7 @@ export async function startAgentBridge({
           approved = true;
           editing = data.editing === true;
           heartbeat = Date.now();
+          if (newConnection) editorBusy = false;
           if (newConnection)
             console.info(
               `[centra-agent] Browser connected from ${req.headers.origin ?? "unknown origin"} (${editing ? "editing enabled" : "read-only"}).`,
@@ -200,6 +203,7 @@ export async function startAgentBridge({
             failPending("Editor connection was interrupted. Inspect the scene before retrying.");
           approved = true;
           heartbeat = Date.now();
+          editorBusy = data.busy === true;
           const job = pending && !pending.delivered && data.ready !== false ? pending.job : null;
           if (pending && job) {
             pending.delivered = true;
@@ -209,6 +213,7 @@ export async function startAgentBridge({
         }
         if (req.url === "/result" && approved && pending && pending.job.id === data.id) {
           clearTimeout(pending.timer);
+          if (typeof data.busy === "boolean") editorBusy = data.busy;
           if (hasImage(pending.job.name) && data.result?.ok) {
             const image = pending.image;
             if (
@@ -253,20 +258,39 @@ export async function startAgentBridge({
             sessionId,
             buildVersion,
             schemaFingerprint,
-            busy: !!pending,
+            busy: !!pending || editorBusy,
+            requestPending: !!pending,
+            editorBusy,
             nextAction:
               state === "editing"
-                ? "Read scene_summary and edit directly or use an optional review proposal."
+                ? pending
+                  ? "Wait for the current transport request to finish, then use list_agent_jobs to recover its receipt."
+                  : editorBusy
+                    ? "Use list_agent_jobs to discover active work and poll its receipt."
+                    : "Read scene_summary and edit directly or use an optional review proposal."
                 : state === "read_only"
-                  ? "Inspect the scene. Enable Allow editing only for changes."
+                  ? pending
+                    ? "Wait for the current transport request to finish."
+                    : editorBusy
+                      ? "Use list_agent_jobs to inspect active work."
+                      : "Inspect the scene. Enable Allow editing only for changes."
                   : state === "reconnecting"
                     ? "Wait for the same approved editor to reconnect."
                     : "Approve connection in the active editor.",
           },
         });
       }
+      // The browser owns the grant. A closing local adapter can release its own
+      // outstanding request, but cannot revoke another adapter or a background job.
+      const agentClient = req.headers["x-centra-agent-client"];
+      if (
+        agentClient !== undefined &&
+        (typeof agentClient !== "string" || agentClient.length > 128)
+      )
+        return send(400, fail("Invalid agent client ID."));
       if (req.url === "/disconnect") {
-        revoke("MCP process disconnected.");
+        if (agentClient && pending?.agentClient === agentClient)
+          failPending("Agent disconnected during request. Use list_agent_jobs to recover.");
         return send(200, {});
       }
       if (req.url !== "/call") return send(404, fail("Unknown endpoint."));
@@ -284,13 +308,19 @@ export async function startAgentBridge({
       if (isWrite(call.name) && !editing)
         return send(403, fail("Read-only connection. Enable editing in the browser."));
       if (pending) return send(409, fail("busy: another agent operation is active."));
+      const { waitForApply: _wait, ...requestArgs } = call.args;
+      const requestFingerprint = createHash("sha256")
+        .update(JSON.stringify({ name: call.name, args: requestArgs }))
+        .digest("hex");
       const result = await new Promise((resolve) => {
         pending = {
           resolve,
+          agentClient,
           ...(profile ? { queuedAt: performance.now() } : {}),
           delivered: false,
           job: {
             ...call,
+            requestFingerprint,
             write: isWrite(call.name),
             id: randomUUID(),
             deadline: Date.now() + timeout - 2000,
@@ -302,9 +332,7 @@ export async function startAgentBridge({
         };
         res.on("close", () => {
           if (!res.writableEnded && pending?.resolve === resolve) {
-            if (project)
-              failPending("Agent disconnected during request. Inspect the scene before retrying.");
-            else revoke("Agent disconnected during request.");
+            failPending("Agent disconnected during request. Use list_agent_jobs to recover.");
           }
         });
       });

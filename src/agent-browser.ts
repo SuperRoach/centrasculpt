@@ -284,7 +284,7 @@ export function mountAgentAccess(
     refreshLauncher();
     launcher.title = activity.textContent || "Local agent access";
     explanation.textContent = p
-      ? `${p.description} Approval expires at ${new Date(p.expiresAt).toLocaleTimeString()}. Source preview only; array/Boolean bounds are not evaluated. Final topology and physical fit unknown. To edit: reject and submit a revised proposal for a new preview and approval.`
+      ? `${p.description} ${p.applyDeadline ? `Execution deadline ${new Date(p.applyDeadline).toLocaleTimeString()}.` : `Approval expires at ${new Date(p.expiresAt).toLocaleTimeString()}.`} Source preview only; array/Boolean bounds are not evaluated. Final topology and physical fit unknown. To edit: reject and submit a revised proposal for a new preview and approval.`
       : "";
     summary.replaceChildren();
     operations.replaceChildren();
@@ -307,6 +307,8 @@ export function mountAgentAccess(
             : "Update enclosure attachments";
           if (recipe.type === "update" && recipe.featureChanges?.length)
             item.textContent += ` · ${recipe.featureChanges.length} attachment changes`;
+        } else if (recipe.type === "component-refit") {
+          item.textContent = `Refit all linked features for ${recipe.componentIds.length} component reference(s)`;
         } else {
           item.textContent = `${recipe.type} · ${"definition" in recipe ? recipe.definition.name : "attachmentId" in recipe ? recipe.attachmentId : recipe.componentId} · standalone recipe transaction`;
         }
@@ -343,7 +345,7 @@ export function mountAgentAccess(
         }
     }
     details.textContent = p
-      ? `${p.description}\nExpires: ${new Date(p.expiresAt).toLocaleTimeString()}\nSource-cache preview only; bounds conservative. Final CSG topology and physical fit unknown. IDs provisional.\n${JSON.stringify({ operations: p.steps, recipe: p.recipe, preview: p.preview, result: p.result }, null, 2)}`
+      ? `${p.description}\n${p.applyDeadline ? `Execution deadline: ${new Date(p.applyDeadline).toLocaleTimeString()}` : `Approval expires: ${new Date(p.expiresAt).toLocaleTimeString()}`}\nSource-cache preview only; bounds conservative. Final CSG topology and physical fit unknown. IDs provisional.\n${JSON.stringify({ operations: p.steps, recipe: p.recipe, preview: p.preview, result: p.result }, null, 2)}`
       : "";
     approvePlan.disabled = !p || p.state !== "awaiting approval" || !edit.checked;
     rejectPlan.disabled = !p || p.state === "applied";
@@ -550,6 +552,12 @@ export function mountAgentAccess(
     reset("Access revoked. Ordinary editing remains available.");
     void post("/revoke").catch(() => {});
   };
+  const editorBusy = () =>
+    execute.transactionRunning() ||
+    execute.diagnosticsRunning() ||
+    artifacts.busy() ||
+    editor().modellingBusy ||
+    !!(proposals.current && ["preview computing", "applying"].includes(proposals.current.state));
   let polling = false;
   const timer = setInterval(async () => {
     if (approvedProject && !sameProject()) {
@@ -611,16 +619,22 @@ export function mountAgentAccess(
       proposal &&
       !["applied", "rejected/error"].includes(proposal.state) &&
       (proposals.owner !== editor() ||
-        Date.now() >= proposal.expiresAt ||
+        (proposal.state !== "applying" && Date.now() >= proposal.expiresAt) ||
         (["awaiting approval", "approved"].includes(proposal.state) &&
           proposal.expectedRevision !== new ModellingAPI(editor(), () => false).revision))
     )
       proposals.invalidate(
-        Date.now() >= proposal.expiresAt ? "Proposal expired." : "Editor or revision changed.",
+        proposal.state !== "applying" && Date.now() >= proposal.expiresAt
+          ? "Proposal expired."
+          : "Editor or revision changed.",
       );
     try {
       const grant = approvedProject;
-      const state = await post("/poll", { ready: !running, projectId: grant?.id });
+      const state = await post("/poll", {
+        ready: !running,
+        projectId: grant?.id,
+        busy: editorBusy(),
+      });
       if (!approved || approvedProject !== grant || !sameProject()) return;
       if (!state.approved) {
         connectionLost({ status: 403 });
@@ -722,6 +736,16 @@ export function mountAgentAccess(
             return metadata;
           };
           const owner = editor();
+          if (job.name === "list_agent_jobs")
+            return {
+              ok: true,
+              revision: owner.modellingRevision,
+              value: execute.listJobs(
+                owner,
+                artifacts.list(owner),
+                job.args.limit as number | undefined,
+              ),
+            };
           const artifactId = job.args.jobId as string;
           if (["get_artifact_job", "cancel_artifact_job", "get_preview_image"].includes(job.name)) {
             const item = artifacts.lookup(owner, artifactId);
@@ -750,7 +774,8 @@ export function mountAgentAccess(
             return uploadPreview({ ...item.result, blob: item.blob });
           }
           if (["start_preview_job", "start_export_job", "start_save_job"].includes(job.name)) {
-            const request = JSON.stringify({ name: job.name, args: job.args });
+            const request =
+              job.requestFingerprint ?? JSON.stringify({ name: job.name, args: job.args });
             const previous = artifacts.lookup(owner, artifactId);
             if (previous) {
               if (previous.request !== request)
@@ -968,7 +993,7 @@ export function mountAgentAccess(
             const finished = profile ? performance.now() : 0;
             if (profile) recordAgentPerformance(`agent.job.${job.name}`, finished - started);
             try {
-              await post("/result", { id: job.id, result });
+              await post("/result", { id: job.id, result, busy: editorBusy() });
             } catch (error) {
               // The bridge may have timed out or the caller may have cancelled. The editor remains approved.
               if (![409, 413].includes((error as { status?: number }).status ?? 0)) throw error;

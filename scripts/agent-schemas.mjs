@@ -354,7 +354,7 @@ export const tools = {
   get_connection_status: {
     schema: z.strictObject({}),
     description:
-      "Check local bridge state without editor approval, plus adapter tool inventory and recovery instructions.",
+      "Check local bridge/grant state without editor approval, including foreground requestPending, background editorBusy, adapter inventory and recovery instructions. If only background work is busy, use list_agent_jobs.",
   },
   scene_summary: {
     schema: z.object({}).strict(),
@@ -443,6 +443,11 @@ export const tools = {
     schema: z.object(batch).strict(),
     description:
       "Dry-run 1–64 supported commands at an exact revision. Checks isolated source caches and returns provisional IDs; scene and Undo remain unchanged. Requires editing permission. For final evaluated bounds/geometry, apply then query; this is not a mesh certification.",
+  },
+  list_agent_jobs: {
+    schema: z.strictObject({ limit: z.number().int().min(1).max(50).optional() }),
+    description:
+      "Discover active and recent modelling transactions, proposals, diagnostics and artifact jobs in the approved editor/project. Read-only and available during background work. Returns IDs, state, progress, revision and compact terminal outcomes. Use the corresponding get_* tool for the full retained receipt. Recent limit defaults to 20; active jobs are always included.",
   },
   get_transaction: {
     schema: z.object({ transactionId }).strict(),
@@ -729,6 +734,15 @@ tools.redo = {
   schema: z.strictObject(revision),
   description: "Redo the last undone editor transaction.",
 };
+const componentRefitTarget = {
+  baseId: id,
+  lidId: id,
+  componentIds: z
+    .array(id)
+    .min(1)
+    .max(10)
+    .refine((ids) => new Set(ids).size === ids.length, "Choose distinct component IDs"),
+};
 tools.propose_component_feature = {
   schema: z.strictObject({
     ...revision,
@@ -743,6 +757,7 @@ tools.propose_component_feature = {
         boreDiameterMm: componentLength,
       }),
       z.strictObject({ type: z.literal("component-update"), ...componentTarget, attachmentId: id }),
+      z.strictObject({ type: z.literal("component-refit"), ...componentRefitTarget }),
       z.strictObject({
         type: z.literal("component-opening"),
         ...componentTarget,
@@ -783,7 +798,7 @@ tools.propose_component_feature = {
     ]),
   }),
   description:
-    "Preview mounting posts, a measured wall opening with optional printable button parts, or a component-update refit of linked posts or an opening by attachmentId. Nominal connector fields may be omitted when supplied by the preset. Enter measured Y and any missing dimensions. Apply through the existing browser-approved proposal workflow.",
+    "Preview mounting posts, a measured wall opening with optional printable button parts, a component-update refit by attachmentId, or component-refit of all existing links for selected componentIds. Nominal connector fields may be omitted when supplied by the preset. Enter measured Y and any missing dimensions. Apply through the existing browser-approved proposal workflow.",
 };
 
 tools.apply_component_feature = {
@@ -794,6 +809,11 @@ tools.apply_component_feature = {
   }),
   description:
     "Generate or update a component mounting pattern or measured opening directly as one Undo. Requires editing permission; optional dryRun. For a separate review use propose_component_feature.",
+};
+tools.refit_component_features = {
+  schema: z.strictObject({ ...revision, ...componentRefitTarget, dryRun: z.boolean().optional() }),
+  description:
+    "Recalculate all existing linked mounting posts, measured wall openings and printable button parts for selected componentIds on the same base/lid, from their current placements. Preserves source IDs; applies atomically as one Undo. Optional dryRun. Requires editing and exact revision. For reviewed refit use propose_component_feature with recipe type component-refit. Explicit unlinked features are unaffected.",
 };
 tools.create_sculpt_regions = {
   schema: z.strictObject({
@@ -971,6 +991,7 @@ export const asyncModellingTools = [
   "edit_enclosure_opening",
   "create_connector",
   "apply_component_feature",
+  "refit_component_features",
   "create_sculpt_regions",
 ];
 for (const name of asyncModellingTools) {
@@ -1035,6 +1056,13 @@ export const capabilityRegistry = {
     requiresReadyDisplay: true,
   },
   printInspection: { tool: "inspect_print_mesh", evaluated: true, uprightDirection: [0, 1, 0] },
+  jobDiscovery: {
+    list: "list_agent_jobs",
+    defaultRecentLimit: 20,
+    maximumRecentLimit: 50,
+    fullReceiptsPerKind: 16,
+    retainsCompactReceipts: true,
+  },
   transactionReceipts: {
     lookup: "get_transaction",
     cancel: "cancel_transaction",
@@ -1054,6 +1082,7 @@ export const capabilityRegistry = {
     edit: "edit_component",
     proposeFeature: "propose_component_feature",
     applyFeature: "apply_component_feature",
+    refitLinkedFeatures: "refit_component_features",
     requiresBrowserApprovalForGeneratedFeatures: false,
     placementRotationUnit: "degrees",
   },
@@ -1062,6 +1091,7 @@ export const capabilityRegistry = {
     optionalReview: true,
     requiresSeparateBrowserApproval: true,
     maxAgeSeconds: 120,
+    executionTimeoutSeconds: 300,
     standaloneRecipesAndConnectors: false,
   },
 };
@@ -1115,6 +1145,7 @@ export const isWrite = (name) =>
     "get_preview_image",
     "get_proposal",
     "get_transaction",
+    "list_agent_jobs",
     "cancel_transaction",
     "inspect_components",
     "suggest_enclosure",

@@ -700,6 +700,7 @@ export class EnclosureRecipes {
     parameters: EnclosureParameters | undefined,
     changes: EnclosureFeatureChange[],
     options: BatchOptions,
+    plungers?: ReadonlyMap<string, Plunger>,
   ) {
     try {
       if (!Array.isArray(changes) || changes.length > 20 || (!parameters && !changes.length))
@@ -724,7 +725,7 @@ export class EnclosureRecipes {
         parameters ?? old.parameters,
         options,
         { baseId, lidId },
-        { changes, resize: parameters !== undefined },
+        { changes, resize: parameters !== undefined, plungers },
       );
     } catch (e) {
       return this.invalid(e);
@@ -866,6 +867,7 @@ export class EnclosureRecipes {
       attachmentId?: string;
       remove?: boolean;
       plunger?: Plunger;
+      plungers?: ReadonlyMap<string, Plunger>;
       changes?: EnclosureFeatureChange[];
       resize?: boolean;
     },
@@ -1139,21 +1141,26 @@ export class EnclosureRecipes {
             }
           }
         }
-      if (edit?.plunger && existing) {
-        const index = edit.attachmentId
-          ? features.findIndex((f) => f.sourceIds[0] === edit.attachmentId)
+      const buttonUpdates = edit?.plungers
+        ? [...edit.plungers]
+        : edit?.plunger
+          ? [[edit.attachmentId, edit.plunger] as const]
+          : [];
+      for (const [attachmentId, plunger] of buttonUpdates) {
+        if (!existing) throw new Error("Printable buttons require an existing enclosure.");
+        const index = attachmentId
+          ? features.findIndex((f) => f.sourceIds[0] === attachmentId)
           : -1;
+        if (attachmentId && index < 0) throw new Error("Unknown printable button attachment.");
         const base = this.layers.project.layerStack.get(existing.baseId);
         const stack = this.layers.project.layerStack;
-        const original = old?.features.find(
-          (f) => f.sourceIds[0] === edit.attachmentId,
-        )?.definition;
+        const original = old?.features.find((f) => f.sourceIds[0] === attachmentId)?.definition;
         const previous =
           original?.kind === "cutout" ? original.association?.printableIds : undefined;
         const feature = features[index < 0 ? features.length - 1 : index];
         const association =
           feature.definition.kind === "cutout" ? feature.definition.association : undefined;
-        const pieces = [...edit.plunger.pieces, ...(edit.plunger.retainer ?? [])];
+        const pieces = [...plunger.pieces, ...(plunger.retainer ?? [])];
         if (index >= 0 && (!previous || previous.length !== pieces.length))
           throw new Error(
             "Restore the original printable button parts before updating the opening.",

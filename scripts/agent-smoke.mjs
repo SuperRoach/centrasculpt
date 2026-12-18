@@ -263,8 +263,31 @@ smoke: try {
     await page.getByRole("checkbox", { name: "Review before applying", exact: true }).check();
     assert.equal((await call("create_enclosure", request)).error.code, "review_required");
     await page.getByRole("checkbox", { name: "Review before applying", exact: true }).uncheck();
-    const started = await call("create_enclosure", request);
-    assert(started.ok, JSON.stringify(started));
+    const observer = new Client({ name: "centra-observer-smoke", version: "1" });
+    await observer.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [resolve("scripts/agent-mcp.mjs"), sessionFile],
+        stderr: "pipe",
+      }),
+    );
+    try {
+      assert.equal(
+        (await observer.callTool({ name: "get_connection_status", arguments: {} }))
+          .structuredContent.value.state,
+        "editing",
+      );
+      const started = await call("create_enclosure", request);
+      assert(started.ok, JSON.stringify(started));
+    } finally {
+      await observer.close();
+    }
+    const activeStatus = (await call("get_connection_status")).value;
+    assert.equal(activeStatus.state, "editing");
+    const jobs = (await call("list_agent_jobs")).value;
+    assert([...jobs.active, ...jobs.recent].some((item) => item.id === request.transactionId));
+    if (jobs.active.some((item) => item.id === request.transactionId))
+      assert.equal(activeStatus.busy, true);
     let receipt, lastState;
     const expires = Date.now() + 125000;
     while (Date.now() < expires) {
@@ -349,6 +372,12 @@ smoke: try {
         },
       };
       assert((await call("start_preview_job", previewArgs)).ok);
+      const jobsWithPreview = (await call("list_agent_jobs")).value;
+      assert(
+        [...jobsWithPreview.active, ...jobsWithPreview.recent].some(
+          (item) => item.id === previewArgs.jobId && item.kind === "artifact",
+        ),
+      );
       const preview = await pollArtifact(previewArgs.jobId);
       assert.equal(preview.state, "complete", JSON.stringify(preview));
       assert.equal(preview.result.value.renderState, "draft");
@@ -428,6 +457,12 @@ smoke: try {
       assert.equal(stl.result.value.report.boundaryEdges, 0);
       assert.equal(stl.result.value.report.nonManifoldEdges, 0);
       await (await stlDownload).saveAs(`${output}/pi5-refined-base.stl`);
+      const jobsAfterExport = (await call("list_agent_jobs")).value;
+      assert(
+        jobsAfterExport.recent.some(
+          (item) => item.id === stlArgs.jobId && item.state === "complete",
+        ),
+      );
       const undoRefinement = await call("undo", { expectedRevision: currentRevision });
       assert(undoRefinement.ok, JSON.stringify(undoRefinement));
       assert.equal(
@@ -438,7 +473,7 @@ smoke: try {
       assert.equal((await call("scene_summary")).value.objects, before.value.objects);
       assert.deepEqual(pageErrors, []);
       console.log(
-        "PASS: Pi 5 async refinement, draft and committed PNG, retained image, named native save/download, STL download, stable retries and one Undo per operation",
+        "PASS: Pi 5 shared connection, background job discovery, async refinement, draft and committed PNG, retained image, named native save/download, STL download, stable retries and one Undo per operation",
       );
       break smoke;
     }
@@ -561,7 +596,11 @@ smoke: try {
     await writeFile(`${output}/print-inspection.png`, Buffer.from(printPng.data, "base64"));
     const restartScene = await call("list_objects");
     await stop(server);
-    await page.getByText(/Bridge disconnected|Agent disconnected/).waitFor({ state: "attached" });
+    await page
+      .locator(
+        '#local-agent-panel[data-state="reconnecting"], #local-agent-panel[data-state="disconnected"]',
+      )
+      .waitFor({ state: "attached" });
     await client.close();
     server = start(true);
     await waitUntil(
@@ -579,8 +618,8 @@ smoke: try {
       }),
     );
     await page
-      .getByText("Agent server is back · approve connection to reconnect", { exact: true })
-      .waitFor();
+      .getByText("Approval required · new agent session", { exact: true })
+      .waitFor({ state: "attached" });
     await page.getByRole("button", { name: "Approve connection", exact: true }).click();
     await page.locator('#local-agent-panel[data-state="editing"]').waitFor({ state: "attached" });
     assert.deepEqual(await call("list_objects"), restartScene);
@@ -1191,7 +1230,11 @@ smoke: try {
     window.__centraRestartMarker = "preserve-scene";
   });
   await stop(server);
-  await page.getByText(/Bridge disconnected|Agent disconnected/).waitFor({ state: "attached" });
+  await page
+    .locator(
+      '#local-agent-panel[data-state="reconnecting"], #local-agent-panel[data-state="disconnected"]',
+    )
+    .waitFor({ state: "attached" });
   await client.close();
   server = start(true);
   await waitUntil(
@@ -1211,8 +1254,8 @@ smoke: try {
   );
   assert.equal((await call("scene_summary")).ok, false, "restart needs fresh approval");
   await page
-    .getByText("Agent server is back · approve connection to reconnect", { exact: true })
-    .waitFor();
+    .getByText("Approval required · new agent session", { exact: true })
+    .waitFor({ state: "attached" });
   assert.equal(
     await page.locator("#local-agent-panel").evaluate((node) => node.hidden),
     false,
@@ -1237,9 +1280,14 @@ smoke: try {
   );
   await client.close();
   client = undefined;
-  await page.getByText(/Bridge disconnected|Agent disconnected/).waitFor({ state: "attached" });
+  await page
+    .getByText("Connected · editing allowed", { exact: true })
+    .waitFor({ state: "attached" });
+  if (await panel.evaluate((node) => node.hidden))
+    await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
+  await page.getByRole("button", { name: "Revoke access", exact: true }).click();
   assert.equal(await page.locator(".agent-history li").count(), 0);
-  // Ordinary editor history remains functional after the MCP process exits.
+  // Ordinary editor history remains functional after MCP exits and explicit revocation.
   const redo = page.locator("#redo");
   await redo.click();
   await page
@@ -1288,7 +1336,7 @@ smoke: try {
       );
   }
   console.log(
-    "PASS: real browser startup, stdio MCP, approval/read-only, live scene, visible box creation/transform/editor row/mm dimensions, update/stale revision, Undo restores original scene, MCP disconnect/ordinary Redo, Vite shutdown/credential cleanup, normal startup, production isolation.",
+    "PASS: real browser startup, stdio MCP, approval/read-only, live scene, visible box creation/transform/editor row/mm dimensions, update/stale revision, Undo restores original scene, client shutdown/explicit revocation/ordinary Redo, Vite shutdown/credential cleanup, normal startup, production isolation.",
   );
 } catch (error) {
   if (smokePage) {

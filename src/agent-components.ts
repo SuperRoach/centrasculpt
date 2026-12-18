@@ -2,6 +2,7 @@ import {
   componentOpening,
   type OpeningMeasurements,
   openingIsStale,
+  type Plunger,
   suggestedOpeningWall,
 } from "./component-openings";
 import {
@@ -20,7 +21,7 @@ import {
   mountingIsStale,
   refitMounting,
 } from "./component-view";
-import type { WallAnchor } from "./enclosure-features";
+import type { EnclosureFeatureChange, WallAnchor } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
 import { newId } from "./layers";
 
@@ -56,6 +57,13 @@ export type ComponentRecipe =
       lidId: string;
       attachmentId: string;
     };
+
+export type ComponentRefitRecipe = {
+  type: "component-refit";
+  baseId: string;
+  lidId: string;
+  componentIds: string[];
+};
 
 export function inspectComponents(editor: IndependentLayers, componentId?: string) {
   const components = editor.display.components;
@@ -288,4 +296,41 @@ export function planComponentFeature(editor: IndependentLayers, recipe: Componen
     recipe.wall,
   );
   return { definition: fit.opening, plunger: fit.plunger, fit };
+}
+
+/** Recalculate every existing link for the selected references from one editor revision. */
+export function planComponentRefit(editor: IndependentLayers, recipe: ComponentRefitRecipe) {
+  const { baseId, lidId, componentIds } = recipe;
+  const host = editor.project.layerStack.layers.find(({ id }) => id === baseId);
+  const intent = host?.assemblyPart?.enclosure;
+  if (intent?.role !== "base") throw new Error("Choose an enclosure base.");
+  const selected = new Set(componentIds);
+  if (!selected.size || selected.size !== componentIds.length || selected.size > 10)
+    throw new Error("Choose 1–10 distinct component references.");
+  const changes: EnclosureFeatureChange[] = [];
+  const plungers = new Map<string, Plunger>();
+  for (const componentId of selected) {
+    const record = editor.display.components.find(({ id }) => id === componentId);
+    if (!record || record.hostId !== baseId)
+      throw new Error("Attach every selected component to the requested base first.");
+    const linked = (intent.features ?? []).filter(
+      ({ definition }) => definition.association?.componentId === componentId,
+    );
+    if (!linked.length) throw new Error(`No linked features for component ${componentId}.`);
+    for (const feature of linked) {
+      if (feature.definition.association?.partId !== baseId)
+        throw new Error("A linked feature belongs to a different enclosure.");
+      const attachmentId = feature.sourceIds[0];
+      const planned = planComponentFeature(editor, {
+        type: "component-update",
+        componentId,
+        baseId,
+        lidId,
+        attachmentId,
+      });
+      changes.push({ type: "set", attachmentId, definition: planned.definition });
+      if (planned.plunger) plungers.set(attachmentId, planned.plunger);
+    }
+  }
+  return { changes, plungers };
 }

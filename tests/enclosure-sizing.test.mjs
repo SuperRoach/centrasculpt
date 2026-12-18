@@ -3,7 +3,7 @@ import test from "node:test";
 import { isWrite, validateCall } from "../scripts/agent-schemas.mjs";
 import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
 import { AdaptiveDetail, detailBox } from "../work/test-build/adaptive-detail.mjs";
-import { agentExecutor } from "../work/test-build/agent-access.mjs";
+import { AgentProposals, agentExecutor } from "../work/test-build/agent-access.mjs";
 import { inspectComponents, planComponentFeature } from "../work/test-build/agent-components.mjs";
 import { componentMounting, refitMounting } from "../work/test-build/component-view.mjs";
 import { EnclosureControls } from "../work/test-build/enclosure-controls.mjs";
@@ -303,4 +303,177 @@ test("clean dimension fields follow revisions and Undo while manual overrides su
   layers.undo(true);
   tools.sync();
   assert.equal(tools.parameters.innerHeightMm, 38);
+});
+
+test("atomic linked refit updates Pi 5 posts and port plus a printable switch, preserves IDs and supports review and retry", async (t) => {
+  const { layers, api, opts } = setup(t);
+  const made = await api.enclosure.create(p, opts());
+  assert(made.ok, JSON.stringify(made));
+  const { base, lid } = made.value.partIds;
+  const pi = record("pi5", { hostId: base, gapMm: 5 });
+  const button = record("tactile", {
+    hostId: base,
+    positionMm: [0, 0, p.innerDepthMm / 2 - 7.5],
+    rotation: [90, 0, 0],
+  });
+  layers.replaceComponentReferences([pi, button]);
+  let editing = true,
+    review = false;
+  const proposals = new AgentProposals();
+  const run = agentExecutor(
+    layers,
+    () => editing,
+    () => false,
+    () => {},
+    proposals,
+    undefined,
+    () => review,
+  );
+  const call = (name, args = {}) =>
+    run(
+      { ...validateCall({ name, args }), id: "refit", deadline: Date.now() + 30000 },
+      new AbortController().signal,
+    );
+  const feature = (componentId, recipe) =>
+    call("apply_component_feature", {
+      ...opts(),
+      recipe: { componentId, baseId: base, lidId: lid, ...recipe },
+    });
+  for (const [id, recipe] of [
+    [pi.id, { type: "component-mounting", outerDiameterMm: 5.4, boreDiameterMm: 2.3 }],
+    [
+      pi.id,
+      {
+        type: "component-opening",
+        featureId: "usb2",
+        measurements: {
+          x: 45,
+          y: 8,
+          z: -19,
+          shape: "rectangle",
+          width: 13,
+          height: 12,
+          horizontal: 0.4,
+          vertical: 0.5,
+          cable: 0.5,
+        },
+      },
+    ],
+    [
+      button.id,
+      {
+        type: "component-opening",
+        featureId: "actuator",
+        measurements: {
+          x: 0,
+          y: 4.5,
+          z: 0,
+          shape: "round",
+          width: 3.3,
+          height: 3.3,
+          horizontal: 0.35,
+          vertical: 0.35,
+          cable: 0,
+          travel: 0.5,
+          usableDepth: 1,
+          plunger: {
+            diameter: 8,
+            height: 2,
+            shaft: 4,
+            length: 3 + p.wallThicknessMm + 0.5,
+            retainer: { diameter: 8, thickness: 3 },
+          },
+        },
+      },
+    ],
+  ]) {
+    const result = await feature(id, recipe);
+    assert(result.ok, JSON.stringify(result));
+  }
+  const explicit = await api.enclosure.setFeature(
+    base,
+    lid,
+    {
+      kind: "cutout",
+      name: "Manual vent",
+      anchor: "enclosure.base.wall.left",
+      shape: "round",
+      uMm: 0,
+      vMm: 5,
+      widthMm: 4,
+      heightMm: 4,
+      insetMm: 0,
+    },
+    opts(),
+  );
+  assert(explicit.ok, JSON.stringify(explicit));
+  const originals = api.enclosure.features(base, lid);
+  const movedPi = { ...pi, positionMm: [1, 0, 1], gapMm: 6 };
+  const movedButton = { ...button, positionMm: [2, 0, button.positionMm[2] - 1] };
+  layers.replaceComponentReferences([movedPi, movedButton]);
+  const stale = () => inspectComponents(layers);
+  assert(stale().mountings[0].stale && stale().openings.every((item) => item.stale));
+  const args = { ...opts(), baseId: base, lidId: lid, componentIds: [pi.id, button.id] };
+  const history = layers.undoCount;
+  const originalBytes = saveSculptProject(layers.project);
+  editing = false;
+  assert.equal((await call("refit_component_features", args)).error.code, "permission_denied");
+  editing = true;
+  assert.equal(
+    (await call("refit_component_features", { ...args, expectedRevision: "stale" })).error.code,
+    "revision_conflict",
+  );
+  review = true;
+  assert.equal((await call("refit_component_features", args)).error.code, "review_required");
+  const preview = await call("refit_component_features", { ...args, dryRun: true });
+  assert(preview.ok, JSON.stringify(preview));
+  assert.deepEqual(saveSculptProject(layers.project), originalBytes);
+  assert.equal(layers.undoCount, history);
+  const staged = await call("propose_component_feature", {
+    ...opts(),
+    title: "Refit board and button",
+    description: "Update all selected links",
+    recipe: { type: "component-refit", baseId: base, lidId: lid, componentIds: args.componentIds },
+  });
+  assert(staged.ok, JSON.stringify(staged));
+  assert.equal(
+    (await call("apply_approved_proposal", { proposalId: staged.value.id })).error.code,
+    "permission_denied",
+  );
+  assert(proposals.approve(layers, api.revision));
+  const reviewed = await call("apply_approved_proposal", { proposalId: staged.value.id });
+  assert(reviewed.ok, JSON.stringify(reviewed));
+  assert.equal(layers.undoCount, history + 1);
+  const updated = api.enclosure.features(base, lid);
+  assert.deepEqual(
+    updated.map((f) => f.sourceIds),
+    originals.map((f) => f.sourceIds),
+  );
+  assert.deepEqual(
+    updated[2].definition.association.printableIds,
+    originals[2].definition.association.printableIds,
+  );
+  assert.deepEqual(updated[3], originals[3]);
+  assert(!stale().mountings[0].stale && stale().openings.every((item) => !item.stale));
+  layers.undo();
+  assert.deepEqual(saveSculptProject(layers.project), originalBytes);
+  review = false;
+  const direct = { ...args, ...opts(), transactionId: "all-linked", waitForApply: false };
+  assert((await call("refit_component_features", direct)).ok);
+  let receipt;
+  do {
+    receipt = (await call("get_transaction", { transactionId: direct.transactionId })).value;
+    if (receipt.status === "applying") await new Promise((resolve) => setTimeout(resolve, 10));
+  } while (receipt.status === "applying");
+  assert.equal(receipt.status, "committed", JSON.stringify(receipt));
+  assert.equal(receipt.result.value.refittedAttachmentIds.length, 3);
+  assert.deepEqual(await call("refit_component_features", direct), receipt.result);
+  assert.equal(layers.undoCount, history + 1);
+  layers.undo();
+  layers.replaceComponentReferences([movedPi, { ...movedButton, rotation: [0, 0, 0] }]);
+  const invalidBefore = saveSculptProject(layers.project),
+    invalidUndo = layers.undoCount;
+  assert.equal((await call("refit_component_features", { ...args, ...opts() })).ok, false);
+  assert.deepEqual(saveSculptProject(layers.project), invalidBefore);
+  assert.equal(layers.undoCount, invalidUndo);
 });

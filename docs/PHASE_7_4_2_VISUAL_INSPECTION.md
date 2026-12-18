@@ -160,5 +160,5 @@ Agent-mode source changes likewise require a deliberate saved-project reload.
 
 After an approved connection drops, the tab checks for a restarted server with
 exponential backoff (1, 2, 4, 8, then at most 15 seconds). On discovering a new session it opens the approval panel automatically
-and reports **Agent server is back · approve connection to reconnect**. Approve to
+and reports **Approval required · new agent session**. Approve to
 resume access. Explicit revocation disables this discovery. No reload is needed.

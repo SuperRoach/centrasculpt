@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -14,6 +15,7 @@ import { readSession } from "./agent-session.mjs";
 const sessionPath = process.argv[2];
 const profile = process.env.CENTRA_AGENT_PROFILE === "1";
 let lastSession;
+const agentClient = randomUUID();
 const { version: buildVersion } = JSON.parse(
   await readFile(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
 );
@@ -27,6 +29,7 @@ const post = async (path, body, signal) => {
       Authorization: `Bearer ${session.token}`,
       Origin: session.origin,
       "Content-Type": "application/json",
+      "X-Centra-Agent-Client": agentClient,
     },
     body: JSON.stringify(body),
     signal,
@@ -37,7 +40,7 @@ const server = new McpServer(
   { name: "centra-sculpt-local", version: buildVersion },
   {
     instructions:
-      "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId, waitForApply:false and get_transaction for long modelling operations. Update enclosure dimensions and multiple features in one update_enclosure. For long previews, native saves and exports use start_preview_job, start_save_job or start_export_job and poll get_artifact_job. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
+      "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId, waitForApply:false and get_transaction for long modelling operations; list_agent_jobs discovers active/recent transactions, proposals, diagnostics and artifacts, even while busy. Update enclosure dimensions and multiple features in one update_enclosure; after moving component references, refit_component_features recalculates all their linked attachments in one Undo. For long previews, native saves and exports use start_preview_job, start_save_job or start_export_job and poll get_artifact_job. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
   },
 );
 for (const [name, tool] of Object.entries(tools)) {
@@ -94,7 +97,7 @@ for (const [name, tool] of Object.entries(tools)) {
                   ? null
                   : session.schemaFingerprint === schemaFingerprint,
               reconnect:
-                "The adapter reads the active session on every call. A new dev:agent session requires browser approval; a temporary interruption in the same session can reconnect. Compare schema fingerprints with the bridge and fresh tools/list. If mismatched, restart the stale adapter or dev:agent; if the client omits a listed tool, refresh its MCP catalog.",
+                "The adapter reads the active session on every call. A new dev:agent session requires browser approval; closing or restarting one adapter preserves the same approved editor grant. Compare schema fingerprints with the bridge and fresh tools/list. If mismatched, restart the stale adapter or dev:agent; if the client omits a listed tool, refresh its MCP catalog.",
             },
           });
         }
@@ -104,7 +107,7 @@ for (const [name, tool] of Object.entries(tools)) {
           error: {
             code: "disconnected",
             message:
-              "Local bridge unavailable or request interrupted. Check get_connection_status, start dev:agent if missing, and retry after the editor reconnects. Approve only if a new session requires it. For a transactionId use get_transaction; for a proposalId use get_proposal. Inspect the scene if no receipt exists.",
+              "Local bridge unavailable or request interrupted. Check get_connection_status, start dev:agent if missing, and retry after the editor reconnects. Approve only if a new session requires it. For a transactionId use get_transaction; for a proposalId use get_proposal. Use list_agent_jobs if you lost a receipt ID; inspect the scene if no receipt exists.",
           },
         };
       }

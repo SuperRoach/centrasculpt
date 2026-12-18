@@ -10,17 +10,19 @@ import { schemaFingerprint, toolCatalogFingerprint, tools } from "./agent-schema
 import { pi5Features, pi5Parameters } from "./fixtures/pi5-enclosure.mjs";
 import { createHeadlessEditor } from "./headless-enclosure.mjs";
 
-const { agentExecutor } = await import("../work/test-build/agent-access.mjs");
+const { AgentProposals, agentExecutor } = await import("../work/test-build/agent-access.mjs");
 const serverName = "centra_sculpt_smoke";
 const adapter = resolve(process.argv[2] ?? "scripts/agent-mcp.mjs");
 const directory = await mkdtemp(join(tmpdir(), "centra-codex-smoke-"));
 const bridge = await startAgentBridge();
 const { layers } = createHeadlessEditor();
+const proposals = new AgentProposals();
 const execute = agentExecutor(
   layers,
   () => true,
   () => false,
   () => {},
+  proposals,
 );
 const browserHeaders = {
   Authorization: `Bearer ${bridge.browserToken}`,
@@ -66,12 +68,17 @@ try {
     if (polling) return;
     polling = true;
     try {
-      const response = await post("/poll", { ready: !running });
+      const busy = () =>
+        execute.transactionRunning() ||
+        execute.diagnosticsRunning() ||
+        layers.modellingBusy ||
+        ["preview computing", "applying"].includes(proposals.current?.state);
+      const response = await post("/poll", { ready: !running, busy: busy() });
       const { job } = await response.json();
       if (job && !running) {
         running = true;
         void execute(job, AbortSignal.timeout(Math.max(1, job.deadline - Date.now())))
-          .then((result) => post("/result", { id: job.id, result }))
+          .then((result) => post("/result", { id: job.id, result, busy: busy() }))
           .catch((e) => console.error("Synthetic editor operation:", e.message))
           .finally(() => {
             running = false;
@@ -183,6 +190,13 @@ try {
     waitForApply: false,
   };
   assert((await call("create_enclosure", create)).ok);
+  const discovered = (await call("list_agent_jobs")).value;
+  assert(
+    [...discovered.active, ...discovered.recent].some((job) => job.id === create.transactionId),
+  );
+  assert(
+    discovered.recent.some((job) => job.id === proposal.value.id && job.state === "rejected/error"),
+  );
   const made = await waitForTransaction(create.transactionId);
   assert.equal(made.status, "committed", JSON.stringify(made));
   assert.equal(made.result.value.changes.created.length, 20);
@@ -234,6 +248,121 @@ try {
   );
   assert((await call("undo", { expectedRevision: undoRefine.revision })).ok);
   assert.equal((await call("scene_summary")).value.objects, initial.value.objects);
+  const housing = await call("create_enclosure", {
+    expectedRevision: (await call("scene_summary")).revision,
+    parameters: { ...pi5Parameters, innerWidthMm: 100, innerDepthMm: 64, innerHeightMm: 30 },
+  });
+  assert(housing.ok, JSON.stringify(housing));
+  const pair = housing.value.partIds;
+  const board = await call("edit_component", {
+    expectedRevision: housing.revision,
+    edit: { type: "insert", preset: "pi5" },
+  });
+  assert(board.ok, JSON.stringify(board));
+  const componentId = board.value.componentId;
+  const place = (expectedRevision, positionMm, gapMm) =>
+    call("edit_component", {
+      expectedRevision,
+      edit: {
+        type: "place",
+        componentId,
+        hostId: pair.base,
+        positionMm,
+        rotation: [0, 0, 0],
+        gapMm,
+      },
+    });
+  const firstPose = await place(board.revision, [0, 0, 0], 4);
+  assert(firstPose.ok, JSON.stringify(firstPose));
+  const target = { componentId, baseId: pair.base, lidId: pair.lid };
+  const posts = await call("apply_component_feature", {
+    expectedRevision: firstPose.revision,
+    recipe: { type: "component-mounting", ...target, outerDiameterMm: 5.4, boreDiameterMm: 2.3 },
+  });
+  assert(posts.ok, JSON.stringify(posts));
+  const port = await call("apply_component_feature", {
+    expectedRevision: posts.revision,
+    recipe: {
+      type: "component-opening",
+      ...target,
+      featureId: "usb2",
+      measurements: {
+        x: 45,
+        y: 8,
+        z: -19,
+        shape: "rectangle",
+        width: 13,
+        height: 12,
+        horizontal: 0.4,
+        vertical: 0.5,
+        cable: 0.5,
+      },
+    },
+  });
+  assert(port.ok, JSON.stringify(port));
+  const moved = await place(port.revision, [1, 0, 1], 5);
+  assert(moved.ok, JSON.stringify(moved));
+  const refit = {
+    expectedRevision: moved.revision,
+    baseId: pair.base,
+    lidId: pair.lid,
+    componentIds: [componentId],
+  };
+  const refitHistory = layers.undoCount;
+  const dryRefit = await call("refit_component_features", { ...refit, dryRun: true });
+  assert(dryRefit.ok, JSON.stringify(dryRefit));
+  assert.equal(layers.undoCount, refitHistory);
+  const reviewed = await call("propose_component_feature", {
+    expectedRevision: moved.revision,
+    title: "Review linked refit",
+    description: "Update board links atomically",
+    recipe: {
+      type: "component-refit",
+      baseId: pair.base,
+      lidId: pair.lid,
+      componentIds: [componentId],
+    },
+  });
+  assert(reviewed.ok, JSON.stringify(reviewed));
+  assert.equal(
+    (await call("apply_approved_proposal", { proposalId: reviewed.value.id })).error.code,
+    "permission_denied",
+  );
+  assert(proposals.approve(layers, layers.modellingRevision));
+  const applied = await call("apply_approved_proposal", {
+    proposalId: reviewed.value.id,
+    waitForApply: false,
+  });
+  assert(applied.ok, JSON.stringify(applied));
+  for (let i = 0; i < 200 && proposals.current.state === "applying"; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  const reviewedResult = (
+    await call("get_proposal", { proposalId: reviewed.value.id, summaryOnly: true })
+  ).value;
+  assert.equal(reviewedResult.state, "applied", JSON.stringify(reviewedResult));
+  assert.equal(layers.undoCount, refitHistory + 1);
+  const undoReviewed = await call("undo", { expectedRevision: reviewedResult.resultRevision });
+  assert(undoReviewed.ok);
+  const directRefit = {
+    ...refit,
+    expectedRevision: undoReviewed.revision,
+    transactionId: "codex-linked-refit",
+    waitForApply: false,
+  };
+  assert((await call("refit_component_features", directRefit)).ok);
+  const refitted = await waitForTransaction(directRefit.transactionId);
+  assert.equal(refitted.status, "committed", JSON.stringify(refitted));
+  assert.equal(refitted.result.value.refittedAttachmentIds.length, 2);
+  assert.deepEqual(
+    refitted.result.value.features.map((f) => f.sourceIds),
+    port.value.features.map((f) => f.sourceIds),
+  );
+  assert.deepEqual(await call("refit_component_features", directRefit), refitted.result);
+  assert.equal(layers.undoCount, refitHistory + 1);
+  const inspectedLinks = (await call("inspect_components", { componentId })).value;
+  assert(!inspectedLinks.mountings[0].stale && !inspectedLinks.openings[0].stale);
+  assert((await call("undo", { expectedRevision: refitted.result.revision })).ok);
+
   console.log(
     JSON.stringify(
       {
@@ -247,13 +376,16 @@ try {
         stableRetry: true,
         oneUndoPerOperation: true,
         nominalFitMM: fit.value.fit.nominalClearanceMM,
+        jobDiscovery: true,
+        refittedAttachments: refitted.result.value.refittedAttachmentIds.length,
+        reviewedRefit: true,
       },
       null,
       2,
     ),
   );
   console.log(
-    "PASS: actual Codex MCP discovery, schema fingerprint, direct compound creation and refinement, optional review and recovery",
+    "PASS: actual Codex MCP discovery, schema fingerprint, direct compound creation and refinement, optional review, job discovery, atomic linked refits and recovery",
   );
 } finally {
   clearInterval(timer);

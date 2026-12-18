@@ -49,19 +49,13 @@ Example (replace `LATEST_REVISION`):
 
 ## Lifetime and failures
 
-One proposal is retained per approved browser session. An unresolved proposal must
-be cancelled before replacement. Plans expire **two minutes after receipt**, bound
-both to the exact `IndependentLayers` editor instance and expected revision. Scene
-changes, Undo/Redo, project replacement, expiry, bridge loss, permission changes,
-revocation and page exit invalidate outstanding consent. Apply rechecks permission,
-identity, revision, expiry and engine admission. There is no retry or rebase. A
-second apply cannot commit again. Read/cancel controls remain usable when the
+One unresolved proposal may be staged at a time, with terminal outcomes retained in the editor/project instance. Plans expire **two minutes after receipt**, bound to the exact `IndependentLayers` editor instance and expected revision. Scene changes, Undo/Redo, project replacement, expiry, bridge loss, permission changes, revocation and page exit invalidate outstanding consent. Apply rechecks permission, identity, revision, expiry and engine admission. Once admitted, asynchronous application has its own five-minute execution window, independent of the approval deadline. Cancellation and editing revocation still apply. Repeating an admitted proposal ID recovers its existing state or outcome without another commit. Use `list_agent_jobs` to find forgotten IDs. Read/cancel controls remain usable when the
 editor is busy; apply and staging refuse strokes/modals/leases/recovery operations.
 
 Browser cancellation aborts cooperative staging/apply. The bridge admits one request
 at a time; an MCP cancellation tool cannot overtake an already executing request.
 Use browser Reject, request cancellation, or revoke access for in-flight work.
-Existing 10/12/15 second request deadlines remain; long previews can time out.
+Synchronous calls retain the 10/12/15 second transport deadlines. Use `waitForApply:false` and poll `get_proposal` for larger reviewed operations.
 Failure after partial backend work rolls back through the existing batch checkpoint.
 Transport loss after commit can lose the response: inspect the scene before doing
 anything else. Do not infer failure means the transaction never committed.
