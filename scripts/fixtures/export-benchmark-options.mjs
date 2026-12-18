@@ -36,6 +36,7 @@ export function parseBenchmarkOptions(args) {
             ![
               "clay",
               "curved-192",
+              "relief-144",
               "holder-443",
               "boolean-array",
               "box",

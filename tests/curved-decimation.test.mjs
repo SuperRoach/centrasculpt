@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BoxGeometry } from "three";
+import { BoxGeometry, Euler, Vector3 } from "three";
 import { compareSections, sectionProbes } from "../scripts/fixtures/export-section-probes.mjs";
 import { sampledDistance } from "../scripts/fixtures/export-surface-probes.mjs";
 import { ExportBrowserWorker } from "../scripts/fixtures/node-export-worker.mjs";
@@ -134,7 +134,7 @@ test("experimental reduction validates options and keeps exact originals for ine
   geometry.dispose();
 });
 
-test("coarse curved SDF can reduce only after physical gates; rejection is byte-exact and worker cancellation retains history", async () => {
+function clayEditor() {
   const volume = new SDFVolume(65, 1.6, false);
   for (let z = 0; z < 65; z++)
     for (let y = 0; y < 65; y++)
@@ -144,7 +144,11 @@ test("coarse curved SDF can reduce only after physical gates; rejection is byte-
           Math.hypot(volume.coordinate(x) + 0.15 * Math.sin(py * 4), py, volume.coordinate(z)) -
           0.85;
       }
-  const editor = new IndependentLayers(createBaseProject(volume, structuredClone(settings)));
+  return new IndependentLayers(createBaseProject(volume, structuredClone(settings)));
+}
+
+test("coarse curved SDF can reduce only after physical gates; rejection is byte-exact and worker cancellation retains history", async () => {
+  const editor = clayEditor();
   const native = saveSculptProject(editor.project),
     history = [editor.undoCount, editor.redoCount];
   let prepared;
@@ -245,6 +249,143 @@ test("coarse curved SDF can reduce only after physical gates; rejection is byte-
     assert.deepEqual([editor.undoCount, editor.redoCount], history);
   } finally {
     globalThis.Worker = previous;
+    prepared?.dispose();
+    editor.dispose();
+  }
+});
+
+test("local depth checks preserve six projections, positions, physical dimensions and worker bytes", async () => {
+  const editor = clayEditor(),
+    native = saveSculptProject(editor.project),
+    history = [editor.undoCount, editor.redoCount];
+  const prior = globalThis.Worker;
+  let prepared;
+  try {
+    prepared = await prepareBooleanExport(
+      editor,
+      editor.project,
+      undefined,
+      true,
+      undefined,
+      memory,
+    );
+    const sources = prepared.sources,
+      mm = Math.max(...physicalExportDimensionsMM(sources, 100)),
+      available = prepared.availableBytes();
+    const opt = { method: "detail", toleranceMM: 0.025 };
+    const normal = await encodeSTL(sources, "high", available, mm);
+    const reduced = await encodeSTL(sources, "high", available, mm, new ExportWork(), opt);
+    const result = reduced.report.curvedReduction;
+    assert.equal(result.status, "applied");
+    assert.match(curvedReductionSummary(result), /Local depth checks passed/);
+    assert(result.accumulatedDepthMM < 0.47 * opt.toleranceMM);
+    assert.equal(result.inputTriangles, normal.report.triangles);
+    assert.equal(result.outputTriangles, reduced.report.triangles);
+    assert.equal(reduced.stats[0].triangles, reduced.report.triangles);
+    assert.equal(reduced.stats[0].vertices, reduced.report.triangles / 2 + 2);
+    assert.equal(reduced.report.exactPlanarRemoved, normal.report.exactPlanarRemoved);
+    assert(result.outputTriangles < result.inputTriangles * 0.98);
+    assert.deepEqual(reduced.report.dimensions, normal.report.dimensions);
+    assert.deepEqual([...reduced.report.blocking, ...reduced.report.warnings], []);
+    const a = positions(normal.data),
+      b = positions(reduced.data);
+    const keys = new Set();
+    for (let i = 0; i < a.length; i += 3) keys.add(a.subarray(i, i + 3).join());
+    for (let i = 0; i < b.length; i += 3) assert(keys.has(b.subarray(i, i + 3).join()));
+    const angle = new Euler(0.37, -0.62, 0.21),
+      point = new Vector3();
+    for (const rotated of [false, true]) {
+      if (rotated)
+        for (const p of [a, b])
+          for (let i = 0; i < p.length; i += 3)
+            point.fromArray(p, i).applyEuler(angle).toArray(p, i);
+      const size = mm * (rotated ? Math.sqrt(3) : 1) * 1.005;
+      const cuts = compareSections(sectionProbes(a, size), sectionProbes(b, size));
+      assert.equal(cuts.changedCounts, 0);
+      assert(cuts.maxDepthMM < opt.toleranceMM / 2 && cuts.maxIntervalMM < opt.toleranceMM);
+    }
+    globalThis.Worker = ExportBrowserWorker;
+    const worker = await exportGlbAsync(sources, "high", {
+      maxBytes: available,
+      stlMM: mm,
+      curvedReduction: opt,
+    });
+    assert.equal(worker.backend, "worker");
+    assert.deepEqual(worker.data, reduced.data);
+    assert.deepEqual(saveSculptProject(editor.project), native);
+    assert.deepEqual([editor.undoCount, editor.redoCount], history);
+  } finally {
+    globalThis.Worker = prior;
+    prepared?.dispose();
+    editor.dispose();
+  }
+});
+
+test("local depth checks fall back byte-exactly for hard edges, paint, other presets and tight budgets", async () => {
+  assert.throws(() => validateCurvedReduction({ method: "invalid", toleranceMM: 0.025 }), /method/);
+  const opt = { method: "detail", toleranceMM: 0.025 };
+  const geometry = new BoxGeometry(3, 2, 1).toNonIndexed(),
+    s = source(geometry.attributes.position.array);
+  for (const [quality, budget, reason] of [
+    ["fast", memory, /High/],
+    ["standard", memory, /High/],
+    ["high", memory, /smooth/],
+    ["high", 1024 * 1024, /workspace/],
+    ["high", memory, /unpainted/],
+  ]) {
+    const normal = await encodeSTL([s], quality, budget, 60);
+    const attempt = await encodeSTL([s], quality, budget, 60, new ExportWork(), opt);
+    assert.equal(attempt.report.curvedReduction.status, "kept-original");
+    assert.match(
+      curvedReductionSummary(attempt.report.curvedReduction),
+      /^Curved surfaces unchanged/,
+    );
+    assert.match(attempt.report.curvedReduction.reason, reason);
+    assert.deepEqual(attempt.data, normal.data);
+    if (budget === 1024 * 1024)
+      s.chunks[0].colours = new Float32Array(s.chunks[0].positions.length).fill(0.5);
+  }
+  geometry.dispose();
+});
+
+test("cancellation and stale edits during local depth checks never publish a fallback", async () => {
+  const editor = clayEditor(),
+    native = saveSculptProject(editor.project);
+  let prepared;
+  try {
+    prepared = await prepareBooleanExport(
+      editor,
+      editor.project,
+      undefined,
+      true,
+      undefined,
+      memory,
+    );
+    for (const stage of [
+      "Reducing curved detail",
+      "Preparing curved candidate",
+      "Checking curved surface distance",
+    ]) {
+      const controller = new AbortController();
+      let current = true;
+      const work = new ExportWork(controller.signal, () => current);
+      work.pause = async (name) => {
+        if (name === stage) {
+          if (name === "Preparing curved candidate") current = false;
+          else controller.abort();
+        }
+        work.check();
+      };
+      await assert.rejects(
+        encodeSTL(prepared.sources, "high", prepared.availableBytes(), 100, work, {
+          method: "detail",
+          toleranceMM: 0.05,
+        }),
+        stage === "Preparing curved candidate" ? /source changed/ : /cancelled/,
+      );
+    }
+    assert.deepEqual(saveSculptProject(editor.project), native);
+  } finally {
     prepared?.dispose();
     editor.dispose();
   }

@@ -155,7 +155,7 @@ if (name === "box") {
     };
   }
 } else {
-  const n = name === "curved-192" ? 192 : 65,
+  const n = name === "curved-192" ? 192 : name === "relief-144" ? 144 : 65,
     v = new SDFVolume(n, 1.6, false);
   for (let z = 0; z < n; z++)
     for (let y = 0; y < n; y++)
@@ -163,7 +163,16 @@ if (name === "box") {
         const px = v.coordinate(x),
           py = v.coordinate(y),
           pz = v.coordinate(z);
-        v.values[v.index(x, y, z)] = Math.hypot(px + 0.15 * Math.sin(py * 4), py, pz) - 0.85;
+        if (name === "relief-144") {
+          // A raised dab, a recessed dab and shallow striations on the front.
+          const dab = (dx, dy, width) => Math.exp(-(dx * dx + dy * dy) / (width * width));
+          const relief =
+            0.075 * dab(px + 0.24, py, 0.08) -
+            0.092 * dab(px - 0.24, py, 0.09) +
+            0.014 * Math.sin(70 * px) * dab(px, py - 0.29, 0.21);
+          v.values[v.index(x, y, z)] =
+            Math.hypot(px, py, pz) - 0.85 - relief * Math.max(0, Math.min(1, 4 * pz));
+        } else v.values[v.index(x, y, z)] = Math.hypot(px + 0.15 * Math.sin(py * 4), py, pz) - 0.85;
       }
   layers = [new SdfLayer(v)];
 }
@@ -182,12 +191,21 @@ const row = {
   requestedResolution: resolution,
   native: undefined,
   sourcePreparationMs: performance.now() - setupStart,
-  budgetMiB: 512,
+  budgetMiB: config.budgetMiB ?? 512,
   nativeInputBytes: native?.length,
   nativeSha256: native ? createHash("sha256").update(native).digest("hex") : undefined,
   qualities: [],
 };
 const mmPerUnit = editor.project.displayPreferences?.precision?.millimetresPerUnit ?? 100;
+let project = editor.project;
+if (config.isolateBase) {
+  const { partSources } = await import("../work/test-build/assembly.mjs");
+  const base = project.layerStack.layers.find((l) => l.assemblyPart?.enclosure?.role === "base");
+  project = new SculptProject(
+    new LayerStack(partSources(project.layerStack, base.id)),
+    project.settings,
+  );
+}
 row.mmPerUnit = mmPerUnit;
 row.memoryBefore = process.memoryUsage();
 const pipelineStart = performance.now();
@@ -198,11 +216,11 @@ try {
   const start = performance.now();
   prepared = await prepareBooleanExport(
     editor,
-    editor.project,
+    project,
     undefined,
     format === "stl",
     undefined,
-    512 * 1024 ** 2,
+    row.budgetMiB * 1024 ** 2,
     resolution,
     config.experimentalChunk,
   );
@@ -232,13 +250,20 @@ try {
               available,
               work,
             )
-          : await encodeSTL(prepared.sources, quality, available, Math.max(...dims), work);
+          : await encodeSTL(
+              prepared.sources,
+              quality,
+              available,
+              Math.max(...dims),
+              work,
+              config.curvedReduction,
+            );
       row.cpuMicros = process.cpuUsage(cpuStart);
       row.pipelineWallMs = performance.now() - pipelineStart;
       row.exportPeakKiB = process.resourceUsage().maxRSS;
       row.memoryAfterEncoding = process.memoryUsage();
       phase = "diagnostics";
-      const field = prepareComposite(editor.project.layerStack.compositionLayers);
+      const field = prepareComposite(project.layerStack.compositionLayers);
       const min = [Infinity, Infinity, Infinity],
         max = [-Infinity, -Infinity, -Infinity],
         point = new Vector3();

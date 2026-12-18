@@ -1,8 +1,10 @@
 # Centra Sculpt export topology and performance
 
+For the current desktop default, see [Curved surface reduction in High STL](EXPERIMENTAL_CURVED_DETAIL.md). The measurements here cover the earlier High path. To reproduce those files in the dialog, turn off **Advanced settings → Reduce curved surfaces**. Calibrated printable parts already bypass the additional step.
+
 ## Recommendation
 
-Use **High STL** at actual size for printable mechanical parts. Keep the existing part scope, grid and fit checks. Start with 192³ and use the 256³ cap only if an independent measurement warrants its cost and the original limits admit the job. For the 0.1 × 2 mm opening, use **Refine narrow slots** and **Refine slot faces** together. For posts or cut edges that are present but displaced, compare **Refine surface crossings** separately. These remain opt-in. Fast GLB retains the full sampled colour and normal data. A sculpt with few flat facets will see little triangle reduction. The curved experiment remains separate and off by default.
+Use **High STL** at actual size for printable mechanical parts. Keep the existing part scope, grid and fit checks. Start with 192³ and use the 256³ cap only if an independent measurement warrants its cost and the original limits admit the job. For the 0.1 × 2 mm opening, use **Refine narrow slots** and **Refine slot faces** together. For posts or cut edges that are present but displaced, compare **Refine surface crossings** separately. These remain opt-in. Fast GLB retains the full sampled colour and normal data.
 
 All comparisons are against detached `5bf9856d7297e329f687c60256a970483168486e` plus the frozen [Phase 11.10 accuracy files](PHASE_11_10_EXPORT_ACCURACY.md), SHA-256 `767e02522af3c803467265c226803bf43c9f4723d91c179f847701da3d8f58a1`. The unmodified overlay and initial status are under ignored `work/export-performance/baseline/` and `baseline.status`. The baseline tree used for measurements has identical production sources plus the benchmark recording changes. No user project, original file, live scene or headset was used.
 

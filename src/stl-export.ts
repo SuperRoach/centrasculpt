@@ -416,6 +416,7 @@ export async function encodeSTL(
   const eligible =
     quality === "high" && sources.length === 1 && !sources[0].chunks.some((c) => c.colours);
   const original = await indexPrintMesh(finalPositions, work, eligible);
+  let finalIndex = original;
   let report = original.report;
   let printPlanarMs = 0;
   const clean = (r: PrintReport) =>
@@ -440,6 +441,7 @@ export async function encodeSTL(
         report.dimensions.every((value, i) => value === checked.report.dimensions[i])
       ) {
         finalPositions = candidate;
+        finalIndex = checked;
         report = checked.report;
         report.exactPlanarRemoved = removed;
         stats[0].triangles = checked.report.triangles;
@@ -460,14 +462,25 @@ export async function encodeSTL(
       Math.max(0, maxBytes - admission.estimatedBytes),
       work,
       validatePrintMesh,
+      eligible && curvedReduction.method === "detail"
+        ? { index: finalIndex, inspect: indexPrintMesh }
+        : undefined,
     );
     finalPositions = reduced.positions;
     report = { ...reduced.topology, curvedReduction: reduced.report };
-    if (reduced.report.status === "applied")
+    if (reduced.report.status === "applied") {
+      if (curvedReduction.method === "detail") {
+        stats[0].triangles = report.triangles;
+        stats[0].vertices =
+          finalIndex.vertices - (reduced.report.inputTriangles - report.triangles) / 2;
+        if (finalIndex.report.exactPlanarRemoved !== undefined)
+          report.exactPlanarRemoved = finalIndex.report.exactPlanarRemoved;
+      }
       report.unsupported = [
         ...report.unsupported,
         "Curved reduction uses sampled checks, not a global surface-error, wall-thickness or mating-fit guarantee.",
       ];
+    }
     curvedWorkspace = reduced.report.workspaceBytes ?? 0;
     decimationMs = performance.now() - start;
   }

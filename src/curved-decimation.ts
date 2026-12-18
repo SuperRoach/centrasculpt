@@ -1,4 +1,5 @@
 import { Box3, Triangle, Vector3 } from "three";
+import { type DetailIndex, detailCandidate } from "./curved-detail";
 import type { CurvedReductionOptions, CurvedReductionReport } from "./export-decimation";
 import { validateCurvedReduction } from "./export-decimation";
 import type { ExportWork } from "./export-mesh";
@@ -26,7 +27,13 @@ function closed(report: PrintReport): boolean {
   );
 }
 
-async function distance(from: Float32Array, to: Float32Array, work: ExportWork, checks: Checks) {
+async function distance(
+  from: Float32Array,
+  to: Float32Array,
+  work: ExportWork,
+  checks: Checks,
+  partition: boolean,
+) {
   const point = new Vector3(),
     closest = new Vector3(),
     triangle = new Triangle();
@@ -40,8 +47,25 @@ async function distance(from: Float32Array, to: Float32Array, work: ExportWork, 
     if (ids.length <= 16) return { box, ids };
     const dims = box.getSize(point).toArray(),
       axis = dims.indexOf(Math.max(...dims));
-    ids.sort((a, b) => to[a + axis] - to[b + axis]);
-    const middle = Math.floor(ids.length / 2);
+    let middle = Math.floor(ids.length / 2);
+    if (partition) {
+      // Subtree bounds and nearest-distance tests are unchanged. A
+      // balanced spatial partition avoids sorting every subtree and
+      // allows cancellation during construction. Limit skew per level.
+      const pivot = (box.min.getComponent(axis) + box.max.getComponent(axis)) * 0.5;
+      let low = 0;
+      for (let i = 0; i < ids.length; i++) {
+        checks.spend();
+        if (i && i % 8192 === 0)
+          await work.pause("Checking curved surface distance", i, ids.length);
+        const id = ids[i];
+        if (to[id + axis] < pivot) {
+          ids[i] = ids[low];
+          ids[low++] = id;
+        }
+      }
+      if (low > ids.length / 4 && low < ids.length * 0.75) middle = low;
+    } else ids.sort((a, b) => to[a + axis] - to[b + axis]);
     const left = await build(ids.subarray(0, middle));
     const right = await build(ids.subarray(middle));
     return { box, left, right };
@@ -180,12 +204,20 @@ export async function reduceCurvedSTL(
   workspaceBytes: number,
   work: ExportWork,
   validate: Validator,
+  detail?: {
+    index: DetailIndex;
+    inspect: (
+      p: Float32Array,
+      work: ExportWork,
+    ) => Promise<{ report: PrintReport; vertices: number; slivers: number }>;
+  },
 ): Promise<{ positions: Float32Array; topology: PrintReport; report: CurvedReductionReport }> {
   validateCurvedReduction(options);
   work.check();
   const faces = original.length / 9,
     toleranceMM = options.toleranceMM;
   const report: CurvedReductionReport = {
+    ...(options.method && { method: options.method }),
     status: "kept-original",
     reason: "No eligible reduction.",
     toleranceMM,
@@ -198,98 +230,123 @@ export async function reduceCurvedSTL(
     report: { ...report, reason },
   });
   if (!closed(before)) return keep("Requires one closed, outward surface.");
-  if (faces > 300_000) return keep("Experimental input limit is 300,000 triangles.");
-  const estimate = faces * 1024 + 16 * 1024 ** 2;
+  if (faces > 300_000) return keep("Curved reduction is limited to 300,000 triangles.");
+  // The detail path reuses the STL index, with typed adjacency instead
+  // of a string-keyed coordinate map and a second WASM copy.
+  const estimate = faces * (options.method === "detail" ? 768 : 1024) + 16 * 1024 ** 2;
   if (estimate > workspaceBytes) return keep("Not enough workspace in the selected memory budget.");
   report.workspaceBytes = estimate;
   try {
     work.check();
-    const { MeshoptSimplifier: simplifier } = await import(
-      "meshoptimizer/meshopt_simplifier.module.js"
-    );
-    await simplifier.ready;
-    work.check();
-    if (!simplifier.supported) return keep("Simplification is unavailable in this browser.");
-    simplifier.useExperimentalFeatures = true;
-    const ids = new Map<string, number>(),
-      indices = new Uint32Array(original.length / 3),
-      coords = new Float32Array(original.length),
-      normals = new Float64Array(original.length),
-      locks = new Uint8Array(original.length / 3);
-    const bounds = new Box3(),
-      a = new Vector3(),
-      b = new Vector3(),
-      c = new Vector3();
-    for (let i = 0; i < original.length; i += 3) {
-      if (i % 12288 === 0) await work.pause("Indexing curved surface", i, original.length);
-      bounds.expandByPoint(a.fromArray(original, i));
-    }
-    const min = bounds.min,
-      max = bounds.max,
-      crease = Math.cos(Math.PI / 12);
-    for (let i = 0; i < original.length; i += 9) {
-      if (i % 4608 === 0) await work.pause("Indexing curved surface", i, original.length);
-      a.fromArray(original, i);
-      b.fromArray(original, i + 3);
-      c.fromArray(original, i + 6);
-      const normal = b.sub(a).cross(c.sub(a)).normalize();
-      for (let k = i; k < i + 9; k += 3) {
-        const x = original[k],
-          y = original[k + 1],
-          z = original[k + 2],
-          key = `${x},${y},${z}`;
-        let id = ids.get(key);
-        if (id === undefined) {
-          id = ids.size;
-          ids.set(key, id);
-          coords.set([x, y, z], id * 3);
-          normal.toArray(normals, id * 3);
-          locks[id] = Number(
-            x === min.x || x === max.x || y === min.y || y === max.y || z === min.z || z === max.z,
-          );
-        } else if (
-          normals[id * 3] * normal.x +
-            normals[id * 3 + 1] * normal.y +
-            normals[id * 3 + 2] * normal.z <
-          crease
-        )
-          locks[id] = 1;
-        indices[k / 3] = id;
+    let candidate: Float32Array, after: PrintReport;
+    if (options.method === "detail") {
+      if (!detail) return keep("Detail reduction requires one unpainted High STL source.");
+      const result = await detailCandidate(original, detail.index, toleranceMM, work);
+      if (!result) return keep("No smooth region within the selected tolerance.");
+      candidate = result.positions;
+      if (candidate.length > original.length * 0.99)
+        return keep("Less than 1% of triangles could be removed.");
+      report.accumulatedDepthMM = result.peak;
+      const checked = await detail.inspect(candidate, work);
+      after = checked.report;
+      if (checked.slivers > detail.index.slivers)
+        throw new Rejected("Candidate increased sliver count.");
+      if (detail.index.vertices - checked.vertices !== (original.length - candidate.length) / 18)
+        throw new Rejected("Candidate changed surface topology.");
+    } else {
+      const { MeshoptSimplifier: simplifier } = await import(
+        "meshoptimizer/meshopt_simplifier.module.js"
+      );
+      await simplifier.ready;
+      work.check();
+      if (!simplifier.supported) return keep("Simplification is unavailable in this browser.");
+      simplifier.useExperimentalFeatures = true;
+      const ids = new Map<string, number>(),
+        indices = new Uint32Array(original.length / 3),
+        coords = new Float32Array(original.length),
+        normals = new Float64Array(original.length),
+        locks = new Uint8Array(original.length / 3);
+      const bounds = new Box3(),
+        a = new Vector3(),
+        b = new Vector3(),
+        c = new Vector3();
+      for (let i = 0; i < original.length; i += 3) {
+        if (i % 12288 === 0) await work.pause("Indexing curved surface", i, original.length);
+        bounds.expandByPoint(a.fromArray(original, i));
       }
+      const min = bounds.min,
+        max = bounds.max,
+        crease = Math.cos(Math.PI / 12);
+      for (let i = 0; i < original.length; i += 9) {
+        if (i % 4608 === 0) await work.pause("Indexing curved surface", i, original.length);
+        a.fromArray(original, i);
+        b.fromArray(original, i + 3);
+        c.fromArray(original, i + 6);
+        const normal = b.sub(a).cross(c.sub(a)).normalize();
+        for (let k = i; k < i + 9; k += 3) {
+          const x = original[k],
+            y = original[k + 1],
+            z = original[k + 2],
+            key = `${x},${y},${z}`;
+          let id = ids.get(key);
+          if (id === undefined) {
+            id = ids.size;
+            ids.set(key, id);
+            coords.set([x, y, z], id * 3);
+            normal.toArray(normals, id * 3);
+            locks[id] = Number(
+              x === min.x ||
+                x === max.x ||
+                y === min.y ||
+                y === max.y ||
+                z === min.z ||
+                z === max.z,
+            );
+          } else if (
+            normals[id * 3] * normal.x +
+              normals[id * 3 + 1] * normal.y +
+              normals[id * 3 + 2] * normal.z <
+            crease
+          )
+            locks[id] = 1;
+          indices[k / 3] = id;
+        }
+      }
+      const vertexCount = ids.size;
+      ids.clear();
+      const ratio = toleranceMM <= 0.05 ? 0.99 : 0.9;
+      work.progress({ stage: "Reducing curved surface", completed: 0, total: 1 });
+      work.check();
+      const [out, error] = simplifier.simplifyWithAttributes(
+        indices,
+        coords.subarray(0, vertexCount * 3),
+        3,
+        new Float32Array(vertexCount),
+        1,
+        [0],
+        locks.subarray(0, vertexCount),
+        Math.floor(faces * ratio) * 3,
+        toleranceMM <= 0.05 ? toleranceMM / 50 : toleranceMM / 10,
+        ["LockBorder", "ErrorAbsolute"],
+      );
+      work.check();
+      if (out.length >= indices.length) return keep("No reduction within the selected tolerance.");
+      if (error > toleranceMM) throw new Rejected("Solver error exceeds the selected tolerance.");
+      candidate = new Float32Array(out.length * 3);
+      for (let i = 0; i < out.length; i++) {
+        if (i % 4096 === 0) await work.pause("Preparing curved candidate", i, out.length);
+        for (let k = 0; k < 3; k++) candidate[i * 3 + k] = coords[out[i] * 3 + k];
+      }
+      if (vertexCount - faces / 2 !== new Set(out).size - out.length / 6)
+        throw new Rejected("Candidate changed surface topology.");
+      after = await validate(candidate, work);
     }
-    const vertexCount = ids.size;
-    ids.clear();
-    const ratio = toleranceMM <= 0.05 ? 0.99 : 0.9;
-    work.progress({ stage: "Reducing curved surface", completed: 0, total: 1 });
-    work.check();
-    const [out, error] = simplifier.simplifyWithAttributes(
-      indices,
-      coords.subarray(0, vertexCount * 3),
-      3,
-      new Float32Array(vertexCount),
-      1,
-      [0],
-      locks.subarray(0, vertexCount),
-      Math.floor(faces * ratio) * 3,
-      toleranceMM <= 0.05 ? toleranceMM / 50 : toleranceMM / 10,
-      ["LockBorder", "ErrorAbsolute"],
-    );
-    work.check();
-    if (out.length >= indices.length) return keep("No reduction within the selected tolerance.");
-    if (error > toleranceMM) throw new Rejected("Solver error exceeds the selected tolerance.");
-    const candidate = new Float32Array(out.length * 3);
-    for (let i = 0; i < out.length; i++) {
-      if (i % 4096 === 0) await work.pause("Preparing curved candidate", i, out.length);
-      for (let k = 0; k < 3; k++) candidate[i * 3 + k] = coords[out[i] * 3 + k];
-    }
-    const after = await validate(candidate, work);
     if (!closed(after) || !before.dimensions.every((n, i) => n === after.dimensions[i]))
       throw new Rejected("Candidate failed topology or exact dimension checks.");
-    if (vertexCount - faces / 2 !== new Set(out).size - out.length / 6)
-      throw new Rejected("Candidate changed surface topology.");
     const checks = new Checks();
-    const forward = await distance(original, candidate, work, checks),
-      reverse = await distance(candidate, original, work, checks);
+    const partition = options.method === "detail";
+    const forward = await distance(original, candidate, work, checks, partition),
+      reverse = await distance(candidate, original, work, checks, partition);
     report.sampledMaxMM = Math.max(forward, reverse);
     if (report.sampledMaxMM > toleranceMM)
       throw new Rejected("Sampled surface change exceeds the selected tolerance.");
@@ -323,7 +380,7 @@ export async function reduceCurvedSTL(
         ...report,
         status: "applied",
         reason: "Passed sampled geometry and topology checks.",
-        outputTriangles: out.length / 3,
+        outputTriangles: candidate.length / 9,
       },
     };
   } catch (error) {

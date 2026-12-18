@@ -1,7 +1,13 @@
 import { CURVED_TOLERANCES } from "./export-decimation";
 
+const depthPreference = "centra-sculpt.reduce-curved-surfaces";
+
 /** Move existing controls, preserving their handlers and the shared Quest export path. */
-export function mountExportDialog(refresh: () => void, busy: () => boolean): void {
+export function mountExportDialog(
+  refresh: () => void,
+  busy: () => boolean,
+  hasMarkedParts: () => boolean,
+): void {
   const first = document.querySelector('label[for="export-format"]')!;
   const parent = first.parentElement!;
   const opener = document.createElement("button");
@@ -26,6 +32,15 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
   settings.append(document.getElementById("print-panel")!);
   const format = dialog.querySelector<HTMLSelectElement>("#export-format")!;
   const quality = dialog.querySelector<HTMLSelectElement>("#export-quality")!;
+  // Keep the stricter High admission independent of GLB and calibrated parts.
+  const qualityByScope = { sculpt: "high", parts: "fast", glb: "fast" };
+  const scope = () => (format.value === "glb" ? "glb" : hasMarkedParts() ? "parts" : "sculpt");
+  quality.addEventListener("change", () => {
+    qualityByScope[scope()] = quality.value;
+  });
+  format.addEventListener("change", () => {
+    quality.value = qualityByScope[scope()];
+  });
   const sizing = dialog.querySelector<HTMLSelectElement>("#export-sizing")!;
   dialog.querySelector('label[for="export-format"]')!.textContent = "File type";
   dialog.querySelector('label[for="export-quality"]')!.textContent = "Quality preset";
@@ -75,7 +90,28 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
   const curved = document.createElement("div");
   curved.className = "export-curved";
   curved.innerHTML =
-    '<label class="export-toggle"><input id="export-curved" type="checkbox" aria-describedby="export-curved-note"><span>Curved reduction <small>Experimental · STL</small></span></label><p id="export-curved-note">Sampled checks are not a fit guarantee. Original mesh kept if checks fail. Unavailable for printable parts.</p><div id="export-curved-settings" hidden><div class="export-tolerance-heading"><label for="export-curved-tolerance">Surface tolerance</label><output id="export-curved-value"></output></div><input id="export-curved-tolerance" type="range" min="0" max="3" step="1" value="2" aria-describedby="export-curved-note"><div class="export-range-labels"><span>Finer surface</span><span>More reduction</span></div></div>';
+    '<label class="export-toggle"><input id="export-curved" type="checkbox" aria-describedby="export-curved-note"><span>Legacy curved reduction <small>Experimental · STL</small></span></label><p id="export-curved-note">Uses the earlier simplifier. Turn off Reduce curved surfaces to try it. Unavailable for printable parts.</p>';
+  const reduction = document.createElement("div");
+  reduction.className = "export-curved";
+  reduction.innerHTML =
+    '<label class="export-toggle"><input id="export-curved-detail" type="checkbox" role="switch" checked aria-describedby="export-detail-note"><span>Reduce curved surfaces</span></label><p id="export-detail-note">Checks local depth in six directions. Small changes are possible. Skips marked printable parts.</p>';
+  const detail = reduction.querySelector<HTMLInputElement>("input")!;
+  try {
+    detail.checked = localStorage.getItem(depthPreference) !== "off";
+  } catch {
+    // Storage may be unavailable in a private browser.
+  }
+  detail.addEventListener("change", () => {
+    try {
+      localStorage.setItem(depthPreference, detail.checked ? "on" : "off");
+    } catch {
+      // The switch still works for this session.
+    }
+  });
+  const curveSettings = document.createElement("div");
+  curveSettings.id = "export-curved-settings";
+  curveSettings.innerHTML =
+    '<div class="export-tolerance-heading"><label for="export-curved-tolerance">Surface tolerance</label><output id="export-curved-value" for="export-curved-tolerance"></output></div><input id="export-curved-tolerance" type="range" min="0" max="3" step="1" value="2" aria-describedby="export-tolerance-note"><div class="export-range-labels"><span>Finer surface</span><span>More reduction</span></div><p id="export-tolerance-note">Higher values can change fine details and clearances. If checks fail, the original mesh is kept.</p>';
   const experiments = document.createElement("details");
   experiments.className = "export-experiments";
   experiments.innerHTML = "<summary>Experiments</summary>";
@@ -91,9 +127,9 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
   const slotControl = slots.querySelector<HTMLInputElement>("#export-slots")!;
   const faceControl = slots.querySelector<HTMLInputElement>("#export-slot-faces")!;
   experiments.append(refinement, slots, curved);
-  advancedGrid.append(experiments);
+  advancedGrid.append(reduction, curveSettings, experiments);
   const enable = curved.querySelector<HTMLInputElement>("#export-curved")!;
-  const tolerance = curved.querySelector<HTMLInputElement>("#export-curved-tolerance")!;
+  const tolerance = curveSettings.querySelector<HTMLInputElement>("#export-curved-tolerance")!;
   const estimate = document.createElement("details");
   estimate.className = "export-count-details";
   estimate.innerHTML = "<summary>Triangle estimate</summary>";
@@ -128,6 +164,8 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
   document.body.append(dialog);
   opener.onclick = () => {
     if (busy() || document.querySelector("dialog[open]")) return;
+    quality.value = qualityByScope[scope()];
+    sync();
     refresh();
     dialog.showModal();
     dialog.querySelector<HTMLSelectElement>("#export-format")!.focus();
@@ -143,6 +181,9 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
     }
   });
   dialog.addEventListener("close", () => opener.focus());
+  // Store slider changes per method for this session. Only the switch persists.
+  const choices = [tolerance.value, String(CURVED_TOLERANCES.indexOf(0.025))];
+  let method = 0;
   const sync = () => {
     actual.checked = sizing.value === "actual";
     actual.disabled = sizing.disabled;
@@ -151,6 +192,16 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
       glb: "GLB · 3D scene in metres, with colour and layer transforms.",
     };
     format.title = descriptions[format.value] ?? "Choose the export file type.";
+    const highSTL = format.value === "stl" && quality.value === "high";
+    const local = highSTL && detail.checked;
+    reduction.hidden = !highSTL;
+    if (format.value !== "stl") refine.checked = false;
+    if (format.value !== "stl" || local) enable.checked = false;
+    if (method !== Number(local)) {
+      choices[method] = tolerance.value;
+      method = Number(local);
+      tolerance.value = choices[method];
+    }
     qualityNote.textContent = [
       enable.checked && format.value === "stl"
         ? "Keep prepared triangles, then try curved reduction."
@@ -158,17 +209,17 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
       "Weld and clean the surface.",
       "Also simplify flat regions, preserving holes and sharp edges.",
     ][quality.selectedIndex];
-    if (format.value !== "stl") refine.checked = enable.checked = false;
     slotControl.disabled = format.disabled || quality.disabled;
     if (!slotControl.checked) faceControl.checked = false;
     faceControl.disabled = slotControl.disabled || !slotControl.checked;
     refine.disabled = format.disabled || quality.disabled || format.value !== "stl";
-    enable.disabled = format.disabled || quality.disabled || format.value !== "stl";
-    tolerance.disabled = enable.disabled || !enable.checked;
-    curved.querySelector<HTMLElement>("#export-curved-settings")!.hidden =
-      !enable.checked || format.value !== "stl";
+    const disabled = format.disabled || quality.disabled;
+    detail.disabled = disabled || !highSTL;
+    enable.disabled = disabled || format.value !== "stl" || local;
+    curveSettings.hidden = !local && !enable.checked;
+    tolerance.disabled = disabled || curveSettings.hidden;
     const mm = CURVED_TOLERANCES[Number(tolerance.value)];
-    curved.querySelector("#export-curved-value")!.textContent = `${mm} mm`;
+    curveSettings.querySelector("#export-curved-value")!.textContent = `${mm} mm`;
     tolerance.setAttribute("aria-valuetext", `${mm} millimetres sampled tolerance`);
   };
   actual.onchange = () => {
@@ -179,7 +230,7 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
     sizing.value = actual.checked ? "actual" : "target";
     sizing.dispatchEvent(new Event("change"));
   };
-  for (const control of [format, quality, sizing, enable, tolerance, slotControl])
+  for (const control of [format, quality, sizing, enable, detail, tolerance, slotControl])
     control.addEventListener("change", sync);
   tolerance.addEventListener("input", sync);
   const observer = new MutationObserver(sync);

@@ -68,8 +68,10 @@ try {
   await library.waitFor({ state: "hidden", timeout: 120000 });
   const history = await find("#history-info").textContent();
   await find("#open-export").click();
+  assert.equal(await find("#export-quality").inputValue(), "fast");
   await find("#export-format").selectOption("stl");
   await find("#export-quality").selectOption("high");
+  assert(await find("#export-curved-detail").isChecked());
   await find("#export-advanced > summary").click();
   await find("#export-memory").selectOption("768");
   await find(".export-experiments > summary").click();

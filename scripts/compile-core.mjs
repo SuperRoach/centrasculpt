@@ -139,6 +139,7 @@ for (const name of [
   "stability-metrics",
   "export-mesh",
   "export-decimation",
+  "curved-detail",
   "curved-decimation",
   "glb-export",
   "export-worker",

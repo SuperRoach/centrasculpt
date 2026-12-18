@@ -1,8 +1,9 @@
 // Deterministic point-to-triangle distances in STL millimetres. Each direction
-// samples up to 2048 evenly spaced faces at one vertex and the centroid.
+// samples up to 2048 evenly spaced faces at one vertex and the centroid
+// by default. Exhaustive mode visits all three corners and the centroid.
 import { Box3, Triangle, Vector3 } from "three";
 
-export function sampledDistance(from, to, distance) {
+export function sampledDistance(from, to, distance, allCorners = false) {
   const face = new Triangle(),
     p = new Vector3(),
     closest = new Vector3();
@@ -37,9 +38,12 @@ export function sampledDistance(from, to, distance) {
     return nearest(first === node.left ? node.right : node.left, nearest(first, best));
   }
   const errors = [];
-  for (let i = 0; i < from.length; i += 9 * Math.ceil(from.length / 9 / 2048)) {
-    p.fromArray(from, i);
-    errors.push(nearest(root, Infinity));
+  const stride = allCorners ? 9 : 9 * Math.ceil(from.length / 9 / 2048);
+  for (let i = 0; i < from.length; i += stride) {
+    for (let k = 0; k < (allCorners ? 9 : 3); k += 3) {
+      p.fromArray(from, i + k);
+      errors.push(nearest(root, Infinity));
+    }
     p.set(...[0, 1, 2].map((k) => (from[i + k] + from[i + 3 + k] + from[i + 6 + k]) / 3));
     errors.push(nearest(root, Infinity));
   }

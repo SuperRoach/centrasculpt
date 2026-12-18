@@ -2343,13 +2343,16 @@ exportMemory.addEventListener("change", () => {
 });
 
 function selectedCurvedReduction(): CurvedReductionOptions | undefined {
-  if (
-    exportFormat.value !== "stl" ||
-    !document.querySelector<HTMLInputElement>("#export-curved")?.checked
-  )
-    return;
+  if (exportFormat.value !== "stl") return;
+  const local =
+    document.querySelector<HTMLSelectElement>("#export-quality")!.value === "high" &&
+    document.querySelector<HTMLInputElement>("#export-curved-detail")!.checked;
+  if (!local && !document.querySelector<HTMLInputElement>("#export-curved")!.checked) return;
   const index = Number(document.querySelector<HTMLInputElement>("#export-curved-tolerance")!.value);
-  return { toleranceMM: CURVED_TOLERANCES[index] };
+  return {
+    toleranceMM: CURVED_TOLERANCES[index],
+    ...(local && { method: "detail" as const }),
+  };
 }
 
 async function exportSculpt(scope: "visible" | "selected" | "composite") {
@@ -2362,7 +2365,6 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
   let calibratedLongestMM = 0;
   if (loadingProject || xrBlocked()) return;
   const memoryLimit = selectedExportMemory();
-  const curvedReduction = selectedCurvedReduction();
   const refineSlots = slotControl.checked;
   const refineSlotFaces = refineSlots && slotFaceControl.checked;
   if (
@@ -2400,9 +2402,9 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
       );
       return;
     }
-    if (curvedReduction) {
+    if (document.querySelector<HTMLInputElement>("#export-curved")!.checked) {
       exportMessage(
-        "Printable parts use calibrated STL. Turn off curved reduction, or choose Unified Boolean for an experimental combined mesh.",
+        "Printable parts use calibrated STL. Turn off legacy curved reduction or choose Unified Boolean.",
         true,
       );
       return;
@@ -2452,6 +2454,8 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
     }
     return;
   }
+  // Resolve the default only after calibrated assembly exports have returned.
+  const curvedReduction = selectedCurvedReduction();
   clearPreparedExport();
   const name =
     scope === "selected"
@@ -2874,7 +2878,11 @@ printReport.setAttribute("role", "status");
 printPanel.append(printReport);
 document.getElementById("export-boolean")!.parentElement!.append(printPanel);
 mountWhatsNew(printPanel, whatsNew);
-mountExportDialog(exportEstimate, () => loadingProject || xrBlocked());
+mountExportDialog(
+  exportEstimate,
+  () => loadingProject || xrBlocked(),
+  () => layers.project.layerStack.layers.some((l) => l.assemblyPart),
+);
 const refinePartEdges = document.querySelector<HTMLInputElement>("#export-refinement")!;
 const slotControl = document.querySelector<HTMLInputElement>("#export-slots")!;
 const slotFaceControl = document.querySelector<HTMLInputElement>("#export-slot-faces")!;
@@ -2883,6 +2891,7 @@ for (const id of [
   "export-slot-faces",
   "export-refinement",
   "export-curved",
+  "export-curved-detail",
   "export-curved-tolerance",
 ])
   document.getElementById(id)!.addEventListener("input", () => clearPreparedExport());
