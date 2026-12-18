@@ -425,8 +425,8 @@ export class XRClayStroke implements XRStrokeInteraction {
           this.recordController(time);
           this.session.sample(this.local, time);
         }
-        this.session.end();
-        if (runtime.volume instanceof SparseSDFVolume) this.session.pump(3);
+        this.session.end("frame-loop");
+        if (this.processing && runtime.volume instanceof SparseSDFVolume) this.session.pump(3);
         this.pausedForNavigation = false;
         this.armed = true;
         this.paint();

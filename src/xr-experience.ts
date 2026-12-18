@@ -54,7 +54,7 @@ export type XRExperienceHooks = {
     transform: import("./transform").VolumeTransform,
   ) => import("./transform").VolumeTransform;
   clearSurfaceSnap?: () => void;
-  historyChanged?: () => void;
+  historyChanged?: (reason?: "brush") => void;
   sculptureInfo?: () => XRSculptureInfo;
 };
 /** Existing renderer/session bridge. Layer editing uses the existing metadata transaction boundary. */
@@ -151,7 +151,7 @@ export class XRExperience {
         hooks.tools,
         rig.controllerTracking,
         () => {
-          hooks.historyChanged?.();
+          hooks.historyChanged?.("brush");
           this.refreshSculptureInfo();
         },
         issue,

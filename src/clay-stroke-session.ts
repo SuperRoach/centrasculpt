@@ -226,17 +226,28 @@ export class ClayStrokeSession {
     }
     this.previousSampleCPU = performance.now() - processingStart;
   }
-  end(): void {
+  end(display: "session" | "frame-loop" = "session"): void {
     if (this.phase !== "drawing") return;
     if (!this.valid()) throw new Error("Clay target changed.");
     this.commitMeshChunks = 0;
     if (!this.buffered) {
       this.preview = this.raw;
-      if (this.stagedMesh || this.stagedDeformation) {
+      // Free-space tools read the field directly. Once the final dab has been
+      // written, the next press does not depend on the displayed mesh.
+      // A rolling turntable sweep keeps its staged reconstruction contract.
+      const releaseLive =
+        display === "frame-loop" &&
+        this.stagedMesh &&
+        this.freeSpace &&
+        !this.rollingSamples &&
+        (this.settings.mode === "add" ||
+          this.settings.mode === "subtract" ||
+          this.settings.mode === "smooth");
+      if ((this.stagedMesh && !releaseLive) || this.stagedDeformation) {
         this.phase = "committing";
         return;
       }
-      if (this.layers().finishStroke()) this.onCommit?.(this.settings.mode);
+      if (this.layers().finishStroke(releaseLive)) this.onCommit?.(this.settings.mode);
       this.phase = "idle";
       this.changed();
       return;

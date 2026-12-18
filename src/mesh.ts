@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry } from "three";
 import { assertExactLatticeGrowth } from "./dense-growth";
 import { liveMeshWorker } from "./live-mesh-client";
 import { type LiveMeshRegion, meshSampleReader, snapshotMeshChunk } from "./live-mesh-snapshot";
+import type { LocalClayMesh } from "./local-clay-mesh";
 import { extractRegion } from "./mesh-extraction";
 import type { Bounds } from "./sdf";
 import { type Point3, SDFVolume } from "./sdf";
@@ -79,6 +80,7 @@ type ChunkLayout = {
   dimensions: Point;
 };
 export class IncrementalMesher {
+  localClay?: LocalClayMesh;
   private chunks: MeshChunk[] = [];
   private dirty = new Map<number, number>();
   private liveSelection?: Set<number>;
@@ -94,6 +96,7 @@ export class IncrementalMesher {
 
   get liveMeshBytes(): number {
     return (
+      (this.localClay?.bytes ?? 0) +
       liveMeshWorker.bytesFor(this) +
       (this.partial
         ? 21 ** 3 * 4 + (this.partial.positions.length + this.partial.normals.length) * 8
@@ -106,6 +109,7 @@ export class IncrementalMesher {
     return this.undoRestore?.bytes ?? 0;
   }
   queueUndoRestore(chunks: ReadonlyMap<number, BufferGeometry>, bytes: number): void {
+    this.localClay?.clear();
     if (this.dirty.size) this.undoRestore = { chunks, bytes };
   }
   clearUndoRestore(): void {
@@ -396,6 +400,7 @@ export class IncrementalMesher {
       this.editRevision++;
       this.liveSelection?.clear();
       this.partial = undefined;
+      this.localClay?.clear();
       this.volume = next;
       this.layout = layout;
       this.chunks = layout.chunks;
@@ -410,6 +415,7 @@ export class IncrementalMesher {
     };
   }
   invalidate(bounds?: Bounds | null): void {
+    this.localClay?.clear();
     this.editRevision++;
     if (bounds === null) return;
     if (bounds) this.rejectLiveSamples(bounds);
@@ -610,12 +616,24 @@ export class IncrementalMesher {
     predictCost = false,
     prepared?: Map<number, LiveMeshRegion>,
     resumable = false,
+    live = false,
   ): { updates: ChunkUpdate[]; stats: RebuildStats; triangles: number } | null {
     if (!(maxChunks > 0) || !(maxMilliseconds >= 0))
       throw new Error("Invalid meshing batch budget.");
     if (this.disposed) throw new Error("Mesher is disposed.");
     if (!this.dirty.size) return null;
     cached ??= this.undoRestore?.chunks;
+    const local =
+      live &&
+      !cached &&
+      !prepared &&
+      !resumable &&
+      !this.indexed &&
+      !this.contiguousCells &&
+      this.chunkSize === 16
+        ? this.localClay
+        : undefined;
+    if (!local) this.localClay?.clear();
     const sliced =
       resumable &&
       !cached &&
@@ -690,18 +708,20 @@ export class IncrementalMesher {
       if (!completed && this.partial?.id === id) this.partial = undefined;
       const region =
         completed ??
-        (prepared
-          ? prepared.get(id)
-          : previous || (cached && !this.halo)
-            ? undefined
-            : extractRegion(
-                this.volume,
-                chunk.bounds,
-                this.halo,
-                this.indexed && this.chunkSize === 16,
-                undefined,
-                this.contiguousCells,
-              ));
+        (local && this.volume instanceof SparseSDFVolume && this.halo
+          ? local.extract(this.volume, id, chunk.bounds, chunk.geometry, this.halo)
+          : prepared
+            ? prepared.get(id)
+            : previous || (cached && !this.halo)
+              ? undefined
+              : extractRegion(
+                  this.volume,
+                  chunk.bounds,
+                  this.halo,
+                  this.indexed && this.chunkSize === 16,
+                  undefined,
+                  this.contiguousCells,
+                ));
       chunk.mixedSigns = region?.mixedSigns ?? !!previous;
       let geometry: BufferGeometry;
       if (previous) {
@@ -875,6 +895,7 @@ export class IncrementalMesher {
     liveMeshWorker.discard(this);
     if (this.disposed) return;
     this.disposed = true;
+    this.localClay = undefined;
     this.partial = undefined;
     this.clearUndoRestore();
     for (const [, c] of this.chunkEntries())

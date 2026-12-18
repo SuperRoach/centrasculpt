@@ -54,6 +54,7 @@ import {
   validateName,
 } from "./layers";
 import { type BooleanModifier, validateBooleanGraph, validateModifiers } from "./live-boolean";
+import { LOCAL_CLAY_MAX_BYTES, LocalClayMesh } from "./local-clay-mesh";
 import { MaskOverlay } from "./mask-overlay";
 import { IncrementalMesher, meshCornerCount } from "./mesh";
 import { RadialMoveField } from "./move-field";
@@ -135,6 +136,7 @@ export class LayerRuntime {
   triangles = 0;
   lastMeshMs = 0;
   brushMeshFocus?: readonly Point3[];
+  releasedDenseMesh = false;
   readonly focusReleasedBrush =
     typeof location !== "undefined" &&
     new URLSearchParams(location.search).get("focusReleasedBrush") === "1";
@@ -221,6 +223,7 @@ export class LayerRuntime {
             predictCost,
             undefined,
             live && this.resumableLiveMesh,
+            live,
           );
     if (!update) return false;
     const publicationStart = performance.now();
@@ -230,7 +233,10 @@ export class LayerRuntime {
     this.lastMeshMs = update.stats.milliseconds;
     this.lastChanged = update.stats.chunks;
     this.totalChunks = update.stats.totalChunks;
-    if (!this.mesher.pendingChunks) this.publishPrimitive();
+    if (!this.mesher.pendingChunks) {
+      this.releasedDenseMesh = false;
+      this.publishPrimitive();
+    }
     if (measured) this.metrics!.record("remesh", performance.now() - start);
     return true;
   }
@@ -269,7 +275,7 @@ export class LayerRuntime {
   drainReleasedMesh(headroomMs: number): boolean {
     const depth = this.mesher.pendingChunks;
     if (!depth) return false;
-    if (!(this.volume instanceof SparseSDFVolume)) return this.rebuild(2, headroomMs);
+    if (!(this.volume instanceof SparseSDFVolume)) return this.rebuild(2, Math.max(0, headroomMs));
     return this.rebuild(
       Math.min(12, 2 + Math.ceil(depth / 2)),
       Math.max(0, Math.min(8, headroomMs, 2 + depth / 2)),
@@ -509,6 +515,21 @@ export class IndependentLayers {
     this.revision = value;
   }
   private undoMeshEnabled = false;
+  private readonly localClayEnabled = (() => {
+    if (typeof location === "undefined") return false;
+    const flags = new URLSearchParams(location.search);
+    return (
+      flags.get("localClayMesh") === "1" &&
+      !["indexedLiveMesh", "backgroundLiveMesh", "resumableLiveMesh", "contiguousMeshCells"].some(
+        (key) => flags.get(key) === "1",
+      )
+    );
+  })();
+  private localClayOwner?: IncrementalMesher;
+  private releaseLocalClay() {
+    if (this.localClayOwner) this.localClayOwner.localClay = undefined;
+    this.localClayOwner = undefined;
+  }
   private undoMesh?: {
     runtime: LayerRuntime;
     volume: LayerRuntime["volume"];
@@ -1197,12 +1218,16 @@ export class IndependentLayers {
       this.undoMeshCacheBytes
     );
   }
-  private sparseQueue() {
+  private sparseQueue(includeReleasedDense = false) {
     let runtime: LayerRuntime | undefined,
       oldest = Infinity,
       pending = 0;
     for (const candidate of this.runtimes.values()) {
-      if (this.exportDisplayMeshes.has(candidate) || !(candidate.volume instanceof SparseSDFVolume))
+      if (
+        this.exportDisplayMeshes.has(candidate) ||
+        (!(candidate.volume instanceof SparseSDFVolume) &&
+          !(includeReleasedDense && candidate.releasedDenseMesh))
+      )
         continue;
       pending += candidate.mesher.pendingChunks;
       const queuedAt = candidate.mesher.oldestPendingAt;
@@ -1218,7 +1243,7 @@ export class IndependentLayers {
     // Move and Cut own a staging allowance. An unrelated queued remesh
     // must not grow the live mesh allocation while that allowance is in use.
     if (this.strokeLayer || this.movePending || this.cutPending) return false;
-    const { runtime, oldest } = this.sparseQueue();
+    const { runtime, oldest } = this.sparseQueue(true);
     // Keep the first viewport submission short, then spend the available
     // headroom on the backlog. One indivisible chunk can still make progress.
     if (runtime) {
@@ -1627,6 +1652,11 @@ export class IndependentLayers {
     return true;
   }
   syncPresentation(): void {
+    if (
+      this.localClayOwner &&
+      this.localClayOwner !== this.runtimes.get(this.project.activeLayerId)?.mesher
+    )
+      this.releaseLocalClay();
     if (this.selectedGroupId) {
       const n = this.transformNode,
         t = n.transform;
@@ -1722,6 +1752,7 @@ export class IndependentLayers {
     this.finishStroke();
     this.finishTransform();
     this.project.layerStack.select(id);
+    if (this.localClayOwner && this.localClayOwner !== this.active.mesher) this.releaseLocalClay();
     this.selectedGroupId = null;
     this.groupProxy.removeFromParent();
   }
@@ -1735,6 +1766,22 @@ export class IndependentLayers {
     const runtime = this.editableRuntime(this.project.activeLayerId);
     this.assertSculptable(runtime.layer);
     uniformScale(runtime.layer.transform);
+    if (this.localClayEnabled) {
+      if (mask || this.localClayOwner !== runtime.mesher) this.releaseLocalClay();
+      if (
+        !mask &&
+        runtime.volume instanceof SparseSDFVolume &&
+        !runtime.layer.detail &&
+        this.trackedBytes +
+          this.composite.trackedBytes +
+          LOCAL_CLAY_MAX_BYTES -
+          (runtime.mesher.localClay?.bytes ?? 0) <
+          this.sparseMemoryLimit
+      ) {
+        this.localClayOwner = runtime.mesher;
+        runtime.mesher.localClay ??= new LocalClayMesh();
+      } else this.releaseLocalClay();
+    }
     if (mask === "paint") {
       this.paintBefore = sculptPaint(runtime.volume).snapshot();
       sculptPaint(runtime.volume).colour = this.paintColour;
@@ -1796,6 +1843,8 @@ export class IndependentLayers {
       dt <= 0
     )
       return null;
+    if (this.localClayOwner && mode !== "add" && mode !== "subtract" && mode !== "smooth")
+      this.releaseLocalClay();
     // Surface-guided dabs must seed an empty region on the first tap.
     if (runtime.layer.detail && (mode === "add" || mode === "subtract")) freeSpace = true;
     const start = performance.now();
@@ -1902,6 +1951,7 @@ export class IndependentLayers {
     hardness: number,
   ): Generator<void, Bounds | null> {
     if (!this.strokeLayer) return null;
+    if (this.localClayOwner) this.releaseLocalClay();
     const runtime = this.editableRuntime(this.strokeLayer);
     if ((mode === "paint" || mode === "paint-erase") !== !!this.paintBefore)
       throw new Error("Stroke kind changed; cancel before switching paint tools.");
@@ -1972,7 +2022,7 @@ export class IndependentLayers {
     this.stroke.reset();
     this.strokePoint = null;
   }
-  finishStroke(): boolean | undefined {
+  finishStroke(deferDisplay = false): boolean | undefined {
     if (!this.strokeLayer) return;
     const runtime = this.runtime(this.strokeLayer),
       started = this.metrics.enabled ? performance.now() : 0;
@@ -2039,11 +2089,17 @@ export class IndependentLayers {
     const overhead = this.metrics.enabled ? performance.now() - started : 0;
     // Keep the final brush address for the first release slice only.
     // The aged FIFO rule still takes priority, then released work drains normally.
-    runtime.brushMeshFocus = releaseFocus;
-    try {
-      runtime.rebuildLive();
-    } finally {
-      runtime.brushMeshFocus = undefined;
+    if (deferDisplay) {
+      // The frame loop spends the remaining headroom once, after controller input.
+      runtime.releasedDenseMesh =
+        !(runtime.volume instanceof SparseSDFVolume) && runtime.mesher.pendingChunks > 0;
+    } else {
+      runtime.brushMeshFocus = releaseFocus;
+      try {
+        runtime.rebuildLive();
+      } finally {
+        runtime.brushMeshFocus = undefined;
+      }
     }
     const entry = this.past.at(-1);
     if (
@@ -2060,6 +2116,7 @@ export class IndependentLayers {
   }
   cancelStroke(): void {
     if (!this.strokeLayer) return;
+    this.releaseLocalClay();
     this.undoMesh = undefined;
     const runtime = this.runtime(this.strokeLayer),
       started = this.metrics.enabled ? performance.now() : 0;
@@ -2369,6 +2426,7 @@ export class IndependentLayers {
     this.committedRevision++;
   }
   undo(redo = false): string | null {
+    this.releaseLocalClay();
     this.assertAvailable();
     this.finishStroke();
     this.finishTransform();
@@ -2593,6 +2651,7 @@ export class IndependentLayers {
   ): Generator<void, boolean> {
     if (signal?.aborted) return false;
     if (this.preparingStandaloneStamp) throw new Error("Finish or cancel the pending stamp.");
+    this.releaseLocalClay();
     validateMirrorPlane(this.symmetry);
     this.assertAvailable();
     if (!inStroke) this.finishStroke();
@@ -5341,6 +5400,12 @@ export class IndependentLayers {
   exportGroup(): Group {
     this.finishStroke();
     this.finishTransform();
+    if (
+      this.project.layerStack.layers.some(
+        (l) => l.visible && this.runtime(l.id).mesher.pendingChunks,
+      )
+    )
+      throw new Error("Wait for committed surface meshing before exporting.");
     const group = new Group();
     group.name = this.project.name;
     for (const layer of this.project.layerStack.layers) {
@@ -5370,6 +5435,7 @@ export class IndependentLayers {
   }
   dispose(): void {
     this.undoMesh = undefined;
+    this.releaseLocalClay();
     this.personalStamp = undefined;
     this.disposed = true;
     this.clearAssemblyPreview();

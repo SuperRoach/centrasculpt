@@ -4033,9 +4033,12 @@ xrExperience = new XRExperience(
       snapArrow.visible = false;
     },
     stability: () => stabilityText,
-    historyChanged: () => {
+    historyChanged: (reason) => {
       cursor.visible = false;
-      refresh();
+      // Brush edits leave the selection and tool settings intact. The desktop
+      // unlock path refreshes the layer list, export estimates and other panels.
+      if (reason === "brush" && desktopLocked) shadowBoundsDirty = true;
+      else refresh();
     },
     sculptureInfo: () => ({
       activeResolution: volumeLabel(layers.active.layer.volume),
@@ -4074,6 +4077,7 @@ xrExperience = new XRExperience(
       if (blocked === desktopLocked) return;
       desktopLocked = blocked;
       if (blocked) {
+        lighting.desktopVisible = false;
         recovery?.cancelJob();
         layers.project.settings = {
           ...ui.archiveSettings,
@@ -4714,7 +4718,7 @@ renderer.setAnimationLoop((now, frame) => {
   primitivePreview?.sync();
   if (primitivePreview?.active) transformTools?.sync();
   transformTools?.updateFaceGuide();
-  if (now - lastAssemblyUISync > 150) {
+  if (!desktopLocked && now - lastAssemblyUISync > 150) {
     assemblyControlsUI?.sync();
     enclosureControlsUI?.sync();
     lastAssemblyUISync = now;
@@ -4725,7 +4729,7 @@ renderer.setAnimationLoop((now, frame) => {
       camera,
       ui.viewport.clientHeight,
     ) ?? defaultDesktopGridY;
-  lightUI.sync();
+  if (!desktopLocked) lightUI.sync();
   lighting.sync(now, document.visibilityState !== "hidden");
   synchronizeShadows();
   syncLightTransform();
@@ -4733,10 +4737,13 @@ renderer.setAnimationLoop((now, frame) => {
   scene.environmentRotation.y = THREE.MathUtils.degToRad(display.lighting?.reflectionAngle ?? 0);
   scene.environmentIntensity =
     lighting.environmentIntensity * (display.renderStyle === "matte" ? 0.25 : 1);
-  worldUI.sync();
+  if (!desktopLocked) worldUI.sync();
   referenceEditor?.sync();
-  referencesUI.sync();
-  componentsUI.sync();
+  if (desktopLocked) references.sync();
+  else {
+    referencesUI.sync();
+    componentsUI.sync();
+  }
   const componentDraft = componentTransform?.draft;
   componentView.sync(
     componentDraft
@@ -4747,7 +4754,7 @@ renderer.setAnimationLoop((now, frame) => {
     xrBlocked() ? undefined : componentsUI.deletionTarget,
   );
   componentTransform?.sync();
-  componentsUI.clearance(componentView.clearance);
+  if (!desktopLocked) componentsUI.clearance(componentView.clearance);
   renderEmulatorFrame?.(now);
   if (undoXRReplay && frame && renderer.xr.isPresenting) {
     const space = renderer.xr.getReferenceSpace();

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
 import { CLAY_TIP_REACH_METRES } from "../work/test-build/clay-path.mjs";
+import { newClayVolume } from "../work/test-build/clay-volume.mjs";
 import { EditorToolState } from "../work/test-build/editor-tool-state.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
@@ -17,8 +18,7 @@ const settings = {
   hardness: 0.5,
   camera: { position: [2, 2, 3], target: [0, 0, 0] },
 };
-function setup(empty = false) {
-  const volume = new SDFVolume(33, 1.6, !empty);
+function setup(empty = false, volume = new SDFVolume(33, 1.6, !empty)) {
   if (empty) volume.values.fill(0.1);
   const layers = new IndependentLayers(createBaseProject(volume, settings)),
     shape = new ShapePreviewModel(layers.project.activeLayerId);
@@ -63,6 +63,66 @@ const press = (t) =>
   Object.assign(t.buttons.trigger, { pressed: true, justPressed: true, rawValue: 1 });
 const release = (t) =>
   Object.assign(t.buttons.trigger, { pressed: false, justPressed: false, rawValue: 0 });
+for (const backend of ["sparse", "dense"])
+  test(`live XR ${backend} clay accepts the next press before display drain and preserves each Undo`, () => {
+    const f = setup(false, newClayVolume(64, false, backend));
+    const { layer, volume } = f.layers.active;
+    const capture = () => volume.readRegion({ min: [0, 0, 0], max: [63, 63, 63] }).values;
+    const before = capture(),
+      commits = [];
+    const frame = (x, t) => f.stroke.update(f.tool, poseAt(x, 0, 0.84), (t * 1000) / 90, true);
+    f.stroke.session.onCommit = (mode) => commits.push(mode);
+    f.layers.symmetry.enabled = true;
+    try {
+      frame(0, 0);
+      press(f.tool);
+      frame(0, 1);
+      release(f.tool);
+      frame(0, 2);
+      assert.equal(f.stroke.active, false);
+      assert.equal(f.layers.drawing, false);
+      assert(f.layers.pendingChunks > 0);
+      f.layers.drainSparseMeshes(-1);
+      assert(f.layers.pendingChunks > 0);
+      const first = capture();
+      f.tools.port.setSettings({ ...settings, mode: "subtract" });
+      press(f.tool);
+      frame(0.18, 3);
+      assert.equal(f.stroke.session.phase, "drawing");
+      release(f.tool);
+      frame(0.18, 4);
+      const second = capture();
+      f.tools.select("smooth");
+      press(f.tool);
+      frame(0, 5);
+      release(f.tool);
+      frame(0, 6);
+      assert.deepEqual(commits, ["add", "subtract", "smooth"]);
+      assert.equal(f.layers.undoCount, 3);
+      const third = capture();
+      press(f.tool);
+      frame(0.06, 7);
+      f.tool.tracked = false;
+      frame(0.06, 8);
+      assert.deepEqual(capture(), third);
+      assert.equal(f.layers.undoCount, 3);
+      for (const expected of [second, first, before]) {
+        assert.equal(f.layers.undo(), layer.id);
+        assert.deepEqual(capture(), expected);
+      }
+      for (const expected of [first, second, third]) {
+        assert.equal(f.layers.undo(true), layer.id);
+        assert.deepEqual(capture(), expected);
+      }
+      for (let i = 0; f.layers.pendingChunks; i++) {
+        assert(i < 100);
+        f.layers.drainSparseMeshes(0);
+      }
+      assert.equal(f.layers.pendingChunks, 0);
+    } finally {
+      f.dispose();
+    }
+  });
 function pump(f, time) {
   while (f.stroke.active && time < 20000) {
     f.stroke.update(f.tool, poseAt(1.2), time, true);
@@ -104,6 +164,7 @@ for (const steady of [0, 75])
       if (steady) assert.deepEqual(f.volume.values, before);
       release(f.tool);
       f.stroke.update(f.tool, poseAt(1.2), 4032, true);
+      assert.equal(f.stroke.processing, steady > 0);
       pump(f, 4048);
       assert.equal(f.layers.undoCount, 1);
       assert(
@@ -163,6 +224,9 @@ test("Surface follow is explicit opt-in, keeps ray placement, and Smooth shares 
     f.stroke.update(f.tool, surfaceRay, 48, true);
     assert(f.stroke.active);
     assert(f.stroke.session.raw[0].z > 0.7 && f.stroke.session.raw[0].z < 0.9);
+    release(f.tool);
+    f.stroke.update(f.tool, surfaceRay, 56, true);
+    assert(f.stroke.processing);
     f.stroke.cancel();
     f.tools.adjust("placement", -1);
     f.tools.select("smooth");
@@ -268,6 +332,7 @@ test("Steady and Straight Line retain their values and 3D endpoints; changing pl
     f.stroke.update(f.tool, poseAt(0, 0.3, 0.4), 32, true);
     release(f.tool);
     f.stroke.update(f.tool, poseAt(0.2, 0.1, 0.6), 48, true);
+    assert(f.stroke.processing);
     const preview = f.stroke.session.preview;
     near(preview[0].x, -0.2);
     near(preview[0].z, 0.2);

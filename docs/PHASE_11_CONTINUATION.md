@@ -55,6 +55,8 @@ Enter Studio in the headset, leave controllers idle and keep the headset on unti
 
 [Phase 11.3 implementation, paired measurements and remaining verification](PHASE_11_3_SPARSE_RESPONSIVENESS.md)
 
+[VR facial sculpting, rapid trigger presses, local row reuse and Quest replay](VR_FACE_PERFORMANCE.md)
+
 - [x] Capture the dirty working-tree baseline and repeat three alternating 1 mm native traces. The original compact p99 reproduced at 30.77 ms. The slab experiment reduced remesh slice tails while the 1 m tube completion tail regressed. All 30 paired outputs matched.
 - [x] Prototype resumable foreground extraction at a stable Z-cell slab boundary, keeping the complete pickable mesh installed. Preserve brush focus, aged FIFO priority and the synchronous fallback for repeatedly superseded head work. Keep the experiment session-only.
 - [x] Verify ordered positions and normals, signed growth, archive round trips, cancelled overlapping edits, mask, paint and Undo/Redo in isolated fixtures. Add early axis, page and memory capacity diagnostics while preserving local spacing.

@@ -172,6 +172,7 @@ for (const name of [
   "stroke",
   "mesh",
   "mesh-extraction",
+  "local-clay-mesh",
   "live-mesh-client",
   "live-mesh-snapshot",
   "live-mesh-worker",
