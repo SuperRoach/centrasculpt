@@ -434,6 +434,20 @@ test("binary preview route is exact-session read-only, bounded, separate from 64
       (await post(b, "/result", { client: "editor", id: j.id, result: "a".repeat(65537) })).status,
       413,
     );
+    const artifact = post(
+      b,
+      "/call",
+      { name: "get_preview_image", args: { jobId: "completed-preview" } },
+      false,
+    );
+    const retrieve = await poll(b);
+    assert.equal((await upload(png, `id=${retrieve.id}&client=editor`)).status, 200);
+    await post(b, "/result", {
+      client: "editor",
+      id: retrieve.id,
+      result: { ok: true, value: { bytes: 70000, width: 384, height: 384, mimeType: "image/png" } },
+    });
+    assert.equal(Buffer.from((await (await artifact).json()).image.data, "base64").length, 70000);
     const next = post(b, "/call", { name: "capture_scene_preview", args: {} }, false);
     await poll(b);
     await post(b, "/revoke", { client: "editor" });

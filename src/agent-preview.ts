@@ -23,7 +23,7 @@ import type { AgentJob } from "./agent-access";
 import { layerSources, partSources } from "./assembly";
 import { prepareBooleanExport } from "./boolean-export";
 import type { BooleanPreviewProgress } from "./compositor";
-import { ExportWork } from "./export-mesh";
+import { type ExportProgress, ExportWork } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, SculptProject } from "./layers";
 import { evaluateMeshScope, inspectMeshTriangles, type PrintInspection } from "./mesh-inspection";
@@ -90,6 +90,7 @@ export async function captureScenePreview(
     proposalId?: string;
     draft?: boolean;
   },
+  progress?: (p: ExportProgress) => void,
 ) {
   const layers = editor(),
     revision = layers.modellingRevision;
@@ -137,6 +138,7 @@ export async function captureScenePreview(
     model = new Group();
   try {
     guard();
+    progress?.({ stage: "Preparing preview", completed: 0, total: 1 });
     const { width = 384, height = 384, viewpoint = "isometric", expectedRevision } = job.args;
     if (
       !Number.isInteger(width) ||
@@ -248,6 +250,8 @@ export async function captureScenePreview(
           layers,
           { objectId: objectId as string | undefined, partId: partId as string | undefined },
           signal,
+          undefined,
+          progress,
         );
         prepared = mesh;
         sampling = mesh.evaluation;
@@ -257,7 +261,7 @@ export async function captureScenePreview(
           new SculptProject(new LayerStack(inputs), layers.project.settings),
           signal,
           "geometry-only",
-          undefined,
+          progress,
           undefined,
           coarse ? 64 : 192,
         );
@@ -270,10 +274,14 @@ export async function captureScenePreview(
           prepared.sources,
           layers.display.precision.millimetresPerUnit,
           job.args as PrintInspection,
-          new ExportWork(signal, () => {
-            guard();
-            return true;
-          }),
+          new ExportWork(
+            signal,
+            () => {
+              guard();
+              return true;
+            },
+            progress,
+          ),
         );
         guard();
       }
@@ -354,6 +362,7 @@ export async function captureScenePreview(
     key.position.copy(camera.position);
     key.target.position.copy(bounds.getCenter(new Vector3()));
     scene.add(key, key.target);
+    progress?.({ stage: "Rendering preview", completed: 0, total: 1 });
     target = new WebGLRenderTarget(w, h, { depthBuffer: true, stencilBuffer: false });
     const previous = renderer.getRenderTarget(),
       colour = renderer.getClearColor(new Color()),
@@ -403,6 +412,7 @@ export async function captureScenePreview(
           w - 10,
         );
       }
+      progress?.({ stage: "Encoding PNG", completed: 0, total: 1 });
       const blob = await new Promise<Blob | null>((resolve, reject) => {
         const abort = () => finish(new Error("cancelled: PNG encoding interrupted"));
         const timer = setTimeout(abort, Math.max(0, job.deadline - Date.now()));

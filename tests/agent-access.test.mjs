@@ -6,7 +6,13 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { startAgentBridge } from "../scripts/agent-bridge.mjs";
-import { capabilityRegistry, tools, validateCall } from "../scripts/agent-schemas.mjs";
+import {
+  capabilityRegistry,
+  schemaFingerprint,
+  toolCatalogFingerprint,
+  tools,
+  validateCall,
+} from "../scripts/agent-schemas.mjs";
 import { publishSession, readSession } from "../scripts/agent-session.mjs";
 import { pi5Features, pi5Parameters } from "../scripts/fixtures/pi5-enclosure.mjs";
 import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
@@ -419,6 +425,8 @@ test("official stdio MCP process drives the active authoritative editor and shut
     await client.connect(transport);
     const listed = (await client.listTools()).tools;
     assert.equal(listed.length, Object.keys(tools).length);
+    assert.equal(toolCatalogFingerprint(listed), schemaFingerprint);
+    assert.notEqual(toolCatalogFingerprint(listed.slice(1)), schemaFingerprint);
     for (const tool of listed)
       assert(!JSON.stringify(tool.inputSchema).includes('"prefixItems"'), tool.name);
     const transform = listed.find((tool) => tool.name === "transform_object").inputSchema;
@@ -472,6 +480,9 @@ test("official stdio MCP process drives the active authoritative editor and shut
     assert.equal(summary.value.projectId, layers.project.id);
     const capabilities = await call("get_capabilities", {});
     assert.deepEqual(capabilities.value.tools.sort(), Object.keys(tools).sort());
+    assert.equal(capabilities.value.adapter.schemaFingerprint, schemaFingerprint);
+    assert.equal(capabilities.value.adapter.bridgeSchemaFingerprint, schemaFingerprint);
+    assert.equal(capabilities.value.adapter.schemaMatch, true);
     assert.deepEqual(capabilities.value.featureAvailability, capabilityRegistry);
     assert.match(client.getInstructions(), /capture_enclosure_preview/);
     assert.equal(
@@ -1543,6 +1554,180 @@ test("editing permission directly creates the complete Pi 5 recipe with recovera
     assert.equal(
       (await call("get_transaction", { transactionId: args.transactionId })).value.status,
       "committed",
+    );
+  } finally {
+    layers.dispose();
+  }
+});
+
+async function waitForTransaction(call, transactionId) {
+  for (let i = 0; i < 1600; i++) {
+    const status = (await call("get_transaction", { transactionId })).value;
+    if (status.status !== "applying") return status;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Transaction ${transactionId} did not finish.`);
+}
+
+test("one asynchronous update resizes an existing Pi 5 enclosure and adds, removes and modifies features with stable IDs", async () => {
+  const { layers, api } = createHeadlessEditor();
+  const proposals = new AgentProposals();
+  let review = false;
+  const run = agentExecutor(
+    layers,
+    () => true,
+    () => false,
+    () => {},
+    proposals,
+    undefined,
+    () => review,
+  );
+  const call = (name, args = {}) => run(job(name, validateCall({ name, args }).args), signal());
+  try {
+    const made = await api.enclosure.createWithFeatures(pi5Parameters, pi5Features, {
+      expectedRevision: api.revision,
+    });
+    assert(made.ok, JSON.stringify(made));
+    const { base: baseId, lid: lidId } = made.value.partIds;
+    const old = made.value.features;
+    const before = saveSculptProject(layers.project),
+      undo = layers.undoCount;
+    const parameters = { ...pi5Parameters, innerWidthMm: 94, innerHeightMm: 30 };
+    const featureChanges = [
+      {
+        type: "set",
+        attachmentId: old[0].sourceIds[0],
+        definition: { ...old[0].definition, heightMm: 5 },
+      },
+      {
+        type: "set",
+        attachmentId: old[2].sourceIds[0],
+        definition: { ...old[2].definition, widthMm: 12 },
+      },
+      {
+        type: "set",
+        attachmentId: old[5].sourceIds[0],
+        definition: { ...old[5].definition, shape: "round", widthMm: 4, heightMm: 4 },
+      },
+      { type: "remove", attachmentId: old[6].sourceIds[0] },
+      { type: "set", definition: { ...old[6].definition, name: "Replacement vent", widthMm: 8 } },
+    ];
+    const args = {
+      expectedRevision: api.revision,
+      baseId,
+      lidId,
+      parameters,
+      featureChanges,
+      waitForApply: false,
+      transactionId: "refine-pi5",
+    };
+    review = true;
+    assert.equal((await call("update_enclosure", args)).error.code, "review_required");
+    const proposal = await call("propose_enclosure", {
+      expectedRevision: api.revision,
+      title: "Refine enclosure",
+      description: "Resize and update five attachments",
+      recipe: { type: "update", baseId, lidId, parameters, featureChanges },
+    });
+    assert(proposal.ok, JSON.stringify(proposal.error));
+    assert.equal(
+      (await call("apply_approved_proposal", { proposalId: proposal.value.id })).error.code,
+      "permission_denied",
+    );
+    await call("cancel_proposal", { proposalId: proposal.value.id });
+    review = false;
+    assert(
+      (await call("update_enclosure", { ...args, dryRun: true, transactionId: "refine-preview" }))
+        .ok,
+    );
+    let receipt = await waitForTransaction(call, "refine-preview");
+    assert.equal(receipt.status, "previewed", JSON.stringify(receipt));
+    assert.deepEqual(saveSculptProject(layers.project), before);
+    assert.equal(layers.undoCount, undo);
+    assert((await call("update_enclosure", args)).ok);
+    receipt = await waitForTransaction(call, args.transactionId);
+    assert.equal(receipt.status, "committed", JSON.stringify(receipt));
+    assert.equal(layers.undoCount, undo + 1);
+    assert.deepEqual(receipt.result.value.partIds, { base: baseId, lid: lidId });
+    assert.deepEqual(receipt.result.value.features[0].sourceIds, old[0].sourceIds);
+    assert.deepEqual(receipt.result.value.features[2].sourceIds, old[2].sourceIds);
+    assert.deepEqual(receipt.result.value.features[5].sourceIds, old[5].sourceIds);
+    assert.equal(receipt.result.value.features[5].definition.shape, "round");
+    assert.equal(receipt.result.value.features.at(-1).definition.name, "Replacement vent");
+    assert(receipt.result.value.changes.deleted.includes(old[6].sourceIds[0]));
+    assert.deepEqual(await call("update_enclosure", args), receipt.result);
+    assert.equal(layers.undoCount, undo + 1);
+    const invalid = await call("update_enclosure", {
+      ...args,
+      expectedRevision: api.revision,
+      transactionId: "invalid-refine",
+      waitForApply: true,
+      featureChanges: [featureChanges[1], featureChanges[1]],
+    });
+    assert.equal(invalid.ok, false);
+    assert.equal(
+      (await call("get_transaction", { transactionId: "invalid-refine" })).value.status,
+      "failed",
+    );
+    assert.equal(layers.undoCount, undo + 1);
+    assert((await call("undo", { expectedRevision: api.revision })).ok);
+    assert.deepEqual(saveSculptProject(layers.project), before);
+  } finally {
+    layers.dispose();
+  }
+});
+
+test("generic async modelling and preview receipts support cancellation, retries and revision-pinned results", async () => {
+  const { layers, api } = createHeadlessEditor();
+  const run = agentExecutor(
+    layers,
+    () => true,
+    () => false,
+    () => {},
+  );
+  const call = (name, args = {}) => run(job(name, validateCall({ name, args }).args), signal());
+  const before = saveSculptProject(layers.project),
+    undo = layers.undoCount;
+  try {
+    const steps = Array.from({ length: 8 }, () => ({ command: create }));
+    const args = {
+      expectedRevision: api.revision,
+      steps,
+      transactionId: "batch-cancel",
+      waitForApply: false,
+    };
+    assert((await call("apply_changes", args)).ok);
+    assert((await call("cancel_transaction", { transactionId: args.transactionId })).ok);
+    const cancelled = await waitForTransaction(call, args.transactionId);
+    assert.equal(cancelled.status, "cancelled", JSON.stringify(cancelled));
+    assert.deepEqual(saveSculptProject(layers.project), before);
+    assert.equal(layers.undoCount, undo);
+    assert.deepEqual(await call("apply_changes", args), cancelled.result);
+    const preview = {
+      ...args,
+      expectedRevision: api.revision,
+      steps: steps.slice(0, 2),
+      transactionId: "generic-preview",
+    };
+    assert((await call("preview_changes", preview)).ok);
+    assert.equal((await waitForTransaction(call, preview.transactionId)).status, "previewed");
+    assert.deepEqual(saveSculptProject(layers.project), before);
+    const primitive = {
+      expectedRevision: api.revision,
+      unit: "mm",
+      source,
+      transactionId: "generic-primitive",
+      waitForApply: false,
+    };
+    assert((await call("create_primitive", primitive)).ok);
+    const committed = await waitForTransaction(call, primitive.transactionId);
+    assert.equal(committed.status, "committed", JSON.stringify(committed));
+    assert.deepEqual(await call("create_primitive", primitive), committed.result);
+    assert.equal(layers.undoCount, undo + 1);
+    assert.equal(
+      (await call("create_primitive", { ...primitive, source: { ...source, width: 21 } })).error
+        .code,
+      "invalid_input",
     );
   } finally {
     layers.dispose();

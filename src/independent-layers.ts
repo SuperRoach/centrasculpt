@@ -4804,13 +4804,14 @@ export class IndependentLayers {
     placement?: VolumeTransform,
     skipMeshing = false,
     coalesceMeshYields = false,
+    progress?: (fraction: number) => void,
   ): Promise<SdfLayer> {
     return this.regenerateSource(
       value,
       id,
       signal,
       placement,
-      undefined,
+      progress,
       undefined,
       skipMeshing,
       coalesceMeshYields,

@@ -175,6 +175,7 @@ export type BatchOptions = {
   measureBounds?: string;
   /** Optional progress for a long-running admitted modelling transaction. */
   onProgress?: (completed: number, total: number) => void;
+  onStageProgress?: (progress: ExportProgress) => void;
   /** Internal presentation hook. Only called on an isolated, validated dry run. */
   inspectDraft?: (stack: LayerStack, bytes: number) => void;
 };
@@ -598,10 +599,15 @@ export class ModellingAPI {
         if (options.signal?.aborted) this.fail("cancelled", "Operation cancelled.");
         const command = resolve(step.command) as ModellingCommand;
         const commandStarted = performance.now();
+        options.onStageProgress?.({ stage: command.type, completed: 0, total: 1 });
         const result = await target.withModellingLease(owner, () =>
           api.executeCommand(
             command,
-            { expectedRevision: api.revision, signal: options.signal },
+            {
+              expectedRevision: api.revision,
+              signal: options.signal,
+              progress: options.onStageProgress,
+            },
             replaceEnclosureSourceIds,
             options.dryRun === true,
             options.coalesceSourceMeshYields === true,
@@ -620,7 +626,14 @@ export class ModellingAPI {
         const id = resolve(options.measureBounds, "id") as string;
         const lease = owner;
         const ready = () => target.withModellingLease(lease, () => target.recoveryReady);
-        const prepared = await evaluateMeshScope(target, { objectId: id }, options.signal, ready);
+        options.onStageProgress?.({ stage: "Measuring final mesh", completed: 0, total: 1 });
+        const prepared = await evaluateMeshScope(
+          target,
+          { objectId: id },
+          options.signal,
+          ready,
+          options.onStageProgress,
+        );
         try {
           evaluatedBounds = {
             id,
@@ -871,7 +884,11 @@ export class ModellingAPI {
   }
   async execute(
     command: ModellingCommand,
-    options: { expectedRevision: string; signal?: AbortSignal },
+    options: {
+      expectedRevision: string;
+      signal?: AbortSignal;
+      progress?: (progress: ExportProgress) => void;
+    },
   ): Promise<ModellingResult<{ id: string; fit?: FitReport }>> {
     if (this.layers.modellingBusy)
       return this.error(new CommandError("busy", "A modelling transaction is active."));
@@ -879,7 +896,11 @@ export class ModellingAPI {
   }
   private async executeCommand(
     command: ModellingCommand,
-    options: { expectedRevision: string; signal?: AbortSignal },
+    options: {
+      expectedRevision: string;
+      signal?: AbortSignal;
+      progress?: (progress: ExportProgress) => void;
+    },
     replaceEnclosureSourceIds: readonly string[] = [],
     skipSourceMeshing = false,
     coalesceSourceMeshYields = false,
@@ -1057,7 +1078,11 @@ export class ModellingAPI {
         case "object.duplicate":
           if (this.node(id) instanceof LayerGroup)
             this.fail("unsupported", "Group duplication is unsupported.");
-          id = (await this.layers.duplicateAsync(id, options.signal)).id;
+          id = (
+            await this.layers.duplicateAsync(id, options.signal, (text) =>
+              options.progress?.({ stage: text, completed: 0, total: 1 }),
+            )
+          ).id;
           break;
         case "part.define":
           this.node(command.objectId);
@@ -1097,7 +1122,12 @@ export class ModellingAPI {
         case "connector.create":
           this.node(command.options.pegPart);
           this.node(command.options.socketPart);
-          id = await generateConnector(this.layers, command.options, options.signal);
+          id = await generateConnector(
+            this.layers,
+            command.options,
+            options.signal,
+            options.progress,
+          );
           break;
         case "array.create": {
           const layer = this.layers.project.layerStack.get(id);
@@ -1132,6 +1162,7 @@ export class ModellingAPI {
               hideSources: true,
             },
             options.signal,
+            options.progress,
           );
           id = this.layers.project.activeLayerId;
           break;
@@ -1174,6 +1205,7 @@ export class ModellingAPI {
               storage: command.storage,
             },
             options.signal,
+            options.progress,
           );
           id = this.layers.project.activeLayerId;
           break;
@@ -1186,6 +1218,8 @@ export class ModellingAPI {
               undefined,
               skipSourceMeshing,
               coalesceSourceMeshYields,
+              (fraction) =>
+                options.progress?.({ stage: "Preparing primitive", completed: fraction, total: 1 }),
             )
           ).id;
           break;
@@ -1197,6 +1231,8 @@ export class ModellingAPI {
             undefined,
             skipSourceMeshing,
             coalesceSourceMeshYields,
+            (fraction) =>
+              options.progress?.({ stage: "Preparing primitive", completed: fraction, total: 1 }),
           );
           break;
         case "object.transform":
@@ -1223,6 +1259,7 @@ export class ModellingAPI {
               hideSources: true,
             },
             options.signal,
+            options.progress,
           );
           id = this.layers.project.activeLayerId;
           break;

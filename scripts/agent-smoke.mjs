@@ -10,7 +10,8 @@ import { chromium } from "@playwright/test";
 
 import { pi5Features, pi5Parameters } from "./fixtures/pi5-enclosure.mjs";
 
-const pi5 = process.argv.includes("--pi5");
+const followup = process.argv.includes("--followup");
+const pi5 = process.argv.includes("--pi5") || followup;
 const sparsePersistence = process.argv.includes("--sparse-bake");
 async function loadSparseBakeFixture(page) {
   await import("./compile-core.mjs");
@@ -286,6 +287,161 @@ smoke: try {
       partB: lidId,
     });
     assert.equal(fit.value.fitAccuracy, "analytic_recipe", JSON.stringify(fit));
+    if (followup) {
+      const pollArtifact = async (jobId) => {
+        const deadline = Date.now() + 305000;
+        while (Date.now() < deadline) {
+          const status = await call("get_artifact_job", { jobId });
+          if (status.value?.state && status.value.state !== "running") return status.value;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        throw new Error(`Artifact job ${jobId} did not complete.`);
+      };
+      const pollTransaction = async (transactionId) => {
+        const deadline = Date.now() + 305000;
+        while (Date.now() < deadline) {
+          const status = await call("get_transaction", { transactionId });
+          if (status.value?.status && status.value.status !== "applying") return status.value;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        throw new Error(`Transaction ${transactionId} did not complete.`);
+      };
+      const features = result.value.features;
+      const parameters = { ...pi5Parameters, innerWidthMm: 94 };
+      const featureChanges = [
+        {
+          type: "set",
+          attachmentId: features[0].sourceIds[0],
+          definition: { ...features[0].definition, heightMm: 5 },
+        },
+        {
+          type: "set",
+          attachmentId: features[2].sourceIds[0],
+          definition: { ...features[2].definition, widthMm: 12 },
+        },
+        { type: "remove", attachmentId: features[6].sourceIds[0] },
+        {
+          type: "set",
+          definition: { ...features[6].definition, name: "Replacement vent", widthMm: 8 },
+        },
+      ];
+      const refinement = {
+        expectedRevision: result.revision,
+        baseId,
+        lidId,
+        parameters,
+        featureChanges,
+        transactionId: "browser-refine",
+        waitForApply: false,
+      };
+      const previewArgs = {
+        jobId: "browser-update-preview",
+        capture: {
+          type: "enclosure",
+          options: {
+            expectedRevision: result.revision,
+            baseId,
+            lidId,
+            parameters,
+            featureChanges,
+            mode: "xray",
+          },
+        },
+      };
+      assert((await call("start_preview_job", previewArgs)).ok);
+      const preview = await pollArtifact(previewArgs.jobId);
+      assert.equal(preview.state, "complete", JSON.stringify(preview));
+      assert.equal(preview.result.value.renderState, "draft");
+      const previewImage = await client.callTool({
+        name: "get_preview_image",
+        arguments: { jobId: previewArgs.jobId },
+      });
+      assert(!previewImage.isError, JSON.stringify(previewImage.structuredContent));
+      assert(previewImage.content.some((c) => c.type === "image"));
+      assert((await call("update_enclosure", refinement)).ok);
+      const refined = await pollTransaction(refinement.transactionId);
+      assert.equal(refined.status, "committed", JSON.stringify(refined));
+      assert.deepEqual(refined.result.value.partIds, result.value.partIds);
+      assert.deepEqual(refined.result.value.features[0].sourceIds, features[0].sourceIds);
+      assert.deepEqual(await call("update_enclosure", refinement), refined.result);
+      const currentRevision = refined.result.revision;
+      assert(
+        (
+          await client.callTool({
+            name: "get_preview_image",
+            arguments: { jobId: previewArgs.jobId },
+          })
+        ).isError,
+      );
+      const captureArgs = {
+        jobId: "browser-committed-preview",
+        capture: {
+          type: "enclosure",
+          options: { expectedRevision: currentRevision, baseId, lidId, mode: "xray" },
+        },
+      };
+      assert((await call("start_preview_job", captureArgs)).ok);
+      const captured = await pollArtifact(captureArgs.jobId);
+      assert.equal(captured.state, "complete", JSON.stringify(captured));
+      const imageReply = await client.callTool({
+        name: "get_preview_image",
+        arguments: { jobId: captureArgs.jobId },
+      });
+      assert(!imageReply.isError, JSON.stringify(imageReply.structuredContent));
+      const png = imageReply.content.find((c) => c.type === "image");
+      assert(png);
+      await writeFile(`${output}/pi5-refined.png`, Buffer.from(png.data, "base64"));
+      const saveArgs = {
+        jobId: "browser-background-save",
+        expectedRevision: currentRevision,
+        name: "Pi 5 refined enclosure",
+      };
+      assert((await call("start_save_job", saveArgs)).ok);
+      const saved = await pollArtifact(saveArgs.jobId);
+      assert.equal(saved.state, "complete", JSON.stringify(saved));
+      assert.equal(saved.result.value.name, saveArgs.name);
+      const nativeArgs = {
+        jobId: "browser-native-export",
+        expectedRevision: currentRevision,
+        format: "form",
+      };
+      const nativeDownload = page.waitForEvent("download", { timeout: 305000 });
+      assert((await call("start_export_job", nativeArgs)).ok);
+      const native = await pollArtifact(nativeArgs.jobId);
+      assert.equal(native.state, "complete", JSON.stringify(native));
+      assert.equal(native.result.value.status, "download_requested");
+      await (await nativeDownload).saveAs(`${output}/pi5-refined.form`);
+      const retry = await call("start_export_job", nativeArgs);
+      assert.equal(retry.value.state, "complete");
+      assert.deepEqual(retry.value.result, native.result);
+      const stlArgs = {
+        jobId: "browser-part-stl",
+        expectedRevision: currentRevision,
+        format: "stl",
+        partId: baseId,
+        quality: "fast",
+      };
+      const stlDownload = page.waitForEvent("download", { timeout: 305000 });
+      assert((await call("start_export_job", stlArgs)).ok);
+      const stl = await pollArtifact(stlArgs.jobId);
+      assert.equal(stl.state, "complete", JSON.stringify(stl));
+      assert.equal(stl.result.value.report.boundaryEdges, 0);
+      assert.equal(stl.result.value.report.nonManifoldEdges, 0);
+      await (await stlDownload).saveAs(`${output}/pi5-refined-base.stl`);
+      const undoRefinement = await call("undo", { expectedRevision: currentRevision });
+      assert(undoRefinement.ok, JSON.stringify(undoRefinement));
+      assert.equal(
+        (await call("inspect_enclosure", { baseId, lidId })).value.parameters.innerWidthMm,
+        pi5Parameters.innerWidthMm,
+      );
+      assert((await call("undo", { expectedRevision: undoRefinement.revision })).ok);
+      assert.equal((await call("scene_summary")).value.objects, before.value.objects);
+      assert.deepEqual(pageErrors, []);
+      console.log(
+        "PASS: Pi 5 async refinement, draft and committed PNG, retained image, named native save/download, STL download, stable retries and one Undo per operation",
+      );
+      break smoke;
+    }
     const capture = await client.callTool({
       name: "capture_enclosure_preview",
       arguments: { expectedRevision: result.revision, baseId, lidId, mode: "xray" },

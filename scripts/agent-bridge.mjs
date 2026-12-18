@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import packageMetadata from "../package.json" with { type: "json" };
-import { hasImage, isWrite, validateCall } from "./agent-schemas.mjs";
+import { hasImage, isWrite, schemaFingerprint, validateCall } from "./agent-schemas.mjs";
 
 const HEARTBEAT_MS = 2500;
 const RECONNECT_GRACE_MS = 30_000;
@@ -112,11 +112,22 @@ export async function startAgentBridge({
             png.length < 33 ||
             !png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
             png.toString("ascii", 12, 16) !== "IHDR" ||
-            png.readUInt32BE(16) !== request.job.args.width ||
-            png.readUInt32BE(20) !== request.job.args.height
+            png.readUInt32BE(16) < 64 ||
+            png.readUInt32BE(16) > 512 ||
+            png.readUInt32BE(20) < 64 ||
+            png.readUInt32BE(20) > 512 ||
+            (request.job.name !== "get_preview_image" &&
+              (png.readUInt32BE(16) !== request.job.args.width ||
+                png.readUInt32BE(20) !== request.job.args.height))
           )
             return send(400, fail("Invalid PNG or dimensions."));
-          request.image = { data: png.toString("base64"), mimeType: "image/png", bytes };
+          request.image = {
+            data: png.toString("base64"),
+            mimeType: "image/png",
+            bytes,
+            width: png.readUInt32BE(16),
+            height: png.readUInt32BE(20),
+          };
           return send(200, {});
         } finally {
           request.uploading = false;
@@ -204,8 +215,8 @@ export async function startAgentBridge({
               !image ||
               data.result.value?.bytes !== image.bytes ||
               data.result.value?.mimeType !== image.mimeType ||
-              data.result.value?.width !== pending.job.args.width ||
-              data.result.value?.height !== pending.job.args.height
+              data.result.value?.width !== image.width ||
+              data.result.value?.height !== image.height
             )
               data.result = fail("Missing preview image or inconsistent metadata.");
             else data.result.image = { data: image.data, mimeType: image.mimeType };
@@ -241,6 +252,7 @@ export async function startAgentBridge({
             state,
             sessionId,
             buildVersion,
+            schemaFingerprint,
             busy: !!pending,
             nextAction:
               state === "editing"
@@ -310,9 +322,13 @@ export async function startAgentBridge({
   const url = `http://${new URL(origin).hostname}:${server.address().port}`;
   const directory = await mkdtemp(join(tmpdir(), "centra-agent-"));
   const sessionFile = join(directory, "session.json");
-  await writeFile(sessionFile, JSON.stringify({ url, token, origin, sessionId, buildVersion }), {
-    mode: 0o600,
-  });
+  await writeFile(
+    sessionFile,
+    JSON.stringify({ url, token, origin, sessionId, buildVersion, schemaFingerprint }),
+    {
+      mode: 0o600,
+    },
+  );
   const watchdog = setInterval(checkHeartbeat, 500);
   let closing;
   return {

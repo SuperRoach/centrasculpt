@@ -2,9 +2,10 @@ import { Group, type WebGLRenderer } from "three";
 import { type AgentJob, type AgentProposals, executeProposal } from "./agent-access";
 import { captureScenePreview } from "./agent-preview";
 import { partMembers } from "./assembly";
-import type { FeatureDefinition } from "./enclosure-features";
+import type { EnclosureFeatureChange, FeatureDefinition } from "./enclosure-features";
 import { disposeGhost, ghost, SolidPreview, styleGhost } from "./enclosure-preview";
 import type { EnclosureParameters } from "./enclosure-recipe";
+import type { ExportProgress } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { ModellingAPI } from "./modelling-api";
 import { primitiveGeometry } from "./parametric-primitive";
@@ -18,19 +19,22 @@ export async function captureEnclosure(
   signal: AbortSignal,
   proposals: AgentProposals,
   editing: () => boolean,
+  progress?: (p: ExportProgress) => void,
 ) {
   const layers = editor(),
     api = new ModellingAPI(layers, editing),
     revision = api.revision;
-  const { mode, proposalId, baseId, lidId, parameters, features, ...args } = job.args as {
-    mode: keyof typeof previewModes;
-    proposalId?: string;
-    baseId?: string;
-    lidId?: string;
-    parameters?: EnclosureParameters;
-    features?: FeatureDefinition[];
-    expectedRevision: string;
-  };
+  const { mode, proposalId, baseId, lidId, parameters, features, featureChanges, ...args } =
+    job.args as {
+      mode: keyof typeof previewModes;
+      proposalId?: string;
+      baseId?: string;
+      lidId?: string;
+      parameters?: EnclosureParameters;
+      features?: FeatureDefinition[];
+      featureChanges?: EnclosureFeatureChange[];
+      expectedRevision: string;
+    };
   const fail = (code: string, message: string) => ({
     ok: false as const,
     revision,
@@ -41,8 +45,9 @@ export async function captureEnclosure(
   if (blocked() || layers.modellingBusy || !layers.recoveryReady)
     return fail("busy", "Finish the current operation first.");
   const proposal = proposals.current;
+  const draft = !!parameters || !!featureChanges;
   const valid = () =>
-    (!proposalId && (!parameters || editing())) ||
+    (!proposalId && (!draft || editing())) ||
     !!(
       proposal &&
       proposal === proposals.current &&
@@ -63,22 +68,36 @@ export async function captureEnclosure(
   let stack = layers.project.layerStack,
     staging = 0;
   let ids: string[];
-  if (features && !parameters) return fail("invalid_input", "Features require parameters.");
-  if (parameters && (proposalId || baseId || lidId))
-    return fail("invalid_input", "Choose one preview source.");
-  if (parameters) {
+  if (features && (!parameters || baseId || lidId || featureChanges))
+    return fail("invalid_input", "Creation features require parameters and no existing part IDs.");
+  if (draft && proposalId) return fail("invalid_input", "Choose one preview source.");
+  if (draft && (!!baseId !== !!lidId || (featureChanges && !baseId)))
+    return fail("invalid_input", "Update previews require both baseId and lidId.");
+  if (draft) {
     if (!editing())
       return fail("permission_denied", "Enable editing before previewing a new recipe.");
-    const result = await api.enclosure.createWithFeatures(parameters, features ?? [], {
+    const options = {
       expectedRevision: revision,
       dryRun: true,
       coalesceSourceMeshYields: true,
       signal,
-      inspectDraft: (s, b) => {
+      onProgress: (completed: number, total: number) =>
+        progress?.({ stage: "Preparing enclosure sources", completed, total }),
+      inspectDraft: (s: typeof stack, b: number) => {
         stack = s;
         staging = b;
       },
-    });
+    };
+    const result =
+      baseId && lidId
+        ? await api.enclosure.updateWithFeatures(
+            baseId,
+            lidId,
+            parameters,
+            featureChanges ?? [],
+            options,
+          )
+        : await api.enclosure.createWithFeatures(parameters!, features ?? [], options);
     if (!result.ok) return result;
     if (!current() || stack === layers.project.layerStack)
       return fail("revision_conflict", "Preview superseded.");
@@ -98,6 +117,8 @@ export async function captureEnclosure(
       dryRun: true,
       coalesceSourceMeshYields: true,
       signal,
+      onProgress: (completed, total) =>
+        progress?.({ stage: "Preparing enclosure sources", completed, total }),
       inspectDraft: (s, b) => {
         stack = s;
         staging = b;
@@ -127,7 +148,10 @@ export async function captureEnclosure(
     guides = new Group();
   try {
     let spacing: number | undefined;
-    if (mode === "solid") spacing = await solid.build(stack, ids, staging);
+    if (mode === "solid")
+      spacing = await solid.build(stack, ids, staging, (completed, total) =>
+        progress?.({ stage: "Evaluating enclosure parts", completed, total }),
+      );
     else {
       for (const id of ids)
         for (const member of partMembers(stack, id)) {
@@ -150,15 +174,23 @@ export async function captureEnclosure(
       styleGhost(guides, previewModes[mode]);
     }
     if (!current()) return fail("revision_conflict", "Preview superseded.");
-    return await captureScenePreview(renderer, editor, () => !current(), { ...job, args }, signal, {
-      group: mode === "solid" ? solid.group : guides,
-      mode,
-      dimensions,
-      spacing,
-      ids,
-      proposalId,
-      draft: !!parameters || !!proposalId,
-    });
+    return await captureScenePreview(
+      renderer,
+      editor,
+      () => !current(),
+      { ...job, args },
+      signal,
+      {
+        group: mode === "solid" ? solid.group : guides,
+        mode,
+        dimensions,
+        spacing,
+        ids,
+        proposalId,
+        draft: draft || !!proposalId,
+      },
+      progress,
+    );
   } finally {
     solid.dispose();
     disposeGhost(guides);

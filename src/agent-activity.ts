@@ -64,6 +64,13 @@ const commandActions = new Set([
   "primitive_update",
   "object_transform",
 ]);
+export function supportsAgentTransaction(name: string): boolean {
+  return (
+    ["preview_changes", "dry_run_changes"].includes(name) ||
+    (agentTransaction(name, {}) &&
+      !["apply_approved_proposal", "undo", "redo", "edit_component"].includes(name))
+  );
+}
 export function agentTransaction(name: string, args: Record<string, unknown>): boolean {
   return args.dryRun !== true && (Object.hasOwn(actions, name) || commandActions.has(name));
 }

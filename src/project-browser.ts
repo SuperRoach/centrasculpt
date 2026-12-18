@@ -14,7 +14,7 @@ export interface BrowserPort {
   ready(): boolean;
   /** True only while the initial disposable starter scene is untouched. */
   pristine?(): boolean;
-  encode(): Promise<ArrayBuffer>;
+  encode(signal?: AbortSignal): Promise<ArrayBuffer>;
   open(data: ArrayBuffer, name: string): Promise<boolean>;
   saveSignal?(): AbortSignal;
   saved?(entryId: string): void;
@@ -98,7 +98,7 @@ export class ProjectBrowser {
         : (portSignal ?? requestSignal);
     const key = this.port.key(),
       name = libraryName(requestedName ?? (asNew ? this.draft : this.name)),
-      data = renameNative(await this.port.encode(), name, asNew);
+      data = renameNative(await this.port.encode(signal), name, asNew);
     if (signal?.aborted || this.port.key() !== key || !this.port.ready())
       throw new Error("Save cancelled: current work changed. Previous save kept.");
     const record = describeNative(data, name);
@@ -154,7 +154,7 @@ export class ProjectBrowser {
       key = this.port.key();
     let bytes = 0;
     await this.run(async () => {
-      const data = renameNative(await this.port.encode(), name);
+      const data = renameNative(await this.port.encode(signal), name);
       if (signal.aborted || this.port.key() !== key || !this.port.ready())
         throw new Error("Export cancelled: current work changed.");
       bytes = data.byteLength;

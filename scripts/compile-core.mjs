@@ -49,6 +49,7 @@ for (const name of [
   "component-view",
   "modelling-api",
   "agent-access",
+  "agent-artifacts",
   "agent-components",
   "agent-performance",
   "agent-preview",

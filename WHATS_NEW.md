@@ -3,6 +3,7 @@
 - Size an enclosure from selected components and keep any inside dimensions you set. Preview updated mounting posts and openings when a board moves.
 - Raspberry Pi 5 is available as a component reference. Check connector sizes and clearances against your board before printing.
 - After you approve a local agent connection and allow editing, changes go into Undo history. Turn on **Review before applying** to require approval of proposed changes.
+- Agents can resize an enclosure and edit several attachments in one Undo. Longer modelling, image capture, saves and export requests can run in the background with progress and cancellation.
 - Projects with linked mounting posts need an editor that supports version 28. Existing projects without links keep their previous file format.
 
 ### Larger clay sculptures

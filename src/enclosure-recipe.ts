@@ -5,6 +5,7 @@ import type { Plunger } from "./component-openings";
 import { prepareComposite } from "./compositor";
 import {
   type EnclosureFeature,
+  type EnclosureFeatureChange,
   enclosureAnchors,
   type FeatureDefinition,
   featurePlan,
@@ -693,6 +694,42 @@ export class EnclosureRecipes {
   ) {
     return this.apply(parameters, options, { baseId, lidId });
   }
+  async updateWithFeatures(
+    baseId: string,
+    lidId: string,
+    parameters: EnclosureParameters | undefined,
+    changes: EnclosureFeatureChange[],
+    options: BatchOptions,
+  ) {
+    try {
+      if (!Array.isArray(changes) || changes.length > 20 || (!parameters && !changes.length))
+        throw new Error("Supply enclosure dimensions or 1–20 feature changes.");
+      if (!changes.length) return this.update(baseId, lidId, parameters!, options);
+      const old = this.inspect(baseId, lidId);
+      // Feature-only changes respect the actual cavity, including manual transforms.
+      if (!parameters)
+        for (const change of changes) {
+          if (change.type !== "set" || change.definition.kind !== "mounting") continue;
+          const definition = validateFeature(change.definition) as MountingDefinition;
+          const clearances = this.postWallClearance(baseId, old.ids.cavity, definition);
+          if (!clearances)
+            throw new Error("The cavity is tilted or stretched relative to the mounting posts.");
+          for (const [i, gap] of clearances.entries())
+            if (gap <= 1e-9)
+              throw new Error(
+                `Post ${i + 1} intersects the cavity wall/corner boundary (signed clearance ${gap.toFixed(3)} mm).`,
+              );
+        }
+      return this.apply(
+        parameters ?? old.parameters,
+        options,
+        { baseId, lidId },
+        { changes, resize: parameters !== undefined },
+      );
+    } catch (e) {
+      return this.invalid(e);
+    }
+  }
   anchors(baseId: string, lidId: string) {
     return this.inspect(baseId, lidId).anchors;
   }
@@ -829,6 +866,8 @@ export class EnclosureRecipes {
       attachmentId?: string;
       remove?: boolean;
       plunger?: Plunger;
+      changes?: EnclosureFeatureChange[];
+      resize?: boolean;
     },
   ) {
     const recipeStarted = performance.now();
@@ -838,6 +877,7 @@ export class EnclosureRecipes {
         p = plan.parameters,
         steps: ModellingStep[] = [];
       const old = existing ? this.inspect(existing.baseId, existing.lidId) : undefined;
+      const resize = !edit || edit.resize === true;
       const refs: Record<string, string> = {};
       const mm = this.layers.display.precision.millimetresPerUnit;
       for (const [key, def] of Object.entries(plan.sources)) {
@@ -845,7 +885,7 @@ export class EnclosureRecipes {
         const x = ("x" in def ? def.x : 0) ?? 0;
         const z = ("z" in def ? def.z : 0) ?? 0;
         const id = old?.ids[key as keyof typeof old.ids];
-        if (edit && id) {
+        if (!resize && id) {
           refs[key] = id;
           continue;
         }
@@ -899,7 +939,7 @@ export class EnclosureRecipes {
             },
           });
       }
-      if ((!old || !edit) && refs.railSlot && !old?.ids.railSlot)
+      if ((!old || resize) && refs.railSlot && !old?.ids.railSlot)
         steps.push({
           command: {
             type: "boolean.create",
@@ -933,10 +973,16 @@ export class EnclosureRecipes {
         ])[0];
         features.push(validated);
       }
-      const index = edit?.attachmentId
-        ? features.findIndex((f) => f.sourceIds[0] === edit.attachmentId)
-        : -1;
-      if (edit?.attachmentId && index < 0) throw new Error("Unknown attachment ID.");
+      const changes: EnclosureFeatureChange[] =
+        edit?.changes ??
+        (edit?.remove && edit.attachmentId
+          ? [{ type: "remove", attachmentId: edit.attachmentId }]
+          : edit?.definition
+            ? [{ type: "set", definition: edit.definition, attachmentId: edit.attachmentId }]
+            : []);
+      const changed = new Set<string>();
+      const removed: EnclosureFeature[] = [];
+      const replaceableIds: (string | undefined)[] = [old?.ids.lid, old?.ids.railSlot];
       if (!old && features.length) {
         for (const role of ["base", "lid"] as const)
           steps.push({
@@ -948,51 +994,84 @@ export class EnclosureRecipes {
             },
           });
       }
-      if (edit?.remove) {
-        const [removed] = features.splice(index, 1);
-        steps.push({
-          command: {
-            type: "part.define",
-            objectId: old!.ids.base,
-            clearanceMM: p.lid.clearanceMm,
-            enclosure: { role: "base", parameters: p, ...(features.length ? { features } : {}) },
-          },
-        });
-        for (const id of [...removed.sourceIds].reverse())
-          steps.push({ command: { type: "object.delete", id } });
-      } else if (edit?.definition) {
-        const generated = featurePlan(p, edit.definition);
+      for (const [changeIndex, change] of changes.entries()) {
+        const id = change.attachmentId;
+        if (id && changed.has(id))
+          throw new Error("Each attachment may be changed only once per transaction.");
+        const index = id ? features.findIndex((f) => f.sourceIds[0] === id) : -1;
+        if (id && index < 0) throw new Error("Unknown attachment ID.");
+        if (id) changed.add(id);
+        if (change.type === "remove") {
+          if (index < 0) throw new Error("Choose an existing attachment to remove.");
+          removed.push(...features.splice(index, 1));
+          continue;
+        }
+        if (change.type !== "set") throw new Error("Unsupported attachment change.");
+        const definition = validateFeature(change.definition),
+          generated = featurePlan(p, definition);
         if (index >= 0) {
+          const before = features[index].definition;
           if (
             features[index].sourceIds.length !== generated.length ||
-            features[index].definition.kind !== edit.definition.kind
+            before.kind !== definition.kind
           )
             throw new Error("Changing feature type/count requires removing it first.");
-          const before = features[index].definition;
-          const next = structuredClone(edit.definition);
           if (
             before.kind === "cutout" &&
             before.association &&
-            next.kind === "cutout" &&
-            !next.association
+            definition.kind === "cutout" &&
+            !definition.association
           )
-            next.association = { ...before.association, manuallyEdited: true };
+            definition.association = { ...before.association, manuallyEdited: true };
           if (
             before.kind === "mounting" &&
             before.association &&
-            next.kind === "mounting" &&
-            !next.association
+            definition.kind === "mounting" &&
+            !definition.association
           )
-            next.association = before.association;
-          features[index].definition = next;
-        } else
+            definition.association = before.association;
+          features[index].definition = definition;
+          if (definition.kind === "cutout") replaceableIds.push(id);
+        } else {
           features.push({
-            sourceIds: generated.map((_, i) => `$attachment${i}`),
-            definition: structuredClone(edit.definition),
+            sourceIds: generated.map((_, i) =>
+              changes.length === 1 ? `$attachment${i}` : `$attachment${changeIndex}_${i}`,
+            ),
+            definition,
           });
+        }
+      }
+      if (features.length > 10)
+        throw new Error("An enclosure supports at most ten feature definitions.");
+      validateFeatures(features);
+      // Detach the removed intent before deleting sources. This also frees modelling slots
+      // before any new sources are generated. Existing links remain valid during the batch.
+      if (removed.length && old) {
+        const remaining = old.features.filter(
+          (f) => !removed.some((r) => r.sourceIds[0] === f.sourceIds[0]),
+        );
+        steps.unshift(
+          {
+            command: {
+              type: "part.define",
+              objectId: old.ids.base,
+              clearanceMM: old.parameters.lid.clearanceMm,
+              enclosure: {
+                role: "base",
+                parameters: old.parameters,
+                ...(remaining.length ? { features: remaining } : {}),
+              },
+            },
+          },
+          ...removed.flatMap((f) =>
+            [...f.sourceIds]
+              .reverse()
+              .map((id) => ({ command: { type: "object.delete" as const, id } })),
+          ),
+        );
       }
       if (features.length)
-        for (const [fi, feature] of features.entries()) {
+        for (const feature of features) {
           const generated = featurePlan(p, feature.definition);
           const creating = feature.sourceIds[0].startsWith("$");
           const root = old
@@ -1024,7 +1103,7 @@ export class EnclosureRecipes {
                 );
             }
             // Attachment-only edits leave other generated sources untouched.
-            if (edit && !creating && fi !== index) continue;
+            if (!resize && !creating && !changed.has(feature.sourceIds[0])) continue;
             steps.push({
               ...(creating ? { as: id.slice(1) } : {}),
               command: creating
@@ -1061,9 +1140,14 @@ export class EnclosureRecipes {
           }
         }
       if (edit?.plunger && existing) {
+        const index = edit.attachmentId
+          ? features.findIndex((f) => f.sourceIds[0] === edit.attachmentId)
+          : -1;
         const base = this.layers.project.layerStack.get(existing.baseId);
         const stack = this.layers.project.layerStack;
-        const original = index >= 0 ? old?.features[index]?.definition : undefined;
+        const original = old?.features.find(
+          (f) => f.sourceIds[0] === edit.attachmentId,
+        )?.definition;
         const previous =
           original?.kind === "cutout" ? original.association?.printableIds : undefined;
         const feature = features[index < 0 ? features.length - 1 : index];
@@ -1159,7 +1243,7 @@ export class EnclosureRecipes {
           steps.push({
             command: { type: "part.assign", objectId: refs[source], partId: refs[part] },
           });
-      if ((!old || !edit) && refs.railSlot && !old?.ids.railSlot)
+      if ((!old || resize) && refs.railSlot && !old?.ids.railSlot)
         steps.push({
           command: { type: "part.assign", objectId: refs.railSlot, partId: refs.base },
         });
@@ -1168,7 +1252,7 @@ export class EnclosureRecipes {
           steps.push({ command: { type: "part.assign", objectId: refs[key], partId: refs.lid } });
       // Keep the signed distance from the edited outer face. The lid can
       // also translate relative to its old assembled position.
-      if (old && !edit) {
+      if (old && resize) {
         const previous = enclosurePlan(old.parameters);
         for (const layer of this.layers.project.layerStack.layers) {
           if (!layer.detail) continue;
@@ -1238,8 +1322,6 @@ export class EnclosureRecipes {
         commands: steps.length,
       });
       // Keep part and modifier references when the recipe changes a source profile.
-      const replaceableIds = [old?.ids.lid, old?.ids.railSlot];
-      if (index >= 0 && edit?.definition?.kind === "cutout") replaceableIds.push(edit.attachmentId);
       const result = await this.api.batchEnclosureRecipe(
         steps,
         options,

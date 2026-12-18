@@ -144,3 +144,42 @@ The drawing dimensions USB stack centres, Ethernet centre along the board edge, 
   direct creation. A pending proposal only applies after exact browser approval.
 
 The isolated browser smoke is `AGENT_SMOKE_HOST=127.0.0.1 npm run test:agent:browser -- --pi5`.
+
+
+## Refine an existing enclosure in one transaction
+
+After reading an enclosure's committed IDs and its `features`, send an update such as:
+
+```json
+{
+  "expectedRevision": "CURRENT_REVISION",
+  "baseId": "BASE_ID",
+  "lidId": "LID_ID",
+  "featureChanges": [
+    {
+      "type": "set",
+      "attachmentId": "USB_OPENING_ID",
+      "definition": {
+        "kind": "cutout", "name": "USB-C", "anchor": "enclosure.base.wall.front",
+        "shape": "rectangle", "uMm": -31, "vMm": 8,
+        "widthMm": 12, "heightMm": 5, "insetMm": 0
+      }
+    },
+    { "type": "remove", "attachmentId": "OLD_VENT_ID" }
+  ],
+  "transactionId": "pi5-refine-01",
+  "waitForApply": false
+}
+```
+
+This is `update_enclosure`. Include complete `parameters` in the same request
+when resizing as well. Poll `get_transaction` with the transaction ID, and use a
+different ID for a `dryRun:true` first. Retry the original request to recover a
+lost receipt. The change is one Undo, with retained IDs for changed attachments.
+For a revision-pinned image of this plan without applying it, use
+`start_preview_job` with `capture.type:"enclosure"` and the same pair IDs,
+parameters and/or feature changes in `capture.options`; poll `get_artifact_job`
+and call `get_preview_image`. Native save/download and printable part STL jobs use
+the same artifact polling and cancellation path. `npm run test:agent:codex` checks
+discovery and basic direct and reviewed modelling through a fresh Codex app-server.
+The full browser acceptance is `AGENT_SMOKE_HOST=127.0.0.1 npm run test:agent:browser -- --followup`.

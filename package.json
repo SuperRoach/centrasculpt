@@ -46,6 +46,7 @@
     "mcp:agent": "node scripts/agent-mcp.mjs",
     "test:agent": "node scripts/test.mjs agent-access",
     "test:agent:browser": "node scripts/agent-smoke.mjs",
+    "test:agent:codex": "node scripts/agent-codex-smoke.mjs",
     "test:agent:visual": "node scripts/agent-preview-smoke.mjs",
     "benchmark:studio:compare": "node scripts/compare-studio.mjs"
   },

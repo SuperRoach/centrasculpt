@@ -2,10 +2,12 @@ import { newId } from "./layers";
 import "./agent-access.css";
 import type { Box3, Object3D, WebGLRenderer } from "three";
 import { AgentActivityHistory } from "./agent-activity";
+import { AgentArtifactJobs, type ArtifactResult } from "./agent-artifacts";
 import { captureEnclosure, previewModes } from "./agent-enclosure-preview";
 import { AgentFeedback } from "./agent-feedback";
 import { captureScenePreview } from "./agent-preview";
 import type { EnclosureControls } from "./enclosure-controls";
+import type { ExportProgress, ExportQuality } from "./export-mesh";
 
 export { frameAgentBounds } from "./agent-feedback";
 
@@ -29,6 +31,13 @@ export function mountAgentAccess(
     installFeedbackRenderer?: (render: () => boolean) => void;
     camera?: import("three").PerspectiveCamera;
     blocked: () => boolean;
+    exportPart?: (
+      id: string,
+      quality: ExportQuality,
+      resolution: 192 | 256,
+      signal: AbortSignal,
+      progress: (p: ExportProgress) => void,
+    ) => Promise<object>;
     persist?: (
       name: "save_current_project" | "export_current_project",
       projectName: string | undefined,
@@ -36,6 +45,7 @@ export function mountAgentAccess(
     ) => Promise<object>;
   },
 ) {
+  const artifacts = new AgentArtifactJobs();
   let browserToken: string | undefined;
   const panel = document.createElement("section");
   panel.className = "agent-access";
@@ -290,9 +300,13 @@ export function mountAgentAccess(
             row.textContent = `${r.name} · ${r.face} · ${r.operation} · ${r.sizeMm} mm cube · ${r.resolution}³ · offset ${(r.offsetMm ?? [0, 0]).join(", ")} mm`;
             item.append(row);
           }
-        } else if ("parameters" in recipe) {
+        } else if (recipe.type === "create" || recipe.type === "update") {
           const p = recipe.parameters;
-          item.textContent = `${recipe.type} · ${p.name} · inside W × D × H ${p.innerWidthMm} × ${p.innerDepthMm} × ${p.innerHeightMm} mm · wall ${p.wallThicknessMm} mm · floor ${p.floorThicknessMm} mm · ${p.lid.type} · ${p.lid.clearanceMm} mm per side`;
+          item.textContent = p
+            ? `${recipe.type} · ${p.name} · inside W × D × H ${p.innerWidthMm} × ${p.innerDepthMm} × ${p.innerHeightMm} mm · wall ${p.wallThicknessMm} mm · floor ${p.floorThicknessMm} mm · ${p.lid.type} · ${p.lid.clearanceMm} mm per side`
+            : "Update enclosure attachments";
+          if (recipe.type === "update" && recipe.featureChanges?.length)
+            item.textContent += ` · ${recipe.featureChanges.length} attachment changes`;
         } else {
           item.textContent = `${recipe.type} · ${"definition" in recipe ? recipe.definition.name : "attachmentId" in recipe ? recipe.attachmentId : recipe.componentId} · standalone recipe transaction`;
         }
@@ -382,6 +396,7 @@ export function mountAgentAccess(
     return response.json();
   };
   const reset = (message: string, keepDiagnostics = false) => {
+    artifacts.cancelActive(message);
     if (!keepDiagnostics) {
       execute.clearDiagnostics();
       execute.cancelTransactions();
@@ -505,6 +520,7 @@ export function mountAgentAccess(
     review.disabled = !edit.checked;
     if (remember.checked) rememberChoice();
     proposals.invalidate("Editing permission changed.");
+    artifacts.cancelActive("Editing permission changed.");
     execute.cancelTransactions();
     running?.abort();
     try {
@@ -630,10 +646,248 @@ export function mountAgentAccess(
             ready: controls?.ready ?? false,
           });
           const fail = (code: string, message: string) => ({
-            ok: false,
+            ok: false as const,
             revision: editor().modellingRevision,
             error: { code, message },
           });
+          const capture = async (
+            captureJob: AgentJob,
+            captureSignal: AbortSignal,
+            progress?: (p: ExportProgress) => void,
+          ): Promise<ArtifactResult> => {
+            if (!viewport) return fail("unavailable", "No desktop renderer.");
+            const unavailable = () =>
+              !approved || !sameProject() || blocked() || viewport.blocked();
+            return captureJob.name === "capture_enclosure_preview"
+              ? captureEnclosure(
+                  viewport.renderer,
+                  editor,
+                  unavailable,
+                  captureJob,
+                  captureSignal,
+                  proposals,
+                  () => approved && edit.checked,
+                  progress,
+                )
+              : captureScenePreview(
+                  viewport.renderer,
+                  editor,
+                  unavailable,
+                  captureJob,
+                  captureSignal,
+                  undefined,
+                  progress,
+                );
+          };
+          const uploadPreview = async (result: ArtifactResult) => {
+            if (!result.ok) return result;
+            const { blob, ...metadata } = result;
+            if (!blob || !approved || controller.signal.aborted)
+              throw new Error("Capture cancelled or image unavailable.");
+            const response = await fetch(
+              `/__centra_agent/preview-image?id=${encodeURIComponent(job.id)}&client=${encodeURIComponent(client)}`,
+              {
+                method: "POST",
+                headers: { Authorization: `Bearer ${browserToken}`, "Content-Type": "image/png" },
+                body: blob,
+                signal: AbortSignal.any([controller.signal, AbortSignal.timeout(1500)]),
+              },
+            );
+            if (!response.ok) throw new Error("Preview upload refused or expired.");
+            await response.arrayBuffer();
+            if (
+              !approved ||
+              controller.signal.aborted ||
+              !sameProject() ||
+              approvedProject !== grant ||
+              editor().project.id !== metadata.value.projectId ||
+              editor().modellingRevision !== metadata.revision
+            )
+              throw new Error("Capture cancelled: scene or connection changed during upload.");
+            if (metadata.value.proposalId) {
+              const p = proposals.current;
+              if (
+                !p ||
+                p.id !== metadata.value.proposalId ||
+                !edit.checked ||
+                Date.now() >= p.expiresAt ||
+                !["awaiting approval", "approved"].includes(p.state)
+              )
+                return fail("revision_conflict", "Proposal changed during upload.");
+              if (image.src) URL.revokeObjectURL(image.src);
+              imageId = p.id;
+              image.src = URL.createObjectURL(blob);
+              image.hidden = false;
+            }
+            return metadata;
+          };
+          const owner = editor();
+          const artifactId = job.args.jobId as string;
+          if (["get_artifact_job", "cancel_artifact_job", "get_preview_image"].includes(job.name)) {
+            const item = artifacts.lookup(owner, artifactId);
+            if (!item) return fail("not_found", "Unknown artifact job in this project.");
+            if (job.name === "cancel_artifact_job") artifacts.cancel(item);
+            if (job.name !== "get_preview_image")
+              return { ok: true, revision: item.revision, value: artifacts.describe(item) };
+            if (item.state !== "complete" || !item.result?.ok || !item.blob)
+              return fail(
+                "unavailable",
+                "Preview is still running, failed, cancelled or its image was evicted. Poll get_artifact_job.",
+              );
+            if (item.revision !== owner.modellingRevision)
+              return fail(
+                "revision_conflict",
+                "Preview belongs to an older revision. Start a new preview.",
+              );
+            if (item.requiresEditing && !edit.checked)
+              return fail("permission_denied", "Enable editing to retrieve a draft preview.");
+            if (
+              item.proposalId &&
+              (proposals.current?.id !== item.proposalId ||
+                !["awaiting approval", "approved"].includes(proposals.current.state))
+            )
+              return fail("revision_conflict", "Proposal changed. Start a new preview.");
+            return uploadPreview({ ...item.result, blob: item.blob });
+          }
+          if (["start_preview_job", "start_export_job", "start_save_job"].includes(job.name)) {
+            const request = JSON.stringify({ name: job.name, args: job.args });
+            const previous = artifacts.lookup(owner, artifactId);
+            if (previous) {
+              if (previous.request !== request)
+                return fail("invalid_input", "Job ID already belongs to a different request.");
+              return { ok: true, revision: previous.revision, value: artifacts.describe(previous) };
+            }
+            const preview = job.name === "start_preview_job";
+            const captureSpec = job.args.capture as
+              | { type: "scene" | "enclosure" | "print"; options: Record<string, unknown> }
+              | undefined;
+            const captureArgs = captureSpec?.options;
+            const requiresEditing =
+              !preview ||
+              !!(captureArgs?.parameters || captureArgs?.featureChanges || captureArgs?.proposalId);
+            if (requiresEditing && !edit.checked)
+              return fail("permission_denied", "Enable editing before starting this artifact job.");
+            const revision = (
+              preview ? captureArgs?.expectedRevision : job.args.expectedRevision
+            ) as string;
+            if (revision !== owner.modellingRevision)
+              return fail(
+                "revision_conflict",
+                "Refresh scene_summary before starting an artifact job.",
+              );
+            if (
+              artifacts.busy() ||
+              execute.transactionRunning() ||
+              execute.diagnosticsRunning() ||
+              (proposals.current &&
+                ["preview computing", "applying"].includes(proposals.current.state)) ||
+              blocked() ||
+              owner.modellingBusy ||
+              !owner.recoveryReady ||
+              (requiresEditing && status().pending)
+            )
+              return fail("busy", "Finish the current editor operation first.");
+            const kind = preview ? "preview" : job.name === "start_save_job" ? "save" : "export";
+            const value = artifacts.start(
+              owner,
+              {
+                id: artifactId,
+                request,
+                revision,
+                kind,
+                requiresEditing,
+                proposalId: captureArgs?.proposalId as string | undefined,
+              },
+              async (signal, progress) => {
+                if (preview) {
+                  viewport?.onMeshEvaluation?.(true);
+                  try {
+                    const captureName = {
+                      scene: "capture_scene_preview",
+                      enclosure: "capture_enclosure_preview",
+                      print: "inspect_print_mesh",
+                    }[captureSpec!.type];
+                    return await capture(
+                      {
+                        ...job,
+                        name: captureName,
+                        args: captureArgs!,
+                        deadline: Date.now() + 300000,
+                      },
+                      signal,
+                      progress,
+                    );
+                  } finally {
+                    viewport?.onMeshEvaluation?.(false);
+                  }
+                }
+                const stl = job.name === "start_export_job" && job.args.format === "stl";
+                if (
+                  signal.aborted ||
+                  !approved ||
+                  !sameProject() ||
+                  owner.modellingRevision !== revision ||
+                  !edit.checked
+                )
+                  return fail("cancelled", "Scene or editing permission changed before export.");
+                if (stl ? !viewport?.exportPart : !viewport?.persist)
+                  return fail("unsupported", "Requested project export is unavailable.");
+                progress({
+                  stage:
+                    kind === "save"
+                      ? "Saving native project"
+                      : stl
+                        ? "Evaluating printable part"
+                        : "Encoding native project",
+                  completed: 0,
+                  total: 1,
+                });
+                if (stl) viewport?.onMeshEvaluation?.(true);
+                try {
+                  const result = stl
+                    ? await viewport!.exportPart!(
+                        job.args.partId as string,
+                        (job.args.quality ?? "fast") as ExportQuality,
+                        (job.args.resolution ?? 192) as 192 | 256,
+                        signal,
+                        progress,
+                      )
+                    : await viewport!.persist!(
+                        kind === "save" ? "save_current_project" : "export_current_project",
+                        job.args.name as string | undefined,
+                        signal,
+                      );
+                  return {
+                    ok: true,
+                    revision,
+                    value: {
+                      ...result,
+                      projectId: owner.project.id,
+                      current: editor() === owner && owner.modellingRevision === revision,
+                    },
+                  };
+                } finally {
+                  if (stl) viewport?.onMeshEvaluation?.(false);
+                }
+              },
+            );
+            return { ok: true, revision, value };
+          }
+          if (
+            artifacts.busy() &&
+            ![
+              "get_transaction",
+              "cancel_transaction",
+              "get_proposal",
+              "cancel_proposal",
+              "get_diagnostics_job",
+              "cancel_diagnostics_job",
+            ].includes(job.name)
+          )
+            return fail(
+              "busy",
+              "An asynchronous artifact job is running. Poll or cancel it first.",
+            );
           if (job.name === "set_enclosure_preview_mode") {
             if (!edit.checked) return fail("permission_denied", "Enable editing first.");
             if (job.args.expectedRevision !== editor().modellingRevision)
@@ -694,68 +948,7 @@ export function mountAgentAccess(
               });
             return result;
           }
-          if (!viewport)
-            return { ok: false, error: { code: "unavailable", message: "No desktop renderer." } };
-          const result =
-            job.name === "capture_enclosure_preview"
-              ? await captureEnclosure(
-                  viewport.renderer,
-                  editor,
-                  () => blocked() || viewport.blocked(),
-                  job,
-                  controller.signal,
-                  proposals,
-                  () => approved && edit.checked,
-                )
-              : await captureScenePreview(
-                  viewport.renderer,
-                  editor,
-                  () => blocked() || viewport.blocked(),
-                  job,
-                  controller.signal,
-                );
-          if (!result.ok) return result;
-          const { blob, ...metadata } = result;
-          if (!approved || controller.signal.aborted) throw new Error("Capture cancelled.");
-          const response = await fetch(
-            `/__centra_agent/preview-image?id=${encodeURIComponent(job.id)}&client=${encodeURIComponent(client)}`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${browserToken}`,
-                "Content-Type": "image/png",
-              },
-              body: blob,
-              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(1500)]),
-            },
-          );
-          if (!response.ok) throw new Error("Preview upload refused or expired.");
-          await response.arrayBuffer();
-          if (
-            !approved ||
-            controller.signal.aborted ||
-            !sameProject() ||
-            approvedProject !== grant ||
-            editor().project.id !== metadata.value.projectId ||
-            editor().modellingRevision !== metadata.revision
-          )
-            throw new Error("Capture cancelled: scene or connection changed during upload.");
-          if (job.name === "capture_enclosure_preview" && job.args.proposalId) {
-            const p = proposals.current;
-            if (
-              !p ||
-              p.id !== job.args.proposalId ||
-              !edit.checked ||
-              Date.now() >= p.expiresAt ||
-              !["awaiting approval", "approved"].includes(p.state)
-            )
-              return fail("revision_conflict", "Proposal changed during upload.");
-            if (image.src) URL.revokeObjectURL(image.src);
-            imageId = p.id;
-            image.src = URL.createObjectURL(blob);
-            image.hidden = false;
-          }
-          return metadata;
+          return uploadPreview(await capture(job, controller.signal));
         };
         const evaluatingMesh =
           job.name === "capture_enclosure_preview" ||

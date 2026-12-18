@@ -77,9 +77,9 @@ For clients using an `mcpServers` configuration:
 
 Replace the example path with your checkout location, then refresh or restart the client's MCP connection. Use an absolute path to Node too if your desktop client cannot find it.
 
-Try asking “Create a small enclosure with a lid, mounting posts and cable openings, then save the project.” Once editing is enabled, an agent can create the complete enclosure and features directly in one Undo action. It can optionally dry-run or capture a preview first. Use a transaction ID for a recoverable result.
+Try asking “Create a small enclosure with a lid, mounting posts and cable openings, then save the project.” Once editing is enabled, an agent can create the complete enclosure and features directly in one Undo action. It can optionally dry-run or capture a preview first. Use a transaction ID and `waitForApply:false` for long modelling operations. Resize an enclosure and add, remove or change multiple features through one atomic `update_enclosure` call. Asynchronous jobs also handle PNG previews, current project saves, and native or part STL downloads.
 
-For review before applying, ask the assistant to stage a proposal or enable **Review before applying** in Local agent access. You select **Approve this exact plan** in the browser, then the assistant applies it. A staged proposal always needs that separate approval. Use `get_connection_status` to check the current grant and tool inventory.
+For review before applying, ask the assistant to stage a proposal or enable **Review before applying** in Local agent access. You select **Approve this exact plan** in the browser, then the assistant applies it. A staged proposal always needs that separate approval. Use `get_connection_status` to check the current grant, tool inventory and matching bridge/adapter schema fingerprints. Run `npm run test:agent:codex` to verify a fresh Codex MCP catalogue and isolated modelling workflow.
 
 Only one browser tab owns the bridge at a time. **Revoke access** disconnects access; disabling **Allow editing** removes write permission. Keep session credentials private and keep the bridge local.
 

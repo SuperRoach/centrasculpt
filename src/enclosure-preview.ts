@@ -93,7 +93,12 @@ export class SolidPreview {
   private bytes() {
     return this.fields.reduce((n, c) => n + c.trackedBytes, 0);
   }
-  async build(stack: LayerStack, ids: string[], stagingBytes: number) {
+  async build(
+    stack: LayerStack,
+    ids: string[],
+    stagingBytes: number,
+    progress?: (completed: number, total: number) => void,
+  ) {
     const editor = this.editor;
     const remaining = () =>
       256 * 1024 ** 2 -
@@ -104,6 +109,7 @@ export class SolidPreview {
     let spacing = 0;
     for (const [index, id] of ids.entries()) {
       if (this.disposed || !this.current()) throw new Error("Preview cancelled.");
+      progress?.(index, ids.length);
       if (remaining() < 8 * 1024 ** 2) throw new Error("Low preview memory.");
       const sources = partSources(stack, id);
       const project = new SculptProject(new LayerStack(sources), editor.project.settings);
@@ -125,6 +131,7 @@ export class SolidPreview {
       if (this.disposed || !this.current() || !c.stats) throw new Error("Preview unavailable.");
       spacing = Math.max(spacing, c.stats.step * editor.display.precision.millimetresPerUnit);
       this.group.add(c.group);
+      progress?.(index + 1, ids.length);
     }
     this.group.traverse((o) => {
       o.raycast = noPick;

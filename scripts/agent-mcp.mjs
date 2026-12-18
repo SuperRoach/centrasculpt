@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { capabilityRegistry, commandTools, hasImage, tools } from "./agent-schemas.mjs";
+import {
+  capabilityRegistry,
+  commandTools,
+  hasImage,
+  schemaFingerprint,
+  tools,
+} from "./agent-schemas.mjs";
 import { readSession } from "./agent-session.mjs";
 
 const sessionPath = process.argv[2];
@@ -15,7 +21,7 @@ const post = async (path, body, signal) => {
   const session = path === "/disconnect" ? lastSession : await readSession(sessionPath);
   if (!session) return;
   lastSession = session;
-  return fetch(`${session.url}${path}`, {
+  const response = await fetch(`${session.url}${path}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${session.token}`,
@@ -25,12 +31,13 @@ const post = async (path, body, signal) => {
     body: JSON.stringify(body),
     signal,
   });
+  return { response, session };
 };
 const server = new McpServer(
   { name: "centra-sculpt-local", version: buildVersion },
   {
     instructions:
-      "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId and get_transaction for recovery. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
+      "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId, waitForApply:false and get_transaction for long modelling operations. Update enclosure dimensions and multiple features in one update_enclosure. For long previews, native saves and exports use start_preview_job, start_save_job or start_export_job and poll get_artifact_job. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
   },
 );
 for (const [name, tool] of Object.entries(tools)) {
@@ -42,11 +49,13 @@ for (const [name, tool] of Object.entries(tools)) {
       let responseHeaders = started;
       let result;
       try {
-        const response = await post(
+        const posted = await post(
           name === "get_connection_status" ? "/status" : "/call",
           { name, args },
           AbortSignal.any([extra.signal, AbortSignal.timeout(15000)]),
         );
+        if (!posted) throw new Error("No local session");
+        const { response, session } = posted;
         if (profile) responseHeaders = performance.now();
         if (hasImage(name)) {
           const reader = response.body.getReader();
@@ -69,7 +78,6 @@ for (const [name, tool] of Object.entries(tools)) {
           }
         } else result = await response.json();
         if (["get_capabilities", "get_connection_status"].includes(name) && result.ok) {
-          const session = await readSession(sessionPath);
           Object.assign(result.value, {
             tools: Object.keys(tools),
             batchCommandTypes: Object.values(commandTools),
@@ -79,8 +87,14 @@ for (const [name, tool] of Object.entries(tools)) {
               version: buildVersion,
               buildVersion: session.buildVersion ?? buildVersion,
               sessionId: session.sessionId ?? "unknown",
+              schemaFingerprint,
+              bridgeSchemaFingerprint: session.schemaFingerprint ?? null,
+              schemaMatch:
+                session.schemaFingerprint === undefined
+                  ? null
+                  : session.schemaFingerprint === schemaFingerprint,
               reconnect:
-                "The adapter reads the active session on every call. A new dev:agent session requires browser approval; a temporary interruption in the same session can reconnect. If the client omits a tool listed here, refresh its MCP tools; restart the adapter when updating its code.",
+                "The adapter reads the active session on every call. A new dev:agent session requires browser approval; a temporary interruption in the same session can reconnect. Compare schema fingerprints with the bridge and fresh tools/list. If mismatched, restart the stale adapter or dev:agent; if the client omits a listed tool, refresh its MCP catalog.",
             },
           });
         }
@@ -98,6 +112,7 @@ for (const [name, tool] of Object.entries(tools)) {
         result.value = {
           state: "disconnected",
           tools: Object.keys(tools),
+          schemaFingerprint,
           nextAction: "Start dev:agent at the matching editor origin and retry.",
         };
       }

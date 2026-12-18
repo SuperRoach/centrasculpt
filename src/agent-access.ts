@@ -4,6 +4,7 @@ import {
   agentObjects,
   agentTransaction,
   describeAgentResult,
+  supportsAgentTransaction,
 } from "./agent-activity";
 import {
   type ComponentEdit,
@@ -14,7 +15,7 @@ import {
 } from "./agent-components";
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
 import { inspectComponentFit } from "./component-fit";
-import type { FeatureDefinition, OpeningEdit } from "./enclosure-features";
+import type { EnclosureFeatureChange, FeatureDefinition, OpeningEdit } from "./enclosure-features";
 import type { EnclosureParameters } from "./enclosure-recipe";
 import { linkedFeatureWarnings, type SizingRequest, suggestEnclosure } from "./enclosure-sizing";
 import type { ExportProgress } from "./export-mesh";
@@ -61,7 +62,13 @@ export type AgentProposal = {
     | ComponentRecipe
     | { type: "sculpt-regions"; hostId: string; regions: DetailRegion[] }
     | { type: "create"; parameters: EnclosureParameters; features?: FeatureDefinition[] }
-    | { type: "update"; baseId: string; lidId: string; parameters: EnclosureParameters }
+    | {
+        type: "update";
+        baseId: string;
+        lidId: string;
+        parameters?: EnclosureParameters;
+        featureChanges?: EnclosureFeatureChange[];
+      }
     | {
         type: "feature-set";
         baseId: string;
@@ -132,7 +139,13 @@ export async function executeProposal(
       ? api.enclosure.createWithFeatures(recipe.parameters, recipe.features, options)
       : api.enclosure.create(recipe.parameters, options);
   if (recipe?.type === "update")
-    return api.enclosure.update(recipe.baseId, recipe.lidId, recipe.parameters, options);
+    return api.enclosure.updateWithFeatures(
+      recipe.baseId,
+      recipe.lidId,
+      recipe.parameters,
+      recipe.featureChanges ?? [],
+      options,
+    );
   if (recipe?.type === "feature-set")
     return api.enclosure.setFeature(
       recipe.baseId,
@@ -246,6 +259,7 @@ export function agentExecutor(
     result?: unknown;
     controller?: AbortController;
     progress?: { completed: number; total: number };
+    stageProgress?: ExportProgress;
   };
   const receipts = new WeakMap<IndependentLayers, Map<string, Receipt>>();
   const pendingTransactions = new Set<AbortController>();
@@ -321,13 +335,13 @@ export function agentExecutor(
               transactionId,
               revision: receipt.revision,
               progress: receipt.progress,
+              stageProgress: receipt.stageProgress,
               result: receipt.result,
             }
           : { status: "unknown", transactionId },
       };
     }
-    const track =
-      ["apply_changes", "create_enclosure"].includes(job.name) && transactionId !== undefined;
+    const track = supportsAgentTransaction(job.name) && transactionId !== undefined;
     const { waitForApply: _wait, ...requestArgs } = a;
     const request = track ? JSON.stringify({ name: job.name, args: requestArgs }) : "";
     if (track) {
@@ -340,14 +354,14 @@ export function agentExecutor(
           receipt.result ?? {
             ok: true,
             revision: receipt.revision,
-            value: { status: receipt.status, transactionId },
+            value: { status: receipt.status, transactionId, progress: receipt.progress },
           }
         );
       }
     }
     if (
       !["get_proposal", "cancel_proposal", "apply_approved_proposal"].includes(job.name) &&
-      (blocked() || layers.modellingBusy || !layers.recoveryReady)
+      (blocked() || layers.modellingBusy || !layers.recoveryReady || pendingTransactions.size > 0)
     )
       return error("busy", "Finish the current editor operation first.");
     if (
@@ -541,7 +555,12 @@ export function agentExecutor(
       if (job.name === "get_proposal")
         return { ok: true, revision: api.revision, value: proposalValue() };
       if (!canEdit()) return error("permission_denied", "Editing permission was revoked.");
-      if (blocked() || layers.modellingBusy || !layers.recoveryReady)
+      if (
+        blocked() ||
+        layers.modellingBusy ||
+        !layers.recoveryReady ||
+        pendingTransactions.size > 0
+      )
         return error("busy", "Finish the current editor operation first.");
       if (p !== proposals.current || p.state !== "approved")
         return error("permission_denied", "Explicit browser proposal approval required.");
@@ -883,13 +902,45 @@ export function agentExecutor(
         "review_required",
         "Review before applying is enabled. Stage a supported proposal, or use direct mode for operations without a proposal.",
       );
-    const options = { expectedRevision: a.expectedRevision as string, signal };
-    if (options.expectedRevision !== api.revision)
+    const expectedRevision = a.expectedRevision as string;
+    if (expectedRevision !== api.revision)
       return error("revision_conflict", "Scene changed; inspect again before editing.");
-    let result: unknown;
+    const asynchronous = a.waitForApply === false;
+    if (asynchronous && !track)
+      return error(
+        "invalid_input",
+        "Asynchronous modelling requires a supported tool and transactionId.",
+      );
+    const preview =
+      a.dryRun === true ||
+      ["preview_changes", "dry_run_changes"].includes(job.name) ||
+      (job.name === "edit_enclosure_opening" && a.dryRun !== false);
     const receipt: Receipt | undefined = track
-      ? { request, status: "applying", revision: api.revision }
+      ? {
+          request,
+          status: "applying",
+          revision: api.revision,
+          progress: { completed: 0, total: 1 },
+        }
       : undefined;
+    const controller = asynchronous ? new AbortController() : undefined;
+    if (controller && receipt) {
+      receipt.controller = controller;
+      pendingTransactions.add(controller);
+    }
+    const options: BatchOptions = {
+      expectedRevision,
+      signal: controller
+        ? AbortSignal.any([controller.signal, AbortSignal.timeout(300000)])
+        : signal,
+      coalesceSourceMeshYields: true,
+      onProgress: (completed, total) => {
+        if (receipt) receipt.progress = { completed, total };
+      },
+      onStageProgress: (progress) => {
+        if (receipt) receipt.stageProgress = progress;
+      },
+    };
     if (receipt && transactionId) ledger.set(transactionId, receipt);
     const finishTransaction = (value: unknown) => {
       if (!receipt || !transactionId) return value;
@@ -903,7 +954,7 @@ export function agentExecutor(
         ? { ...outcome, value: { ...outcome.value, transactionId } }
         : outcome;
       receipt.status = outcome.ok
-        ? a.dryRun === true
+        ? preview
           ? "previewed"
           : "committed"
         : outcome.error?.code === "cancelled"
@@ -911,266 +962,299 @@ export function agentExecutor(
           : "failed";
       receipt.revision = outcome.revision;
       receipt.result = completed;
+      if (outcome.ok && receipt.progress) receipt.progress.completed = receipt.progress.total;
+      if (outcome.ok) receipt.stageProgress = { stage: "Complete", completed: 1, total: 1 };
       if (receipt.controller) pendingTransactions.delete(receipt.controller);
       receipt.controller = undefined;
       return completed;
     };
-    switch (job.name) {
-      case "scale_primitive": {
-        const object = api.query({ type: "object.get", id: a.id as string });
-        if (!object.ok) return object;
-        const source = object.value.primitive;
-        if (!source) return error("unsupported", "Select an editable primitive.");
-        const [x, y, z] = a.factors as Vec3;
-        if ((source.kind === "cylinder" || source.kind === "capsule") && Math.abs(x - z) > 1e-10)
-          return error(
-            "unsupported",
-            "Cylinder/Capsule X/Z factors must match; elliptical ends are unsupported.",
-          );
-        if (source.kind === "torus" && (Math.abs(x - y) > 1e-10 || Math.abs(x - z) > 1e-10))
-          return error(
-            "unsupported",
-            "Torus scaling requires equal XYZ; update majorRadius and tubeDiameter explicitly.",
-          );
-        const local = layers.runtime(a.id as string).layer.primitive!;
-        let next: typeof local;
-        try {
-          const scaled = scaledPrimitive(local, [x, y, z], "XYZ"),
-            mm = layers.display.precision.millimetresPerUnit;
-          next = Object.fromEntries(
-            Object.entries(scaled).map(([k, v]) => [
-              k,
-              typeof v === "number" && k !== "tyre" ? Number((v * mm).toPrecision(15)) : v,
-            ]),
-          ) as typeof scaled;
-        } catch (e) {
-          return error("invalid_input", e instanceof Error ? e.message : "Invalid dimensions.");
-        }
-        result = await api.batch(
-          [{ command: { type: "primitive.update", id: a.id as string, unit: "mm", source: next } }],
-          { ...options, preserveSelection: true },
-        );
-        break;
-      }
-      case "move_object":
-      case "rotate_object":
-      case "scale_object": {
-        const object = api.query({ type: "object.get", id: a.id as string });
-        if (!object.ok) return object;
-        const pose = object.value.worldTransform;
-        let position = pose.positionMM as Vec3;
-        let rotation = pose.rotationRadians as Vec3;
-        let scale = pose.scale as Vec3;
-        if (job.name === "move_object") {
-          const factor = unitMM[a.unit as PhysicalUnit];
-          position = (a.translation as Vec3).map(
-            (v, i) => v * factor + (a.mode === "set" ? 0 : position[i]),
-          ) as Vec3;
-        } else if (job.name === "rotate_object") {
-          const radians = (a.rotationDegrees as Vec3).map((v) => (v * Math.PI) / 180) as Vec3;
-          if (a.mode === "set") rotation = radians;
-          else {
-            const q = new Quaternion().setFromEuler(new Euler(...radians));
-            q.multiply(new Quaternion().setFromEuler(new Euler(...rotation)));
-            const e = new Euler().setFromQuaternion(q, "XYZ");
-            rotation = [e.x, e.y, e.z];
+    const perform = async () => {
+      let result: unknown;
+      switch (job.name) {
+        case "scale_primitive": {
+          const object = api.query({ type: "object.get", id: a.id as string });
+          if (!object.ok) return object;
+          const source = object.value.primitive;
+          if (!source) return error("unsupported", "Select an editable primitive.");
+          const [x, y, z] = a.factors as Vec3;
+          if ((source.kind === "cylinder" || source.kind === "capsule") && Math.abs(x - z) > 1e-10)
+            return error(
+              "unsupported",
+              "Cylinder/Capsule X/Z factors must match; elliptical ends are unsupported.",
+            );
+          if (source.kind === "torus" && (Math.abs(x - y) > 1e-10 || Math.abs(x - z) > 1e-10))
+            return error(
+              "unsupported",
+              "Torus scaling requires equal XYZ; update majorRadius and tubeDiameter explicitly.",
+            );
+          const local = layers.runtime(a.id as string).layer.primitive!;
+          let next: typeof local;
+          try {
+            const scaled = scaledPrimitive(local, [x, y, z], "XYZ"),
+              mm = layers.display.precision.millimetresPerUnit;
+            next = Object.fromEntries(
+              Object.entries(scaled).map(([k, v]) => [
+                k,
+                typeof v === "number" && k !== "tyre" ? Number((v * mm).toPrecision(15)) : v,
+              ]),
+            ) as typeof scaled;
+          } catch (e) {
+            return error("invalid_input", e instanceof Error ? e.message : "Invalid dimensions.");
           }
-        } else scale = a.scale as Vec3;
-        result = await api.batch(
-          [
-            {
-              command: {
-                type: "object.transform",
-                id: a.id as string,
-                unit: "mm",
-                transform: { position, rotation, scale },
+          result = await api.batch(
+            [
+              {
+                command: { type: "primitive.update", id: a.id as string, unit: "mm", source: next },
               },
-            },
-          ],
-          options,
-        );
-        break;
-      }
-      case "dry_run_changes":
-      case "preview_changes":
-      case "apply_changes": {
-        const batchResult = await api.batch(a.steps as ModellingStep[], {
-          ...options,
-          dryRun: job.name !== "apply_changes",
-          measureBounds: a.measureBounds as string | undefined,
-        });
-        result = batchResult;
-        break;
-      }
-      case "edit_enclosure_opening": {
-        if (options.expectedRevision !== api.revision)
-          return error("revision_conflict", "Scene changed.");
-        result = await api.enclosure.editOpening(
-          a.baseId as string,
-          a.lidId as string,
-          a.opening as string,
-          a.edit as OpeningEdit,
-          { ...options, dryRun: a.dryRun !== false },
-        );
-        break;
-      }
-      case "set_enclosure_feature":
-        result = await api.enclosure.setFeature(
-          a.baseId as string,
-          a.lidId as string,
-          a.definition as FeatureDefinition,
-          { ...options, dryRun: a.dryRun === true },
-          a.attachmentId as string | undefined,
-        );
-        break;
-      case "remove_enclosure_feature":
-        result = await api.enclosure.removeFeature(
-          a.baseId as string,
-          a.lidId as string,
-          a.attachmentId as string,
-          { ...options, dryRun: a.dryRun === true },
-        );
-        break;
-      case "update_enclosure":
-        result = await api.enclosure.update(
-          a.baseId as string,
-          a.lidId as string,
-          a.parameters as EnclosureParameters,
-          { ...options, dryRun: a.dryRun === true },
-        );
-        break;
-      case "create_connector":
-        result = await api.execute(
-          { type: "connector.create", options: a.options } as ModellingCommand,
-          options,
-        );
-        break;
-      case "apply_component_feature":
-      case "create_sculpt_regions":
-        result = await executeProposal(
-          layers,
-          api,
-          { recipe: a.recipe as AgentProposal["recipe"], steps: [] },
-          { ...options, dryRun: a.dryRun === true, preserveSelection: true },
-        );
-        break;
-      case "create_enclosure": {
-        const parameters = a.parameters as EnclosureParameters;
-        const features = (a.features ?? []) as FeatureDefinition[];
-        const asynchronous = a.waitForApply === false;
-        if (asynchronous && !receipt)
-          return error("invalid_input", "Asynchronous creation requires a transactionId.");
-        const controller = asynchronous ? new AbortController() : undefined;
-        if (controller && receipt) {
-          receipt.controller = controller;
-          pendingTransactions.add(controller);
+            ],
+            { ...options, preserveSelection: true },
+          );
+          break;
         }
-        const recipeOptions = {
-          ...options,
-          dryRun: a.dryRun === true,
-          coalesceSourceMeshYields: true,
-          onProgress: (completed: number, total: number) => {
-            if (receipt) receipt.progress = { completed, total };
-          },
-          signal: controller
-            ? AbortSignal.any([controller.signal, AbortSignal.timeout(120000)])
-            : signal,
-        };
-        const before = asynchronous && feedback && a.dryRun !== true ? agentObjects(layers) : [];
-        const apply = features.length
-          ? api.enclosure.createWithFeatures(parameters, features, recipeOptions)
-          : api.enclosure.create(parameters, recipeOptions);
-        if (asynchronous) {
-          void apply
-            .then((outcome) => {
-              finishTransaction(outcome);
-              if (outcome.ok && a.dryRun !== true) notifyChanged();
-              if (
-                a.dryRun !== true &&
-                feedback &&
-                (typeof editor === "function" ? editor() : editor) === layers
-              ) {
-                try {
-                  feedback(
-                    describeAgentResult(
-                      job.name,
-                      parameters.name,
-                      before,
-                      outcome.ok ? agentObjects(layers) : before,
-                      api.revision,
-                      outcome,
-                    ),
-                    layers,
-                  );
-                } catch {
-                  /* Presentation is best effort. */
-                }
+        case "move_object":
+        case "rotate_object":
+        case "scale_object": {
+          const object = api.query({ type: "object.get", id: a.id as string });
+          if (!object.ok) return object;
+          const pose = object.value.worldTransform;
+          let position = pose.positionMM as Vec3;
+          let rotation = pose.rotationRadians as Vec3;
+          let scale = pose.scale as Vec3;
+          if (job.name === "move_object") {
+            const factor = unitMM[a.unit as PhysicalUnit];
+            position = (a.translation as Vec3).map(
+              (v, i) => v * factor + (a.mode === "set" ? 0 : position[i]),
+            ) as Vec3;
+          } else if (job.name === "rotate_object") {
+            const radians = (a.rotationDegrees as Vec3).map((v) => (v * Math.PI) / 180) as Vec3;
+            if (a.mode === "set") rotation = radians;
+            else {
+              const q = new Quaternion().setFromEuler(new Euler(...radians));
+              q.multiply(new Quaternion().setFromEuler(new Euler(...rotation)));
+              const e = new Euler().setFromQuaternion(q, "XYZ");
+              rotation = [e.x, e.y, e.z];
+            }
+          } else scale = a.scale as Vec3;
+          result = await api.batch(
+            [
+              {
+                command: {
+                  type: "object.transform",
+                  id: a.id as string,
+                  unit: "mm",
+                  transform: { position, rotation, scale },
+                },
+              },
+            ],
+            options,
+          );
+          break;
+        }
+        case "dry_run_changes":
+        case "preview_changes":
+        case "apply_changes": {
+          const batchResult = await api.batch(a.steps as ModellingStep[], {
+            ...options,
+            dryRun: job.name !== "apply_changes",
+            measureBounds: a.measureBounds as string | undefined,
+          });
+          result = batchResult;
+          break;
+        }
+        case "edit_enclosure_opening": {
+          if (options.expectedRevision !== api.revision)
+            return error("revision_conflict", "Scene changed.");
+          result = await api.enclosure.editOpening(
+            a.baseId as string,
+            a.lidId as string,
+            a.opening as string,
+            a.edit as OpeningEdit,
+            { ...options, dryRun: a.dryRun !== false },
+          );
+          break;
+        }
+        case "set_enclosure_feature":
+          result = await api.enclosure.setFeature(
+            a.baseId as string,
+            a.lidId as string,
+            a.definition as FeatureDefinition,
+            { ...options, dryRun: a.dryRun === true },
+            a.attachmentId as string | undefined,
+          );
+          break;
+        case "remove_enclosure_feature":
+          result = await api.enclosure.removeFeature(
+            a.baseId as string,
+            a.lidId as string,
+            a.attachmentId as string,
+            { ...options, dryRun: a.dryRun === true },
+          );
+          break;
+        case "update_enclosure":
+          result = await api.enclosure.updateWithFeatures(
+            a.baseId as string,
+            a.lidId as string,
+            a.parameters as EnclosureParameters | undefined,
+            (a.featureChanges ?? []) as EnclosureFeatureChange[],
+            { ...options, dryRun: a.dryRun === true },
+          );
+          break;
+        case "create_connector": {
+          const before = new Set(layers.project.layerStack.layers.map((layer) => layer.id));
+          const connector = a.options as Extract<
+            ModellingCommand,
+            { type: "connector.create" }
+          >["options"];
+          const made = await api.execute(
+            { type: "connector.create", options: connector },
+            { ...options, progress: options.onStageProgress },
+          );
+          // Both generated source IDs and the affected part roots are known from this
+          // operation; recovering the receipt never requires a second geometry query.
+          result = made.ok
+            ? {
+                ...made,
+                value: {
+                  ...made.value,
+                  changes: {
+                    created: layers.project.layerStack.layers
+                      .filter((layer) => !before.has(layer.id))
+                      .map((layer) => layer.id),
+                    modified: [connector.pegPart, connector.socketPart],
+                    deleted: [],
+                  },
+                },
               }
-            })
-            .catch((e) => finishTransaction(error("operation_failed", String(e))));
-          return { ok: true, revision: api.revision, value: { transactionId, status: "applying" } };
+            : made;
+          break;
         }
-        result = await apply;
-        break;
+        case "apply_component_feature":
+        case "create_sculpt_regions":
+          result = await executeProposal(
+            layers,
+            api,
+            { recipe: a.recipe as AgentProposal["recipe"], steps: [] },
+            { ...options, dryRun: a.dryRun === true, preserveSelection: true },
+          );
+          break;
+        case "create_enclosure":
+          result = await api.enclosure.createWithFeatures(
+            a.parameters as EnclosureParameters,
+            (a.features ?? []) as FeatureDefinition[],
+            { ...options, dryRun: a.dryRun === true },
+          );
+          break;
+        case "create_primitive":
+        case "update_primitive":
+        case "transform_object": {
+          const type = {
+            create_primitive: "primitive.create",
+            update_primitive: "primitive.update",
+            transform_object: "object.transform",
+          }[job.name];
+          const {
+            expectedRevision: _revision,
+            transactionId: _id,
+            waitForApply: _wait,
+            ...fields
+          } = a;
+          result = await api.batch([{ command: { ...fields, type } as ModellingCommand }], options);
+          break;
+        }
+        case "undo":
+          result = { ok: true, revision: api.revision, value: { action: layers.undo() } };
+          // Undo advances the revision too.
+          (result as { revision: string }).revision = api.revision;
+          break;
+        default: {
+          const type = job.name.replace("_", ".");
+          const supported = [
+            "group.create",
+            "object.parent",
+            "object.flag",
+            "object.duplicate",
+            "object.delete",
+            "object.rename",
+            "object.colour",
+            "boolean.create",
+            "boolean.update",
+            "boolean.remove",
+            "array.create",
+            "array.update",
+            "array.remove",
+            "part.define",
+            "part.remove",
+            "part.assign",
+            "part.clearance",
+            "part.mate",
+            "primitive.bake",
+            "boolean.bake",
+            "array.bake",
+            "primitive.create",
+            "primitive.update",
+            "object.transform",
+          ];
+          if (!supported.includes(type))
+            return error("unsupported", "Unsupported local agent tool.");
+          const {
+            expectedRevision: _revision,
+            transactionId: _id,
+            waitForApply: _wait,
+            ...fields
+          } = a;
+          result = await api.batch([{ command: { ...fields, type } as ModellingCommand }], options);
+        }
       }
-      case "create_primitive":
-      case "update_primitive":
-      case "transform_object": {
-        const type = {
-          create_primitive: "primitive.create",
-          update_primitive: "primitive.update",
-          transform_object: "object.transform",
-        }[job.name];
-        const { expectedRevision: _revision, ...fields } = a;
-        result = await api.batch([{ command: { ...fields, type } as ModellingCommand }], options);
-        break;
+      return result;
+    };
+    const complete = (result: unknown) => {
+      const finalized = finishTransaction(result);
+      if ((result as { ok?: boolean })?.ok && !preview) notifyChanged();
+      return finalized;
+    };
+    const performSafely = () =>
+      perform().catch((e) =>
+        error(
+          options.signal?.aborted ? "cancelled" : "operation_failed",
+          e instanceof Error ? e.message : String(e),
+        ),
+      );
+    if (asynchronous) {
+      let before: ObjectMetadata[] = [];
+      if (feedback && !preview) {
+        try {
+          before = agentObjects(layers);
+        } catch {
+          /* Presentation is best effort. */
+        }
       }
-      case "undo":
-        result = { ok: true, revision: api.revision, value: { action: layers.undo() } };
-        // Undo advances the revision too.
-        (result as { revision: string }).revision = api.revision;
-        break;
-      default: {
-        const type = job.name.replace("_", ".");
-        const supported = [
-          "group.create",
-          "object.parent",
-          "object.flag",
-          "object.duplicate",
-          "object.delete",
-          "object.rename",
-          "object.colour",
-          "boolean.create",
-          "boolean.update",
-          "boolean.remove",
-          "array.create",
-          "array.update",
-          "array.remove",
-          "part.define",
-          "part.remove",
-          "part.assign",
-          "part.clearance",
-          "part.mate",
-          "primitive.bake",
-          "boolean.bake",
-          "array.bake",
-          "primitive.create",
-          "primitive.update",
-          "object.transform",
-        ];
-        if (!supported.includes(type)) return error("unsupported", "Unsupported local agent tool.");
-        const { expectedRevision: _revision, ...fields } = a;
-        result = await api.batch([{ command: { ...fields, type } as ModellingCommand }], options);
-      }
+      void performSafely().then((outcome) => {
+        complete(outcome);
+        if (feedback && !preview && (typeof editor === "function" ? editor() : editor) === layers) {
+          try {
+            feedback(
+              describeAgentResult(
+                job.name,
+                undefined,
+                before,
+                (outcome as { ok?: boolean })?.ok ? agentObjects(layers) : before,
+                api.revision,
+                outcome,
+              ),
+              layers,
+            );
+          } catch {
+            /* Presentation is best effort. */
+          }
+        }
+      });
+      return {
+        ok: true,
+        revision: expectedRevision,
+        value: { transactionId, status: "applying", progress: receipt?.progress },
+      };
     }
-    if (
-      (result as { ok?: boolean })?.ok &&
-      job.name !== "dry_run_changes" &&
-      job.name !== "preview_changes" &&
-      a.dryRun !== true
-    )
-      notifyChanged();
-    return finishTransaction(result);
+    return complete(await performSafely());
   };
   const run = async (job: AgentJob, signal: AbortSignal): Promise<unknown> => {
     const owner = typeof editor === "function" ? editor() : editor;
@@ -1229,6 +1313,8 @@ export function agentExecutor(
     return result;
   };
   return Object.assign(run, {
+    transactionRunning: () => pendingTransactions.size > 0,
+    diagnosticsRunning: () => [...diagnostics.values()].some((item) => item.state === "running"),
     cancelTransactions() {
       for (const controller of pendingTransactions)
         controller.abort("Agent editing access revoked or disconnected.");

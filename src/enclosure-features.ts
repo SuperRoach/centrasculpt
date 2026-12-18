@@ -38,6 +38,9 @@ export type MountingDefinition = {
 };
 export type FeatureDefinition = CutoutDefinition | MountingDefinition;
 export type EnclosureFeature = { sourceIds: string[]; definition: FeatureDefinition };
+export type EnclosureFeatureChange =
+  | { type: "set"; attachmentId?: string; definition: FeatureDefinition }
+  | { type: "remove"; attachmentId: string };
 const obj = (v: unknown, keys: string[]) => {
   if (
     !v ||

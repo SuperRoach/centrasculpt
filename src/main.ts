@@ -1,6 +1,7 @@
 import whatsNew from "../WHATS_NEW.md?raw";
 import { partOwner } from "./assembly";
 import {
+  exportPartSTL,
   partBounds,
   previewAssembly,
   restoreAssemblyPreview,
@@ -3807,6 +3808,42 @@ if (__AGENT_ENABLED__) {
           action === "save_current_project"
             ? projectBrowser.saveCurrentForAgent(name, signal)
             : projectBrowser.exportCurrentForAgent(signal),
+        exportPart: async (id, quality, resolution, signal, progress) => {
+          const source = layers,
+            revision = source.modellingRevision;
+          loadingProject = true;
+          stop();
+          try {
+            const result = await exportPartSTL(
+              source,
+              id,
+              signal,
+              quality,
+              undefined,
+              undefined,
+              resolution,
+              { progress },
+            );
+            new ExportWork(
+              signal,
+              () => source === layers && source.modellingRevision === revision,
+            ).check();
+            if (result.report.blocking.length)
+              throw new Error(`STL blocked: ${result.report.blocking.join(" ")}`);
+            const filename = exportFilename(result.name, "stl");
+            download(new Blob([result.data], { type: "model/stl" }), filename);
+            return {
+              filename,
+              bytes: result.data.byteLength,
+              status: "download_requested",
+              partId: id,
+              report: result.report,
+            };
+          } finally {
+            loadingProject = false;
+            syncStats();
+          }
+        },
         enclosure: precision!.primitives.enclosure,
         scene,
         camera,
@@ -4002,7 +4039,10 @@ const projectBrowser = new ProjectBrowser(
         ui.projectMessage(projectBrowser.status);
       }
     },
-    encode: async () => {
+    encode: async (requestSignal) => {
+      const signal = requestSignal
+        ? AbortSignal.any([libraryAbort.signal, requestSignal])
+        : libraryAbort.signal;
       const source = layers,
         key = recoveryKey();
       loadingProject = true;
@@ -4023,19 +4063,10 @@ const projectBrowser = new ProjectBrowser(
           tools = editorTools?.snapshotPreferences(),
           current = () => layers === source && recoveryKey() === key;
         try {
-          return (
-            await encodeRecovery(
-              source,
-              settings,
-              presentation,
-              tools,
-              libraryAbort.signal,
-              current,
-            )
-          ).data;
+          return (await encodeRecovery(source, settings, presentation, tools, signal, current))
+            .data;
         } catch (error) {
-          if (!(error instanceof RecoveryMemoryError) || libraryAbort.signal.aborted || !current())
-            throw error;
+          if (!(error instanceof RecoveryMemoryError) || signal.aborted || !current()) throw error;
           return encodeManualProject(source, settings, presentation, tools);
         }
       } finally {

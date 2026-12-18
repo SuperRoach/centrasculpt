@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 const number = z.number().finite();
@@ -172,6 +173,19 @@ const featureDefinition = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
+const featureChanges = z
+  .array(
+    z.discriminatedUnion("type", [
+      z.strictObject({
+        type: z.literal("set"),
+        attachmentId: id.optional(),
+        definition: featureDefinition,
+      }),
+      z.strictObject({ type: z.literal("remove"), attachmentId: id }),
+    ]),
+  )
+  .min(1)
+  .max(20);
 export const commandFields = {
   "primitive.create": { unit, source },
   "primitive.update": { id, unit, source },
@@ -243,6 +257,13 @@ const parameters = z
       .strict(),
   })
   .strict();
+const enclosureUpdateFields = {
+  baseId: id,
+  lidId: id,
+  parameters: parameters.optional(),
+  featureChanges: featureChanges.optional(),
+};
+const hasEnclosureUpdate = (a) => !!a.parameters || !!a.featureChanges?.length;
 const enclosureMode = z.enum(["solid", "xray", "technical"]);
 export const tools = {
   capture_enclosure_preview: {
@@ -252,6 +273,7 @@ export const tools = {
         proposalId: id.optional(),
         parameters: parameters.optional(),
         features: z.array(featureDefinition).max(10).optional(),
+        featureChanges: featureChanges.optional(),
         baseId: id.optional(),
         lidId: id.optional(),
         mode: enclosureMode.default("solid"),
@@ -263,7 +285,7 @@ export const tools = {
       })
       .strict(),
     description:
-      "Capture a revision-checked enclosure PNG. Supply baseId and lidId for committed parts, parameters and optional features for an independent creation preview (requires editing), or proposalId for a pending review. Use xray for construction shapes, technical for base dimensions in mm, solid for sampled geometry. Does not apply, approve or replace desktop work. Check fit separately.",
+      "Capture a revision-checked enclosure PNG. Supply baseId and lidId for committed parts, parameters and optional features for an independent creation preview, baseId/lidId with parameters and/or featureChanges for an independent update preview, or proposalId for a pending review. Draft previews require editing. Use xray for construction shapes, technical for base dimensions in mm, solid for sampled geometry. Does not apply, approve or replace desktop work. Check fit separately.",
   },
   set_enclosure_preview_mode: {
     schema: z.object({ ...revision, mode: enclosureMode }).strict(),
@@ -425,12 +447,12 @@ export const tools = {
   get_transaction: {
     schema: z.object({ transactionId }).strict(),
     description:
-      "Look up a transactionId from apply_changes or create_enclosure in the same editor/project instance. Poll applying for command progress until previewed (dry run), committed, failed or cancelled; the result includes revision and IDs. A retry with the original inputs returns its retained result.",
+      "Look up a modelling or dry-run transactionId in the same editor/project instance. Poll applying for command progress until previewed (dry run), committed, failed or cancelled; the result includes revision and IDs. A retry with the original inputs returns its retained result.",
   },
   cancel_transaction: {
     schema: z.object({ transactionId }).strict(),
     description:
-      "Request cancellation of a running asynchronous enclosure transaction. Poll get_transaction for its terminal result.",
+      "Request cancellation of a running asynchronous modelling or dry-run transaction. Poll get_transaction for its terminal result.",
   },
   apply_changes: {
     schema: z
@@ -528,9 +550,11 @@ tools.cancel_diagnostics_job = {
 };
 tools.update_enclosure = {
   schema: z
-    .object({ ...revision, baseId: id, lidId: id, parameters, dryRun: z.boolean().optional() })
-    .strict(),
-  description: "Update an existing enclosure through its authoritative recipe; standalone only.",
+    .object({ ...revision, ...enclosureUpdateFields, dryRun: z.boolean().optional() })
+    .strict()
+    .refine(hasEnclosureUpdate, "Supply parameters or featureChanges"),
+  description:
+    "Update an existing enclosure in one Undo. Supply new parameters, featureChanges (set by attachmentId to retain IDs; omit ID to add, remove by ID), or both atomically. Up to 20 edits, at most 10 resulting features and existing resource limits. Optional dryRun. For separate review use propose_enclosure type update.",
 };
 tools.get_capabilities = {
   schema: z.object({}).strict(),
@@ -584,7 +608,10 @@ tools.propose_enclosure = {
             features: z.array(featureDefinition).max(10).optional(),
           })
           .strict(),
-        z.object({ type: z.literal("update"), baseId: id, lidId: id, parameters }).strict(),
+        z
+          .object({ type: z.literal("update"), ...enclosureUpdateFields })
+          .strict()
+          .refine(hasEnclosureUpdate, "Supply parameters or featureChanges"),
         z
           .object({
             type: z.literal("feature-set"),
@@ -862,8 +889,117 @@ tools.remove_enclosure_feature = {
   description: "Remove an attachment and its generated sources atomically. Standalone only.",
 };
 
+tools.start_preview_job = {
+  schema: z.strictObject({
+    jobId: transactionId,
+    capture: z.discriminatedUnion("type", [
+      z.strictObject({
+        type: z.literal("scene"),
+        options: z.strictObject({
+          ...tools.capture_scene_preview.schema.shape,
+          expectedRevision: id,
+        }),
+      }),
+      z.strictObject({
+        type: z.literal("enclosure"),
+        options: tools.capture_enclosure_preview.schema,
+      }),
+      z.strictObject({ type: z.literal("print"), options: tools.inspect_print_mesh.schema }),
+    ]),
+  }),
+  description:
+    "Start an exact-revision PNG capture without waiting for evaluation. Choose scene, enclosure or print and supply the matching capture tool options. Poll get_artifact_job, then retrieve the current image with get_preview_image. Reuse jobId only for exact retry recovery.",
+};
+tools.start_export_job = {
+  schema: z
+    .strictObject({
+      ...revision,
+      jobId: transactionId,
+      format: z.enum(["form", "stl"]).default("form"),
+      partId: id.optional(),
+      quality: z.enum(["fast", "standard", "high"]).optional(),
+      resolution: z.union([z.literal(192), z.literal(256)]).optional(),
+    })
+    .refine(
+      (a) => (a.format === "stl" ? !!a.partId : !a.partId && !a.quality && !a.resolution),
+      "Choose a partId for STL; form exports use the current project",
+    ),
+  description:
+    "Start a cancellable current-project .form or printable-part STL browser download at the exact revision. Requires editing permission; poll get_artifact_job for progress, filename/bytes, and STL report. Reuse jobId for exact retry recovery. No arbitrary file path.",
+};
+tools.start_save_job = {
+  schema: z.strictObject({
+    ...revision,
+    jobId: transactionId,
+    name: z.string().trim().min(1).max(80).optional(),
+  }),
+  description:
+    "Save the current project in its own browser Library record in the background, optionally naming it. Requires editing and exact revision; poll get_artifact_job. Reuse jobId for exact retry recovery.",
+};
+tools.get_artifact_job = {
+  schema: z.strictObject({ jobId: transactionId }),
+  description:
+    "Poll an asynchronous preview, export or save by jobId for phase, progress, elapsed time, exact revision and terminal result.",
+};
+tools.cancel_artifact_job = {
+  schema: z.strictObject({ jobId: transactionId }),
+  description:
+    "Cancel a running artifact job. Poll get_artifact_job for the terminal receipt; a completed download or save stays completed.",
+};
+tools.get_preview_image = {
+  schema: z.strictObject({ jobId: transactionId }),
+  description:
+    "Retrieve the PNG from a completed asynchronous preview if its revision is still current and permission remains valid. Retry retrieval without reevaluating geometry.",
+};
+
+export const asyncModellingTools = [
+  ...Object.keys(commandTools),
+  "create_primitive",
+  "update_primitive",
+  "transform_object",
+  "move_object",
+  "rotate_object",
+  "scale_object",
+  "scale_primitive",
+  "apply_changes",
+  "preview_changes",
+  "dry_run_changes",
+  "create_enclosure",
+  "update_enclosure",
+  "set_enclosure_feature",
+  "remove_enclosure_feature",
+  "edit_enclosure_opening",
+  "create_connector",
+  "apply_component_feature",
+  "create_sculpt_regions",
+];
+for (const name of asyncModellingTools) {
+  if (name === "create_enclosure") continue; // Existing contract already includes these fields.
+  const tool = tools[name];
+  tools[name] = {
+    ...tool,
+    schema: tool.schema
+      .safeExtend({ transactionId: transactionId.optional(), waitForApply: z.boolean().optional() })
+      .refine(
+        (a) => a.waitForApply !== false || !!a.transactionId,
+        "Asynchronous modelling requires transactionId",
+      ),
+    description: `${tool.description} Use a unique transactionId for recovery; waitForApply:false returns immediately. Poll get_transaction for progress and the retained result.`,
+  };
+}
+
 // One source of truth for get_capabilities and the live tools/list adapter.
 export const capabilityRegistry = {
+  artifactJobs: {
+    startPreview: "start_preview_job",
+    startExport: "start_export_job",
+    startSave: "start_save_job",
+    poll: "get_artifact_job",
+    cancel: "cancel_artifact_job",
+    image: "get_preview_image",
+    imageCacheCapacity: 8,
+    timeoutSeconds: 300,
+  },
   enclosurePreview: {
     capture: "capture_enclosure_preview",
     desktopMode: "set_enclosure_preview_mode",
@@ -901,6 +1037,8 @@ export const capabilityRegistry = {
   printInspection: { tool: "inspect_print_mesh", evaluated: true, uprightDirection: [0, 1, 0] },
   transactionReceipts: {
     lookup: "get_transaction",
+    cancel: "cancel_transaction",
+    tools: asyncModellingTools,
     capacity: "session lifetime",
     lifetime: "same editor tab and project instance",
   },
@@ -928,6 +1066,33 @@ export const capabilityRegistry = {
   },
 };
 
+/** Deterministic fingerprint of the public tool names, descriptions and JSON input schemas. */
+export function toolCatalogFingerprint(catalog) {
+  const canonical = (value) => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === "object")
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, canonical(value[key])]),
+      );
+    return value;
+  };
+  const entries = catalog
+    .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return createHash("sha256")
+    .update(JSON.stringify(canonical(entries)))
+    .digest("hex");
+}
+export const schemaFingerprint = toolCatalogFingerprint(
+  Object.entries(tools).map(([name, tool]) => ({
+    name,
+    description: tool.description,
+    inputSchema: z.toJSONSchema(tool.schema, { target: "draft-7", io: "input" }),
+  })),
+);
+
 export const requestSchema = z
   .object({
     name: z.enum(Object.keys(tools)),
@@ -935,10 +1100,19 @@ export const requestSchema = z
   })
   .strict();
 export const hasImage = (name) =>
-  ["capture_scene_preview", "capture_enclosure_preview", "inspect_print_mesh"].includes(name);
+  [
+    "capture_scene_preview",
+    "capture_enclosure_preview",
+    "inspect_print_mesh",
+    "get_preview_image",
+  ].includes(name);
 export const isWrite = (name) =>
   ![
     "capture_enclosure_preview",
+    "start_preview_job",
+    "get_artifact_job",
+    "cancel_artifact_job",
+    "get_preview_image",
     "get_proposal",
     "get_transaction",
     "cancel_transaction",

@@ -4,6 +4,7 @@ import { prepareBooleanExport } from "./boolean-export";
 import {
   EXPORT_MEMORY_LIMIT,
   type ExportChunk,
+  type ExportProgress,
   type ExportSource,
   ExportWork,
   exportCornerCount,
@@ -25,6 +26,7 @@ export async function evaluateMeshScope(
   { objectId, partId }: MeshScope,
   signal?: AbortSignal,
   ready = () => layers.recoveryReady,
+  progress?: (p: ExportProgress) => void,
 ) {
   const stack = layers.project.layerStack;
   const inputs =
@@ -42,7 +44,7 @@ export async function evaluateMeshScope(
     only?.operation === "union" &&
     !inputs.some((l) => l.array?.enabled || l.booleanModifiers?.some((m) => m.enabled))
   ) {
-    new ExportWork(signal, ready).check();
+    new ExportWork(signal, ready, progress).check();
     const runtime = layers.runtime(only.id);
     const source: ExportSource = {
       name: only.name,
@@ -67,7 +69,7 @@ export async function evaluateMeshScope(
       : layers.project,
     signal,
     true,
-    undefined,
+    progress,
     EXPORT_MEMORY_LIMIT,
     192,
     true,

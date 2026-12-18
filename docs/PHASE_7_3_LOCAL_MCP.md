@@ -10,7 +10,7 @@ patterns and named frames; see [feature tools and limits](PHASE_7_2_FEATURES.md)
 Restart the development agent server and reconnect the stdio adapter after upgrading. Approve the current tab and refresh the client's tool list. The server supplies startup instructions, tool descriptions and a machine-readable `get_capabilities.featureAvailability.enclosurePreview` entry. Confirm both new tools are listed and `scene_summary` returns `enclosurePreview`. Older running sessions can have stale schemas.
 
 1. Call `scene_summary`. If `enclosurePreview.processing` is true, wait for `busy` to clear. If `enclosurePreview.pending` is true, keep the desktop draft intact. Ask the user to apply or dismiss it before changing the model. Independent captures use committed geometry. With editing permission, `set_enclosure_preview_mode` takes `expectedRevision` and `mode` to change the current desktop preview without applying anything.
-2. With editing enabled, use `create_enclosure` with `parameters` and optional `features` for direct atomic creation. For an independent preview, call `capture_enclosure_preview` with `expectedRevision`, `parameters`, `features` and `mode`; it does not stage a proposal. For existing housings use `update_enclosure`, `set_enclosure_feature` or `remove_enclosure_feature`, optionally with `dryRun:true`.
+2. With editing enabled, use `create_enclosure` with `parameters` and optional `features` for direct atomic creation. For an independent preview, call `capture_enclosure_preview` with `expectedRevision`, `parameters`, `features` and `mode`; it does not stage a proposal. For existing housings use `update_enclosure` with optional `parameters` and `featureChanges` for an atomic resize and attachment edit, or the individual feature tools. Dry-run before applying if desired. For long captures use `start_preview_job` and retrieve the PNG with `get_preview_image`.
 3. If the user requests review before applying or checks **Review before applying** in Local agent access, use `propose_enclosure`. Wait for `awaiting approval`, then capture the proposal by `proposalId`. The exact staged proposal requires separate browser approval and `apply_approved_proposal`. After either workflow, use `inspect_enclosure` and capture at the **new** revision with `baseId` and `lidId`. Committed capture is available read-only. Use `inspect_parts` for fit and `start_diagnostics_job` for mesh topology.
 4. Use `solid` for sampled geometry including sculpt detail, `xray` for translucent construction primitives and `technical` for edges and overall base dimensions in millimetres. The latter two show source shapes including cutting volumes, omit sculpt fields and do not represent the final surface. The renderer isolates the enclosure from unrelated scene objects. Image sizes are 256–512 px per side. Proposal captures support create, update, feature-set and feature-remove. For sculpt regions or component proposals inspect the proposal metadata and capture the committed pair after approval.
 
@@ -103,7 +103,12 @@ and `structuredContent`: `{ok:true, revision, value}` or
 | `scale_object` | `{id, scale:[x,y,z]}`; absolute world scale, preserving position/orientation |
 | `get_connection_status` | `{}`; bridge/grant state and next action, even before editor approval |
 | `create_enclosure` | `{parameters, features?, dryRun?, transactionId?, waitForApply?}`; shell and up to ten feature definitions, one Undo |
-| `get_transaction` | `{transactionId}`; running or retained result in the current editor/project |
+| `update_enclosure` | `{baseId, lidId, parameters?, featureChanges?, dryRun?, transactionId?, waitForApply?}`; atomic dimensions and add/update/remove features |
+| `get_transaction` / `cancel_transaction` | `{transactionId}`; progress, retained result or cancellation request |
+| `start_preview_job` | `{jobId, capture:{type, options}}`; revision-pinned async scene/enclosure/print PNG |
+| `start_save_job` | `{jobId, name?}`; background save of current project |
+| `start_export_job` | `{jobId, format?, partId?, quality?, resolution?}`; native form or selected printable-part STL download |
+| `get_artifact_job` / `cancel_artifact_job` / `get_preview_image` | `{jobId}`; artifact progress, cancellation or retained current PNG |
 | `save_current_project` | `{name?}`; save current project in its bound Library record, optionally naming it |
 | `export_current_project` | `{}`; request a native `.form` browser download |
 | `preview_changes` | `{steps:[{command, as?:alias}]}`; isolated Phase 7.0 dry-run |
@@ -201,7 +206,7 @@ one Undo entry. Enclosure recipes execute directly through their standalone tool
   heartbeat expires after 2.5 seconds; 250 ms polling (subject to browser scheduling).
   Background-tab throttling may disconnect. Keep the approved editor visible.
 - An interrupted request is never replayed. The browser aborts running work on
-  transport failure or local revocation. Query `get_transaction` for an interrupted write with a transaction ID, or `get_proposal` for an interrupted reviewed change. Retained results include the commit revision, stable changes and part IDs. For creation with a transaction ID, `waitForApply:false` supports asynchronous application, with `cancel_transaction` and polling. A brief heartbeat interruption can reuse the same approved
+  transport failure or local revocation. Query `get_transaction` for an interrupted write with a transaction ID, or `get_proposal` for an interrupted reviewed change. Retained results include the commit revision, stable changes and part IDs. For direct modelling or dry-runs, a transaction ID and `waitForApply:false` support asynchronous application for up to five minutes, with `cancel_transaction` and polling. The receipt includes command progress and the current engine stage for expensive generation, baking or bounds evaluation. A brief heartbeat interruption can reuse the same approved
   browser, project and bridge session for up to 30 seconds after heartbeat expiry.
 - `permission_denied` / read-only: approve the tab and enable editing. `busy`: finish
   an existing stroke, modal, transform, project operation or transaction. `revision_conflict`:
@@ -221,6 +226,7 @@ npm run check
 npm run test:agent
 npx playwright install chromium
 npm run test:agent:browser
+npm run test:agent:codex
 ```
 
 Browser smoke uses a fresh browser profile and port 5197, creates/inspects/transforms/
@@ -586,3 +592,54 @@ remaining to the floor, rim and corner limits, and bounding gaps to other openin
 on the same wall. `resize` uses total dimension changes and can keep a named edge
 fixed. `move-away` increases center-to-center separation and keeps the moved
 opening on its original wall. Use `dryRun: false` to apply in one Undo step.
+
+
+## Asynchronous modelling, refinement and artifacts
+
+Every tool listed in `get_capabilities.featureAvailability.transactionReceipts.tools`
+accepts `transactionId` and `waitForApply:false`. Submit the original exact revision
+and a unique ID, then poll `get_transaction`. The receipt holds the operation's
+revision, command `progress`, optional `stageProgress` and terminal result. A retry
+with the original ID and inputs returns that receipt. Use `cancel_transaction` to
+request rollback of an active modelling operation. Preview-only results have status
+`previewed`; use a fresh ID for the actual commit. Editing permission, exact review
+when selected, the layer/mesh budgets, and transactional Undo still apply.
+
+`update_enclosure` accepts `parameters`, `featureChanges`, or both. Each feature
+change is `{type:"set", attachmentId?, definition}` (omit the attachment ID to add)
+or `{type:"remove", attachmentId}`. Obtain existing attachment IDs through
+`list_enclosure_features`. Updating an attachment retains its source IDs when its
+kind and source count stay the same. Remove and add to replace a different kind
+or count. The complete requested plan is validated before one atomic batch; a
+resize and every addition, modification and deletion share one Undo. Optional
+review uses the same `featureChanges` in the `propose_enclosure` update recipe.
+For a draft image use `capture_enclosure_preview` with the pair IDs and the new
+parameters or feature changes.
+
+For a long preview, use `start_preview_job` with a unique `jobId` and
+`capture:{type:"scene"|"enclosure"|"print", options:{...}}`. Options match the
+corresponding existing capture tool, including the exact `expectedRevision`.
+Poll `get_artifact_job` for phase, progress, elapsed time and terminal receipt.
+`get_preview_image` returns the current completed PNG without repeating evaluation.
+PNG payloads are capped at 512 KiB each and the latest eight images are retained.
+An older revision or revoked draft permission prevents retrieving a stale image.
+
+Use `start_save_job` to save or name the active project and `start_export_job` with
+`format:"form"` for its native download or `format:"stl", partId` for a single
+printable part. STL uses the existing bounded part export engine, returns the
+print report, and requests a browser download only if mesh validation permits.
+Optional `quality` and `resolution` select the existing STL export choices.
+Project saves and exports require editing permission and an exact revision.
+Use `cancel_artifact_job` to request cancellation before publication. A completed
+save or download request remains successful. Retry with the same job ID and
+inputs to recover the result without saving or requesting a download twice.
+
+`get_connection_status` and `get_capabilities` publish a SHA-256 fingerprint of the
+registered tool names, descriptions and JSON input schemas. Compare
+`adapter.schemaFingerprint`, `adapter.bridgeSchemaFingerprint`, and
+`adapter.schemaMatch`; a null match indicates a bridge without fingerprint support.
+When fingerprints match and Codex still omits tools, refresh or restart that client
+session. The repeatable local `npm run test:agent:codex` starts a new Codex app-server
+against a synthetic editor and checks the exact catalogue fingerprint, creation,
+refinement, approval and Undo. It requires the local `codex` executable, or set
+`CODEX_EXECUTABLE` to its path. It does not alter a real editor session.

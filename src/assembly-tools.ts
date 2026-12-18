@@ -175,6 +175,7 @@ export async function generateConnector(
   layers: IndependentLayers,
   o: ConnectorOptions,
   signal?: AbortSignal,
+  progress?: (p: ExportProgress) => void,
 ): Promise<string> {
   const stack = layers.project.layerStack;
   if (o.pegPart === o.socketPart) throw new Error("Connector needs two independent parts.");
@@ -211,6 +212,7 @@ export async function generateConnector(
     for (const id of [o.pegPart, o.socketPart])
       if (!stack.get(id).assemblyPart)
         layers.setAssemblyPart(id, { clearanceMM: o.radialClearanceMM });
+    progress?.({ stage: "Generating peg", completed: 0, total: 2 });
     const peg = await layers.regeneratePrimitive(
       { kind: "cylinder", diameter: o.pegDiameterMM / mm, height: o.pegLengthMM / mm },
       undefined,
@@ -219,6 +221,7 @@ export async function generateConnector(
     );
     layers.reparent(peg.id, o.pegPart);
     layers.renameNode(peg.id, "Assembly peg");
+    progress?.({ stage: "Generating socket cutter", completed: 1, total: 2 });
     const socket = await layers.regeneratePrimitive(
       { kind: "cylinder", diameter: o.socketDiameterMM / mm, height: o.socketDepthMM / mm },
       undefined,
@@ -239,6 +242,7 @@ export async function generateConnector(
     }
     layers.finishAssemblyTransaction(checkpoint);
     layers.select(peg.id);
+    progress?.({ stage: "Connector complete", completed: 2, total: 2 });
     return peg.id;
   } catch (e) {
     layers.rollbackAssemblyTransaction(checkpoint);
