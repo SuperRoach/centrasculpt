@@ -102,8 +102,9 @@ export class SculptGuide {
     const previous = this.savedEntry;
     if (previous) this.completed.delete(previous);
     this.completed.add(`entry:${id}`);
+    const advanced = !this.completed.has("save");
     this.completed.add("save");
-    this.publish();
+    this.publish(advanced);
   }
   opened(id: string) {
     if (this.completed.delete(`entry:${id}`)) this.mark("reopen");
@@ -144,23 +145,23 @@ export class SculptGuide {
   get total() {
     return steps.length;
   }
-  changed?: () => void;
+  changed?: (advanced: boolean) => void;
   mark(action: string) {
     if (this.completed.has(action) || !steps.some(([id]) => id === action)) return;
     this.completed.add(action);
-    this.publish();
+    this.publish(true);
   }
   reset(dismiss = false) {
     this.completed = new Set(dismiss ? steps.map(([id]) => id) : []);
-    this.publish();
+    this.publish(false);
   }
-  private publish() {
+  private publish(advanced: boolean) {
     try {
       localStorage.setItem(this.key, JSON.stringify([...this.completed]));
     } catch {
       /* Session only. */
     }
-    this.changed?.();
+    this.changed?.(advanced);
   }
 }
 export const desktopGuide = new SculptGuide(false);

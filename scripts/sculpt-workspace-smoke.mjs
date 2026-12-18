@@ -51,13 +51,34 @@ try {
   const box = await canvas.boundingBox();
   const x = box.x + box.width / 2,
     y = box.y + box.height / 2;
+  const tips = page.locator(".first-strokes");
+  await tips.evaluate((card) => {
+    const animate = card.animate.bind(card);
+    card.animate = (...args) => {
+      const animation = animate(...args);
+      animation.pause();
+      animation.currentTime = 340;
+      return animation;
+    };
+  });
   await page.mouse.click(box.x + 8, y);
+  assert.equal(await tips.evaluate((card) => card.getAnimations().length), 0);
   assert.equal(await page.textContent("#history-info"), "0 undo · 0 redo");
   await page.locator(".first-strokes").filter({ hasText: "two eyes" }).waitFor();
   await page.mouse.move(x, y);
   await page.mouse.click(x, y);
   await page.locator("#undo:enabled").waitFor();
   assert.equal(await page.textContent("#history-info"), "1 undo · 0 redo");
+  await tips.evaluate((card) => {
+    const [animation] = card.getAnimations();
+    if (!animation || !getComputedStyle(card).backgroundImage.includes("gradient"))
+      throw new Error("Missing step reward");
+    const before = card.getBoundingClientRect().toJSON();
+    animation.finish();
+    if (JSON.stringify(before) !== JSON.stringify(card.getBoundingClientRect().toJSON()))
+      throw new Error("Step reward moved the guide");
+    delete card.animate;
+  });
   await page.click("#undo");
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -147,6 +168,10 @@ try {
   await touch.touchscreen.tap(area.x + area.width / 2, area.y + area.height / 2);
   await touch.locator("#undo:enabled").waitFor();
   assert.equal(await touch.textContent("#history-info"), "1 undo · 0 redo");
+  assert.equal(
+    await touch.locator(".first-strokes").evaluate((card) => card.getAnimations().length),
+    0,
+  );
   await touch.tap("#flip-view");
   assert.equal(await touch.textContent("#history-info"), "1 undo · 0 redo");
   await touch.tap("#undo");

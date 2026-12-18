@@ -743,6 +743,14 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 .canvas-actions button:first-child { flex:1 }
 #toggle-layers[aria-expanded=true] { background:#e4efda }
 .first-strokes { padding:10px 12px; background:#e9f3db; border-radius:10px; color:#263f33 }
+@media (prefers-reduced-motion: no-preference) {
+  .first-strokes {
+    background-image: linear-gradient(110deg, transparent 31%, #99ebcd 43%, #fffbd9 49%, #ffdc94 54%, #ffbda3 58%, transparent 69%);
+    background-size: 420% 100%;
+    background-position: 100% 50%;
+    background-repeat: no-repeat;
+  }
+}
 .first-strokes div { display:flex; align-items:center; justify-content:space-between; font-size:11px }
 .first-strokes button { padding:0; min-height:26px; width:28px; font-size:18px; line-height:1; border:0; background:transparent }
 .first-strokes p { margin:3px 0; font-size:13px; line-height:1.5 }

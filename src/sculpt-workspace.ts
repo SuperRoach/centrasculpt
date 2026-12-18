@@ -18,7 +18,11 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
   let brushActive = true;
   const sphere = panel.querySelector<HTMLButtonElement>("#guide-sphere")!;
   sphere.onclick = () => document.getElementById("new-project")!.click();
+  let sweep: Animation | undefined;
+  let finishTimer: number | undefined;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   function paintGuide() {
+    if (finishTimer !== undefined) return;
     tips.hidden = !desktopGuide.text;
     if (tips.hidden) return;
     tips.querySelector("strong")!.textContent =
@@ -30,7 +34,30 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
         ? "Choose Sculpt to return to your brush."
         : desktopGuide.prompt(target);
   }
-  desktopGuide.changed = paintGuide;
+  desktopGuide.changed = (advanced) => {
+    window.clearTimeout(finishTimer);
+    finishTimer = undefined;
+    if (!advanced) {
+      if (!desktopGuide.count || !desktopGuide.action) sweep?.cancel();
+      paintGuide();
+      return;
+    }
+    if (!desktopGuide.action) {
+      tips.querySelector("strong")!.textContent = "Getting started · Complete";
+      tips.querySelector("p")!.textContent = `You finished all ${desktopGuide.total} steps!`;
+      sphere.hidden = true;
+      finishTimer = window.setTimeout(() => {
+        finishTimer = undefined;
+        paintGuide();
+      }, 1500);
+    } else paintGuide();
+    if (reducedMotion.matches) return;
+    sweep?.cancel();
+    sweep = tips.animate(
+      { backgroundPosition: ["100% 50%", "0% 50%"] },
+      { duration: 680, easing: "ease-in-out" },
+    );
+  };
   paintGuide();
   tips.querySelector("button")!.onclick = () => {
     desktopGuide.reset(true);
