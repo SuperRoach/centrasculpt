@@ -184,13 +184,19 @@ test("live opt-in releases snapshots on disable, cancellation, growth and dispos
   assert.equal(editor.undoMeshCacheBytes, 0);
 });
 
-test("live opt-in declines a snapshot when the existing memory budget cannot fit it", () => {
+test("live Undo mesh admission requires the entire snapshot including indices to fit", () => {
   const editor = new IndependentLayers(createBaseProject(new SDFVolume(41), settings));
   try {
     editor.setUndoMeshCacheEnabled(true);
-    editor.growthLimits.maxTransientBytes = editor.trackedBytes + 256 * 1024;
+    const snapshotBytes = editor.active.mesher.ownedGeometryBytes;
+    assert(snapshotBytes > 0);
+    editor.growthLimits.maxTransientBytes = editor.trackedBytes + snapshotBytes - 1;
     editor.beginStroke();
     assert.equal(editor.undoMeshCacheBytes, 0);
+    editor.cancelStroke();
+    editor.growthLimits.maxTransientBytes = editor.trackedBytes + snapshotBytes;
+    editor.beginStroke();
+    assert.equal(editor.undoMeshCacheBytes, snapshotBytes);
     editor.cancelStroke();
   } finally {
     editor.dispose();

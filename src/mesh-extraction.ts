@@ -31,7 +31,7 @@ export function extractRegion(
   indexed = false,
   haloRead?: (x: number, y: number, z: number) => number,
   contiguousCells = false,
-  rows?: { offsets: Uint32Array; dirty?: Uint8Array },
+  rows?: { offsets: Uint32Array; dirty?: Uint8Array; span: number },
 ): { positions: number[]; normals: number[]; mixedSigns: boolean; indices?: number[] } {
   const positions: number[] = [],
     normals: number[] = [];
@@ -132,12 +132,16 @@ export function extractRegion(
   }
   let row = 0;
   for (let z = bounds.min[2]; z < bounds.max[2]; z++)
-    for (let y = bounds.min[1]; y < bounds.max[1]; y++, row++) {
-      if (rows) {
-        rows.offsets[row] = positions.length;
-        if (rows.dirty && !rows.dirty[row]) continue;
-      }
+    for (let y = bounds.min[1]; y < bounds.max[1]; y++) {
       for (let x = bounds.min[0]; x < bounds.max[0]; x++) {
+        if (rows && (x - bounds.min[0]) % rows.span === 0) {
+          // Count triangle corners for indexed runs, scalar offsets otherwise.
+          rows.offsets[row++] = triangleIndices?.length ?? positions.length;
+          if (rows.dirty && !rows.dirty[row - 1]) {
+            x += rows.span - 1;
+            continue;
+          }
+        }
         // Treat only machine-roundoff distances as zero, consistently in every cell.
         // Analytic planar SDFs can otherwise disagree in sign at an exact face.
         if (readCell) readCell(x, y, z, values);
@@ -237,6 +241,6 @@ export function extractRegion(
         }
       }
     }
-  if (rows) rows.offsets[row] = positions.length;
+  if (rows) rows.offsets[row] = triangleIndices?.length ?? positions.length;
   return { positions, normals, mixedSigns: true, indices: triangleIndices };
 }

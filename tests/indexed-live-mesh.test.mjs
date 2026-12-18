@@ -81,9 +81,10 @@ for (const Volume of [SparseSDFVolume, SDFVolume]) {
     if (volume instanceof SDFVolume) volume.values.fill(4);
     volume.brush(new Vector3(0, 0, 0), 0.57, "add", 1, undefined, 0.6, true);
     const file = saveSculptProject(createBaseProject(volume, settings));
-    const base = new IndependentLayers(openSculptProject(file));
     const priorLocation = globalThis.location;
-    globalThis.location = { search: "?indexedLiveMesh=1" };
+    globalThis.location = { search: "?indexedLiveMesh=0" };
+    const base = new IndependentLayers(openSculptProject(file));
+    globalThis.location = { search: "" };
     const indexed = new IndependentLayers(openSculptProject(file));
     const editors = [base, indexed];
     try {

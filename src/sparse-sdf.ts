@@ -223,9 +223,9 @@ export class SparseSDFVolume extends LatticeVolume {
     );
   }
   /** Borrowed resident pages. Callers transfer ownership only from detached worker volumes. */
-  *residentPages(): IterableIterator<[number, Float32Array]> {
+  *residentPages(include?: (id: number) => boolean): IterableIterator<[number, Float32Array]> {
     this.assertAllResident();
-    for (const [id, page] of this.pages) yield [id, rawPage(page)];
+    for (const [id, page] of this.pages) if (!include || include(id)) yield [id, rawPage(page)];
   }
   *transferPages(): IterableIterator<[number, Float32Array | PackedSdfPageData]> {
     this.assertAllResident();

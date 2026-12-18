@@ -24,19 +24,73 @@ function fixture() {
   field.setDisplacement(new Vector3(0.05, 0, 0));
   return { group, volume, field };
 }
-test("real worker snapshot matches cooperative reconstruction for every Move mode", async () => {
-  globalThis.Worker = BrowserWorker;
-  try {
-    for (const mode of ["non-elastic", "elastic", "rotate", "twist"]) {
-      const { group, volume, field } = fixture();
-      if (mode === "elastic") field.configure(mode);
-      if (mode === "rotate" || mode === "twist") {
-        field.interaction = mode;
-        field.setRotation(new Vector3(0, 1, 0), 0.2);
+for (const fast of [false, true])
+  test(`real worker snapshot (fastMove=${fast}) matches cooperative reconstruction for every Move mode`, async () => {
+    const location = globalThis.location;
+    globalThis.location = { search: fast ? "?fastMove=1" : "" };
+    globalThis.Worker = BrowserWorker;
+    try {
+      for (const mode of ["non-elastic", "elastic", "rotate", "twist"]) {
+        const { group, volume, field } = fixture();
+        if (mode === "elastic") field.configure(mode);
+        if (mode === "rotate" || mode === "twist") {
+          field.interaction = mode;
+          field.setRotation(new Vector3(0, 1, 0), 0.2);
+        }
+        const before = volume.values.slice(),
+          positions = group.children[0].geometry.attributes.position.array.slice();
+        const expected = await reconstructMove(
+          group,
+          volume,
+          field,
+          new MoveWork(new AbortController().signal, () => true),
+          64e6,
+          () => {},
+        );
+        const actual = await reconstructMoveAsync(
+          group,
+          volume,
+          field,
+          new MoveWork(new AbortController().signal, () => true),
+          64e6,
+          () => {},
+        );
+        assert.deepEqual(actual, expected);
+        assert.deepEqual(volume.values, before);
+        assert.deepEqual(group.children[0].geometry.attributes.position.array, positions);
       }
-      const before = volume.values.slice(),
-        positions = group.children[0].geometry.attributes.position.array.slice();
-      const expected = await reconstructMove(
+    } finally {
+      if (location === undefined) delete globalThis.location;
+      else globalThis.location = location;
+      globalThis.Worker = original;
+    }
+  });
+for (const fast of [false, true])
+  test(`abort and source invalidation terminate workers and allow retry (fastMove=${fast})`, async () => {
+    const location = globalThis.location;
+    globalThis.location = { search: fast ? "?fastMove=1" : "" };
+    globalThis.Worker = BrowserWorker;
+    try {
+      for (const kind of ["abort", "guard"]) {
+        const { group, volume, field } = fixture(),
+          abort = new AbortController();
+        let valid = true;
+        const promise = reconstructMoveAsync(
+          group,
+          volume,
+          field,
+          new MoveWork(abort.signal, () => valid),
+          64e6,
+          () => {},
+        );
+        setTimeout(() => {
+          if (kind === "abort") abort.abort();
+          else valid = false;
+        }, 10);
+        await assert.rejects(promise, /cancelled/);
+      }
+      const { group, volume, field } = fixture();
+      await reconstructMoveAsync(
         group,
         volume,
         field,
@@ -44,57 +98,13 @@ test("real worker snapshot matches cooperative reconstruction for every Move mod
         64e6,
         () => {},
       );
-      const actual = await reconstructMoveAsync(
-        group,
-        volume,
-        field,
-        new MoveWork(new AbortController().signal, () => true),
-        64e6,
-        () => {},
-      );
-      assert.deepEqual(actual, expected);
-      assert.deepEqual(volume.values, before);
-      assert.deepEqual(group.children[0].geometry.attributes.position.array, positions);
+      assert(BrowserWorker.terminated >= 7);
+    } finally {
+      if (location === undefined) delete globalThis.location;
+      else globalThis.location = location;
+      globalThis.Worker = original;
     }
-  } finally {
-    globalThis.Worker = original;
-  }
-});
-test("abort and source invalidation terminate workers; subsequent retry succeeds", async () => {
-  globalThis.Worker = BrowserWorker;
-  try {
-    for (const kind of ["abort", "guard"]) {
-      const { group, volume, field } = fixture(),
-        abort = new AbortController();
-      let valid = true;
-      const promise = reconstructMoveAsync(
-        group,
-        volume,
-        field,
-        new MoveWork(abort.signal, () => valid),
-        64e6,
-        () => {},
-      );
-      setTimeout(() => {
-        if (kind === "abort") abort.abort();
-        else valid = false;
-      }, 10);
-      await assert.rejects(promise, /cancelled/);
-    }
-    const { group, volume, field } = fixture();
-    await reconstructMoveAsync(
-      group,
-      volume,
-      field,
-      new MoveWork(new AbortController().signal, () => true),
-      64e6,
-      () => {},
-    );
-    assert(BrowserWorker.terminated >= 7);
-  } finally {
-    globalThis.Worker = original;
-  }
-});
+  });
 test("worker failure keeps snapshot source and allows retry; memory guard precedes allocation", async () => {
   const { group, volume, field } = fixture(),
     before = volume.values.slice();

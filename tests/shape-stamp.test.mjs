@@ -4,7 +4,7 @@ import { Vector3 } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
-import { IncrementalMesher } from "../work/test-build/mesh.mjs";
+import { expandMeshTriples, IncrementalMesher } from "../work/test-build/mesh.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { prepareShape } from "../work/test-build/shape-library.mjs";
@@ -66,7 +66,7 @@ function fullMeshMatches(c) {
       assert(current);
       for (const attribute of ["position", "normal"])
         assert.deepEqual(
-          current.geometry.getAttribute(attribute).array,
+          expandMeshTriples(current.geometry, current.geometry.getAttribute(attribute).array),
           update.geometry.getAttribute(attribute).array,
         );
     }

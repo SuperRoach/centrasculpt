@@ -30,7 +30,8 @@ export const SPARSE_PAGE_SAMPLES = 256;
 export const SPARSE_PAGE_BYTES = 4 * SPARSE_PAGE_SAMPLES + 64;
 
 export const MAX_PROJECT_RESOLUTION = MAX_RESOLUTION;
-export const MAX_PROJECT_TRIANGLES = 1_000_000;
+// Aggregate voxel surfaces, including hidden layers, across editing, recovery and native I/O.
+export const MAX_PROJECT_TRIANGLES = 1_500_000;
 export const MAX_PROJECT_LAYERS = 24;
 export const MAX_DETAIL_LAYERS = 8;
 export function layerCapacity(records: readonly { detail?: unknown }[]) {

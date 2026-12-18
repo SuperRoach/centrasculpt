@@ -6,7 +6,12 @@ import { planBake, sampleBake } from "../work/test-build/bake.mjs";
 import { prepareComposite } from "../work/test-build/compositor.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
-import { openSculptProject, saveProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_TRIANGLES,
+  openSculptProject,
+  saveProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { transformMatrix } from "../work/test-build/transform.mjs";
 
@@ -498,7 +503,7 @@ test("triangle-budget failure and a full stack keep original project and histori
   const c = create(),
     before = saveSculptProject(c.project),
     triangles = c.active.triangles;
-  c.active.triangles = 999999;
+  c.active.triangles = MAX_PROJECT_TRIANGLES - 1;
   await assert.rejects(c.bake(options()), /triangle budget/);
   assert.equal(c.undoCount, 0);
   assert.equal(c.project.layerStack.layers.length, 1);

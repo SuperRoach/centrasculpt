@@ -14,10 +14,10 @@ if (mode === "report") {
     throw Error("Incomplete comparison");
   const table = [];
   for (const grid of new Set(rows.map((row) => row.resolution))) {
-    for (const candidate of ["indexedLiveMesh", "localClayMesh"]) {
+    for (const candidate of new Set(rows.map((r) => r.candidate))) {
       const group = rows.filter((r) => r.resolution === grid && r.candidate === candidate);
       const pair = (get) =>
-        ["baseline", candidate].map((v) => {
+        [group[0].baseline ?? "baseline", candidate].map((v) => {
           const values = group
             .filter((r) => r.variant === v)
             .map(get)
@@ -37,6 +37,8 @@ if (mode === "report") {
         continuous95: column((r) => r.continuous.p95),
         ready95: column((r) => r.releaseToReady.p95),
         cpu99: column((r) => r.frameCPU.p99),
+        calls50: column((r) => r.drawCalls?.p50),
+        calls95: column((r) => r.drawCalls?.p95),
         callback95: column((r) => r.callback.p95),
         queue95: column((r) => r.queueAge.p95),
         peakMiB: column((r) => r.peakBytes / 1024 ** 2),
@@ -50,11 +52,15 @@ if (mode === "report") {
 if (!["host", "paced", "desktop", "serve"].includes(mode))
   throw Error("Choose host, paced, desktop, serve or report <file>");
 const smoke = process.env.VR_FACE_QUICK === "1";
+const detail = process.env.VR_FACE_DETAIL === "1";
+const batches = process.env.VR_FACE_BATCH === "1";
 const output = process.env.VR_FACE_REPORT ?? "work/vr-face/" + mode + "-" + Date.now() + ".json";
 mkdirSync(dirname(output), { recursive: true });
 const report = {
   mode,
   smoke,
+  detail,
+  batches,
   revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   host: cpus()[0].model,
   node: process.version,
@@ -94,7 +100,7 @@ if (mode === "host" || mode === "paced") {
     return run(() => {});
   };
   try {
-    await compareFaces(frame, record, ...(smoke ? [1, [64]] : []));
+    await compareFaces(frame, record, smoke ? 1 : 3, smoke ? [64] : undefined, detail, batches);
     report.state = "complete";
   } catch (error) {
     report.state = "failed";
@@ -106,7 +112,11 @@ if (mode === "host" || mode === "paced") {
 } else {
   const port = Number(process.env.VR_FACE_PORT ?? 5391);
   const origin = "http://127.0.0.1:" + port;
-  const url = origin + "/scripts/fixtures/vr-face.html" + (smoke ? "?quick=1" : "");
+  const pageURL = new URL("/scripts/fixtures/vr-face.html", origin);
+  if (smoke) pageURL.searchParams.set("quick", "1");
+  if (detail) pageURL.searchParams.set("detail", "1");
+  if (batches) pageURL.searchParams.set("batches", "1");
+  const url = pageURL.href;
   const server = await createServer({
     configFile: false,
     server: { host: "127.0.0.1", port, strictPort: true, hmr: false, watch: null },

@@ -10,9 +10,13 @@ import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
 const port = Number(process.env.SPARSE_MOVE_SMOKE_PORT ?? 5209);
-const indexedQuery = process.env.INDEXED_LIVE_MESH === "1" ? "indexedLiveMesh=1" : "";
+const switchQuery = (name, value) => (value === "1" || value === "0" ? `${name}=${value}` : "");
 const meshQuery = [
-  indexedQuery,
+  switchQuery("indexedLiveMesh", process.env.INDEXED_LIVE_MESH),
+  switchQuery("compactMove", process.env.COMPACT_MOVE),
+  switchQuery("fastGrowth", process.env.FAST_GROWTH),
+  process.env.FAST_MOVE === "1" ? "fastMove=1" : "",
+  process.env.LOCAL_CLAY_MESH === "1" ? "localClayMesh=1" : "",
   process.env.RESUMABLE_LIVE_MESH === "1" ? "resumableLiveMesh=1" : "",
   process.env.FOCUS_RELEASED_BRUSH === "1" ? "focusReleasedBrush=1" : "",
 ]
@@ -55,19 +59,18 @@ try {
     );
     await has("#check", "PASS");
     await has("#state", "hold Tool trigger");
-    if (indexedQuery) {
-      await page.locator("#grab").click();
-      await page.locator("#pull").click();
-      await page.locator("#cancel").click();
-      await page.locator("#verify").click();
-      await has("#check", "original source exact");
-      await has("#state", "hold Tool trigger");
-    }
+    await page.locator("#grab").click();
+    await page.locator("#pull").click();
+    await page.locator("#cancel").click();
+    await page.locator("#verify").click();
+    await has("#check", "original source exact");
+    await has("#state", "hold Tool trigger");
     await page.locator("#grab").click();
     await page.locator("#pull").click();
     await page.locator("#commit").click();
     await has("#state", "Move committed");
     await has("#metrics", '"backend":"worker"');
+    await has("#metrics", `"compact":${process.env.COMPACT_MOVE !== "0"}`);
     await page.locator("#verify").click();
     await has("#check", "committed source changed");
     await page.locator("#undo").click();

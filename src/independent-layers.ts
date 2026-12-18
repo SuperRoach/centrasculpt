@@ -84,6 +84,7 @@ import { refineSparse, resampleVolume } from "./resolution";
 import { type DetailRegion, planRegion } from "./sculpt-detail";
 import {
   copySculptMask,
+  growMaskSnapshot,
   type MaskSnapshot,
   maskSnapshotBytes,
   registerMaskSurface,
@@ -130,7 +131,15 @@ export class LayerRuntime {
   metrics?: SculptMetrics;
   expansions = 0;
   lastExpansionMs = 0;
-  lastGrowthStages?: { validationMs: number; pageCopyMs: number; rebindMs: number };
+  lastGrowthStages?: {
+    validationMs: number;
+    pageCopyMs: number;
+    rebindMs: number;
+    channelsMs: number;
+    historyMs: number;
+    meshMs: number;
+    publicationMs: number;
+  };
   lastBrushApplyMs = 0;
   lastPublicationMs = 0;
   triangles = 0;
@@ -178,15 +187,16 @@ export class LayerRuntime {
     }
   }
   private createMesher(): IncrementalMesher {
+    const flags = new URLSearchParams(globalThis.location?.search);
+    // The opt-in resumable extractor requires non-indexed triangles. Keep
+    // explicit indexedLiveMesh=1 taking precedence when both are requested.
+    const indexed = flags.get("indexedLiveMesh") ?? (this.resumableLiveMesh ? "0" : "1");
     return new IncrementalMesher(
       this.volume,
       16,
       false,
-      typeof location !== "undefined" &&
-        new URLSearchParams(location.search).get("indexedLiveMesh") === "1",
-      !this.backgroundLiveMesh &&
-        typeof location !== "undefined" &&
-        new URLSearchParams(location.search).get("contiguousMeshCells") === "1",
+      indexed !== "0",
+      !this.backgroundLiveMesh && flags.get("contiguousMeshCells") === "1",
     );
   }
   releaseDisplayMesh(): void {
@@ -305,6 +315,8 @@ export class LayerRuntime {
   }
 }
 export type MoveCommitStats = {
+  compact: boolean;
+  reconstructionBytes: number;
   backend: "worker" | "cooperative";
   waitMs: number;
   workerInputBytes: number;
@@ -481,6 +493,7 @@ export class IndependentLayers {
     this.assertAvailable();
     if (this.selectedGroupId) throw new Error("Select a child layer to use this tool.");
     if (this.drawing || this.transforming) throw new Error("Finish the current edit first.");
+    this.releaseRenderBatches();
     this.previewOwner = owner;
   }
   endPreview(owner: object): void {
@@ -515,15 +528,60 @@ export class IndependentLayers {
     this.revision = value;
   }
   private undoMeshEnabled = false;
-  private readonly localClayEnabled = (() => {
-    if (typeof location === "undefined") return false;
+  private readonly batchChunks =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).get("batchChunks") === "1";
+  private batchedSurface?: ChunkSurface;
+  releaseRenderBatches() {
+    this.batchedSurface?.releaseBatches();
+    this.batchedSurface = undefined;
+  }
+  renderXR(draw: () => void, allowBuild = true) {
+    if (!this.batchChunks) return draw();
+    const runtime = this.runtimes.get(this.project.activeLayerId);
+    if (this.batchedSurface && this.batchedSurface !== runtime?.surface)
+      this.releaseRenderBatches();
+    if (
+      !runtime ||
+      !(runtime.volume instanceof SparseSDFVolume) ||
+      !runtime.surface.group.visible ||
+      !this.group.visible ||
+      this.previewOwner ||
+      this.movePending ||
+      this.cutPending ||
+      this.viewMode !== "separate" ||
+      this.disposed
+    )
+      return draw();
+    this.batchedSurface = runtime.surface;
+    runtime.surface.renderBatched(
+      draw,
+      () =>
+        this.sparseMemoryLimit -
+        this.memoryEstimate(true) -
+        this.composite.trackedBytes -
+        8 * 1024 ** 2,
+      allowBuild &&
+        !this.drawing &&
+        !this.pendingChunks &&
+        !this.baking &&
+        !this.copyPending &&
+        !this.backgroundBytes,
+    );
+  }
+  private readonly fastGrowth =
+    new URLSearchParams(globalThis.location?.search).get("fastGrowth") !== "0";
+  private readonly localClaySpan = (() => {
+    if (typeof location === "undefined") return;
     const flags = new URLSearchParams(location.search);
-    return (
-      flags.get("localClayMesh") === "1" &&
-      !["indexedLiveMesh", "backgroundLiveMesh", "resumableLiveMesh", "contiguousMeshCells"].some(
+    if (
+      ["backgroundLiveMesh", "resumableLiveMesh", "contiguousMeshCells"].some(
         (key) => flags.get(key) === "1",
       )
-    );
+    )
+      return;
+    const mode = flags.get("localClayMesh");
+    return mode === "2" ? 4 : mode === "1" ? 16 : undefined;
   })();
   private localClayOwner?: IncrementalMesher;
   private releaseLocalClay() {
@@ -1037,7 +1095,7 @@ export class IndependentLayers {
           : volumeSampleCount(r.volume) * 8;
       historyBytes += r.history.memoryBytes;
       pendingHistoryBytes += r.history.pendingMemoryEstimate;
-      geometryBytes += r.mesher.ownedGeometryBytes;
+      geometryBytes += r.mesher.ownedGeometryBytes + r.surface.batchBytes;
       chunks += r.mesher.allocatedChunks;
       for (const mesh of r.surface.group.children) {
         const geometry = (mesh as Mesh).geometry;
@@ -1174,6 +1232,7 @@ export class IndependentLayers {
           : volumeSampleCount(r.volume) * 8) +
         (resident ? r.history.pendingMemoryEstimate : 0) +
         (r.primitiveSource ? r.mesher.ownedGeometryBytes : 0) +
+        r.surface.batchBytes +
         r.mesher.liveMeshBytes +
         r.mesher.undoRestoreBytes +
         r.history.memoryBytes +
@@ -1393,18 +1452,27 @@ export class IndependentLayers {
     next: SparseSDFVolume,
     entries: Iterable<TimelineEntry>,
     check: (bytes: number) => void,
+    growth = false,
   ): () => void {
     const stagedMasks = new Map<MaskSnapshot, MaskSnapshot>();
     const rebindMask = (before: MaskSnapshot): MaskSnapshot => {
       const previous = stagedMasks.get(before);
       if (previous) return previous;
-      const mask = new SculptMask(next);
-      mask.restore(before, check);
-      const result = mask.snapshot();
+      let result: MaskSnapshot;
+      if (growth) result = growMaskSnapshot(before, next, check);
+      else {
+        const mask = new SculptMask(next);
+        mask.restore(before, check);
+        result = mask.snapshot();
+      }
       stagedMasks.set(before, result);
       return result;
     };
     const rebindPaint = (before: PaintSnapshot) => before.map(rebindMask) as PaintSnapshot;
+    if (growth) {
+      sculptMask(next).restore(rebindMask(sculptMask(runtime.volume).snapshot()));
+      sculptPaint(next).restore(rebindPaint(sculptPaint(runtime.volume).snapshot()));
+    }
     const rebindChannels: (() => void)[] = [];
     for (const entry of entries) {
       if (entry.layerId !== runtime.layer.id) continue;
@@ -1466,14 +1534,20 @@ export class IndependentLayers {
     const next = source.copyForGrowth(layout),
       copied = performance.now(),
       snapshot = this.undoMesh;
-    sculptMask(next).restore(sculptMask(source).snapshot(), check);
-    sculptPaint(next).restore(sculptPaint(source).snapshot(), check);
+    if (!this.fastGrowth) {
+      sculptMask(next).restore(sculptMask(source).snapshot(), check);
+      sculptPaint(next).restore(sculptPaint(source).snapshot(), check);
+    }
     const publishChannels = this.prepareSparseChannelHistory(
       runtime,
       next,
       this.historyEntries(),
       check,
+      this.fastGrowth,
     );
+    const channels = performance.now(),
+      publishHistory = runtime.history.prepareVolumeRebind(next, this.fastGrowth),
+      history = performance.now();
     const cache =
       snapshot?.runtime === runtime
         ? new Map(
@@ -1482,8 +1556,8 @@ export class IndependentLayers {
             ),
           )
         : undefined;
-    const publishHistory = runtime.history.prepareVolumeRebind(next),
-      publishMesh = runtime.mesher.prepareRebindVolume(next);
+    const publishMesh = runtime.mesher.prepareRebindVolume(next),
+      mesh = performance.now();
     publishMesh();
     publishHistory();
     publishChannels();
@@ -1507,6 +1581,10 @@ export class IndependentLayers {
       validationMs: validated - started,
       pageCopyMs: copied - validated,
       rebindMs: started + runtime.lastExpansionMs - copied,
+      channelsMs: channels - copied,
+      historyMs: history - channels,
+      meshMs: mesh - history,
+      publicationMs: started + runtime.lastExpansionMs - mesh,
     };
     this.committedRevision++;
     this.composite.invalidateLayer(runtime.layer);
@@ -1653,6 +1731,11 @@ export class IndependentLayers {
   }
   syncPresentation(): void {
     if (
+      this.batchedSurface &&
+      this.batchedSurface !== this.runtimes.get(this.project.activeLayerId)?.surface
+    )
+      this.releaseRenderBatches();
+    if (
       this.localClayOwner &&
       this.localClayOwner !== this.runtimes.get(this.project.activeLayerId)?.mesher
     )
@@ -1766,7 +1849,7 @@ export class IndependentLayers {
     const runtime = this.editableRuntime(this.project.activeLayerId);
     this.assertSculptable(runtime.layer);
     uniformScale(runtime.layer.transform);
-    if (this.localClayEnabled) {
+    if (this.localClaySpan) {
       if (mask || this.localClayOwner !== runtime.mesher) this.releaseLocalClay();
       if (
         !mask &&
@@ -1779,7 +1862,7 @@ export class IndependentLayers {
           this.sparseMemoryLimit
       ) {
         this.localClayOwner = runtime.mesher;
-        runtime.mesher.localClay ??= new LocalClayMesh();
+        runtime.mesher.localClay ??= new LocalClayMesh(this.localClaySpan);
       } else this.releaseLocalClay();
     }
     if (mask === "paint") {
@@ -1843,7 +1926,15 @@ export class IndependentLayers {
       dt <= 0
     )
       return null;
-    if (this.localClayOwner && mode !== "add" && mode !== "subtract" && mode !== "smooth")
+    if (
+      this.localClayOwner &&
+      mode !== "add" &&
+      mode !== "subtract" &&
+      mode !== "smooth" &&
+      mode !== "flatten" &&
+      mode !== "inflate" &&
+      mode !== "scrape"
+    )
       this.releaseLocalClay();
     // Surface-guided dabs must seed an empty region on the first tap.
     if (runtime.layer.detail && (mode === "add" || mode === "subtract")) freeSpace = true;
@@ -5064,6 +5155,7 @@ export class IndependentLayers {
       if ("geometry" in o) {
         const g = (o as import("three").Mesh).geometry;
         for (const a of Object.values(g.attributes)) geometryBytes += a.array.byteLength;
+        geometryBytes += g.index?.array.byteLength ?? 0;
       }
     const available =
       limit - base - candidateStorage - geometryBytes - runtime.history.memoryBytes / 3;
@@ -5118,6 +5210,9 @@ export class IndependentLayers {
       const reconstructionBudget = available - channelStaging;
       if (reconstructionBudget <= 0)
         throw new Error("Move exceeds the reconstruction memory safety estimate.");
+      work.onReserve = (bytes) => {
+        this.moveStagingBytes = candidateStorage + channelStaging + bytes;
+      };
       const result = await reconstructMoveAsync(
           sourceSurface.group,
           next,
@@ -5235,6 +5330,8 @@ export class IndependentLayers {
       if (slot < 0) throw new Error("Move source is no longer displayed.");
       const stats: MoveCommitStats = {
         backend: work.backend,
+        compact: work.compact,
+        reconstructionBytes: work.reconstructionBytes + work.workerSnapshotBytes,
         waitMs: work.waitMs,
         workerInputBytes: work.workerInputBytes,
         workerPostMs: work.workerPostMs,
@@ -5252,11 +5349,7 @@ export class IndependentLayers {
           Math.max(
             this.moveStagingBytes,
             retainedStaging + geometryBytes + paintPeak,
-            candidateStorage +
-              channelStaging +
-              work.workerSnapshotBytes +
-              result.indexBytes +
-              patchBytes,
+            candidateStorage + channelStaging + work.workerSnapshotBytes + work.reconstructionBytes,
           ),
         dirtyChunks,
         grew: !!plan,

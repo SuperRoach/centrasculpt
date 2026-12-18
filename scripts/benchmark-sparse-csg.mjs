@@ -8,7 +8,9 @@ const { sampleBake } = await import("../work/test-build/bake.mjs");
 const { compositeLayout } = await import("../work/test-build/compositor.mjs");
 const { IndependentLayers } = await import("../work/test-build/independent-layers.mjs");
 const { createBaseProject, SdfLayer } = await import("../work/test-build/layers.mjs");
-const { IncrementalMesher } = await import("../work/test-build/mesh.mjs");
+const { expandMeshTriples, IncrementalMesher, meshCornerCount } = await import(
+  "../work/test-build/mesh.mjs"
+);
 const { createPersonalStamp } = await import("../work/test-build/personal-stamp.mjs");
 const { openSculptProject } = await import("../work/test-build/project.mjs");
 const { SDFVolume } = await import("../work/test-build/sdf.mjs");
@@ -67,12 +69,15 @@ function hashMesh(updates) {
   const hash = createHash("sha256");
   let triangles = 0;
   for (const { bounds, geometry } of updates) {
-    const position = geometry.getAttribute("position");
-    if (!position.count) continue;
-    hash.update(`${bounds.min}:${position.count}:`);
-    triangles += position.count / 3;
+    const corners = meshCornerCount(geometry);
+    if (!corners) continue;
+    hash.update(`${bounds.min}:${corners}:`);
+    triangles += corners / 3;
     for (const key of ["position", "normal"]) {
-      const { buffer, byteOffset, byteLength } = geometry.getAttribute(key).array;
+      const { buffer, byteOffset, byteLength } = expandMeshTriples(
+        geometry,
+        geometry.getAttribute(key).array,
+      );
       hash.update(Buffer.from(buffer, byteOffset, byteLength));
     }
   }

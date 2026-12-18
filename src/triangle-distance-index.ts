@@ -1,4 +1,19 @@
 import { Ray, Triangle, Vector3 } from "three";
+
+function leafCapacity(count: number) {
+  let capacity = 1;
+  while (capacity < Math.ceil(count / 8)) capacity *= 2;
+  return capacity;
+}
+
+// One 9-float triangle, one change flag, four radix arrays and the padded
+// binary tree. Reuse the two code arrays for Float64 distances after sorting.
+// Include an extra distance buffer for a worst-case numeric sort and room
+// for the fixed traversal stack, bins, object headers and transient scratch.
+export function compactIndexBudget(count: number): number {
+  return count * (9 * 4 + 1 + 4 * 4 + 8) + leafCapacity(count) * 2 * 6 * 4 + 8 * 1024 ** 2;
+}
+
 /** Immutable deformed triangle soup, Morton-ordered BVH. Owned compact arrays;
  * nearest-distance and oriented-crossing queries reuse fixed traversal/intersection storage. */
 export class TriangleDistanceIndex {
@@ -13,7 +28,9 @@ export class TriangleDistanceIndex {
     new Vector3(),
     new Vector3(0.932173, 0.341129, 0.119713).normalize(),
   );
-  private readonly crossings: number[] = [];
+  private readonly crossings: Float64Array | number[];
+  private hits = 0;
+  private winding = 0;
   private readonly bary = new Vector3();
   private readonly faceNormal = new Vector3();
   private readonly directions = [
@@ -37,7 +54,9 @@ export class TriangleDistanceIndex {
     order: Uint32Array,
     boxes: Float32Array,
     leafBase: number,
+    scratch?: ArrayBuffer,
   ) {
+    this.crossings = scratch ? new Float64Array(scratch) : [];
     this.order = order;
     this.boxes = boxes;
     this.leafBase = leafBase;
@@ -46,14 +65,18 @@ export class TriangleDistanceIndex {
     positions: Float32Array,
     changed: Uint8Array,
     pause: () => Promise<void>,
+    compact = false,
   ): Promise<TriangleDistanceIndex> {
     const count = positions.length / 9;
     if (!Number.isInteger(count) || !count || changed.length !== count)
       throw new Error("Move needs valid closed source triangles.");
+    const codeBuffer = compact ? new ArrayBuffer(count * 8) : undefined;
     let order = new Uint32Array(count),
       scratch = new Uint32Array(count),
-      codes = new Uint32Array(count),
-      codeScratch = new Uint32Array(count);
+      codes = codeBuffer ? new Uint32Array(codeBuffer, 0, count) : new Uint32Array(count),
+      codeScratch = codeBuffer
+        ? new Uint32Array(codeBuffer, count * 4, count)
+        : new Uint32Array(count);
     const lo = [Infinity, Infinity, Infinity],
       hi = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < positions.length; i++) {
@@ -106,8 +129,7 @@ export class TriangleDistanceIndex {
       [order, scratch] = [scratch, order];
       [codes, codeScratch] = [codeScratch, codes];
     }
-    let leafBase = 1;
-    while (leafBase < Math.ceil(count / 8)) leafBase *= 2;
+    const leafBase = leafCapacity(count);
     const boxes = new Float32Array(leafBase * 2 * 6);
     for (let node = leafBase; node < leafBase * 2; node++) {
       const b = node * 6;
@@ -136,14 +158,15 @@ export class TriangleDistanceIndex {
       }
       if (node % 2048 === 0) await pause();
     }
-    return new TriangleDistanceIndex(positions, changed, order, boxes, leafBase);
+    return new TriangleDistanceIndex(positions, changed, order, boxes, leafBase, codeBuffer);
   }
   get bytes(): number {
     return (
       this.positions.byteLength +
       this.changed.byteLength +
       this.order.byteLength +
-      this.boxes.byteLength
+      this.boxes.byteLength +
+      (this.crossings instanceof Float64Array ? this.crossings.byteLength : 0)
     );
   }
   private setTriangle(id: number): void {
@@ -156,13 +179,10 @@ export class TriangleDistanceIndex {
   private distanceBox(node: number, p: Vector3): number {
     const b = node * 6,
       a = this.boxes;
-    let d = 0;
-    for (let k = 0; k < 3; k++) {
-      const v = p.getComponent(k),
-        q = Math.max(a[b + k] - v, 0, v - a[b + 3 + k]);
-      d += q * q;
-    }
-    return d;
+    const dx = Math.max(a[b] - p.x, 0, p.x - a[b + 3]),
+      dy = Math.max(a[b + 1] - p.y, 0, p.y - a[b + 4]),
+      dz = Math.max(a[b + 2] - p.z, 0, p.z - a[b + 5]);
+    return dx * dx + dy * dy + dz * dz;
   }
   private rayBox(node: number): boolean {
     const a = this.boxes,
@@ -247,7 +267,10 @@ export class TriangleDistanceIndex {
                   this.triangle.getNormal(this.faceNormal);
                   const sign = this.faceNormal.dot(this.ray.direction);
                   if (Math.abs(sign) < 1e-9) this.ambiguous = true;
-                  this.crossings.push(sign < 0 ? -distance : distance);
+                  // Each triangle occurs once per ray. Keep signs separately so
+                  // numeric sorting needs neither an absolute-value comparator nor pairs.
+                  this.crossings[this.hits++] = distance;
+                  this.winding += sign < 0 ? -1 : 1;
                 }
               }
             }
@@ -268,14 +291,17 @@ export class TriangleDistanceIndex {
         this.phase = "parity";
         this.startRay();
       } else {
-        this.crossings.sort((a, b) => Math.abs(a) - Math.abs(b));
-        for (let i = 1; i < this.crossings.length; i++)
-          if (Math.abs(this.crossings[i]) - Math.abs(this.crossings[i - 1]) <= this.epsilon)
-            this.ambiguous = true;
+        if (!this.ambiguous && this.hits > 1) {
+          if (this.crossings instanceof Float64Array) this.crossings.subarray(0, this.hits).sort();
+          else this.crossings.sort((a, b) => a - b);
+          for (let i = 1; i < this.hits; i++)
+            if (this.crossings[i] - this.crossings[i - 1] <= this.epsilon) {
+              this.ambiguous = true;
+              break;
+            }
+        }
         if (!this.ambiguous) {
-          let winding = 0;
-          for (const hit of this.crossings) winding += hit > 0 ? 1 : -1;
-          this.distance = Math.sqrt(this.best) * (winding !== 0 ? -1 : 1);
+          this.distance = Math.sqrt(this.best) * (this.winding !== 0 ? -1 : 1);
           this.phase = "done";
           return true;
         }
@@ -291,7 +317,8 @@ export class TriangleDistanceIndex {
   private startRay(): void {
     this.ray.origin.copy(this.query);
     this.ray.direction.copy(this.directions[this.attempt]);
-    this.crossings.length = 0;
+    this.hits = this.winding = 0;
+    if (Array.isArray(this.crossings)) this.crossings.length = 0;
     this.ambiguous = false;
     this.top = 1;
     this.stack[0] = 1;

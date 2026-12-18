@@ -144,6 +144,7 @@ for (const name of [
   "triangle-distance-index",
   "deformation-reconstruction",
   "chunk-spatial-index",
+  "chunk-batches",
   "deformation-contract",
   "move-field",
   "move-mesh-preview",

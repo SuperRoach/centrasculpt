@@ -84,10 +84,11 @@ interoperability with older builds or an untested platform is required.
   192 initial-resolution limit and 14,155,776 aggregate sample limit still
   apply. The sample limit covers stored and regenerated fields together.
 - Analytic reconstruction is bounded to `20 × 63³ = 5,000,940` samples.
-  The native 1,000,000-triangle admission limit still applies to
-  voxel-backed surfaces, including hidden operands. Analytic fields use
-  validated primitive display meshes and share the existing editor
-  geometry and export limits.
+  Native saves, recovery and reopening share a 1,500,000-triangle limit
+  across voxel-backed surfaces, including hidden operands. Older builds
+  can reject files above 1,000,000 triangles. The file layout is unchanged.
+  Analytic fields use validated primitive display meshes and share the
+  existing editor geometry and export limits.
 - The v24 decoder checks grids, declared sizes and offsets, graph and
   assembly metadata, display assets, and sparse-channel descriptors before
   allocating full lattices. Its 256 MiB admission estimate covers the

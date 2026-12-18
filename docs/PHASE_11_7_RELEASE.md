@@ -2,7 +2,9 @@
 
 14 December 2026 · Clean starting revision `34db381` on main. This pass changed the field guide, What's New, comparison tooling and test harnesses. The app's modelling engine, export budgets, file format and MCP permissions are unchanged. No deployment or tag was made.
 
-## Decision
+## Decision at release
+
+The [current sculpting defaults](VR_FACE_PERFORMANCE.md#quest-sculpting-switches) supersede the indexed geometry recommendation below.
 
 The automated desktop checks passed. Retain existing defaults. Use ordinary sparse clay and foreground extraction. Keep [paging](PHASE_10_1_SPARSE_PAGING.md), [indexed geometry](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md), [background extraction](PHASE_10_5_BACKGROUND_MESHING.md) and [contiguous reads](PHASE_10_6_HARDWARE_PERFORMANCE.md) opt-in. No paired headset evidence supports changing them. For an unexpected result, reopen the portable project in the regular editor with experimental options off. A downloaded mesh cannot restore the recipe.
 

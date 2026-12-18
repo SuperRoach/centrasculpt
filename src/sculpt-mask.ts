@@ -218,3 +218,53 @@ export function copySculptMask(source: VolumeStore, next: VolumeStore): void {
 export function maskSnapshotBytes(s: MaskSnapshot): number {
   return s.pages.size * (PAGE * 4 + 64);
 }
+
+/** Rebase immutable channel pages a row at a time. No interpolation, inversion
+ * or reads from the field. A span never crosses either page or an old X row. */
+export function growMaskSnapshot(
+  s: MaskSnapshot,
+  next: VolumeStore,
+  admit: (bytes: number) => void,
+): MaskSnapshot {
+  const dimensions = next.dimensions,
+    minimum = next.latticeMin ?? [0, 0, 0],
+    [nx, ny, nz] = s.dimensions,
+    offset = s.minimum.map((v, a) => v - minimum[a]);
+  if (offset.some((v, a) => v < 0 || v + s.dimensions[a] > dimensions[a])) {
+    // A timeline entry may belong to an earlier layer replacement.
+    const mask = new SculptMask(next);
+    mask.restore(s, admit);
+    return mask.snapshot();
+  }
+  const pages = new Map<number, Float32Array>();
+  for (const [page, data] of s.pages) {
+    const start = page * PAGE,
+      length = Math.min(PAGE, nx * ny * nz - start);
+    for (let j = 0; j < length; ) {
+      const id = start + j,
+        x = id % nx,
+        row = Math.floor(id / nx),
+        target = next.index(
+          x + offset[0],
+          (row % ny) + offset[1],
+          Math.floor(row / ny) + offset[2],
+        ),
+        at = target % PAGE,
+        end = j + Math.min(length - j, nx - x, PAGE - at);
+      let first = j;
+      while (first < end && data[first] === s.base) first++;
+      if (first < end) {
+        const key = Math.floor(target / PAGE);
+        let values = pages.get(key);
+        if (!values) {
+          admit(PAGE * 4 + 64);
+          values = new Float32Array(PAGE).fill(s.base);
+          pages.set(key, values);
+        }
+        for (let i = first; i < end; i++) if (data[i] !== s.base) values[at + i - j] = data[i];
+      }
+      j = end;
+    }
+  }
+  return { base: s.base, inverted: s.inverted, pages, dimensions, minimum };
+}

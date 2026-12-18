@@ -1,5 +1,6 @@
 import "./compile-core.mjs";
 import { writeFileSync } from "node:fs";
+import { exportCornerCount } from "../work/test-build/export-mesh.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
@@ -45,7 +46,7 @@ for (const resolution of [17, 32, 64, 128, 192]) {
       error: error.message,
       sourceTriangles: l
         .exportSources("visible", false)
-        .reduce((n, s) => n + s.chunks.reduce((n, c) => n + c.positions.length / 9, 0), 0),
+        .reduce((n, s) => n + s.chunks.reduce((n, c) => n + exportCornerCount(c) / 3, 0), 0),
     });
   } finally {
     l.dispose();

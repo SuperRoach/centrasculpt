@@ -10,6 +10,10 @@ import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { ShapePreviewModel } from "../work/test-build/shape-preview.mjs";
 import { XRMoveTool } from "../work/test-build/xr-move-tool.mjs";
 
+// This historical preview stress test targets stored vertices, including
+// a million-vertex grab. Shared vertices would shrink the workload.
+globalThis.location = { search: "?indexedLiveMesh=0" };
+
 // Profile the exact pre-change implementation preserved before modifying it.
 const old = readFileSync("scripts/fixtures/move-preview-before-spatial.txt", "utf8").replace(
   "'./move-field'",

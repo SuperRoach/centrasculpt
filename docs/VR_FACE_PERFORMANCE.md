@@ -6,16 +6,40 @@ Free-space XR Clay Add, Subtract and Smooth finish their history transaction on 
 
 Steady and Straight Line retain their buffered replay for Clay. Smooth still ignores those path filters. Surface follow, rotating turntable sweeps and staged tools retain their existing processing. The XR feedback hook still refreshes sculpture information on a brush change. The desktop layer list and export estimate refresh on unlock. Desktop light, world, assembly, enclosure, component and reference controls skip their regular updates during immersive editing. Scene lighting and reference objects still update.
 
+## Quest sculpting switches
+
+**Hands-on feedback, 19 December 2026.** The sculptor reported excellent results with indexed geometry on the headset, compact Move and faster Clay expansion. XR batching remains a separate experiment. The feedback records how the tools felt. The exact combination of switches, paired timings and session duration were not recorded with that feedback.
+
+**Indexed geometry, compact Move and faster sparse Clay expansion are on by default.** Open the updated editor with no query for those three features. XR batching, fast worker scheduling and local row reuse remain off. To compare against the previous defaults, open a copy of the sculpture in a fresh tab with this query on the editor URL.
+
+```text
+?indexedLiveMesh=0&compactMove=0&fastGrowth=0
+```
+
+Use `=0` to switch a feature off and `=1` to switch it on. Remove a key to restore its default. For example, `?compactMove=0&batchChunks=1` uses the original Move reconstruction with XR batching, indexed geometry and faster expansion. Join additional parameters with `&` and use each key only once. Switches belong to the URL and are never saved in the `.form` file.
+
+| Feature | Default | URL override | What it does | What to check during review |
+| --- | --- | --- | --- | --- |
+| Indexed geometry | On | `indexedLiveMesh=0` | Shares vertices within chunks to reduce live mesh memory and uploads. | Check fine Clay strokes and frame timing. Smaller buffers have not always improved the slowest frames. |
+| Compact Move | On | `compactMove=0` | Reduces reconstruction memory for detailed layers in both the worker and cooperative paths. | Compare time from release to commit. Small layers can have a higher memory estimate. Broad mirrored pulls can still take seconds. |
+| Faster Clay expansion | On | `fastGrowth=0` | Reduces history, paint and mask work when a sparse layer expands. | Extend Clay beyond the current bounds, then check Undo and Redo across the boundary. Strokes inside the existing bounds skip this work. |
+| Fast Move worker | Off | `fastMove=1` | Skips timer pauses in the dedicated Move worker. This is independent of compact reconstruction. | Keep it fixed when comparing `compactMove`. It has no effect on cooperative reconstruction. |
+| Local row reuse | Off | `localClayMesh=1` | Reuses unchanged rows when rebuilding the surface after a stroke. Use `2` to try four-cell runs instead. | Compare first feedback and continuous strokes. This controls remeshing independently of `fastGrowth`. |
+| XR batching | Off | `batchChunks=1` | Groups stable chunks on the active sparse layer in XR Separate Layers view. | Compare draw calls, frame intervals and brush lag. The cache can use up to 24 MiB and larger batches may draw more off-screen triangles. |
+
+To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETAIL.md#quest-session-and-capacity-study) in this build, use `?fastMove=1&localClayMesh=1&indexedLiveMesh=1&compactMove=0&fastGrowth=0`. Change one value at a time. Record the full query, active-layer triangle count, brush radius, symmetry and session length with each result. These switches leave the 1.5 million project limit and 256 MiB working guard unchanged.
+
+The experimental resumable mesher needs non-indexed triangles. `?resumableLiveMesh=1` selects them automatically. Explicit `indexedLiveMesh=1` takes precedence and disables resumable extraction.
+
+See the [indexed geometry measurements](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md#quest-3), [Move, growth and batching measurements](VR_MOVE_AND_CLAY_DETAIL.md#compact-move-sparse-growth-and-xr-batching) and [tracked Quest procedure](#repeating-the-headset-test). The physical Quest results below cover indexing and row reuse separately at the [tested checkpoint](https://github.com/SuperRoach/centrasculpt/commit/1b7567dade7f3caada4f69fd46bf7993146016d5).
+
 ## Optional geometry paths
 
-Both experiments are off by default. Open a fresh session with just one flag.
-
-- `?indexedLiveMesh=1` selects the existing shared-vertex implementation. See the [earlier measured trade-offs](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md).
-- `?localClayMesh=1` selects row reuse for foreground sparse Clay on the active layer. It retains the current 16-cell chunks, renderer, scalar field and project format. It stays off with indexed, background, resumable or contiguous extraction. Dense layers, detail layers, mask and paint tools, stamps and deformation use the existing path.
+Foreground row reuse supports sparse Add, Subtract, Smooth, Flatten, Inflate and Scrape on the active layer. It retains the current 16-cell chunks, renderer, scalar field and project format. It stays off with background, resumable or contiguous extraction. Dense layers, local detail layers, mask and paint tools, stamps, Pinch, Crease and Move use the existing path. Use `?localClayMesh=1&indexedLiveMesh=1` for indexed rows.
 
 Each cache entry holds a bit-exact copy of the last sampled field, including the clipped two-sample normal halo, and offsets into the installed geometry. No second mesh is retained. On the next extraction, changed Y/Z sample rows dirty the X runs of cells that can read them directly or through gradient sampling. Comparing against the last publication covers several edits to a queued chunk. Adjacent clean runs are copied from the old positions and normals in Z/Y/X order. New arrays keep any Undo snapshot immutable.
 
-Missing entries and changes covering at least 75% of rows use full extraction. Empty regions drop the entry. Invalidation, growth, incompatible rebuilds, cancellation, Undo/Redo, changing active layers and disposal clear or detach cached data. The least recently used entry is evicted at 32 chunks. At most 1,218,304 bytes of retained typed arrays are included in the live-mesh memory estimate. This excludes transient allocation and JavaScript object overhead. The cache skips admission when the layer budget has insufficient headroom.
+Missing entries and changes covering at least 75% of runs use full extraction. Empty regions drop the entry. Invalidation, growth, incompatible rebuilds, cancellation, Undo/Redo, changing active layers and disposal clear or detach cached data. The least recently used entry is evicted at 32 chunks. The live-mesh memory estimate counts the retained typed arrays, at most 1,218,304 bytes for whole rows or 1,316,608 bytes for short runs. This excludes transient allocation and JavaScript object overhead. The cache skips admission when the layer budget has insufficient headroom.
 
 The earlier [Quest measurements](PHASE_10_6_HARDWARE_PERFORMANCE.md) and [sparse responsiveness experiments](PHASE_11_3_SPARSE_RESPONSIVENESS.md) describe the worker, resumable extraction, focus, budget and continuity trade-offs. No scheduling budget or surface resolution was raised for this comparison.
 
@@ -67,7 +91,7 @@ All 864 presses committed. All 6,264 changed samples were covered. The saved fie
 | 192³ | Indexed | 9.5 → 8.1 | 146.8 → 149.8 | 1113.3 → 869.9 | 47.02 → 15.98 |
 | 192³ | Rows | 9.5 → 8.6 | 146.9 → 146.3 | 997.1 → 964.5 | 47.02 → 48.21 |
 
-The 192³ row runs reused a median 357 chunks and extracted 70 in full. Their first-submission p95s were 563.1, 689.7 and 553.0 ms. Neither candidate reached the 25% goal at this resolution. At 128³ the row cache helped initial feedback much more than continuous lag. Callback intervals were well above the 11.11 ms budget, especially at 192³. A single extra callback can dominate the result. Indexed geometry used substantially less tracked memory across all grids. The two flags have not been tested together.
+The 192³ row runs reused a median 357 chunks and extracted 70 in full. Their first-submission p95s were 563.1, 689.7 and 553.0 ms. Neither candidate reached the 25% goal at this resolution. At 128³ the row cache helped initial feedback much more than continuous lag. Callback intervals were well above the 11.11 ms budget, especially at 192³. A single extra callback can dominate the result. Indexed geometry used substantially less tracked memory across all grids. This initial WebGL comparison evaluated each flag in isolation.
 
 ### Paced controller simulation
 
@@ -112,7 +136,7 @@ The corrected run completed 36 trials with 7,691 tracked callbacks, 864 presses,
 | 192³ | Indexed | 19.9 → 17.2 | 23.0 → 19.7 | 253.8 → 208.5 | 46.89 → 15.87 |
 | 192³ | Rows | 20.3 → 18.7 | 22.5 → 21.5 | 238.5 → 239.6 | 46.89 → 48.08 |
 
-At 128³, first feedback with row reuse improved in every pair (93.1 → 27.9, 91.1 → 21.4 and 97.6 → 30.7 ms). That makes it the strongest candidate for small facial strokes at this grid size. At 192³ the indexed path made larger gains in first feedback and used less memory. Row reuse missed the 25% threshold there, and indexing missed it at 128³. The 192³ row queue tail increased by 1.1 ms. Indexed callback p95 increased by 1.5 ms at 128³. Keep the flags separate and off by default.
+At 128³, first feedback with row reuse improved in every pair (93.1 → 27.9, 91.1 → 21.4 and 97.6 → 30.7 ms). That makes it the strongest candidate for small facial strokes at this grid size. At 192³ the indexed path made larger gains in first feedback and used less memory. Row reuse missed the 25% threshold there, and indexing missed it at 128³. The 192³ row queue tail increased by 1.1 ms. Indexed callback p95 increased by 1.5 ms at 128³. Row reuse with indexing still needs a separate paired headset comparison.
 
 The 90 Hz setting describes the requested refresh rate. VrApi logged dropped or stale frames. Approximate per-grid windows from the first browser frame through the last result of each grid yielded 81, 79 and 62 median application FPS, with 31, 42 and 65 one-second browser samples. These include sphere creation, hashing, Undo, Redo and transitions. Browser process PSS peaks over the same windows were 858, 902 and 961 MiB, including other browser activity. The windows use host result arrival times and headset log timestamps, so they cannot isolate individual edits. See `work/vr-face/quest-vrapi.log`, `quest-timing.jsonl` and `quest-memory-02.jsonl`. Memory across successively larger grids cannot establish sustained memory stability.
 
@@ -141,6 +165,8 @@ adb reverse tcp:5391 tcp:5391
 
 Open `http://127.0.0.1:5391/scripts/fixtures/vr-face.html` in Quest Browser. Choose **Run in VR at 90 Hz**, establish room tracking and keep the controllers idle. The replay requests 90 Hz, uses 0.8 framebuffer scale and full requested foveation, and rejects lost tracking, emulated position, hidden frames or changed refresh during measured callbacks. Check the report for a completed immersive run, 36 rows, tracked frames and the device settings. Close the server after capture and remove the temporary mapping with `adb reverse --remove tcp:5391`.
 
+For the follow-up comparison, start the server with `VR_FACE_BATCH=1 npm run benchmark:vr-clay -- serve` and open the printed URL ending in `vr-face.html?batches=1`. This pairs whole-row reuse with and without indexing, then indexed rows with and without batching. Record these results separately from the original two comparisons.
+
 Also perform a 30-minute session in the regular editor with tracked controllers. Start with the 64³ sphere, enlarge the work in VR, disable Steady and Straight Line, and repeat rapid taps, short eyelid and lip strokes, mirrored carving, smoothing and immediate Undo/Redo at each resolution. Include both hands, tracking interruption, switching layers, returning to desktop, native reopen and export. Collect frame tails, queue age, missed presses, browser memory and compositor drops. Use three consecutive 600-second captures with fresh filenames from `scripts/research/sample-quest-memory.mjs` for the memory trace. The [controller capture procedure](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md#tracked-controller-input) explains physical event timing and through-lens measurement.
 
-Keep both flags optional until paired Quest runs show at least 25% lower p95 near-brush submission latency for the proposed optimization, zero missed valid presses, equivalent data and history, and no material frame-tail, queue-age or sustained-memory regression through the manual session.
+For future comparisons, check the original target of at least 25% lower p95 near-brush submission latency, zero missed valid presses, equivalent data and history, and no material frame-tail, queue-age or sustained-memory regression through the manual session. Keep row reuse and batching optional during review.

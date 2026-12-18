@@ -6,7 +6,7 @@ import { copySculptPaint } from "./sculpt-paint";
 import type { Bounds } from "./sdf";
 import { SDFVolume } from "./sdf";
 import { SparseSDFVolume } from "./sparse-sdf";
-import { TriangleDistanceIndex } from "./triangle-distance-index";
+import { compactIndexBudget, TriangleDistanceIndex } from "./triangle-distance-index";
 import type { VolumeStore } from "./volume-store";
 export type MoveProgress = {
   stage: "copying" | "indexing" | "reconstruction" | "meshing";
@@ -52,12 +52,21 @@ export class MoveWork {
   waitMs = 0;
   backend: "worker" | "cooperative" = "cooperative";
   workerSnapshotBytes = 0;
+  reconstructionBytes = 0;
   workerInputBytes = 0;
   workerPostMs = 0;
   constructor(
     readonly signal: AbortSignal,
     private readonly guard: () => boolean,
+    readonly dedicatedWorker = false,
+    readonly compact = new URLSearchParams(globalThis.location?.search).get("compactMove") !== "0",
   ) {}
+  onReserve?: (bytes: number) => void;
+  reserve(bytes: number, snapshotBytes = 0) {
+    this.reconstructionBytes = bytes;
+    this.workerSnapshotBytes = snapshotBytes;
+    this.onReserve?.(bytes + snapshotBytes);
+  }
   get maxSliceMs(): number {
     return Math.max(this.maxSlice, performance.now() - this.since);
   }
@@ -69,6 +78,10 @@ export class MoveWork {
       throw new Error("Move cancelled · source or session changed.");
   }
   async pause(force = false): Promise<void> {
+    // The one-job worker is cancelled by termination from the render thread.
+    // It has no other work to service. Browser timer throttling here can add
+    // a second or more to one pull. Keep the foreground cooperative budget.
+    if (this.dedicatedWorker) return;
     const now = performance.now();
     if (!force && now < this.deadline) {
       if (this.signal.aborted) throw new Error("Move cancelled · source or session changed.");
@@ -93,6 +106,19 @@ export async function copyMoveVolume(
   progress: (p: MoveProgress) => void,
 ): Promise<SDFVolume | SparseSDFVolume> {
   if (source instanceof SparseSDFVolume) {
+    if (work.compact) {
+      // Reuse growth's two-sided copy-on-write contract. A retired source
+      // remains independently editable. Admission still reserves all pages.
+      const next = source.copyForGrowth(layout);
+      progress({
+        stage: "copying",
+        completed: source.allocatedPages,
+        total: source.allocatedPages,
+      });
+      work.check();
+      await work.pause();
+      return next;
+    }
     const pages = new Map<number, Float32Array>();
     for (const [id, page] of source.residentPages()) {
       pages.set(id, page.slice());
@@ -126,21 +152,19 @@ export async function copyMoveVolume(
   copySculptPaint(source, next);
   return next;
 }
-export async function reconstructMove(
+// The worker client and the executing backend must agree on the clipped,
+// mirrored row streams, including the three-sample reconstruction halo.
+export function movePlan(
   surface: Group | readonly Mesh[],
   next: VolumeStore,
   field: RadialMoveField,
-  work: MoveWork,
-  maxBytes: number,
-  progress: (p: MoveProgress) => void,
-): Promise<{ patch: MovePatch; indexBytes: number; sampled: number }> {
+  compact: boolean,
+) {
   const objects = surface instanceof Group ? surface.children : surface;
   let vertices = 0;
   for (const object of objects)
     if (object instanceof Mesh) vertices += meshCornerCount(object.geometry);
   if (vertices % 3 || !vertices) throw new Error("Move source has no complete triangles.");
-  // Arrays, radix scratch, hierarchy, plus worst-case patch staging. Count-based
-  // byte estimate is a resource check, not a global vertex limit.
   const dims = next.dimensions,
     origin = next.bounds.min,
     halo = 3 * next.step;
@@ -153,12 +177,35 @@ export async function reconstructMove(
     (sum, { lo, hi }) => sum + lo.reduce((n, v, a) => n * Math.max(0, hi[a] - v + 1), 1),
     0,
   );
-  const estimated = vertices * 48;
-  if (estimated + (next instanceof SparseSDFVolume ? total * 24 : 0) > maxBytes)
+  // The three full-capacity arrays remain live while history copies the changes.
+  const bytes = (compact ? compactIndexBudget(vertices / 3) : vertices * 48) + total * 24;
+  return { vertices, regions, total, bytes };
+}
+export async function reconstructMove(
+  surface: Group | readonly Mesh[],
+  next: VolumeStore,
+  field: RadialMoveField,
+  work: MoveWork,
+  maxBytes: number,
+  progress: (p: MoveProgress) => void,
+  // Only a transferred, expanded worker snapshot may be deformed in place.
+  ownedPositions?: Float32Array,
+): Promise<{ patch: MovePatch; indexBytes: number; sampled: number }> {
+  const objects = surface instanceof Group ? surface.children : surface,
+    compact = work.compact,
+    dims = next.dimensions,
+    { vertices, regions, total, bytes } = movePlan(surface, next, field, compact);
+  work.check();
+  if (bytes > maxBytes)
     throw new Error(
       "Move exceeds available reconstruction memory. Reduce scene detail or influence.",
     );
-  const positions = new Float32Array(vertices * 3),
+  work.reserve(bytes);
+  const positions = ownedPositions ?? new Float32Array(vertices * 3),
+    mask = sculptMask(next),
+    masked = !mask.empty,
+    skipOutside = compact && field.interaction === "translate" && !field.mirror,
+    radiusSquared = field.radius * field.radius,
     changed = new Uint8Array(vertices / 3),
     p = new Vector3(),
     q = new Vector3();
@@ -171,12 +218,18 @@ export async function reconstructMove(
         corners = meshCornerCount(object.geometry);
       for (let i = 0; i < corners; i++) {
         p.fromBufferAttribute(source, index?.getX(i) ?? i);
-        field.position(p, q);
-        q.lerp(p, sculptMask(next).sample(p));
-        q.toArray(positions, at * 3);
-        if (q.distanceToSquared(p) > 1e-24) {
-          changed[Math.floor(at / 3)] = 1;
-          hasDeformation = true;
+        // Both translation profiles have exact compact support. Most vertices
+        // of a detailed layer are already in their final worker positions.
+        if (skipOutside && p.distanceToSquared(field.center) >= radiusSquared) {
+          if (!ownedPositions) p.toArray(positions, at * 3);
+        } else {
+          field.position(p, q);
+          if (masked && !q.equals(p)) q.lerp(p, mask.sample(p));
+          q.toArray(positions, at * 3);
+          if (q.distanceToSquared(p) > 1e-24) {
+            changed[Math.floor(at / 3)] = 1;
+            hasDeformation = true;
+          }
         }
         at++;
         if (at % 2048 === 0) {
@@ -196,7 +249,7 @@ export async function reconstructMove(
       indexBytes: 0,
       sampled: 0,
     };
-  const index = await TriangleDistanceIndex.build(positions, changed, () => work.pause());
+  const index = await TriangleDistanceIndex.build(positions, changed, () => work.pause(), compact);
   progress({ stage: "indexing", completed: vertices, total: vertices });
   // Preallocate bounded patch storage once; subarray views retain owned buffers.
   if (index.bytes + total * 24 > maxBytes)
@@ -249,12 +302,12 @@ export async function reconstructMove(
       // another component overlapped by the dragged surface.
       if (!(weight === 0 && old <= 0)) {
         index.beginQuery(p, next.step * 1e-6);
-        while (!index.stepQuery()) await work.pause();
+        while (!index.stepQuery(work.dedicatedWorker ? Infinity : 64)) await work.pause();
         const distance = index.distance;
         // Preserve exact values around unchanged components when sign and nearest
         // triangle agree. Moved/removed material still reconstructs consistently.
         if (!(weight === 0 && !index.nearestChanged && old < 0 === distance < 0)) {
-          const value = sculptMask(next).blend(
+          const value = mask.blend(
             id,
             old,
             Math.max(-next.extent * 4, Math.min(next.extent * 4, distance)),

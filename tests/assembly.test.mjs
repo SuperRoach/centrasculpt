@@ -93,7 +93,8 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
   let step = evaluate.next();
   while (!step.done) step = evaluate.next();
   const template = step.value;
-  const sources = Array.from({ length: 13 }, (_, order) => {
+  // Each stored sphere contributes 74,424 triangles. The next one crosses 1.5 million.
+  const sources = Array.from({ length: 20 }, (_, order) => {
     const cache = new SDFVolume(template.resolution, template.extent, false);
     cache.values.set(template.values);
     return new SdfLayer(cache, {
@@ -109,7 +110,7 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
     editor.renameNode(sources[0].id, "Rename kept in Redo");
     editor.undo();
     const before = saveSculptProject(project);
-    assert.equal(openSculptProject(before).layerStack.layers.length, 13);
+    assert.equal(openSculptProject(before).layerStack.layers.length, sources.length);
     const api = new ModellingAPI(editor);
     const revision = api.revision;
     const sizeMM = primitive.diameter * editor.display.precision.millimetresPerUnit;

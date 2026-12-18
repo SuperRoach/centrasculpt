@@ -4783,10 +4783,14 @@ renderer.setAnimationLoop((now, frame) => {
       pollComposite(now);
     transformPreview.sync(layers, !xrBlocked());
     layers.updateMaskOverlays();
-    renderer.render(scene, camera);
+    layers.renderXR(
+      () => renderer.render(scene, camera),
+      !loadingProject && performance.now() - cpuStart < 5,
+    );
     xrExperience!.finishFrame(performance.now() - cpuStart);
     return;
   }
+  layers.releaseRenderBatches();
   xrExperience?.refreshButton();
   layers.composite.setInteractiveQuality(
     previewPerformance.observeFrame(

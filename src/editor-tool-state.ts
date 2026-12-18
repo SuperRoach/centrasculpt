@@ -1,4 +1,4 @@
-import { BRUSH_RADIUS_LIMITS } from "./brush-settings";
+import { BRUSH_RADIUS_LIMITS, fineBrushMinimum } from "./brush-settings";
 import { ClayPathControls } from "./clay-path";
 import type { IndependentLayers } from "./independent-layers";
 import type { EditorMode } from "./interaction";
@@ -252,12 +252,22 @@ export class EditorToolState {
     mode: "non-elastic" as "non-elastic" | "elastic",
   };
   get minimumRadius(): number {
-    return this.active === "move" || this.active === "tube"
-      ? BRUSH_RADIUS_LIMITS.min
-      : (this.port.minimumRadius?.() ?? BRUSH_RADIUS_LIMITS.min);
+    if (this.active === "tube") return BRUSH_RADIUS_LIMITS.min;
+    if (this.active === "move") {
+      const { layer, volume } = this.port.layers().active;
+      const minimum = fineBrushMinimum(volume.step * layer.transform.scale[0]);
+      return minimum <= 0.08 ? minimum : BRUSH_RADIUS_LIMITS.min;
+    }
+    return this.port.minimumRadius?.() ?? BRUSH_RADIUS_LIMITS.min;
   }
   get brushRadius(): number {
-    return this.active === "move" ? this.move.radius : this.port.settings().radius;
+    // Switching back to the coarse source must not use a detail-size influence.
+    return this.active === "move"
+      ? Math.max(this.minimumRadius, this.move.radius)
+      : this.port.settings().radius;
+  }
+  private get radiusStep(): number {
+    return this.minimumRadius <= 0.08 && this.brushRadius <= 0.14 ? 0.005 : 0.02;
   }
   beginPreview(owner: { cancel: () => void }): void {
     if (this.busy) throw new Error("Finish the current interaction first.");
@@ -305,7 +315,11 @@ export class EditorToolState {
         : {}),
       symmetry: this.port.layers().symmetry,
       path: this.path,
-      move: this.move,
+      // As for Clay, sub-0.12 radii are session settings. Keep the native range.
+      move:
+        this.move.radius < BRUSH_RADIUS_LIMITS.min && this.move.radius >= 0.005
+          ? { ...this.move, radius: BRUSH_RADIUS_LIMITS.min }
+          : this.move,
       alternateTool: this.alternateTool,
       stampAttachment: this.stampAttachment,
       stampRotation: this.stampRotation,
@@ -817,7 +831,7 @@ export class EditorToolState {
         l.active.layer.detail
           ? Math.min(0.5, l.active.volume.extent * 0.8 * uniformScale(l.active.layer.transform))
           : BRUSH_RADIUS_LIMITS.max,
-        l.active.layer.detail ? this.minimumRadius / 2 : 0.02,
+        l.active.layer.detail ? this.minimumRadius / 2 : this.radiusStep,
       );
       brush(
         "strength",
@@ -1096,11 +1110,11 @@ export class EditorToolState {
         {
           id: "move-radius",
           label: "Influence Radius",
-          read: () => this.move.radius,
+          read: () => this.brushRadius,
           write: (v) => (this.move.radius = Number(v)),
-          min: BRUSH_RADIUS_LIMITS.min,
+          min: this.minimumRadius,
           max: BRUSH_RADIUS_LIMITS.max,
-          step: 0.02,
+          step: this.radiusStep,
           format: (v) => Number(v).toFixed(3),
         },
         {

@@ -7,6 +7,7 @@ import { evaluatePrimitive } from "../work/test-build/parametric-primitive.mjs";
 import {
   ANALYTIC_PROJECT_VERSION,
   assertProjectTriangleBudget,
+  MAX_PROJECT_TRIANGLES,
   openSculptProject,
   saveSculptProject,
 } from "../work/test-build/project.mjs";
@@ -259,6 +260,40 @@ test("native accounting keeps the voxel triangle cap and admits twenty exact 63Â
       ),
     /layer count/,
   );
+});
+
+test("native save and reopen admit exactly 1.5 million triangles including hidden layers", () => {
+  assert.equal(MAX_PROJECT_TRIANGLES, 1_500_000);
+  // Each isolated negative sample touches 24 tetrahedra. Leave room for one in a hidden layer.
+  const clay = new SparseSDFVolume(81);
+  for (let i = 0; i < 62_499; i++) {
+    const x = i % 40,
+      y = Math.floor(i / 40) % 40,
+      z = Math.floor(i / 1600);
+    clay.writeVoxel(clay.index(2 * x + 1, 2 * y + 1, 2 * z + 1), -0.1);
+  }
+  const hidden = new SDFVolume(5, 1.6, false);
+  hidden.values.fill(1);
+  hidden.writeVoxel(hidden.index(1, 1, 1), -0.1);
+  const layers = [new SdfLayer(clay), new SdfLayer(hidden, { order: 1, visible: false })];
+  const project = new SculptProject(new LayerStack(layers), settings);
+  assert.doesNotThrow(() => assertProjectTriangleBudget(layers));
+  const data = saveSculptProject(project);
+  const restored = openSculptProject(data);
+  assert.deepEqual(new Uint8Array(saveSculptProject(restored)), new Uint8Array(data));
+
+  const index = hidden.index(3, 3, 3);
+  hidden.writeVoxel(index, -0.1);
+  assert.throws(() => assertProjectTriangleBudget(layers), /triangle budget/);
+  assert.throws(() => saveSculptProject(project), /triangle budget/);
+  const { meta, payload } = header(data);
+  const offset = payload.byteOffset + 4 * (meta.layers[1].voxelOffset + index);
+  new DataView(data).setFloat32(offset, -0.1, true);
+  assert.throws(() => openSculptProject(data), /triangle budget/);
+
+  clay.writeVoxel(clay.index(77, 79, 79), -0.1);
+  clay.writeVoxel(clay.index(79, 79, 79), -0.1);
+  assert.throws(() => assertProjectTriangleBudget([layers[0]]), /triangle import limit/);
 });
 
 test("v25 mixes signed sparse records with v24 analytic and dense layers", () => {

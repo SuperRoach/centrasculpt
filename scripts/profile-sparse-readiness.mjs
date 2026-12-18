@@ -156,14 +156,14 @@ if (profileIndexedMesh) {
 }
 
 function installReplayProject(project, indexed, predictCost, background, contiguous) {
+    const query = new URL(location.href);
+    query.searchParams.set("indexedLiveMesh", indexed ? "1" : "0");
     if (profileIndexedMesh) {
-      const query = new URL(location.href);
-      query.searchParams.set("indexedLiveMesh", indexed ? "1" : "0");
       if (profileStages) query.searchParams.set("predictMeshCost", predictCost ? "1" : "0");
       if (${workerProfile} || ${hardwareProfile}) query.searchParams.set("backgroundLiveMesh", background ? "1" : "0");
       if (${hardwareProfile}) query.searchParams.set("contiguousMeshCells", contiguous ? "1" : "0");
-      history.replaceState(null, "", query);
     }
+    history.replaceState(null, "", query);
     const next = new IndependentLayers(project, display);
     next.setUndoMeshCacheEnabled(true);
     recovery?.cancelJob();

@@ -1,11 +1,11 @@
 import { Group, Mesh } from "three";
 import type { MoveProgress, MoveWork } from "./deformation-reconstruction";
-import { reconstructMove } from "./deformation-reconstruction";
+import { movePlan, reconstructMove } from "./deformation-reconstruction";
 import { meshCornerCount } from "./mesh";
 import type { RadialMoveField } from "./move-field";
 import { sculptMask } from "./sculpt-mask";
 import type { SDFVolume } from "./sdf";
-import { type SparsePageSnapshot, SparseSDFVolume } from "./sparse-sdf";
+import { SDF_PAGE_MEMORY, type SparsePageSnapshot, SparseSDFVolume } from "./sparse-sdf";
 
 let generation = 0;
 /** Browser worker owns copies only. Node/unsupported environments use the cooperative path.
@@ -18,21 +18,41 @@ export async function reconstructMoveAsync(
   maxBytes: number,
   progress: (p: MoveProgress) => void,
 ): ReturnType<typeof reconstructMove> {
-  if (typeof Worker === "undefined")
-    return reconstructMove(surface, next, field, work, maxBytes, progress);
+  const flags = new URLSearchParams(typeof location === "undefined" ? "" : location.search),
+    fastMove = flags.get("fastMove") === "1",
+    compact = work.compact,
+    local = () => reconstructMove(surface, next, field, work, maxBytes, progress);
+  if (typeof Worker === "undefined") return local();
   const id = ++generation,
-    positions: Float32Array[] = [];
-  const objects = surface instanceof Group ? surface.children : surface;
-  const dense = next.getDenseView();
-  let snapshotBytes =
-    (next instanceof SparseSDFVolume ? next.pageMemoryBytes * 2 : dense!.byteLength * 2) +
-    sculptMask(next).memoryBytes * 2;
-  for (const o of objects) if (o instanceof Mesh) snapshotBytes += meshCornerCount(o.geometry) * 12;
-  // Preserve existing large-volume support when worker duplication exceeds the cap.
-  let vertices = 0;
-  for (const o of objects) if (o instanceof Mesh) vertices += meshCornerCount(o.geometry);
-  if (snapshotBytes + vertices * 48 >= maxBytes)
-    return reconstructMove(surface, next, field, work, maxBytes, progress);
+    positions: Float32Array[] = [],
+    objects = surface instanceof Group ? surface.children : surface,
+    dense = next.getDenseView(),
+    { vertices, regions, bytes } = movePlan(surface, next, field, compact);
+  // The sparse field is only read at reconstructed samples. Mask interpolation
+  // at source vertices still needs the complete mask. Bound signed page spans
+  // before making any copies, even when the two regions share a page.
+  const origin = next.latticeMin;
+  const pageCount = regions.reduce(
+    (count, { lo, hi }) =>
+      count +
+      lo.reduce(
+        (n, v, a) =>
+          n *
+          Math.max(0, Math.floor((hi[a] + origin[a]) / 8) - Math.floor((v + origin[a]) / 8) + 1),
+        1,
+      ),
+    0,
+  );
+  const fieldBytes =
+    next instanceof SparseSDFVolume
+      ? Math.min(next.pageMemoryBytes, compact ? pageCount * SDF_PAGE_MEMORY : Infinity)
+      : next.values.byteLength;
+  // Compact input is transferred as the index's own position buffer.
+  const snapshotBytes =
+    (fieldBytes + sculptMask(next).memoryBytes) * 2 + (compact ? 0 : vertices * 12);
+  if (snapshotBytes + bytes > maxBytes) return local();
+  work.check();
+  work.reserve(bytes, snapshotBytes);
   const values = dense && new Float32Array(dense.length);
   let sparse: SparsePageSnapshot | undefined;
   const fieldBuffers: ArrayBufferLike[] = [];
@@ -44,31 +64,49 @@ export async function reconstructMoveAsync(
     }
   } else if (next instanceof SparseSDFVolume) {
     sparse = { defaultValue: next.defaultValue, pages: new Map() };
-    for (const [id, page] of next.residentPages()) {
+    const needed = (id: number) => {
+      const { min, max } = next.pageBounds(id);
+      return regions.some(({ lo, hi }) => lo.every((v, a) => max[a] >= v && min[a] <= hi[a]));
+    };
+    for (const [id, page] of next.residentPages(compact ? needed : undefined)) {
+      if (sparse.pages.size % 128 === 0) await work.pause();
       const copy = page.slice();
       sparse.pages.set(id, copy);
       fieldBuffers.push(copy.buffer);
-      if (sparse.pages.size % 128 === 0) await work.pause();
     }
   }
+  const owned = compact ? new Float32Array(vertices * 3) : undefined;
+  let offset = 0;
   for (const o of objects)
     if (o instanceof Mesh) {
       const a = o.geometry.getAttribute("position"),
         index = o.geometry.index,
         corners = meshCornerCount(o.geometry),
-        copy = new Float32Array(corners * 3);
-      for (let i = 0; i < corners; i++) {
-        const vertex = index?.getX(i) ?? i;
-        copy[i * 3] = a.getX(vertex);
-        copy[i * 3 + 1] = a.getY(vertex);
-        copy[i * 3 + 2] = a.getZ(vertex);
-        if (i % 2048 === 2047) await work.pause();
-      }
-      positions.push(copy);
+        copy = owned?.subarray(offset, offset + corners * 3) ?? new Float32Array(corners * 3);
+      if (
+        fastMove &&
+        !index &&
+        a.itemSize === 3 &&
+        !a.normalized &&
+        "isBufferAttribute" in a &&
+        a.array instanceof Float32Array
+      ) {
+        copy.set(a.array);
+        await work.pause();
+      } else
+        for (let i = 0; i < corners; i++) {
+          const vertex = index?.getX(i) ?? i;
+          copy[i * 3] = a.getX(vertex);
+          copy[i * 3 + 1] = a.getY(vertex);
+          copy[i * 3 + 2] = a.getZ(vertex);
+          if (i % 2048 === 2047) await work.pause();
+        }
+      if (!owned) positions.push(copy);
+      offset += copy.length;
     }
+  if (owned) positions.push(owned);
   work.check();
   work.backend = "worker";
-  work.workerSnapshotBytes = snapshotBytes;
   const worker = new Worker(new URL("./move-reconstruction-worker.ts", import.meta.url), {
     type: "module",
   });
@@ -115,6 +153,8 @@ export async function reconstructMoveAsync(
         worker.postMessage(
           {
             id,
+            fastMove,
+            compact,
             positions,
             values,
             sparse,

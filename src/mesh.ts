@@ -624,13 +624,7 @@ export class IncrementalMesher {
     if (!this.dirty.size) return null;
     cached ??= this.undoRestore?.chunks;
     const local =
-      live &&
-      !cached &&
-      !prepared &&
-      !resumable &&
-      !this.indexed &&
-      !this.contiguousCells &&
-      this.chunkSize === 16
+      live && !cached && !prepared && !resumable && !this.contiguousCells && this.chunkSize === 16
         ? this.localClay
         : undefined;
     if (!local) this.localClay?.clear();
@@ -709,7 +703,7 @@ export class IncrementalMesher {
       const region =
         completed ??
         (local && this.volume instanceof SparseSDFVolume && this.halo
-          ? local.extract(this.volume, id, chunk.bounds, chunk.geometry, this.halo)
+          ? local.extract(this.volume, id, chunk.bounds, chunk.geometry, this.halo, this.indexed)
           : prepared
             ? prepared.get(id)
             : previous || (cached && !this.halo)

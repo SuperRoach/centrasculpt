@@ -39,7 +39,12 @@ self.onmessage = async ({ data: d }) => {
       group,
       volume,
       field,
-      new MoveWork(new AbortController().signal, () => true),
+      new MoveWork(
+        new AbortController().signal,
+        () => true,
+        d.fastMove === true,
+        d.compact === true,
+      ),
       d.maxBytes,
       (p) => {
         const now = performance.now();
@@ -49,6 +54,7 @@ self.onmessage = async ({ data: d }) => {
           self.postMessage({ id: d.id, progress: p });
         }
       },
+      d.compact ? d.positions[0] : undefined,
     );
     self.postMessage(
       { id: d.id, result },

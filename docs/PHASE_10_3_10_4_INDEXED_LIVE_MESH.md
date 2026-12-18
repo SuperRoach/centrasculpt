@@ -1,7 +1,7 @@
 # Phase 10.3 and 10.4 · Indexed live sculpt geometry
 
-**Keep indexed geometry experimental.** Enable it for an editor session with
-`?indexedLiveMesh=1`. The existing non-indexed mesher remains the default.
+**Indexed geometry is now on by default.** Use `?indexedLiveMesh=0` for
+the original non-indexed baseline. See the [current sculpting switches](VR_FACE_PERFORMANCE.md#quest-sculpting-switches).
 Indexed meshes reduce live payload substantially. Frame delivery still has long
 tails, and controller-to-display latency awaits through-lens instrumentation.
 

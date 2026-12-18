@@ -66,7 +66,11 @@ try {
   const query = new URLSearchParams();
   if (process.env.RESUMABLE_LIVE_MESH === "1") query.set("resumableLiveMesh", "1");
   if (process.env.FOCUS_RELEASED_BRUSH === "1") query.set("focusReleasedBrush", "1");
-  if (process.env.INDEXED_LIVE_MESH === "1") query.set("indexedLiveMesh", "1");
+  for (const [name, value] of [
+    ["indexedLiveMesh", process.env.INDEXED_LIVE_MESH],
+    ["fastGrowth", process.env.FAST_GROWTH],
+  ])
+    if (value === "0" || value === "1") query.set(name, value);
   if (process.env.CONTIGUOUS_MESH_CELLS === "1") query.set("contiguousMeshCells", "1");
   if (background) {
     query.set("backgroundLiveMesh", "1");

@@ -1,5 +1,6 @@
 import type { Material } from "three";
 import { BufferAttribute, BufferGeometry, Group, Matrix3, Matrix4, Mesh, Vector3 } from "three";
+import { ChunkBatches } from "./chunk-batches";
 import { ChunkSpatialIndex } from "./chunk-spatial-index";
 import { type ChunkUpdate, meshCornerCount } from "./mesh";
 
@@ -8,6 +9,7 @@ export class ChunkSurface {
   readonly group = new Group();
   revision = 0;
   readonly spatial = new ChunkSpatialIndex();
+  private batches?: ChunkBatches;
   private readonly meshes = new Map<number, Mesh>();
   constructor(
     private readonly material: Material,
@@ -18,7 +20,23 @@ export class ChunkSurface {
   chunkMesh(id: number): Mesh | undefined {
     return this.meshes.get(id);
   }
+  get batchBytes() {
+    return this.batches?.bytes ?? 0;
+  }
+  renderBatched(draw: () => void, headroom: () => number, build = true) {
+    if (!this.batches) {
+      if (!build) return draw();
+      this.batches = new ChunkBatches(this.material);
+      for (const [id, mesh] of this.meshes) this.batches.update(id, mesh);
+    }
+    this.batches.render(draw, headroom, build);
+  }
+  releaseBatches() {
+    this.batches?.clear();
+    this.batches = undefined;
+  }
   clear(): void {
+    this.releaseBatches();
     this.group.clear();
     this.meshes.clear();
     this.spatial.clear();
@@ -26,17 +44,23 @@ export class ChunkSurface {
   }
   update(updates: ChunkUpdate[]): void {
     if (updates.length) this.revision++;
+    let rebuild = !this.batches;
     for (const { id, geometry } of updates) {
       let mesh = this.meshes.get(id);
       if (!geometry.getAttribute("position").count) {
         if (mesh) {
+          rebuild = true;
+          this.batches?.update(id, mesh, true);
           this.group.remove(mesh);
           this.meshes.delete(id);
         }
         continue;
       }
-      if (mesh) mesh.geometry = geometry;
-      else {
+      if (mesh) {
+        mesh.geometry = geometry;
+        if (!rebuild && !this.spatial.refit(mesh)) rebuild = true;
+      } else {
+        rebuild = true;
         mesh = new Mesh(geometry, this.material);
         mesh.castShadow = this.castReceiveShadows;
         mesh.receiveShadow = this.castReceiveShadows;
@@ -44,8 +68,9 @@ export class ChunkSurface {
         this.meshes.set(id, mesh);
         this.group.add(mesh);
       }
+      this.batches?.update(id, mesh);
     }
-    if (updates.length) this.spatial.rebuild(this.meshes.values());
+    if (updates.length && rebuild) this.spatial.rebuild(this.meshes.values());
   }
 }
 /** Flatten every visible chunk into one world-space export mesh, including smooth normals. */

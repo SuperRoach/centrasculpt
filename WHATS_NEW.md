@@ -1,3 +1,8 @@
+### Larger clay sculptures
+
+- Sculpting now uses indexed geometry, compact Move and faster Clay expansion by default. To turn one off, add `?indexedLiveMesh=0`, `?compactMove=0` or `?fastGrowth=0` to the editor URL. XR batching remains opt-in with `?batchChunks=1`.
+- Save, recover and reopen up to 1,500,000 triangles across voxel layers, including hidden layers. Use the updated editor on both Quest and desktop for projects above 1,000,000 triangles. Export limits are unchanged.
+
 ### Sculpt sounds
 
 - Clay now makes a soft spray sound as you sculpt. Larger brushes sound higher, even when you resize mid-stroke.

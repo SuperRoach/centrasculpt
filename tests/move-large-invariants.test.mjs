@@ -4,6 +4,7 @@ import { Vector3 } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
+import { meshCornerCount } from "../work/test-build/mesh.mjs";
 import { MoveMeshPreview } from "../work/test-build/move-mesh-preview.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
@@ -15,7 +16,18 @@ const settings = {
   hardness: 0.5,
   camera: { position: [2, 2, 3], target: [0, 0, 0] },
 };
-test("million-vertex supported SDF remains exact through Move, save/load, history, GLB export and expanded local preview", async () => {
+for (const indexed of [false, true])
+  test(`million-corner SDF remains exact through Move, save/load, history, GLB export and expanded local preview (indexed=${indexed})`, async (t) => {
+    const previous = globalThis.location;
+    globalThis.location = { search: indexed ? "" : "?indexedLiveMesh=0" };
+    t.after(() => {
+      if (previous === undefined) delete globalThis.location;
+      else globalThis.location = previous;
+    });
+    await verifyLargeMove(indexed);
+  });
+
+async function verifyLargeMove(indexed) {
   const v = new SDFVolume(192);
   for (let i = 0; i < v.values.length; i++) v.values[i] -= 0.1;
   const l = new IndependentLayers(createBaseProject(v, settings)),
@@ -27,7 +39,10 @@ test("million-vertex supported SDF remains exact through Move, save/load, histor
         (sum, m) => sum + m.geometry.attributes.position.count,
         0,
       );
-    assert(total > 1e6);
+    const corners = surface.group.children.reduce((sum, m) => sum + meshCornerCount(m.geometry), 0);
+    assert(corners > 1e6);
+    if (indexed) assert(total < corners);
+    else assert.equal(total, corners);
     const positions = surface.group.children.map((m) => m.geometry.attributes.position),
       normals = surface.group.children.map((m) => m.geometry.attributes.normal),
       materials = surface.group.children.map((m) => m.material),
@@ -46,10 +61,10 @@ test("million-vertex supported SDF remains exact through Move, save/load, histor
     // Whole-sculpture stress coverage also has no count gate. Infinity isolates the
     // semantic assertion from scheduling noise; default time budgets are benchmarked separately.
     preview.begin(surface.group, new Vector3(), 2, 2, 1, Infinity, surface.spatial);
-    assert(preview.affectedVertices > 1e6);
+    assert.equal(preview.affectedVertices, total);
     preview.update(new Vector3(0.02, 0, 0));
     exported = l.exportGroup();
-    assert.equal(exported.children[0].geometry.attributes.position.count, total);
+    assert.equal(exported.children[0].geometry.attributes.position.count, corners);
     preview.cancel();
     const reader = globalThis.FileReader;
     globalThis.FileReader = class {
@@ -67,7 +82,7 @@ test("million-vertex supported SDF remains exact through Move, save/load, histor
           new TextDecoder().decode(new Uint8Array(glb, 20, view.getUint32(12, true))),
         );
       assert.equal(view.getUint32(0, true), 0x46546c67);
-      assert.equal(json.accessors[json.meshes[0].primitives[0].attributes.POSITION].count, total);
+      assert.equal(json.accessors[json.meshes[0].primitives[0].attributes.POSITION].count, corners);
     } finally {
       globalThis.FileReader = reader;
     }
@@ -110,4 +125,4 @@ test("million-vertex supported SDF remains exact through Move, save/load, histor
     exported?.traverse((o) => o.geometry?.dispose());
     l.dispose();
   }
-});
+}

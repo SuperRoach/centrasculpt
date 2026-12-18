@@ -163,9 +163,16 @@ export class XRBrushSizing implements XRAnalogToolControl {
       return true;
     }
     const minimum = this.tools.minimumRadius ?? BRUSH_RADIUS_LIMITS.min;
+    // Feather small changes on a refined layer. Full stick travel keeps
+    // its usual speed so it is still easy to return to a broad brush.
+    const fine =
+      minimum <= 0.08 &&
+      current <= 0.14 &&
+      (mode === "move" || mode === "clay" || mode === "smooth");
+    const amount = fine ? axis * (0.35 + 0.65 * Math.abs(axis)) : axis;
     const radius = Math.max(
       minimum,
-      Math.min(BRUSH_RADIUS_LIMITS.max, current * Math.exp(-axis * this.rate * dt)),
+      Math.min(BRUSH_RADIUS_LIMITS.max, current * Math.exp(-amount * this.rate * dt)),
     );
     const changed = moveRadius
       ? moveRadius.setMoveRadius(radius)
@@ -186,7 +193,7 @@ export class XRBrushSizing implements XRAnalogToolControl {
       " mm · Ø " +
       (2 * effective * mm).toPrecision(3) +
       " mm" +
-      (effective < 2 * spacing ? " · Undersampled" : "");
+      (effective < 2 * spacing ? " · Undersampled" : fine ? " · Fine" : "");
     if (shown !== this.shownRadius || !this.feedback) {
       this.feedback = `${mode === "move" ? "Move influence" : "Radius"} ${shown}`;
       this.shownRadius = shown;

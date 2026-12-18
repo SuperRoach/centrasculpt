@@ -74,7 +74,7 @@ test("released growth in a transformed group, cancelled overlap and Undo preserv
   const archive = saveSculptProject(fixture.project);
   fixture.dispose();
   const make = (enabled) => {
-    globalThis.location = { search: enabled ? "?resumableLiveMesh=1" : "" };
+    globalThis.location = { search: enabled ? "?resumableLiveMesh=1" : "?indexedLiveMesh=0" };
     return new IndependentLayers(openSculptProject(archive));
   };
   const baseline = make(false),

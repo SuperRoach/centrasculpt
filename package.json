@@ -16,6 +16,7 @@
     "test:junit": "node scripts/test.mjs --test-reporter=junit",
     "benchmark:studio": "node scripts/benchmark-studio.mjs",
     "benchmark:vr-clay": "node scripts/benchmark-vr-clay.mjs",
+    "benchmark:vr-move": "node scripts/benchmark-vr-move.mjs",
     "test:studio:browser": "node scripts/sculpt-workspace-smoke.mjs",
     "benchmark": "node scripts/benchmark.mjs",
     "example:headless": "node scripts/headless-enclosure.mjs",

@@ -221,7 +221,9 @@ for (const deformationMode of ["non-elastic", "elastic"]) {
     }
   });
   test("memory and oversized growth rejection leave source and redo intact", async () => {
-    const l = make();
+    // Keep the first pull inside the volume so the Move memory guard runs
+    // before any dense growth check, regardless of live mesh storage.
+    const l = make(65);
     try {
       const before = bytes(l);
       l.growthLimits = { maxTransientBytes: l.trackedBytes + 1 };

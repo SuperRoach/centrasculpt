@@ -13,6 +13,8 @@ import { compareFaces } from "./vr-face.mjs";
 
 const status = document.querySelector("#status");
 const quick = new URLSearchParams(location.search).has("quick");
+const batches = new URLSearchParams(location.search).has("batches");
+const detail = new URLSearchParams(location.search).has("detail");
 async function report(data) {
   const response = await fetch("/__vr_face", { method: "POST", body: JSON.stringify(data) });
   if (!response.ok) throw Error("Recording failed");
@@ -115,6 +117,7 @@ async function run(immersive) {
               group.scale.setScalar(1);
               group.position.set(0, 0, 0);
             }
+            return renderer.info.render.calls;
           }),
         );
       } catch (error) {
@@ -142,7 +145,10 @@ async function run(immersive) {
         status.textContent = row.resolution + " " + row.variant + " pair " + row.pair;
         await report({ row: { ...row, trackedFrames } });
       },
-      ...(quick ? [1, [64]] : []),
+      quick ? 1 : 3,
+      quick ? [64] : undefined,
+      detail,
+      batches,
     );
     await report({ state: "complete" });
     status.textContent = "Complete";

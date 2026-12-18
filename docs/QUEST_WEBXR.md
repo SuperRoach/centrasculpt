@@ -1,5 +1,7 @@
 # Current controller phase
 
+For Move, Clay and rendering options, see [Quest sculpting switches and hands-on feedback](VR_FACE_PERFORMANCE.md#quest-sculpting-switches).
+
 Phase 1.12b adds tracking, input and in-headset debug controls. See [VR_CONTROLLERS.md](VR_CONTROLLERS.md) for current features and physical verification; the connection instructions below remain valid.
 
 # Centra Sculpt — Quest 3 development and verification

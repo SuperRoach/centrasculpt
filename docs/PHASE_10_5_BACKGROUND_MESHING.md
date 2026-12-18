@@ -1,7 +1,7 @@
 # Phase 10.5 · Persistent background meshing
 
 Enable the experiment on the regular editor with `?backgroundLiveMesh=1`.
-Use `&indexedLiveMesh=1` to enable indexed geometry independently. The
+Use `&indexedLiveMesh=0` to disable the default indexed geometry independently. The
 foreground mesher and current scheduler are the defaults.
 
 One persistent module worker handles live 16-cell sparse chunks. The editor

@@ -33,7 +33,8 @@ See [Native project format](NATIVE_PROJECT_FORMAT.md).
 ## Phase 8.8f — Native save admission and export scheduling
 
 - The native triangle count now gates parametric changes and assembly batches.
-  Keep the 1,000,000-triangle archive limit and previous .form compatibility.
+  The [native project limit](NATIVE_PROJECT_FORMAT.md#resource-admission-and-publication)
+  has since increased to 1,500,000 triangles. Existing .form files remain readable.
 - The four bounded-fixture STL parts download in Chromium and match the
   previous native artifacts byte-for-byte.
 - Design a versioned analytic-source format and load-time cache budgets if
@@ -234,8 +235,9 @@ memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLO
   workers, Undo, masks, paint, previews and saves. Repeat compact and
   sustained 1 mm large-space immersive replays. Capture compositor timing
   and tracked-controller latency.
-- Phases 10.3 and 10.4 profile desktop and physical Quest 3 and add opt-in
-  per-chunk indexed geometry. The default remains non-indexed.
+- Phases 10.3 and 10.4 profiled per-chunk indexed geometry on desktop and Quest 3.
+  Indexed geometry, compact Move and faster sparse Clay expansion now default on.
+  XR batching remains optional. [Switches and rollback](VR_FACE_PERFORMANCE.md#quest-sculpting-switches)
   [Reproduction and results](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md)
 - Phase 10.5 adds opt-in persistent background extraction for live sparse
   chunks. [Reproduction and results](PHASE_10_5_BACKGROUND_MESHING.md)

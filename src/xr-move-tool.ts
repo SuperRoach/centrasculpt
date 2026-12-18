@@ -199,7 +199,7 @@ export class XRMoveTool implements XRStrokeInteraction {
         return false;
       const scale = capture.nativeTransform[6],
         local = Math.max(
-          BRUSH_RADIUS_LIMITS.min / scale,
+          this.tools.minimumRadius / scale,
           Math.min(capture.maxRadius, radius / scale),
         );
       if (!Number.isFinite(radius)) return false;
@@ -414,7 +414,7 @@ export class XRMoveTool implements XRStrokeInteraction {
         .addScaledVector(this.direction, CLAY_TIP_REACH_METRES);
     this.center.applyMatrix4(this.inverse);
     const layerScale = uniformScale(runtime.layer.transform),
-      radius = this.tools.move.radius / layerScale,
+      radius = this.tools.brushRadius / layerScale,
       elastic = this.tools.move.interaction === "translate" && this.tools.move.mode === "elastic";
     this.targetState = runtime.layer.locked ? "locked" : "valid";
     this.paint(surface, this.center, radius, false);

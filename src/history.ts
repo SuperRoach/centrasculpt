@@ -9,7 +9,23 @@ type Action = { layerId: string; kind: HistoryKind } & {
   before: Float32Array;
   after: Float32Array;
   bounds: Bounds;
+  // Bounds follow the current lattice for pinning and invalidation. Only
+  // completed sparse actions can retain indices from an earlier layout.
+  indexLayout?: DenseLatticeLayout;
 };
+
+function indexMapper(layout: DenseLatticeLayout, next: VolumeStore) {
+  const [nx, ny] = layout.dimensions,
+    [width, height] = next.dimensions,
+    min = next.latticeMin ?? [0, 0, 0],
+    [dx, dy, dz] = layout.latticeMin.map((v, a) => v - min[a]),
+    shift = dx + width * (dy + height * dz);
+  if (nx === width && ny === height) return (id: number) => id + shift;
+  return (id: number) => {
+    const row = Math.floor(id / nx);
+    return id + shift + row * (width - nx) + Math.floor(row / ny) * width * (height - ny);
+  };
+}
 
 /** Sparse, exact Float32 deltas. Each voxel's original value is captured only once per action. */
 export class SculptHistory {
@@ -31,31 +47,46 @@ export class SculptHistory {
   ) {}
   /** Stage index remapping for past, redo and the in-flight action. Capacity is
    * retained on undo/cancel; only values are replayed. No empty-grid snapshots. */
-  prepareVolumeRebind(next: VolumeStore): () => void {
+  prepareVolumeRebind(next: VolumeStore, deferHistory = false): () => void {
     const revision = this.revision,
       old = this.volume;
     const offset = assertExactLatticeGrowth(old, next),
-      [nx, ny] = old.dimensions;
-    const remap = (index: number) =>
-      next.index(
-        (index % nx) + offset[0],
-        (Math.floor(index / nx) % ny) + offset[1],
-        Math.floor(index / (nx * ny)) + offset[2],
-      );
+      layout = {
+        dimensions: old.dimensions,
+        latticeMin: old.latticeMin ?? ([0, 0, 0] as [number, number, number]),
+      },
+      defer = deferHistory && old instanceof SparseSDFVolume,
+      unchanged =
+        offset.every((v) => !v) &&
+        next.dimensions.slice(0, 2).every((v, a) => v === layout.dimensions[a]),
+      remap = indexMapper(layout, next);
     const shift = (b: Bounds): Bounds => ({
       min: b.min.map((v, a) => v + offset[a]) as [number, number, number],
       max: b.max.map((v, a) => v + offset[a]) as [number, number, number],
     });
     const actions = [...this.past, ...this.future, ...(this.packed ? [this.packed] : [])],
-      staged = actions.map((action) => ({
-        action,
-        indices: action.indices.map(remap),
-        bounds: shift(action.bounds),
-      })),
+      staged = actions.map((action) => {
+        // An in-flight packed stamp still merges new indices in strict order.
+        const keep = unchanged || (defer && action !== this.packed);
+        return {
+          action,
+          indices: keep
+            ? action.indices
+            : action.indices.map(
+                action.indexLayout ? indexMapper(action.indexLayout, next) : remap,
+              ),
+          indexLayout: keep ? (action.indexLayout ?? (unchanged ? undefined : layout)) : undefined,
+          bounds: shift(action.bounds),
+        };
+      }),
       pending = this.pending,
-      newPending = pending
-        ? new Map([...pending].map(([index, value]) => [remap(index), value]))
-        : null;
+      newPending =
+        pending && !unchanged ? new Map<number, { before: number; after: number }>() : pending;
+    if (pending && newPending && pending !== newPending) {
+      pending.forEach((value, index) => {
+        newPending.set(remap(index), value);
+      });
+    }
     let used = false;
     return () => {
       assertExactLatticeGrowth(old, next);
@@ -71,6 +102,7 @@ export class SculptHistory {
       for (const item of staged) {
         item.action.indices = item.indices;
         item.action.bounds = item.bounds;
+        item.action.indexLayout = item.indexLayout;
       }
       this.pending = newPending;
       this.volume = next;
@@ -106,10 +138,15 @@ export class SculptHistory {
         )
       )
         continue;
-      for (let i = 0; i < action.indices.length; i++)
-        check(action.indices[i], action.before[i], action.after[i]);
+      const map = action.indexLayout && indexMapper(action.indexLayout, source);
+      for (let i = 0; i < action.indices.length; i++) {
+        const id = action.indices[i];
+        check(map ? map(id) : id, action.before[i], action.after[i]);
+      }
     }
-    if (this.pending) for (const [id, { before, after }] of this.pending) check(id, before, after);
+    this.pending?.forEach(({ before, after }, id) => {
+      check(id, before, after);
+    });
   }
   get pagePinRevision(): number {
     return this.revision;
@@ -387,7 +424,11 @@ export class SculptHistory {
       max: b.max.map((v, a) => v + offset[a]) as [number, number, number],
     });
     const past = this.past.map((a) =>
-      same ? a : { ...a, indices: a.indices.map(remap), bounds: shift(a.bounds) },
+      same
+        ? a
+        : a.indexLayout
+          ? { ...a, bounds: shift(a.bounds) }
+          : { ...a, indices: a.indices.map(remap), bounds: shift(a.bounds) },
     );
     past.push({
       layerId: this.targetLayerId,
@@ -490,9 +531,12 @@ export class SculptHistory {
     this.revision++;
     const action = from.pop();
     if (!action) return null;
+    const map = action.indexLayout && indexMapper(action.indexLayout, this.volume);
     for (let i = 0; i < action.indices.length; i++) {
-      record?.(action.indices[i], this.volume.readVoxel(action.indices[i]), action[key][i]);
-      this.volume.writeVoxel(action.indices[i], action[key][i]);
+      const id = action.indices[i],
+        index = map ? map(id) : id;
+      record?.(index, this.volume.readVoxel(index), action[key][i]);
+      this.volume.writeVoxel(index, action[key][i]);
     }
     this.lastApplied = {
       layerId: action.layerId,

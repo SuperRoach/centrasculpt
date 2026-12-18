@@ -84,20 +84,27 @@ async function signature(layers) {
   return [await digest([saveSculptProject(layers.project)]), await digest(mesh)];
 }
 
-async function runFace(resolution, variant, frame) {
+async function runFace(resolution, variant, frame, warmup) {
   const previous = typeof window === "undefined" ? globalThis.location : location.href;
-  const query = variant === "baseline" ? "" : "?" + variant + "=1";
+  const query = {
+    baseline: "?indexedLiveMesh=0",
+    localClayMesh: "?localClayMesh=1&indexedLiveMesh=0",
+    indexedLiveMesh: "?indexedLiveMesh=1",
+    shortRows: "?localClayMesh=2&indexedLiveMesh=0",
+    batchedRows: "?localClayMesh=1&indexedLiveMesh=1&batchChunks=1",
+    indexedRows: "?localClayMesh=1&indexedLiveMesh=1",
+  }[variant];
   if (typeof window === "undefined") globalThis.location = { search: query };
   else history.replaceState(null, "", location.pathname + query);
   try {
-    return await simulate(resolution, variant, frame);
+    return await simulate(resolution, variant, frame, warmup);
   } finally {
     if (typeof window !== "undefined") history.replaceState(null, "", previous);
     else if (previous === undefined) delete globalThis.location;
     else globalThis.location = previous;
   }
 }
-async function simulate(resolution, variant, frame) {
+async function simulate(resolution, variant, frame, warmup) {
   const settings = {
     mode: "add",
     radius: 0.22,
@@ -145,6 +152,7 @@ async function simulate(resolution, variant, frame) {
     intervals = [],
     continuous = [],
     first = [],
+    drawCalls = [],
     frameCPU = [],
     settled = [];
   let t = 0,
@@ -218,7 +226,13 @@ async function simulate(resolution, variant, frame) {
       }
       layers.drainSparseMeshes(Math.min(5.5, interval - 5 - (performance.now() - start)));
       layers.updateMaskOverlays();
-      render();
+      layers.renderXR(
+        () => {
+          const calls = render();
+          if (calls !== undefined) drawCalls.push(calls);
+        },
+        performance.now() - start < 5,
+      );
       const end = performance.now();
       frameCPU.push(end - start);
       if (sample) held.push(end - start);
@@ -253,7 +267,8 @@ async function simulate(resolution, variant, frame) {
     return end;
   }
   try {
-    await tick();
+    for (let i = 0; i < warmup; i++) await tick();
+    drawCalls.length = 0;
     lastFrame = undefined;
     frameCPU.length = 0;
     for (const mark of trace) {
@@ -280,6 +295,8 @@ async function simulate(resolution, variant, frame) {
       burstDrain: summary(settled),
       held: summary(held),
       frameCPU: summary(frameCPU),
+      drawCalls: summary(drawCalls),
+      batchBytes: runtime.surface.batchBytes,
       callback: summary(intervals),
       queueAge: summary(ages),
       missed,
@@ -301,13 +318,17 @@ async function simulate(resolution, variant, frame) {
       throw Error("Unaccepted press, missing commit or late release");
     if (first.length !== trace.length || covered !== changed)
       throw Error("Missing local mesh submission");
-    if (variant === "localClayMesh" && !cache?.reusedChunks)
-      throw Error("No cached rows exercised");
     if (
-      variant === "indexedLiveMesh" &&
-      !runtime.surface.group.children.some((m) => m.geometry.index)
+      ["localClayMesh", "indexedRows", "batchedRows", "shortRows"].includes(variant) &&
+      !cache?.reusedChunks
     )
-      throw Error("No indexed geometry exercised");
+      throw Error("No cached rows exercised");
+    if (variant === "shortRows" && cache.span !== 4) throw Error("Short runs not selected");
+    if (
+      ["indexedLiveMesh", "indexedRows", "batchedRows"].includes(variant) !==
+      runtime.surface.group.children.some((m) => m.geometry.index)
+    )
+      throw Error("Unexpected mesh representation for " + variant);
     const final = await signature(layers);
     await tick(undefined, undefined, "undo");
     await drain();
@@ -331,18 +352,40 @@ async function simulate(resolution, variant, frame) {
   }
 }
 
-export async function compareFaces(frame, report, pairs = 3, resolutions = [64, 128, 192]) {
+export async function compareFaces(
+  frame,
+  report,
+  pairs = 3,
+  resolutions = [64, 128, 192],
+  detail = false,
+  batches = false,
+) {
   for (const resolution of resolutions) {
     let expected;
-    for (const candidate of ["indexedLiveMesh", "localClayMesh"])
+    for (const candidate of batches
+      ? ["indexedRows", "batchedRows"]
+      : detail
+        ? ["indexedRows", "shortRows"]
+        : ["indexedLiveMesh", "localClayMesh"])
       for (let pair = 1; pair <= pairs; pair++) {
-        for (const variant of pair % 2 ? ["baseline", candidate] : [candidate, "baseline"]) {
-          const row = await runFace(resolution, variant, frame);
+        const baseline =
+          candidate === "batchedRows"
+            ? "indexedRows"
+            : candidate === "indexedRows" || detail
+              ? "localClayMesh"
+              : "baseline";
+        for (const variant of pair % 2 ? [baseline, candidate] : [candidate, baseline]) {
+          const row = await runFace(
+            resolution,
+            variant,
+            frame,
+            candidate === "batchedRows" ? 60 : 1,
+          );
           const key = [...row.final, ...row.undo].join();
           expected ??= key;
           if (expected !== key)
             throw Error("Native or expanded mesh mismatch at " + resolution + " " + variant);
-          await report({ candidate, pair, ...row });
+          await report({ baseline, candidate, pair, ...row });
         }
       }
   }
