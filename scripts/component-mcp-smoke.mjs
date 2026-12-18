@@ -386,7 +386,8 @@ try {
     viewport: { width: 1500, height: 1000 },
     // The comparison exercises the recipe and native downloads. Keep the
     // software-rendered canvas small on shared test machines.
-    deviceScaleFactor: modelOnly || desktopParity || mcpParity ? 0.5 : 1,
+    deviceScaleFactor:
+      desktopParity || mcpParity || process.argv.includes("--reduced-scale") ? 0.5 : 1,
   });
   if (desktopParity || mcpParity) page.setDefaultTimeout(180000);
   page.on("pageerror", (error) => errors.push(String(error)));

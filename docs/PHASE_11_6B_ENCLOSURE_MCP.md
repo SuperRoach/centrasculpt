@@ -53,6 +53,11 @@ CENTRA_COMPONENT_MCP_PORT=5413 node scripts/component-mcp-smoke.mjs --desktop-pa
 CENTRA_COMPONENT_MCP_PORT=5416 node scripts/component-mcp-smoke.mjs --mcp-parity
 ```
 
+For a resource-constrained software renderer, add `--reduced-scale` to the
+`--model-only` command to use the same 0.5 device scale as the two parity runs.
+This keeps the CSS viewport, modelling inputs and permission checks unchanged.
+The model-only command defaults to full scale.
+
 ## Original Phase 11.6b verification before integration
 
 These measurements describe the original checkout. The integrated editor uses v28 for linked posts and can return the original receipt when a client retries an applied proposal. The parity test now checks that the retry leaves the scene revision unchanged and one Undo restores the initial model. See the [integration results](DEVELOPMENT_STATUS.md) for the combined checks.

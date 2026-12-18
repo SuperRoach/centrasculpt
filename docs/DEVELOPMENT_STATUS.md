@@ -1,5 +1,55 @@
 # Centra Sculpt development status
 
+## 19 December 2026 · Phase 11.6b and local agent integration
+
+### 1. What changed
+
+The [enclosure guide](PHASE_11_6B_ENCLOSURE_MCP.md) and local agent can size a
+housing from components and refit linked posts and openings. The editor adds a
+Raspberry Pi 5 reference and supports direct changes after browser permission.
+Users can require separate proposal review. The [clay audio generator](../CLAY-AUDIO.md)
+reproduces the shipped sounds and an offline listening comparison.
+
+### 2. Architectural decisions
+
+Linked posts use [native version 28](NATIVE_PROJECT_FORMAT.md). Version 27
+continues to carry adaptive sculpt detail without linked posts. Projects with
+both features use v28. Local agent approval belongs to the current editor and
+project. Repeating a completed proposal returns its receipt without another edit.
+
+### 3. Build and test results
+
+The quick suite passed 21 tests. The full `npm run check` passed formatting,
+lint, strict TypeScript, the production build and 2,017 tests across 161 files
+with no skips. The nine field guide tests passed. All three generated audio
+files matched the original bytes. The browser tests used isolated profiles and
+generated projects. All three desktop and four MCP comparison scenarios
+passed. Desktop and MCP matched at seven checkpoints, including both grip
+fields byte for byte. The direct Pi 5 browser test created twenty sources,
+checked fit, captured a PNG, saved and downloaded the project, verified a
+retry returned the same receipt and removed the enclosure in one Undo.
+
+### 4. Benchmarks and regressions
+
+The full test command took 165.93 seconds with four concurrent test files.
+This was a shared machine, so the timing is unsuitable for a speed comparison.
+The software renderer missed the local editor heartbeat during two full-scale
+model runs under load. All nine model scenarios passed at the comparison
+scale of 0.5 and again at full scale after the other tests finished. Full
+scale remains the default for the model check. Timeouts are unchanged.
+
+### 5. Known limitations and blockers
+
+Biome reported 831 warnings and Vite reported large bundles. Older readers
+cannot open projects with linked posts. Component references and sampled
+clearances need confirmation against the physical parts. Headset behaviour
+and physical print fit remain unverified.
+
+### 6. Next recommendations
+
+Measure the board and connector envelopes before printing. Profile the
+local editor heartbeat during long modelling operations under load.
+
 ## Phase 11.7 · Desktop release verification
 
 [Release results and reproduction](PHASE_11_7_RELEASE.md) cover 1,907 passing tests, the production workspace, sparse editing, 29 guide pages and nine isolated MCP scenarios. Two browser runs produced byte-identical base, lid, plunger and retainer STLs. The 0.3 mm nominal gap remains finer than the sampled base and lid. Physical fit, first-time user observation and sustained Quest performance remain unverified.
