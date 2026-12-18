@@ -4,6 +4,7 @@ import {
   type EnclosureField,
 } from "./enclosure-controls";
 import { enclosureFeatureUI } from "./enclosure-feature-ui";
+import { enclosureSizingUI } from "./enclosure-sizing-ui";
 export function enclosureUI(
   tools: EnclosureControls,
   host: HTMLElement,
@@ -77,11 +78,13 @@ export function enclosureUI(
   body.append(nameLabel);
   const newMode = action(modes, "New enclosure", () => {
     tools.newRecipe();
+    sizing.reset();
     sync();
     updatePreview();
   });
   const editMode = action(modes, "Edit selected", () => {
     tools.editSelected();
+    sizing.reset();
     sync();
     updatePreview();
     for (const input of inputs)
@@ -203,6 +206,7 @@ export function enclosureUI(
     input.oninput = () => {
       try {
         tools.set(key as EnclosureField, input.valueAsNumber, live.checked);
+        sizing.pin(key as EnclosureField);
       } catch (e) {
         tools.feedback = String(e);
       }
@@ -244,7 +248,10 @@ export function enclosureUI(
       const pair = tools.selectedPair;
       const restore = pair && tools.liveKind === "housing";
       tools.cancel();
-      if (restore) tools.editPart(pair.base);
+      if (restore) {
+        tools.editPart(pair.base);
+        sizing.reset();
+      }
     }),
     status = document.createElement("p");
   status.setAttribute("role", "status");
@@ -290,6 +297,7 @@ export function enclosureUI(
     "Allow room for the board and cables. Set walls and per-side lid clearance, then preview both parts.",
     '[data-enclosure-field="innerWidthMm"]',
   );
+  const sizing = enclosureSizingUI(guide, tools, sync, updatePreview);
   const mounting = jump(
     "3 · Posts and cutouts",
     "Create the housing first. Preview each mounting pattern and wall opening.",
@@ -339,6 +347,7 @@ export function enclosureUI(
       inputs.some(
         (i) => !i.parentElement!.hidden && (!i.value.trim() || !Number.isFinite(Number(i.value))),
       ) || !name.value.trim();
+    sizing.sync(panel.open && guide.open, busy() || tools.pending, invalid);
     if (panel.open && guide.open) {
       const creating = tools.mode === "Create";
       mounting.disabled ||= creating;
@@ -387,6 +396,8 @@ export function enclosureUI(
     stage.setAttribute("aria-label", "Preview changes");
     confirm.classList.toggle("enclosure-primary", ready || live.checked);
     cancel.hidden = !ready && !tools.pending && !tools.hasPreview;
+    const cancelLabel = tools.updatingView ? "Stop view update · keep changes" : "Cancel preview";
+    if (cancel.textContent !== cancelLabel) cancel.textContent = cancelLabel;
     const p = tools.parameters,
       outer = [
         p.innerWidthMm + 2 * p.wallThicknessMm,

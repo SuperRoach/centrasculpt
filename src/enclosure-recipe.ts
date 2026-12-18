@@ -872,6 +872,13 @@ export class EnclosureRecipes {
             !next.association
           )
             next.association = { ...before.association, manuallyEdited: true };
+          if (
+            before.kind === "mounting" &&
+            before.association &&
+            next.kind === "mounting" &&
+            !next.association
+          )
+            next.association = before.association;
           features[index].definition = next;
         } else
           features.push({

@@ -16,6 +16,7 @@ import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-perform
 import { inspectComponentFit } from "./component-fit";
 import type { FeatureDefinition, OpeningEdit } from "./enclosure-features";
 import type { EnclosureParameters } from "./enclosure-recipe";
+import { linkedFeatureWarnings, type SizingRequest, suggestEnclosure } from "./enclosure-sizing";
 import type { ExportProgress } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { newId } from "./layers";
@@ -525,6 +526,27 @@ export function agentExecutor(
         return { ok: true, revision: api.revision, value: structuredClone(p) };
       }
       return finishApply(await apply);
+    }
+    if (job.name === "suggest_enclosure") {
+      if (a.expectedRevision !== api.revision)
+        return error(
+          "revision_conflict",
+          "Scene changed. Refresh scene_summary and component selection.",
+        );
+      try {
+        const request = a as SizingRequest;
+        const result = suggestEnclosure(layers, request);
+        const links = request.baseId
+          ? linkedFeatureWarnings(layers, layers.project.layerStack.get(request.baseId))
+          : [];
+        return {
+          ok: true,
+          revision: api.revision,
+          value: { ...result, linkedFeatureWarnings: links },
+        };
+      } catch (e) {
+        return error("invalid_input", e instanceof Error ? e.message : String(e));
+      }
     }
     if (job.name === "inspect_components")
       return {

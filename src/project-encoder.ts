@@ -26,6 +26,7 @@ import {
   MAX_PROJECT_RESOLUTION,
   MAX_PROJECT_TRIANGLES,
   MAX_PROJECT_VOXELS,
+  MOUNTING_PROJECT_VERSION,
   PROJECT_VERSION,
   type ProjectSettings,
   SPARSE_PROJECT_VERSION,
@@ -61,13 +62,19 @@ export function saveSculptProject(
   const hasDetail = layers.some((l) => l.adaptive);
   if (hasDetail && maxArchiveBytes < nativeScratch)
     throw Error("Native archive exceeds the available memory budget.");
-  const version = hasDetail
-    ? ADAPTIVE_PROJECT_VERSION
-    : layers.some((l) => l.detail)
-      ? DETAIL_PROJECT_VERSION
-      : layers.some(({ volume }) => volume instanceof SparseSDFVolume)
-        ? SPARSE_PROJECT_VERSION
-        : PROJECT_VERSION;
+  const version = layers.some((l) =>
+    l.assemblyPart?.enclosure?.features?.some(
+      ({ definition: d }) => d.kind === "mounting" && d.association,
+    ),
+  )
+    ? MOUNTING_PROJECT_VERSION
+    : hasDetail
+      ? ADAPTIVE_PROJECT_VERSION
+      : layers.some((l) => l.detail)
+        ? DETAIL_PROJECT_VERSION
+        : layers.some(({ volume }) => volume instanceof SparseSDFVolume)
+          ? SPARSE_PROJECT_VERSION
+          : PROJECT_VERSION;
   let sparseBytes = 0;
   let offset = 0,
     totalSamples = 0,

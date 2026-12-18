@@ -518,7 +518,7 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 
 /* Enclosure: compact dimensions, shared units and a clear preview/apply sequence. */
 .enclosure-panel .enclosure-info{margin-left:6px;color:#829079;font-size:12px;font-weight:400}
-.enclosure-body{padding-top:12px;display:grid;gap:14px;min-width:0}
+.enclosure-body{padding-top:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
 .enclosure-body [hidden]{display:none!important}
 .enclosure-body .enclosure-intro{margin:0;color:#73806a;font-size:11px}
 .enclosure-modes{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;background:#e9eee2;border-radius:8px}
@@ -802,7 +802,18 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 .detail-inspection button,#inspect-region { padding:9px 12px; border-radius:8px; background:#244f43; color:white }
 #inspect-region { width:100%; margin-bottom:8px }
 #inspect-region[hidden],.detail-inspection button[hidden] { display:none }
-.enclosure-guide { padding:9px 10px; border-radius:8px; background:#edf2e6; color:#405637; font-size:11px; line-height:1.45 }
+.enclosure-guide { min-width:0; padding:9px 10px; border-radius:8px; background:#edf2e6; color:#405637; font-size:11px; line-height:1.45 }
+.enclosure-sizing { padding:6px 0; border-top:1px solid #d2ddc9 }
+.enclosure-sizing fieldset { min-width:0; margin:6px 0; padding:4px; border:1px solid #c4d2bd; border-radius:6px }
+.enclosure-panel .enclosure-sizing label { display:flex; justify-content:flex-start; min-width:0; white-space:normal; gap:5px; align-items:center; margin:3px 0; font-size:11px }
+.enclosure-panel .enclosure-sizing input[type=checkbox] { flex:none; width:14px; height:14px; margin:0 }
+.enclosure-panel .enclosure-sizing input[type=number] { min-width:0; max-width:80px; padding:5px; border:1px solid #c4d2bd; border-radius:6px }
+.enclosure-panel .enclosure-sizing output { display:block; margin:6px 0 }
+.enclosure-panel .enclosure-guide .enclosure-sizing button { background:#526e3f; color:white; text-align:center }
+.enclosure-panel .enclosure-guide .enclosure-sizing button:disabled { opacity:.55 }
+.enclosure-sizing .sizing-reasons { margin-top:8px }
+.enclosure-sizing output,.enclosure-sizing .sizing-review,.enclosure-sizing .sizing-reasons span { white-space:pre-line; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.enclosure-sizing .sizing-review { padding:7px; background:#fff1d8; color:#704500; border-radius:5px; margin-top:6px }
 .enclosure-guide summary { cursor:pointer; font-weight:600 }
 .enclosure-guide p { margin:8px 0; font-variant-numeric:tabular-nums }
 .enclosure-guide div { display:grid; gap:3px; padding:6px 0; border-top:1px solid #d2ddc9 }

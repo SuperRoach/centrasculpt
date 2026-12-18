@@ -570,10 +570,25 @@ tools.propose_enclosure = {
 const componentLength = number.min(0).max(1000);
 const componentCoordinate = number.min(-1000).max(1000);
 const componentTarget = { componentId: id, baseId: id, lidId: id };
+tools.suggest_enclosure = {
+  schema: z.strictObject({
+    ...revision,
+    parameters,
+    baseId: id.optional(),
+    componentIds: z.array(id).min(1).max(12),
+    marginMm: componentLength,
+    keep: z
+      .array(z.enum(["innerWidthMm", "innerDepthMm", "innerHeightMm"]))
+      .max(3)
+      .optional(),
+  }),
+  description:
+    "Read-only. Estimate inside dimensions from selected references with a margin in mm. Omit baseId for unhosted references, or use references attached to that base. Pass complete draft parameters and any inside fields to keep. Review current and suggested envelope conflicts, linked feature warnings and uncertainty. No placement or project changes. Use propose_enclosure separately for review and approval.",
+};
 tools.inspect_components = {
   schema: z.strictObject({ componentId: id.optional() }),
   description:
-    "List component presets, references, host-local envelopes, functional measurements and generated opening associations. Read-only.",
+    "List component presets, references, host-local envelopes, functional measurements and generated opening and mounting associations. Read-only.",
 };
 const envelopePlacement = {
   name: z.string().trim().min(1).max(64),
@@ -709,7 +724,7 @@ tools.propose_component_feature = {
     ]),
   }),
   description:
-    "Preview mounting posts, a measured wall opening with optional printable button parts, or an associated update. Nominal connector fields may be omitted when supplied by the preset. Enter measured Y and any missing dimensions. Apply through the existing browser-approved proposal workflow.",
+    "Preview mounting posts, a measured wall opening with optional printable button parts, or a component-update refit of linked posts or an opening by attachmentId. Nominal connector fields may be omitted when supplied by the preset. Enter measured Y and any missing dimensions. Apply through the existing browser-approved proposal workflow.",
 };
 
 for (const name of ["get_proposal", "cancel_proposal", "apply_approved_proposal"])
@@ -842,6 +857,7 @@ export const capabilityRegistry = {
   batchLimits: { minCommands: 1, maxCommands: 64, oneUndo: true, aliases: true },
   componentReferences: {
     inspect: "inspect_components",
+    suggestHousing: "suggest_enclosure",
     edit: "edit_component",
     proposeFeature: "propose_component_feature",
     requiresBrowserApprovalForGeneratedFeatures: true,
@@ -869,6 +885,7 @@ export const isWrite = (name) =>
     "get_proposal",
     "get_transaction",
     "inspect_components",
+    "suggest_enclosure",
     "cancel_proposal",
     "enclosure_anchors",
     "list_enclosure_features",

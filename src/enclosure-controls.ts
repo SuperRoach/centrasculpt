@@ -23,7 +23,7 @@ import { transformMatrix } from "./transform";
 import type { XRControllerState } from "./xr-input";
 import type { MenuContent } from "./xr-menu-model";
 
-type ComponentOpeningPreview = { owner: symbol; envelope: OpeningEnvelope; plunger?: Plunger };
+type ComponentPreview = { owner: symbol; envelope?: OpeningEnvelope; plunger?: Plunger };
 
 export const ENCLOSURE_FIELDS = {
   innerWidthMm: "Inside width",
@@ -43,12 +43,14 @@ export class EnclosureControls {
   parameters = structuredClone(DEFAULT_ENCLOSURE);
   feedback = "Set the size, preview your changes, then apply. All sizes are in mm.";
   pending = false;
+  updatingView = false;
   private project?: object;
   private abort?: AbortController;
   private controllerOwner = "";
   private field: EnclosureField | "" = "";
   private entry = "";
   private pair?: { base: string; lid: string };
+  private lastCommitted?: EnclosureParameters;
   private staged?: {
     revision: string;
     parameters: EnclosureParameters;
@@ -61,7 +63,7 @@ export class EnclosureControls {
     pair: { base: string; lid: string };
     definition?: FeatureDefinition;
     attachmentId?: string;
-    accessory?: ComponentOpeningPreview;
+    accessory?: ComponentPreview;
   };
   get featureReady() {
     this.sync();
@@ -141,6 +143,19 @@ export class EnclosureControls {
       this.parameters = structuredClone(DEFAULT_ENCLOSURE);
     }
     this.project = p;
+    // Follow history and applied proposals without replacing a user's unsaved dimensions.
+    if (this.pair && !this.pending && !this.hasPreview) {
+      const base = p.layerStack.layers.find((l) => l.id === this.pair?.base);
+      const current = base?.assemblyPart?.enclosure?.parameters;
+      if (current && current !== this.lastCommitted) {
+        if (
+          this.lastCommitted &&
+          JSON.stringify(this.parameters) === JSON.stringify(this.lastCommitted)
+        )
+          this.parameters = structuredClone(current);
+        this.lastCommitted = current;
+      }
+    }
     if (
       (this.live &&
         (this.live.editor !== this.layers() ||
@@ -470,6 +485,7 @@ export class EnclosureControls {
         : { base: others[0].id, lid: root };
     new ModellingAPI(l).enclosure.inspect(pair.base, pair.lid);
     this.pair = pair;
+    this.lastCommitted = intent.parameters;
     this.parameters = structuredClone(intent.parameters);
     this.clearStage();
     this.feedback = "Editing this enclosure. Review the preview before applying changes.";
@@ -556,7 +572,7 @@ export class EnclosureControls {
     definition?: FeatureDefinition,
     attachmentId?: string,
     apply = false,
-    accessory?: ComponentOpeningPreview,
+    accessory?: ComponentPreview,
   ) {
     if (this.pending) return;
     this.sync();
@@ -607,7 +623,7 @@ export class EnclosureControls {
       if (definition) {
         const p = api.enclosure.inspect(pair.base, pair.lid).parameters;
         this.featureOutlines(definition, p, editor, pair.base);
-        if (accessory) {
+        if (accessory?.envelope) {
           // The measured sweep is a display overlay. Thin faces need no printable source budget.
           const source = accessory.envelope.source;
           const geometry =
@@ -670,7 +686,7 @@ export class EnclosureControls {
         this.feedback = "Attachment applied. One Undo restores the previous model.";
         // Component openings can add three independent printable results. Their
         // commit is complete here and an evaluated assembly is a separate view.
-        if (!staged.accessory) {
+        if (!staged.accessory || (!staged.attachmentId && !staged.accessory.envelope)) {
           try {
             await previewAssembly(staged.editor, this.abort.signal);
           } catch (e) {
@@ -699,6 +715,10 @@ export class EnclosureControls {
       if (!result.ok) throw new Error(result.error.message);
       if (this.layers() !== staged.editor) return;
       this.pair = result.value.partIds;
+      this.lastCommitted = staged.editor.project.layerStack.get(
+        this.pair.base,
+      ).assemblyPart?.enclosure?.parameters;
+      this.updatingView = true;
       this.feedback = "Changes applied. Updating the view…";
       try {
         await previewAssembly(staged.editor, this.abort.signal);
@@ -707,7 +727,11 @@ export class EnclosureControls {
           "Enclosure updated. You can move the base and lid separately, or undo this change.";
       } catch (e) {
         if (this.layers() !== staged.editor) return;
-        this.feedback = `Changes applied. You can undo them. Could not update the view: ${e instanceof Error ? e.message : e}`;
+        this.feedback = this.abort.signal.aborted
+          ? "Changes applied. View update stopped. Undo restores the previous model."
+          : `Changes applied. You can undo them. Could not update the view: ${e instanceof Error ? e.message : e}`;
+      } finally {
+        this.updatingView = false;
       }
     } catch (e) {
       if (this.layers() === staged.editor)

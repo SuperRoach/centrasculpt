@@ -215,8 +215,17 @@ export async function inspectFit(
     samples,
     warnings: [
       "Approximate sampled check; thin features and collisions can be missed. Physical fit is not guaranteed.",
+      ...(overlap
+        ? [
+            "Possible interference. Inspect collisionRegionsMM and check placement and mating surfaces before exporting.",
+          ]
+        : minimum !== null && minimum < clearance
+          ? ["Sampled gap is below target. Increase separation or revise the clearance."]
+          : []),
       ...(clearance < resolution * mm
-        ? ["Requested clearance is smaller than effective geometry/inspection resolution."]
+        ? [
+            "Requested clearance is smaller than effective geometry/inspection resolution. Confirm at finer spacing and test a coupon.",
+          ]
         : []),
       ...(minimum === null ? ["No reliable surface probes; separation is unknown."] : []),
     ],

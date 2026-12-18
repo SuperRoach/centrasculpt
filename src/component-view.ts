@@ -27,7 +27,7 @@ import {
   componentHoles,
   presetFor,
 } from "./component-references";
-import type { MountingDefinition } from "./enclosure-features";
+import { type MountingDefinition, reservedLidDepthMm } from "./enclosure-features";
 import type { SdfLayer } from "./layers";
 import { transformMatrix } from "./transform";
 
@@ -144,8 +144,11 @@ export function componentClearance(bounds: Box3, host: SdfLayer): string {
   else if (cornerOverlap) warnings.push("Component envelope may overlap a rounded corner.");
   if (gap < -0.001)
     warnings.push(base ? "Component intersects the floor." : "Component intersects the lid.");
-  if (base && bounds.max.y > plane + p.innerHeightMm - p.lid.lipDepthMm)
-    warnings.push("Component reaches the reserved lid region.");
+  const reserved = reservedLidDepthMm(p);
+  if (base && bounds.max.y > plane + p.innerHeightMm - reserved)
+    warnings.push(
+      "Component reaches the reserved lid region. Increase inside height or lower the component.",
+    );
   return `${base ? "Floor" : "Lid"} clearance ${gap.toFixed(2)} mm · wall margin ${wall.toFixed(2)} mm. ${warnings.join(" ")}`.trim();
 }
 
@@ -237,6 +240,7 @@ export function componentMounting(
   const rotation = componentRotation(record);
   return {
     kind: "mounting",
+    association: { version: 1, componentId: record.id, partId: host.id },
     name: `${record.preset === "pi4" ? "Pi 4" : presetFor(record.preset).name} mounting posts`,
     anchor: "enclosure.base.floor",
     centresMm: componentHoles(record).map(({ x, z }) => {
@@ -248,6 +252,40 @@ export function componentMounting(
     heightMm: record.gapMm,
     floorOffsetMm: 0,
   };
+}
+
+/** Refit the linked centres and floor height only. Preserve the chosen diameters and label. */
+export function refitMounting(
+  previous: MountingDefinition,
+  record: ComponentReference,
+  host: SdfLayer,
+) {
+  if (previous.association?.partId !== host.id || previous.association.componentId !== record.id)
+    throw new Error("These posts must belong to this board and enclosure base.");
+  const next = componentMounting(record, host, previous.outerDiameterMm, previous.boreDiameterMm);
+  if (next.centresMm.length !== previous.centresMm.length)
+    throw new Error("Hole count changed. Remove the old pattern before creating new posts.");
+  return { ...next, name: previous.name };
+}
+
+export function mountingIsStale(
+  previous: MountingDefinition,
+  record: ComponentReference | undefined,
+  host: SdfLayer,
+) {
+  if (!record) return true;
+  try {
+    const next = refitMounting(previous, record, host);
+    return (
+      previous.floorOffsetMm !== 0 ||
+      previous.heightMm !== next.heightMm ||
+      next.centresMm.some((centre, i) =>
+        centre.some((v, j) => Math.abs(previous.centresMm[i][j] - v) > 1e-8),
+      )
+    );
+  } catch {
+    return true;
+  }
 }
 
 export class ComponentView {

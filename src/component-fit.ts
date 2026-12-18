@@ -100,6 +100,20 @@ export async function inspectComponentFit(
     minimumSampledClearanceMM: Math.max(0, minimum),
     minimumSampledFieldValueMM: minimum,
     sampledOverlap: minimum < 0,
+    warnings: [
+      ...(minimum < 0
+        ? [
+            "Possible interference near closestSampleWorldMM. Check the section and move the component or adjust the opening.",
+          ]
+        : request.clearanceMM !== undefined && minimum < request.clearanceMM
+          ? ["Sampled gap below target. Increase the clearance or revise placement."]
+          : []),
+      ...(request.clearanceMM !== undefined && request.clearanceMM < effectiveResolutionMM
+        ? [
+            "Requested clearance is below sample spacing. Verify the gap at finer spacing before printing.",
+          ]
+        : []),
+    ],
     closestSampleWorldMM: closest.clone().applyMatrix4(pose).multiplyScalar(mm).toArray(),
     effectiveResolutionMM,
     requestedClearanceMM: request.clearanceMM ?? null,

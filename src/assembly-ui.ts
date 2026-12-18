@@ -224,7 +224,7 @@ export function assemblyUI(
     text(cardPair, tools.partA ? tools.pairLabel : "");
     text(cardStatus, tools.status);
     const warn = result?.belowResolution
-      ? `Desired gap is below the check’s ${result.effectiveResolutionMM.toFixed(2)} mm resolution.`
+      ? `Desired gap is below the check’s ${result.effectiveResolutionMM.toFixed(2)} mm resolution. Verify at finer spacing and test a coupon.`
       : "";
     text(warning, warn);
     warning.hidden = !warn;

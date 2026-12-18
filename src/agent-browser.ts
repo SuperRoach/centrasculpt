@@ -281,8 +281,11 @@ export function mountAgentAccess(
             row.textContent = `${r.name} · ${r.face} · ${r.operation} · ${r.sizeMm} mm cube · ${r.resolution}³ · offset ${(r.offsetMm ?? [0, 0]).join(", ")} mm`;
             item.append(row);
           }
+        } else if ("parameters" in recipe) {
+          const p = recipe.parameters;
+          item.textContent = `${recipe.type} · ${p.name} · inside W × D × H ${p.innerWidthMm} × ${p.innerDepthMm} × ${p.innerHeightMm} mm · wall ${p.wallThicknessMm} mm · floor ${p.floorThicknessMm} mm · ${p.lid.type} · ${p.lid.clearanceMm} mm per side`;
         } else {
-          item.textContent = `${recipe.type} · ${"parameters" in recipe ? recipe.parameters.name : "definition" in recipe ? recipe.definition.name : "attachmentId" in recipe ? recipe.attachmentId : recipe.componentId} · standalone recipe transaction`;
+          item.textContent = `${recipe.type} · ${"definition" in recipe ? recipe.definition.name : "attachmentId" in recipe ? recipe.attachmentId : recipe.componentId} · standalone recipe transaction`;
         }
         operations.append(item);
       }
@@ -384,7 +387,10 @@ export function mountAgentAccess(
         : "Starts read-only. You can revoke access at any time.";
   };
   let reconnectWanted = false;
-  let approvedProject: string | undefined;
+  // A native reopen can reuse the saved project ID while replacing the editor and history.
+  let approvedProject: { id: string; owner: IndependentLayers } | undefined;
+  const sameProject = () =>
+    approvedProject?.owner === editor() && approvedProject.id === editor().project.id;
   let reconnecting = false;
   const showConnected = (editing: boolean) => {
     edit.checked = editing;
@@ -408,7 +414,7 @@ export function mountAgentAccess(
     return statusCode === 401 || statusCode === 403;
   };
   const connectionLost = (error: unknown) => {
-    reconnecting = !requiresApproval(error) && approvedProject === editor().project.id;
+    reconnecting = !requiresApproval(error) && sameProject();
     reset(reconnecting ? "Reconnecting…" : "Approval required", reconnecting);
     if (reconnecting) {
       panel.dataset.state = "reconnecting";
@@ -444,17 +450,18 @@ export function mountAgentAccess(
   connect.onclick = async () => {
     connect.disabled = true;
     setStatus("Connecting…");
+    const owner = editor();
     try {
       browserToken = await discoverSession();
       const editing = remember.checked && remembered === true;
-      const projectId = editor().project.id;
+      const projectId = owner.project.id;
       await post("/approve", { editing, projectId });
-      if (editor().project.id !== projectId) {
+      if (editor() !== owner || editor().project.id !== projectId) {
         await post("/revoke").catch(() => {});
         reset("Approval required · project changed");
         return;
       }
-      approvedProject = projectId;
+      approvedProject = { id: projectId, owner };
       showConnected(editing);
       if (editing) {
         panel.hidden = true;
@@ -476,7 +483,7 @@ export function mountAgentAccess(
     try {
       const state = await post("/permission", {
         editing: edit.checked,
-        projectId: approvedProject,
+        projectId: approvedProject?.id,
       });
       if (!approved || !state.approved) return;
       setStatus(edit.checked ? "Connected · editing allowed" : "Connected · read-only");
@@ -500,7 +507,7 @@ export function mountAgentAccess(
   };
   let polling = false;
   const timer = setInterval(async () => {
-    if (approvedProject !== undefined && approvedProject !== editor().project.id) {
+    if (approvedProject && !sameProject()) {
       reconnecting = false;
       approvedProject = undefined;
       reset("Approval required · project changed");
@@ -527,15 +534,10 @@ export function mountAgentAccess(
         .then(async (token) => {
           if (disposed || approved || !reconnectWanted) return;
           if (token === browserToken) {
-            if (!reconnecting || approvedProject !== editor().project.id) return;
+            if (!reconnecting || !sameProject()) return;
             try {
               const state = await post("/poll", { ready: false, resume: true });
-              if (
-                !disposed &&
-                reconnecting &&
-                approvedProject === editor().project.id &&
-                state.approved
-              )
+              if (!disposed && reconnecting && sameProject() && state.approved)
                 showConnected(state.editing === true);
             } catch (error) {
               if (reconnecting && requiresApproval(error)) connectionLost(error);
@@ -570,9 +572,9 @@ export function mountAgentAccess(
     )
       proposals.invalidate();
     try {
-      const projectId = approvedProject;
-      const state = await post("/poll", { ready: !running, projectId });
-      if (!approved || approvedProject !== projectId || editor().project.id !== projectId) return;
+      const grant = approvedProject;
+      const state = await post("/poll", { ready: !running, projectId: grant?.id });
+      if (!approved || approvedProject !== grant || !sameProject()) return;
       if (!state.approved) {
         connectionLost({ status: 403 });
         return;
@@ -676,6 +678,8 @@ export function mountAgentAccess(
           if (
             !approved ||
             controller.signal.aborted ||
+            !sameProject() ||
+            approvedProject !== grant ||
             editor().project.id !== metadata.value.projectId ||
             editor().modellingRevision !== metadata.revision
           )

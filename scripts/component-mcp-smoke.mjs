@@ -15,6 +15,8 @@ await mkdir(output, { recursive: true });
 const isolation = await mkdtemp(join(tmpdir(), "centra-component-mcp-"));
 const discovery = join(isolation, "session.json");
 const port = process.env.CENTRA_COMPONENT_MCP_PORT ?? "5282";
+const desktopParity = process.argv.includes("--desktop-parity");
+const mcpParity = process.argv.includes("--mcp-parity");
 const exportOnly = process.argv.includes("--export-only");
 const modelOnly = process.argv.includes("--model-only");
 const defaultResolution = process.argv.includes("--default-resolution");
@@ -22,13 +24,21 @@ const cancelFirst = process.argv.includes("--cancel-first");
 const origin = `http://127.0.0.1:${port}`;
 const env = {
   ...process.env,
-  CENTRA_AGENT: "1",
+  CENTRA_AGENT: desktopParity ? "0" : "1",
   CENTRA_AGENT_PROFILE: "1",
   CENTRA_AGENT_DISCOVERY_FILE: discovery,
 };
 const server = spawn(
   process.execPath,
-  ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", port, "--strictPort"],
+  [
+    "node_modules/vite/bin/vite.js",
+    ...(desktopParity ? ["preview"] : []),
+    "--host",
+    "127.0.0.1",
+    "--port",
+    port,
+    "--strictPort",
+  ],
   { env, stdio: ["ignore", "pipe", "pipe"] },
 );
 let serverLog = "";
@@ -128,8 +138,8 @@ async function place(preset, baseId, positionMm, rotation, gapMm) {
   return componentId;
 }
 async function stage(recipe, expectedRevision) {
-  return call(
-    ["create", "sculpt-regions"].includes(recipe.type)
+  const result = await call(
+    ["create", "update", "sculpt-regions"].includes(recipe.type)
       ? "propose_enclosure"
       : "propose_component_feature",
     {
@@ -138,8 +148,22 @@ async function stage(recipe, expectedRevision) {
       description:
         "Disposable electronics fixture. Review dimensions and generated sources before approval.",
       recipe,
+      ...(mcpParity ? { waitForPreview: false } : {}),
     },
   );
+  if (!mcpParity || !result.ok || result.value.state !== "preview computing") return result;
+  const proposalId = result.value.id;
+  let ready;
+  await until(
+    async () => {
+      ready = ok(await call("get_proposal", { proposalId, summaryOnly: true }));
+      return ready.value.state !== "preview computing";
+    },
+    "Proposal preview did not finish",
+    110000,
+  );
+  assert.equal(ready.value.state, "awaiting approval", JSON.stringify(ready));
+  return ready;
 }
 async function apply(proposal) {
   await showAgent();
@@ -334,17 +358,37 @@ const opening = (pair, componentId, featureId, measurements) => ({
   featureId,
   measurements,
 });
+async function connectClient() {
+  client = new Client({ name: "centra-component-integration", version: "1" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [resolve("scripts/agent-mcp.mjs")],
+    env,
+    stderr: "pipe",
+  });
+  transport.stderr.on("data", (chunk) => {
+    mcpLog += chunk;
+  });
+  await client.connect(transport);
+}
+
 let pair, pi, esp, tactile, espRecipe, buttonRecipe, settled;
 try {
   await until(
-    () => serverLog.includes("Agent session:") && serverLog.includes("Local:"),
+    () => (desktopParity || serverLog.includes("Agent session:")) && serverLog.includes("Local:"),
     "Vite startup failed",
   );
   browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
     args: ["--enable-unsafe-swiftshader"],
   });
-  page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  page = await browser.newPage({
+    viewport: { width: 1500, height: 1000 },
+    // The comparison exercises the recipe and native downloads. Keep the
+    // software-rendered canvas small on shared test machines.
+    deviceScaleFactor: desktopParity || mcpParity ? 0.5 : 1,
+  });
+  if (desktopParity || mcpParity) page.setDefaultTimeout(180000);
   page.on("pageerror", (error) => errors.push(String(error)));
   page.on("console", (entry) => {
     if (entry.type() === "error") console.error(entry.text());
@@ -363,7 +407,43 @@ try {
       })
       .catch(() => {});
   }, 500);
-  if (exportOnly) {
+  if (desktopParity) {
+    const parity = await import("./enclosure-parity.mjs");
+    await parity.desktopParity({
+      page,
+      output,
+      openNative,
+      save: nativeRoundTrip,
+      scenario,
+      report,
+    });
+  } else if (mcpParity) {
+    await connectClient();
+    const parity = await import("./enclosure-parity.mjs");
+    await parity.agentParity({
+      page,
+      output,
+      openNative,
+      save: nativeRoundTrip,
+      scenario,
+      report,
+      call,
+      scene,
+      ok,
+      inspect,
+      stage,
+      apply,
+      showAgent,
+      closeAgent,
+      editing,
+      change,
+      button,
+      reconnect: async () => {
+        await client.close();
+        await connectClient();
+      },
+    });
+  } else if (exportOnly) {
     await openNative(join(output, "electronics-enclosure.form"));
     await verifyBrowserExports();
   } else {
@@ -384,17 +464,7 @@ try {
       window.__centraAgentProfile = [];
     });
 
-    client = new Client({ name: "centra-component-integration", version: "1" });
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [resolve("scripts/agent-mcp.mjs")],
-      env,
-      stderr: "pipe",
-    });
-    transport.stderr.on("data", (chunk) => {
-      mcpLog += chunk;
-    });
-    await client.connect(transport);
+    await connectClient();
     await scenario("Connection, tool inventory and read-only access", async () => {
       await showAgent();
       assert.equal((await call("inspect_components")).ok, false);
@@ -644,7 +714,7 @@ try {
         await closeAgent();
         const path = join(output, "electronics-enclosure.form");
         const bytes = await readFile(path);
-        assert.equal(bytes.readUInt32LE(8), 24);
+        assert.equal(bytes.readUInt32LE(8), 28);
         const corrupt = Buffer.from(bytes);
         const encoding = corrupt.indexOf("primitive-sdf-v1", 16);
         assert(encoding >= 16);
@@ -777,6 +847,18 @@ try {
   }
   assert.deepEqual(errors, []);
 } catch (error) {
+  if (desktopParity || mcpParity) {
+    console.error(
+      await page
+        ?.locator(
+          ".enclosure-status,#component-panel [role=status],#project-message,.agent-access-status",
+        )
+        .allTextContents(),
+    );
+    await page
+      ?.screenshot({ path: join(output, desktopParity ? "desktop-error.png" : "mcp-error.png") })
+      .catch(() => {});
+  }
   console.error(
     serverLog
       .split("\n")
@@ -809,7 +891,16 @@ try {
     .map((line) => JSON.parse(line.slice("[centra-agent-profile] ".length)));
   report.errors = errors;
   await writeFile(
-    join(output, exportOnly ? "browser-export.json" : "integration.json"),
+    join(
+      output,
+      desktopParity
+        ? "desktop-parity.json"
+        : mcpParity
+          ? "mcp-parity.json"
+          : exportOnly
+            ? "browser-export.json"
+            : "integration.json",
+    ),
     JSON.stringify(report, null, 2),
   );
   await client?.close();

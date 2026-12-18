@@ -95,7 +95,7 @@ try {
   await page.locator(".build-shortcuts").getByText("Enclosure").click();
   await page.locator(".enclosure-panel[open]").waitFor();
   const steps = page.locator(".enclosure-guide");
-  await steps.locator("summary").click();
+  await steps.locator(":scope > summary").click();
   await steps
     .locator("p")
     .filter({ hasText: /5 of 23 free slots/ })
@@ -115,7 +115,7 @@ try {
   assert.ok(await steps.getByText("4 · Review fit").isDisabled());
   await steps.getByText("1 · Components").click();
   await page.locator("#component-panel[open]").waitFor();
-  await steps.locator("summary").click();
+  await steps.locator(":scope > summary").click();
   await page.locator(".build-shortcuts").getByText("Components").click();
   await page.locator("#component-panel[open]").waitFor();
   await page.click("#sculpt-layout");
@@ -459,7 +459,7 @@ try {
   await facePage.click("#build-layout");
   await facePage.locator(".build-shortcuts").getByText("Enclosure").click();
   const walkthrough = facePage.locator(".enclosure-guide");
-  await walkthrough.locator("summary").click();
+  await walkthrough.locator(":scope > summary").click();
   await facePage
     .locator(".enclosure-actions")
     .getByRole("button", { name: "Preview changes" })

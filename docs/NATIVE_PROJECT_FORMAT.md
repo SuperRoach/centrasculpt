@@ -1,10 +1,23 @@
 # Native project format
 
-Centra Sculpt reads `.form` versions 1–26. Versions 1–2 store one sculpt
+Centra Sculpt reads `.form` versions 1–28. Versions 1–2 store one sculpt
 volume. Versions 3–23 add independent layers and successive metadata
 features. Version 9 introduced STL reference assets. Version 10 introduced
 layer parenting. The Phase 8.8e electronics enclosure uses version 19 for
 associative attachments.
+
+## Version 28 linked mounting posts
+
+An enclosure with posts linked to a component stores the association in its
+mounting definition. Library duplication and import remap the component and
+part IDs. Version 28 also supports adaptive sculpt detail in the same project.
+Older readers reject these files. Unlinked patterns keep their existing format.
+
+## Version 27 adaptive sculpt detail
+
+Adaptive detail on sparse clay uses version 27 unless the project has linked
+posts. Readers require local detail data in v27 and apply the same sample and
+memory limits when reading detail in v28.
 
 ## Version 26 enclosure detail
 

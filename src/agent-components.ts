@@ -13,7 +13,12 @@ import {
   functionalFeatures,
   validateComponents,
 } from "./component-references";
-import { componentEnvelope, componentMounting } from "./component-view";
+import {
+  componentEnvelope,
+  componentMounting,
+  mountingIsStale,
+  refitMounting,
+} from "./component-view";
 import type { WallAnchor } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
 import { newId } from "./layers";
@@ -76,6 +81,25 @@ export function inspectComponents(editor: IndependentLayers, componentId?: strin
           })),
         };
       }),
+    mountings: stack.layers.flatMap((part) =>
+      (part.assemblyPart?.enclosure?.features ?? []).flatMap(({ definition, sourceIds }) => {
+        if (
+          definition.kind !== "mounting" ||
+          !definition.association ||
+          (componentId && definition.association.componentId !== componentId)
+        )
+          return [];
+        const linked = components.find(({ id }) => id === definition.association?.componentId);
+        return [
+          {
+            attachmentId: sourceIds[0],
+            definition,
+            referenceDeleted: !linked,
+            stale: mountingIsStale(definition, linked, part),
+          },
+        ];
+      }),
+    ),
     openings: stack.layers.flatMap((part) =>
       (part.assemblyPart?.enclosure?.features ?? []).flatMap(({ definition, sourceIds }) => {
         if (definition.kind !== "cutout" || !definition.association) return [];
@@ -201,6 +225,11 @@ export function planComponentFeature(editor: IndependentLayers, recipe: Componen
   const association = previous?.kind === "cutout" ? previous.association : undefined;
   const features = functionalFeatures(record.preset);
   if (recipe.type === "component-update") {
+    if (previous?.kind === "mounting")
+      return {
+        definition: refitMounting(previous, record, host),
+        attachmentId: recipe.attachmentId,
+      };
     if (
       previous?.kind !== "cutout" ||
       !association ||

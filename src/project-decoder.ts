@@ -30,6 +30,7 @@ import {
   MAX_PROJECT_RESOLUTION,
   MAX_PROJECT_TRIANGLES,
   MAX_PROJECT_VOXELS,
+  MOUNTING_PROJECT_VERSION,
   object,
   PROJECT_VERSION,
   type ProjectSettings,
@@ -65,8 +66,8 @@ export function openSculptProject(
     const legacy = openLegacyProject(buffer);
     return createBaseProject(legacy.volume, legacy.settings, true);
   }
-  if (version < 3 || version > ADAPTIVE_PROJECT_VERSION)
-    throw new Error("Unsupported project version. This app supports versions 1–27.");
+  if (version < 3 || version > MOUNTING_PROJECT_VERSION)
+    throw new Error("Unsupported project version. This app supports versions 1–28.");
   const length = view.getUint32(12, true);
   if (length < 2 || length > MAX_METADATA_BYTES || 16 + length > buffer.byteLength)
     throw new Error("Invalid project metadata length.");
@@ -98,6 +99,13 @@ export function openSculptProject(
   const records = metadata.layers.map((value) => {
     const record = object(value);
     const layer = validateLayerMetadata(record);
+    if (
+      version < MOUNTING_PROJECT_VERSION &&
+      layer.assemblyPart?.enclosure?.features?.some(
+        ({ definition: d }) => d.kind === "mounting" && d.association,
+      )
+    )
+      throw new Error("Linked mounting posts require project version 28.");
     if (layer.detail && version < DETAIL_PROJECT_VERSION)
       throw new Error("Detail requires project version 26.");
     if (version < PROJECT_VERSION) validateLegacyLayerVersion(layer, version);
@@ -330,7 +338,7 @@ export function openSculptProject(
   const details = records.map(({ record }, i) => {
     if (record.adaptive === undefined) return undefined;
     const { dims, latticeMin, sparse } = plans[i];
-    if (version !== ADAPTIVE_PROJECT_VERSION || !sparse)
+    if (version < ADAPTIVE_PROJECT_VERSION || !sparse)
       throw Error("Unsupported local detail layer.");
     const plan = parseDetail(
       record.adaptive,

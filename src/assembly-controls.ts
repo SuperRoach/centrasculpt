@@ -413,10 +413,10 @@ export class AssemblyControls {
     this.layers().group.add(this.markers);
     this.resultRevision = this.layers().modellingRevision;
     this.feedback = r.sampledOverlap
-      ? "Overlap detected — these layers intersect."
+      ? "Possible overlap at sampled points. Inspect the marked areas and adjust placement or clearance."
       : r.minimumSeparationMM === null
-        ? "Gap unknown — no reliable surface samples."
-        : `Approx gap ${r.minimumSeparationMM.toFixed(2)} mm · ${r.clearanceViolation ? "smaller than desired" : "no overlap found"}`;
+        ? "Gap unknown — no reliable surface samples. Check visibility and inspect the surfaces separately."
+        : `Approx gap ${r.minimumSeparationMM.toFixed(2)} mm · ${r.clearanceViolation ? "below target, increase separation" : "no overlap sampled"}`;
   }
   private async checkPicked(): Promise<void> {
     const job = ++this.job,

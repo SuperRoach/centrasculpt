@@ -27,6 +27,7 @@ export type CutoutDefinition = {
 };
 export type MountingDefinition = {
   kind: "mounting";
+  association?: { version: 1; componentId: string; partId: string };
   name: string;
   anchor: "enclosure.base.floor";
   centresMm: [number, number][];
@@ -93,7 +94,18 @@ export function validateFeature(value: unknown): FeatureDefinition {
       "boreDiameterMm",
       "heightMm",
       "floorOffsetMm",
+      "association",
     ]);
+    if (v.association !== undefined) {
+      const link = obj(v.association, ["version", "componentId", "partId"]);
+      if (
+        link.version !== 1 ||
+        [link.componentId, link.partId].some(
+          (id) => typeof id !== "string" || !id || id.length > 128,
+        )
+      )
+        throw new Error("Invalid board mounting association.");
+    }
     if (
       v.anchor !== "enclosure.base.floor" ||
       !Array.isArray(v.centresMm) ||
@@ -324,6 +336,13 @@ export function roundedWallClearance(
     Math.min(Math.max(dx, dz), 0) -
     postRadius
   );
+}
+
+/** Component clearance reserves the whole entry slot, including lower running clearance. */
+export function reservedLidDepthMm(p: EnclosureParameters) {
+  return p.lid.type === "slide-on"
+    ? p.wallThicknessMm / 2 + p.lid.thicknessMm + 2 * p.lid.clearanceMm
+    : p.lid.lipDepthMm;
 }
 
 export function mountingWallClearance(p: EnclosureParameters, d: MountingDefinition) {

@@ -17,7 +17,7 @@ import {
   functionalFeatures,
   presetFor,
 } from "./component-references";
-import { componentMounting } from "./component-view";
+import { componentMounting, mountingIsStale, refitMounting } from "./component-view";
 import type { EnclosureControls } from "./enclosure-controls";
 import { WALL_ANCHORS, type WallAnchor } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
@@ -264,6 +264,36 @@ export function componentUI(
   mounting.append(legend);
   const outer = num(mounting, "Post diameter (mm)", 6);
   const bore = num(mounting, "Bore diameter (mm)", 2);
+  const mountOwner = Symbol("mounting");
+  const linkedPosts = document.createElement("div");
+  mounting.append(linkedPosts);
+  let mountingKey = "",
+    refitting = false;
+  function syncPosts(record: ComponentReference | undefined) {
+    const key = JSON.stringify([editor().modellingRevision, record?.id]);
+    if (mountingKey === key) return;
+    mountingKey = key;
+    linkedPosts.replaceChildren();
+    if (!record) return;
+    for (const part of hosts()) {
+      for (const { definition: d, sourceIds } of part.assemblyPart?.enclosure?.features ?? []) {
+        if (d.kind !== "mounting" || d.association?.componentId !== record.id) continue;
+        const stale = mountingIsStale(d, record, part);
+        const label = document.createElement("p");
+        label.textContent = `${d.name} · ${stale ? "Posts are stale. Refit to replace centres and height." : "Linked to this board."}`;
+        linkedPosts.append(label);
+        if (stale)
+          button(linkedPosts, "Preview updated posts", async () => {
+            const next = refitMounting(d, current(), part);
+            tools.editPart(part.id);
+            previewOwner = current();
+            refitting = true;
+            await tools.stageFeature(next, sourceIds[0], false, { owner: mountOwner });
+            status.textContent = tools.feedback;
+          });
+      }
+    }
+  }
   const preview = button(mounting, "Preview mounting posts", async () => {
     if (tools.pending) return;
     const record = current();
@@ -272,13 +302,14 @@ export function componentUI(
     const definition = componentMounting(record, part, outer.valueAsNumber, bore.valueAsNumber);
     tools.editPart(part.id);
     previewOwner = record;
-    await tools.stageFeature(definition);
+    refitting = false;
+    await tools.stageFeature(definition, undefined, false, { owner: mountOwner });
     status.textContent = tools.feedback;
   });
   const confirm = button(mounting, "Create mounting posts", async () => {
-    if (previewOwner !== current() || !tools.featureReady)
+    if (previewOwner !== current() || !tools.ownsFeature(mountOwner))
       throw new Error("Preview the posts first.");
-    await tools.confirm();
+    await tools.confirm(mountOwner);
     status.textContent = tools.feedback;
     previewOwner = undefined;
   });
@@ -290,7 +321,7 @@ export function componentUI(
   form.append(mounting);
   for (const input of [outer, bore])
     input.oninput = () => {
-      if (previewOwner) tools.cancel();
+      if (tools.ownsFeature(mountOwner)) tools.cancel();
       previewOwner = undefined;
     };
 
@@ -797,13 +828,16 @@ export function componentUI(
       }
     }
     if (previewOwner && previewOwner !== record) {
-      tools.cancel();
+      if (tools.ownsFeature(mountOwner)) tools.cancel();
       previewOwner = undefined;
     }
     snap.disabled = !snapHost();
     preview.disabled = confirm.disabled = cancel.disabled = tools.pending;
-    confirm.disabled ||= !tools.featureReady || tools.componentFeatureReady;
-    cancel.disabled = !previewOwner;
+    syncPosts(record);
+    const ownsPosts = tools.ownsFeature(mountOwner);
+    confirm.disabled ||= !ownsPosts;
+    confirm.textContent = ownsPosts && refitting ? "Apply updated posts" : "Create mounting posts";
+    cancel.disabled = !ownsPosts && !(tools.pending && previewOwner);
     insert.disabled = list.length >= COMPONENT_LIMIT;
     const key = JSON.stringify([list, selectedId, available.map(({ id, name }) => [id, name])]);
     if (!force && key === lastKey) return;

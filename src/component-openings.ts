@@ -6,6 +6,7 @@ import {
   type CutoutDefinition,
   enclosureAnchors,
   featurePlan,
+  reservedLidDepthMm,
   WALL_ANCHORS,
   type WallAnchor,
 } from "./enclosure-features";
@@ -52,7 +53,7 @@ function openingPose(
       parameters.innerDepthMm,
       parameters.innerHeightMm,
       parameters.floorThicknessMm,
-      parameters.lid.lipDepthMm,
+      reservedLidDepthMm(parameters),
     ],
   };
 }
@@ -164,7 +165,7 @@ export function componentOpening(
     if (depth <= 0) throw new Error("Leave space behind the wall for the switch actuator.");
     if (
       rel.y - (swap ? width : height) / 2 <= 0 ||
-      rel.y + (swap ? width : height) / 2 >= p.innerHeightMm - p.lid.lipDepthMm
+      rel.y + (swap ? width : height) / 2 >= p.innerHeightMm - reservedLidDepthMm(p)
     )
       throw new Error("The actuator overlaps the floor or lid seating region.");
   }

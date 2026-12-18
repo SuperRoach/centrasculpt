@@ -66,6 +66,8 @@ for (const name of [
   "enclosure-feature-guide",
   "enclosure-controls",
   "enclosure-preview",
+  "enclosure-sizing",
+  "enclosure-sizing-ui",
   "enclosure-ui",
   "object-array",
   "array-spacing",

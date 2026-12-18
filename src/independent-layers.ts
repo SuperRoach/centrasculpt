@@ -3545,7 +3545,7 @@ export class IndependentLayers {
         });
         this.setBooleanModifiers(base.id, modifiers);
         const copiedDefinition = structuredClone(feature.definition);
-        if (copiedDefinition.kind === "cutout") delete copiedDefinition.association;
+        delete copiedDefinition.association;
         this.setAssemblyPart(base.id, {
           ...part,
           enclosure: {
