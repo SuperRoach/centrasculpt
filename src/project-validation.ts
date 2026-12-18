@@ -56,16 +56,8 @@ function countProjectVolumeTriangles(values: Float32Array, [nx, ny, nz]: [number
       }
   return triangles;
 }
-const CELL_CORNERS = [
-  [0, 0, 0],
-  [1, 0, 0],
-  [1, 1, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-  [1, 0, 1],
-  [1, 1, 1],
-  [0, 1, 1],
-];
+// The page reader returns x-fastest corners. Tetrahedra wind around each Z face.
+const CELL_ORDER = [0, 1, 3, 2, 4, 5, 7, 6];
 export function validateSparseVoxels(volume: SparseSDFVolume, validateSamples = true): number {
   const origin = volume.latticeMin,
     dims = volume.dimensions;
@@ -95,7 +87,7 @@ export function validateSparseVoxels(volume: SparseSDFVolume, validateSamples = 
       }
     }
   let triangles = 0;
-  const read = volume.prepareSampleReader();
+  const read = volume.prepareCellReader();
   for (const block of volume.surfaceBlocks(8)) {
     const min = block.map((v, a) => Math.max(0, v * 8 - origin[a])),
       max = block.map((v, a) => Math.min(dims[a] - 1, (v + 1) * 8 - origin[a]));
@@ -103,8 +95,8 @@ export function validateSparseVoxels(volume: SparseSDFVolume, validateSamples = 
       for (let y = min[1]; y < max[1]; y++)
         for (let x = min[0]; x < max[0]; x++) {
           let mask = 0;
-          for (const [i, c] of CELL_CORNERS.entries())
-            if (read(x + c[0], y + c[1], z + c[2]) < 0) mask |= 1 << i;
+          const cell = read(x, y, z);
+          for (let i = 0; i < 8; i++) if (cell[CELL_ORDER[i]] < 0) mask |= 1 << i;
           triangles += CELL_TRIANGLES[mask];
           if (triangles > MAX_PROJECT_TRIANGLES)
             throw new Error("Sparse SDF surface exceeds the native triangle import limit.");

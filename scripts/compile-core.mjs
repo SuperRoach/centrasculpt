@@ -96,6 +96,7 @@ for (const name of [
   "library-codec",
   "project-browser",
   "project-workflow",
+  "project-staging",
   "project-thumbnail",
   "plane-cut",
   "sculpt-paint",

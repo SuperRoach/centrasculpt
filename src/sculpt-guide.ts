@@ -1,16 +1,80 @@
+import type { IndependentLayers } from "./independent-layers";
+import { hasUniformScale } from "./transform";
+
 const steps = [
-  ["add", "Drag on the sphere to add clay.", "Hold Tool trigger to add clay"],
-  ["subtract", "Choose Subtract and drag to carve.", "Carve with Subtract in Tools"],
-  ["smooth", "Choose Smooth and brush over a ridge.", "Smooth a ridge with Smooth"],
-  ["size", "Adjust Brush Radius to change the size.", "Move Tool stick up or down to resize"],
-  ["inspect", "Right-drag to orbit around your work.", "Hold Support grip to move the workspace"],
-  ["undo", "Try Undo. Redo brings your stroke back.", "Push Support stick left to undo"],
+  [
+    "add",
+    "Choose Add. Hold until a bump rises. Repeat beside it for two eyes.",
+    "Clay Add · Tool trigger for two eyes",
+  ],
+  [
+    "subtract",
+    "Both eyes ready? Choose Subtract and drag a smile.",
+    "After both eyes · Subtract a smile",
+  ],
+  ["smooth", "Choose Smooth and soften one edge of the smile.", "Smooth one edge of the smile"],
+  ["size", "Adjust Brush Radius to try a finer mark.", "Move Tool stick up or down to resize"],
+  [
+    "inspect",
+    "Right-drag to orbit around the back, or tap Flip view.",
+    "Turn with Support grip to see the back",
+  ],
+  ["undo", "Try Undo. Redo brings your change back.", "Push Support stick left to undo"],
   [
     "save",
-    "Save in this browser. Download a .form backup from the project menu.",
-    "Open Project and save in the Library",
+    "Save in this browser with the disk button. Recovery is temporary. Download .form for a portable backup.",
+    "Project → Save changes",
+  ],
+  [
+    "reopen",
+    "Save any later changes first. Project menu → Open from Library. Reopening clears Undo.",
+    "Project → select save → Open project",
   ],
 ] as const;
+
+// Match the brush admission rules. Empty host-bound regions are brushable.
+export function sculptTarget(editor: IndependentLayers, xr = false) {
+  if (editor.selectedGroupId) return "assembly";
+  const { layer, triangles, mesher } = editor.active;
+  if (!layer.visible) return "hidden";
+  if (layer.locked) return "locked";
+  if (layer.primitive || layer.procedural || layer.booleanModifiers?.length || layer.array?.enabled)
+    return "analytic";
+  if (!hasUniformScale(layer.transform)) return "scale";
+  if (layer.detail) return layer.operation === "difference" ? "recess" : "raise";
+  if (xr && editor.viewMode !== "separate") return "preview";
+  if (!triangles && !mesher.pendingChunks) return "empty";
+  if (layer.operation !== "union") return "operand";
+  return "clay";
+}
+type Target = ReturnType<typeof sculptTarget>;
+const blocked = {
+  assembly: [
+    "Assembly selected. Select a clay child in Layers.",
+    "Assembly · select clay in Layers",
+  ],
+  hidden: ["Hidden. Show this layer and its parents in Layers.", "Layers · show layer and parents"],
+  locked: ["Locked. Select unlocked clay in Layers.", "Layers · select unlocked clay"],
+  analytic: [
+    "Parametric source. Select clay in Layers to keep the recipe.",
+    "Parametric · select clay in Layers",
+  ],
+  scale: [
+    "Uneven scale. Select uniformly scaled clay in Layers.",
+    "Layers · choose uniform-scale clay",
+  ],
+  preview: ["Select Layers in Surface view.", "Surface view → Separate Layers"],
+  empty: [
+    "Empty clay has no surface. Select populated clay in Layers.",
+    "Empty · select clay or use Free Add",
+  ],
+} as const;
+export function selectionAdvice(target: Target, xr = false) {
+  if (target === "clay" || target === "raise" || target === "recess" || target === "operand")
+    return "";
+  return blocked[target][xr ? 1 : 0];
+}
+
 export class SculptGuide {
   private completed = new Set<string>();
   private key: string;
@@ -21,15 +85,58 @@ export class SculptGuide {
     try {
       const saved = localStorage.getItem(this.key);
       if (saved) this.completed = new Set(JSON.parse(saved));
+      // Respect dismissal or completion of the original seven tips.
+      if (this.completed.has("save") && !this.savedEntry && !this.completed.has("reopen")) {
+        if (this.action === "reopen") this.completed.add("reopen");
+        else this.completed.delete("save");
+      }
     } catch {
       /* Storage can be disabled. Keep this session usable. */
     }
+  }
+  private get savedEntry() {
+    return [...this.completed].find((id) => typeof id === "string" && id.startsWith("entry:"));
+  }
+  saved(id: string) {
+    if (!this.action || this.completed.has("reopen")) return;
+    const previous = this.savedEntry;
+    if (previous) this.completed.delete(previous);
+    this.completed.add(`entry:${id}`);
+    this.completed.add("save");
+    this.publish();
+  }
+  opened(id: string) {
+    if (this.completed.delete(`entry:${id}`)) this.mark("reopen");
   }
   get action() {
     return steps.find(([id]) => !this.completed.has(id))?.[0];
   }
   get text() {
     return steps.find(([id]) => !this.completed.has(id))?.[this.device] ?? "";
+  }
+  prompt(target: Target, opposite = false) {
+    const action = this.action;
+    if (!action) return "";
+    const xr = this.device === 2;
+    const advice = selectionAdvice(target, xr);
+    if (advice) return advice;
+    if (action === "add" || action === "subtract" || action === "smooth") {
+      if (target === "recess")
+        return xr
+          ? "Add carves · Subtract erases"
+          : "Inside the outline, Add carves the recess. Subtract erases it.";
+      if (target === "raise")
+        return xr
+          ? "Add raises clay inside the outline"
+          : "Use Add on the host inside the outline to raise clay.";
+      if (target === "operand")
+        return xr
+          ? "Boolean operand · edit with care"
+          : "This layer changes a Boolean result. Choose additive clay in Layers to practise.";
+      if (xr && opposite && action === "subtract")
+        return "Both eyes? Hold Support + Tool triggers for a smile";
+    }
+    return this.text;
   }
   get count() {
     return steps.length - steps.filter(([id]) => !this.completed.has(id)).length;

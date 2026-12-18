@@ -60,6 +60,9 @@ export class IndexedRecoveryStore implements RecoveryStore {
         }
         finished = true;
         const db = request.result;
+        db.onclose = () => {
+          this.db = undefined;
+        };
         db.onversionchange = () => {
           db.close();
           this.db = undefined;

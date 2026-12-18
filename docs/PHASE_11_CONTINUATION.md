@@ -13,9 +13,11 @@ Before changing code, read AGENTS.md and inspect the working tree. The original 
 ## 11.1 · First five minutes and usable canvas
 
 - [ ] Observe first-time users without coaching. Ask them to make a face with two eyes and a mouth, look behind it, undo one change, save and reopen. Record time to first intentional mark and completed task, unsuccessful inputs, requests for help and accidental tool changes. Test mouse, trackpad, narrow screens and both Quest hand assignments separately.
-- [ ] Make tips respond to the current selection. Handle empty clay, hidden or locked layers, assemblies and a selected analytic source. Show the next safe action, including a route back to editable clay. Preserve dismissal, replay and out-of-order progress. Avoid marking progress for a failed edit.
-- [ ] Check available canvas at laptop sizes, portrait and browser zoom. Keep compact statistics, saving feedback and the brush reachable without covering the contact point. Test keyboard focus, touch targets, reduced motion and help discovery. Make recovery and portable backup distinctions clear.
-- [ ] Validate short taps, continuous strokes, quick changes of direction, orbit, frame and Undo while reconstruction is pending. Track lost first marks, gaps, duplicate dabs and unexpected jumps. Extend the production browser smoke for each reproduced issue.
+- [x] Make tips respond to the current selection. Handle empty clay, hidden or locked layers, assemblies and a selected analytic source. Show the next safe action, including a route back to editable clay. Preserve dismissal, replay and out-of-order progress. Avoid marking progress for a failed edit.
+- [x] Check available canvas at laptop sizes, portrait and browser zoom. Keep compact statistics, saving feedback and the brush reachable without covering the contact point. Test keyboard focus, touch targets, reduced motion and help discovery. Make recovery and portable backup distinctions clear.
+- [x] Validate short taps, continuous strokes, quick changes of direction, orbit, frame and Undo while reconstruction is pending. Track lost first marks, gaps, duplicate dabs and unexpected jumps. Extend the production browser smoke for each reproduced issue.
+
+[Phase 11.1 implementation, production checks and uncoached protocol](PHASE_11_1_FIRST_FIVE_MINUTES.md). The checked items cover desktop Chromium and automated input tests. Physical device trials, Quest interaction and unassisted completion remain open.
 
 **Exit evidence** Record actual unassisted completion rates and time distributions by device. Verify that the saved object reopens correctly. A scripted guide pass only establishes that the controls work.
 
@@ -68,10 +70,12 @@ Enter Studio in the headset, leave controllers idle and keep the headset on unti
 
 ## 11.4 · Save, reopen and recovery
 
-- [ ] Profile click to durable Library commit, portable download, recovery, import to first visible surface and first safe edit. Split validation, copy, worker transfer, encode, decode, IndexedDB, mesh build, preview and thumbnail. Report cold and warm timings, long tasks and peak live bytes. Repeat the loaded 10.64 s electronics import observation on an idle browser.
-- [ ] Prototype reuse of unchanged encoded layer or page records. Include geometry, metadata, transforms, masks, paint, references, source dependencies and format version in invalidation. Bound cache size and evict before rejecting an edit. Compare canonical bytes with full encoding after Undo, Save As and branching history. Keep full encoding as fallback.
-- [ ] Prototype deferred reconstruction of hidden layers. Resolve visible Boolean operands, hierarchy and assembly dependencies first. Allow camera navigation during staging. Only admit edits once the target and dependencies are safe. Gate picking, show, export, MCP and Undo on the correct generation. Ensure cancellation restores the previous project and releases reservations.
-- [ ] Exercise interrupted writes, stale thumbnails, rapid successive saves, quota exhaustion, interrupted import, corrupt input, disconnection and reload. Check older native projects against [format documentation](NATIVE_PROJECT_FORMAT.md). Preserve previous valid saves and recovery checkpoints.
+- [x] Profile click to durable Library commit, portable download, recovery, import to first visible surface and first safe edit. Split validation, copy, worker transfer, encode, decode, IndexedDB, mesh build, preview and thumbnail. Report cold and warm timings, long tasks and peak live bytes. Repeat the loaded 10.64 s electronics import observation on an idle browser.
+- [x] Prototype reuse of unchanged encoded layer or page records. Include geometry, metadata, transforms, masks, paint, references, source dependencies and format version in invalidation. Bound cache size and evict before rejecting an edit. Compare canonical bytes with full encoding after Undo, Save As and branching history. Keep full encoding as fallback.
+- [x] Prototype deferred reconstruction of hidden layers. Resolve visible Boolean operands, hierarchy and assembly dependencies first. Allow camera navigation during staging. Only admit edits once the target and dependencies are safe. Gate picking, show, export, MCP and Undo on the correct generation. Ensure cancellation restores the previous project and releases reservations.
+- [x] Exercise interrupted writes, stale thumbnails, rapid successive saves, quota exhaustion, interrupted import, corrupt input, disconnection and reload. Check older native projects against [format documentation](NATIVE_PROJECT_FORMAT.md). Preserve previous valid saves and recovery checkpoints.
+
+[Phase 11.4 implementation, paired measurements, compatibility checks and integration](PHASE_11_4_SAVE_RECOVERY.md). Desktop staging prioritises dependencies. Editing waits for the entire candidate. Orbitable source preview and encoded record reuse remain opt-in. The measurements use isolated desktop browser profiles on a shared host. Physical Quest timing and adoption of either experiment remain open.
 
 **Exit evidence** Compare end-to-end times and memory on starter 64/128, the 20-source enclosure and all three local rail files if available. Never overwrite originals. Verify canonical reopen and resave, editable associations, colour and masks.
 

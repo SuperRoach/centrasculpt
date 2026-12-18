@@ -838,3 +838,53 @@ test("a slow thumbnail cannot delay a save or overwrite a newer revision", async
     f.s.close();
   }
 });
+
+test("Library progress covers the write and only successful save and adoption notify the guide", async () => {
+  const { s, b, port } = fixture();
+  const events = [];
+  port.saved = (id) => events.push(["save", id]);
+  port.opened = (id) => events.push(["open", id]);
+  const putRecord = s.put.bind(s);
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  try {
+    s.put = async (...args) => {
+      started.resolve();
+      await finish.promise;
+      return putRecord(...args);
+    };
+    const saving = b.activate("library:save");
+    await started.promise;
+    assert.equal(b.saving, true);
+    assert.deepEqual(events, []);
+    finish.resolve();
+    await saving;
+    assert.equal(b.saving, false);
+    const id = b.current.id;
+    assert.deepEqual(events, [["save", id]]);
+    s.put = async () => {
+      throw new Error("write rejected");
+    };
+    await b.activate("library:save");
+    assert.equal(b.error, true);
+    assert.equal(b.saving, false);
+    const open = port.open;
+    port.open = async () => false;
+    await b.activate(`library:open:${id}`);
+    port.open = async () => {
+      throw new Error("invalid payload");
+    };
+    await b.activate(`library:open:${id}`);
+    assert.equal(b.error, true);
+    assert.deepEqual(events, [["save", id]]);
+    port.open = open;
+    await b.activate(`library:open:${id}`);
+    assert.deepEqual(events, [
+      ["save", id],
+      ["open", id],
+    ]);
+  } finally {
+    finish.resolve();
+    s.close();
+  }
+});

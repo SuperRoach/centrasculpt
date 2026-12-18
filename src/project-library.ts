@@ -67,6 +67,9 @@ export class ProjectLibrary {
           r.result.close();
           return;
         }
+        r.result.onclose = () => {
+          this.database = undefined;
+        };
         r.result.onversionchange = () => {
           r.result.close();
           this.database = undefined;

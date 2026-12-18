@@ -495,13 +495,14 @@ export async function restoreAssemblyPreview(
   signal?: AbortSignal,
   memoryLimit?: number,
 ) {
-  if (layers.display.assemblyPreview) return previewAssembly(layers, signal, memoryLimit);
+  if (layers.display.assemblyPreview) return previewAssembly(layers, signal, memoryLimit, true);
 }
 /** Evaluated part meshes stay independent. No assembly-wide union or per-frame rebuild. */
 export async function previewAssembly(
   layers: IndependentLayers,
   signal?: AbortSignal,
   memoryLimit = 256 * 1024 ** 2,
+  openingProject = false,
 ): Promise<{ capped: boolean; effectiveResolutionMM: number }> {
   if (!layers.recoveryReady) throw new Error("Finish the current edit first.");
   layers.clearAssemblyPreview();
@@ -530,7 +531,7 @@ export async function previewAssembly(
         material = layers.runtime(part.id).material.clone();
       materials.push(material);
       const project = new SculptProject(new LayerStack(sources), layers.project.settings);
-      const c = new BooleanComposite(project, material, 128, material, current);
+      const c = new BooleanComposite(project, material, 128, material, current, { openingProject });
       c.availableBytes = () =>
         budget - layers.trackedBytes - layers.composite.trackedBytes - (bytes() - c.trackedBytes);
       built.push(c);

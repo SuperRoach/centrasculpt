@@ -16,7 +16,9 @@ export interface BrowserPort {
   pristine?(): boolean;
   encode(): Promise<ArrayBuffer>;
   open(data: ArrayBuffer, name: string): Promise<boolean>;
-  saved?(): void;
+  saveSignal?(): AbortSignal;
+  saved?(entryId: string): void;
+  opened?(entryId: string): void;
   thumbnail?(): string | undefined | Promise<string | undefined>;
   create(resolution: number, contents: NewClayContents): Promise<ArrayBuffer>;
   handoff(action: "import" | "export", data?: ArrayBuffer, name?: string): Promise<void>;
@@ -30,6 +32,7 @@ export class ProjectBrowser {
   name = "Untitled";
   savedKey = "";
   busy = false;
+  saving = false;
   status = "Browser-local saves · separate from recovery and downloads";
   page = 0;
   error = false;
@@ -76,9 +79,20 @@ export class ProjectBrowser {
   }
   lastSave?: { prepareMs: number; storeMs: number; thumbnailMs?: number; bytes: number };
   private async save(asNew = false) {
+    this.saving = true;
+    try {
+      this.port.changed();
+      await this.saveEntry(asNew);
+    } finally {
+      this.saving = false;
+      this.port.changed();
+    }
+  }
+  private async saveEntry(asNew: boolean) {
     const started = performance.now();
     if (!this.port.ready()) throw new Error("Finish the current edit before saving.");
-    const key = this.port.key(),
+    const signal = this.port.saveSignal?.(),
+      key = this.port.key(),
       name = libraryName(asNew ? this.draft : this.name),
       data = renameNative(await this.port.encode(), name, asNew);
     if (this.port.key() !== key || !this.port.ready())
@@ -95,6 +109,8 @@ export class ProjectBrowser {
       record,
       data,
       asNew || legacy ? null : (this.current?.revision ?? null),
+      signal,
+      asNew || legacy ? undefined : this.current?.writeToken,
     );
     this.lastSave = {
       prepareMs: prepared - started,
@@ -104,7 +120,7 @@ export class ProjectBrowser {
     this.current = stored;
     this.name = name;
     this.savedKey = key;
-    this.port.saved?.();
+    this.port.saved?.(stored.id);
     const preview = () => void this.updateThumbnail(stored, key);
     if (typeof requestIdleCallback === "function") requestIdleCallback(preview, { timeout: 1500 });
     else preview();
@@ -158,6 +174,7 @@ export class ProjectBrowser {
       throw new Error("Project changed in another tab. Refresh before opening.");
     if (await this.port.open(data, latest.name)) {
       this.adopted(latest, latest.name, true);
+      this.port.opened?.(latest.id);
       this.status = "Opened saved project · fresh Undo history.";
       try {
         this.current = await this.store.metadata(latest.id, latest.revision, {

@@ -1,6 +1,6 @@
-import { desktopGuide, headsetGuide } from "./sculpt-guide";
+import { desktopGuide, headsetGuide, type sculptTarget, selectionAdvice } from "./sculpt-guide";
 
-export function mountWorkspace(returnToBrush: () => void, frameAll: () => void) {
+export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, flip: () => void) {
   const sidebar = document.querySelector<HTMLElement>("main > aside")!;
   const brush = document.querySelector<HTMLDetailsElement>("#sculpt-brush")!;
   const tools = document.getElementById("sidebar-tools")!;
@@ -10,19 +10,32 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void) 
     <button type="button" id="sculpt-layout">Sculpt</button>
     <button type="button" id="build-layout">Build</button>
   </div>
-  <div class="first-strokes" hidden><div><strong></strong><button type="button" aria-label="Dismiss sculpting tips">×</button></div><p role="status"></p></div>
-  <div class="canvas-actions"><button type="button" id="frame-all">Frame sculpture</button><button type="button" id="toggle-layers" aria-expanded="true">Layers</button></div>`;
+  <div class="first-strokes" hidden><div><strong></strong><button type="button" aria-label="Dismiss sculpting tips">×</button></div><p role="status"></p><button type="button" id="guide-sphere" hidden>New project with a sphere…</button></div>
+  <div class="canvas-actions"><button type="button" id="frame-all">Frame sculpture</button><button type="button" id="flip-view">Flip view</button><button type="button" id="toggle-layers" aria-expanded="true">Layers</button></div>`;
   sidebar.querySelector("h1")!.replaceWith(panel);
   const tips = panel.querySelector<HTMLElement>(".first-strokes")!;
+  let target: ReturnType<typeof sculptTarget> = "clay";
+  let brushActive = true;
+  const sphere = panel.querySelector<HTMLButtonElement>("#guide-sphere")!;
+  sphere.onclick = () => document.getElementById("new-project")!.click();
   function paintGuide() {
     tips.hidden = !desktopGuide.text;
+    if (tips.hidden) return;
     tips.querySelector("strong")!.textContent =
       `Getting started · ${desktopGuide.count + 1} of ${desktopGuide.total}`;
-    tips.querySelector("p")!.textContent = desktopGuide.text;
+    const advice = selectionAdvice(target);
+    sphere.hidden = !advice;
+    tips.querySelector("p")!.textContent =
+      !advice && !brushActive
+        ? "Choose Sculpt to return to your brush."
+        : desktopGuide.prompt(target);
   }
   desktopGuide.changed = paintGuide;
   paintGuide();
-  tips.querySelector("button")!.onclick = () => desktopGuide.reset(true);
+  tips.querySelector("button")!.onclick = () => {
+    desktopGuide.reset(true);
+    sculpt.focus();
+  };
   const sculpt = panel.querySelector<HTMLButtonElement>("#sculpt-layout")!;
   const build = panel.querySelector<HTMLButtonElement>("#build-layout")!;
   const layers = panel.querySelector<HTMLButtonElement>("#toggle-layers")!;
@@ -30,7 +43,21 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void) 
     layers.setAttribute("aria-expanded", String(open));
     document.body.classList.toggle("canvas-wide", !open);
   }
-  layers.onclick = () => showLayers(layers.getAttribute("aria-expanded") !== "true");
+  const compact = window.matchMedia("(max-width: 1080px)");
+  let autoLayers = true;
+  showLayers(!compact.matches);
+  compact.addEventListener("change", () => {
+    if (autoLayers && !document.body.classList.contains("build-layout"))
+      showLayers(!compact.matches);
+  });
+  layers.onclick = () => {
+    autoLayers = false;
+    const open = layers.getAttribute("aria-expanded") !== "true";
+    showLayers(open);
+    if (open && window.matchMedia("(max-width: 760px)").matches)
+      document.querySelector<HTMLElement>(".layers-panel")!.scrollIntoView({ block: "start" });
+  };
+  panel.querySelector<HTMLButtonElement>("#flip-view")!.onclick = flip;
   panel.querySelector<HTMLButtonElement>("#frame-all")!.onclick = frameAll;
   const history = document.querySelector<HTMLElement>(".history-buttons")!;
   history.classList.add("workspace-history");
@@ -76,10 +103,11 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void) 
     sculpt.setAttribute("aria-pressed", String(!building));
     build.setAttribute("aria-pressed", String(building));
     if (building) {
-      brush.before(tools);
+      document.getElementById("shape-library-slot")!.after(tools, brush);
       showLayers(true);
     } else {
-      brush.after(tools);
+      panel.after(brush);
+      document.getElementById("shape-library-slot")!.after(tools);
       brush.open = true;
     }
   }
@@ -93,7 +121,14 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void) 
     desktopGuide.reset();
     headsetGuide.reset();
     layout(false);
+    sculpt.focus();
     returnToBrush();
   };
   document.querySelector("#radius")!.addEventListener("input", () => desktopGuide.mark("size"));
+  return (next: typeof target, active: boolean) => {
+    if (next === target && active === brushActive) return;
+    target = next;
+    brushActive = active;
+    paintGuide();
+  };
 }

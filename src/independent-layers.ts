@@ -230,7 +230,19 @@ export class LayerRuntime {
     this.lastMeshMs = update.stats.milliseconds;
     this.lastChanged = update.stats.chunks;
     this.totalChunks = update.stats.totalChunks;
-    if (!this.mesher.pendingChunks && this.primitiveSource) {
+    if (!this.mesher.pendingChunks) this.publishPrimitive();
+    if (measured) this.metrics!.record("remesh", performance.now() - start);
+    return true;
+  }
+  /** The native decoder has already verified the primitive cache. The normal
+   * rebuild replaces all voxel chunks with this exact same render/export mesh. */
+  restorePrimitiveSurface() {
+    if (!this.primitiveSource || !this.mesher.skipInitialPrimitiveExtraction()) return false;
+    this.publishPrimitive();
+    return true;
+  }
+  private publishPrimitive() {
+    if (this.primitiveSource) {
       if (!this.primitiveGeometry) {
         const s = this.primitiveSource;
         const indexed = primitiveGeometry(s);
@@ -246,8 +258,6 @@ export class LayerRuntime {
       ]);
       this.triangles = this.primitiveGeometry.getAttribute("position").count / 3;
     }
-    if (measured) this.metrics!.record("remesh", performance.now() - start);
-    return true;
   }
   rebuildLive(
     maxChunks = this.volume instanceof SparseSDFVolume ? 4 : Infinity,
@@ -541,6 +551,7 @@ export class IndependentLayers {
       this.undoMesh = { runtime, volume: runtime.volume, mesher: runtime.mesher, chunks, bytes };
   }
   backgroundBytes = 0;
+  encodedRecordBytes = 0;
   interruptBackground: () => void = () => {};
   private past: TimelineEntry[] = [];
   private future: TimelineEntry[] = [];
@@ -1182,6 +1193,7 @@ export class IndependentLayers {
       this.tubeStagingBytes +
       this.moveStagingBytes +
       this.backgroundBytes +
+      this.encodedRecordBytes +
       this.undoMeshCacheBytes
     );
   }

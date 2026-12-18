@@ -72,11 +72,12 @@ import { cameraForProjectSave, MAX_PROJECT_BYTES, type ProjectSettings } from ".
 import { ProjectBrowser } from "./project-browser";
 import { ProjectLibrary } from "./project-library";
 import { checksum, encodeManualProject, RecoveryMemoryError } from "./project-snapshot";
+import { openMeshPlan, rebuildProjectMeshes, stagingView } from "./project-staging";
 import { captureProjectThumbnail } from "./project-thumbnail";
 import { hydrateProject } from "./project-transfer";
 import { leaveForProject } from "./project-workflow";
 import { RecoveryController } from "./recovery";
-import { encodeRecovery } from "./recovery-client";
+import { encodeRecovery, evictEncodedRecords } from "./recovery-client";
 import { IndexedRecoveryStore } from "./recovery-store";
 import { ReferenceTransformTool } from "./reference-transform";
 import { referenceUI } from "./reference-ui";
@@ -85,7 +86,7 @@ import { RENDER_STYLES, type RenderStyle, validateRenderStyle } from "./render-s
 import { DEFAULT_RESOLUTION } from "./resolution";
 import { SAVE_LABELS, saveState } from "./save-status";
 import { mountRegions } from "./sculpt-detail-ui";
-import { desktopGuide, headsetGuide } from "./sculpt-guide";
+import { desktopGuide, headsetGuide, sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { mountWorkspace } from "./sculpt-workspace";
 import { reflectPoint } from "./sdf";
 import { applyKeyShadowState, fitKeyShadowFrustum, shouldCastKeyShadow } from "./shadows";
@@ -163,8 +164,7 @@ let layers = new IndependentLayers(
   display,
 );
 let restoredSaveKey = "",
-  manualSaveError = "",
-  manualSaving = false;
+  manualSaveError = "";
 let libraryAbort = new AbortController();
 let projectLoadAbort: AbortController | undefined;
 let loadingProject = false;
@@ -260,9 +260,13 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 ui.viewport.append(renderer.domElement);
 renderer.domElement.tabIndex = 0;
+renderer.domElement.setAttribute(
+  "aria-label",
+  "Sculpture. Tap or drag to brush. Right-drag to orbit, or use Flip view.",
+);
 function createCameraControls() {
   const orbit = new OrbitControls(camera, renderer.domElement);
-  orbit.enableDamping = true;
+  orbit.enableDamping = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   orbit.minDistance = 1.2;
   orbit.maxDistance = 9;
   orbit.mouseButtons = {
@@ -424,7 +428,16 @@ function syncSparseStats() {
     `Sparse · ${sparse.pages} pages · Δ ${sparse.spacing.toPrecision(3)} model units · ${(sparse.trackedBytes / 1024 ** 2).toFixed(1)} MiB tracked · queue ${sparse.pending} / ${sparse.oldestMs.toFixed(0)} ms · brush ${sparse.brushMs.toFixed(1)} ms · mesh ${sparse.meshMs.toFixed(1)} ms`,
   );
 }
+let updateGuide: ReturnType<typeof mountWorkspace> | undefined;
 function syncStats() {
+  updateGuide?.(
+    sculptTarget(layers),
+    input.mode === "sculpt" &&
+      !shapeGhost.model.enabled &&
+      !input.referenceEditing &&
+      editorTools?.active !== "tube" &&
+      editorTools?.active !== "edit-spline",
+  );
   const runtime = layers.active;
   const triangles = layers.project.layerStack.layers.reduce(
     (sum, layer) => sum + (layer.visible ? layers.runtime(layer.id).triangles : 0),
@@ -457,6 +470,12 @@ function syncStats() {
     }
   }
   ui.history(layers.undoCount, layers.redoCount, loadingProject || xrBlocked());
+  const undo = document.getElementById("undo")!;
+  const title =
+    runtime.mesher.pendingChunks && layers.undoCount
+      ? "Undo (Cmd/Ctrl+Z) · available during reconstruction"
+      : "Undo (Cmd/Ctrl+Z)";
+  if (undo.title !== title) undo.title = title;
 }
 function syncTransformUI() {
   const mode = primitivePreview?.active ? primitivePreview.mode : input.mode;
@@ -502,6 +521,50 @@ const desktopStroke = new ClayStrokeSession(
   () => refresh(),
 );
 desktopStroke.onCommit = (mode) => desktopGuide.mark(mode);
+// A captured desktop pointer stays valid across slow frames. Bound the clay time
+// for each sample so a stall neither deposits a large dab nor loses the stroke.
+// Tracking gaps in XR still go through the session's normal interruption checks.
+let lastPointerSample = 0;
+let strokeClock = 0;
+function brushHit() {
+  const runtime = layers.active;
+  raycaster.setFromCamera(pointer, camera);
+  return raycaster.intersectObject(
+    booleanPreview && layers.composite.group.visible
+      ? layers.composite.group
+      : runtime.layer.detail
+        ? layers.runtime(runtime.layer.detail.hostId).surface.group
+        : runtime.surface.group,
+    true,
+  )[0];
+}
+function samplePointer(hit: THREE.Intersection | undefined, moved: boolean) {
+  const now = performance.now();
+  const elapsed = now - lastPointerSample;
+  if (!moved && hit && elapsed < 1000 / 90) return;
+  strokeClock += Math.min(50, Math.max(0.1, elapsed));
+  lastPointerSample = now;
+  if (hit?.face)
+    desktopStroke.sample(layers.active.surface.group.worldToLocal(hit.point.clone()), strokeClock);
+  else desktopStroke.pauseSurface(strokeClock);
+}
+function moveBrush(event: PointerEvent) {
+  const x = pointer.x,
+    y = pointer.y;
+  updatePointer(event);
+  if (desktopStroke.phase !== "drawing" || (x === pointer.x && y === pointer.y)) return;
+  // Preserve turns and the final segment even if release precedes the next frame.
+  try {
+    samplePointer(
+      Math.abs(pointer.x) <= 1 && Math.abs(pointer.y) <= 1 ? brushHit() : undefined,
+      true,
+    );
+  } catch (error) {
+    desktopStroke.cancel();
+    stopSculpt();
+    ui.status(message(error));
+  }
+}
 function stopSculpt(commit = false) {
   const captured = activePointer;
   activePointer = null;
@@ -931,7 +994,9 @@ ui.viewport.querySelector(".viewport-tools")!.append(lidWheel);
 syncViewportTools();
 renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 renderer.domElement.addEventListener("pointermove", (event) => {
-  updatePointer(event);
+  if (activePointer !== null && event.pointerId !== activePointer) return;
+  if (event.pointerId === activePointer) moveBrush(event);
+  else updatePointer(event);
   if (precision?.primitives.assembly.picking) {
     raycaster.setFromCamera(pointer, camera);
     precision.primitives.assembly.hoverRay(raycaster);
@@ -1019,6 +1084,7 @@ async function addDetail(point: THREE.Vector3) {
   }
 }
 renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary || activePointer !== null) return;
   if (detailTarget && e.button === 0) {
     const target = detailTarget;
     cancelDetail();
@@ -1087,13 +1153,14 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     input.mode === "sculpt" &&
     !input.referenceEditing &&
     !shapeGhost.model.enabled &&
-    !layers.active.layer.editable
+    !precision?.primitives.assembly.ownsPointer
   ) {
-    ui.toast(
-      layers.active.layer.visible
-        ? "Unlock this layer or its group in Layers to sculpt."
-        : "Show this layer and its group in Layers to sculpt.",
-    );
+    const target = sculptTarget(layers);
+    const advice = target === "empty" && booleanPreview ? "" : selectionAdvice(target);
+    if (advice) {
+      ui.toast(advice);
+      return;
+    }
   }
   if (
     e.button !== 0 ||
@@ -1111,24 +1178,16 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     // A tap can start and end between animation frames. Deposit one initial
     // sample here, then measure the remainder on the same monotonic clock.
     const pressed = performance.now();
+    lastPointerSample = strokeClock = pressed;
     desktopStroke.begin(ui.settings, editorTools!.path, pressed - 1000 / 90);
     if (!input.beginSculpt(layers.active.layer.editable, loadingProject)) {
       desktopStroke.cancel();
       return;
     }
     updatePointer(e);
-    const runtime = layers.active;
-    raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObject(
-      booleanPreview && layers.composite.group.visible
-        ? layers.composite.group
-        : runtime.layer.detail
-          ? layers.runtime(runtime.layer.detail.hostId).surface.group
-          : runtime.surface.group,
-      true,
-    )[0];
+    const hit = brushHit();
     if (hit?.face)
-      desktopStroke.sample(runtime.surface.group.worldToLocal(hit.point.clone()), pressed);
+      desktopStroke.sample(layers.active.surface.group.worldToLocal(hit.point.clone()), pressed);
     else desktopStroke.pauseSurface(pressed);
     activePointer = e.pointerId;
     controls.enabled = input.cameraEnabled;
@@ -1142,6 +1201,11 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   }
 });
 renderer.domElement.addEventListener("pointerup", (event) => {
+  if (activePointer !== null && event.pointerId !== activePointer) {
+    // OrbitControls listens on the document and never saw this secondary press.
+    event.stopPropagation();
+    return;
+  }
   if (input.referenceEditing) {
     stampClick.cancel();
     return;
@@ -1163,12 +1227,21 @@ renderer.domElement.addEventListener("pointerup", (event) => {
     layers.project.activeLayerId,
   );
   if (definition) applyShapeStamp(definition);
-  if (activePointer !== null) stopSculpt(true);
-  else if (!desktopStroke.active) stop();
+  if (activePointer !== null) {
+    moveBrush(event);
+    stopSculpt(true);
+  } else if (!desktopStroke.active) stop();
 });
-renderer.domElement.addEventListener("pointercancel", stop);
-renderer.domElement.addEventListener("lostpointercapture", () => {
-  if (activePointer !== null) stop();
+renderer.domElement.addEventListener("pointercancel", (e) => {
+  if (activePointer !== null && e.pointerId !== activePointer) return;
+  if (activePointer !== null) desktopStroke.cancel();
+  stop();
+});
+renderer.domElement.addEventListener("lostpointercapture", (e) => {
+  if (activePointer === e.pointerId) {
+    desktopStroke.cancel();
+    stop();
+  }
 });
 // AppLifecycle resolves suspension/blur without committing partial gestures.
 function changeHistory(redo: boolean) {
@@ -1712,7 +1785,9 @@ diameterInput.onchange = () => {
       Number(document.querySelector<HTMLInputElement>("#radius")!.max),
       Math.max(ui.minimumRadius, requested / (2 * mm)),
     );
+    const previousRadius = ui.radius;
     ui.setSettings({ ...ui.settings, radius });
+    if (ui.radius !== previousRadius) desktopGuide.mark("size");
     if (requested < 4 * layers.active.volume.step * layers.active.layer.transform.scale[0] * mm)
       ui.toast(
         `Requested diameter spans fewer than four voxels and may disappear. Using ${(2 * radius * mm).toPrecision(3)} mm.`,
@@ -1979,9 +2054,12 @@ function projectLoadFeedback(action: "open" | "import") {
   const host =
     document.querySelector("dialog[open]:modal") ??
     document.getElementById("project-message")!.parentElement!;
+  status.className = "opening-status";
+  cancel.className = "opening-cancel";
   host.append(status, cancel);
   return {
     signal,
+    current: () => projectLoadAbort === operation && !signal.aborted,
     progress: (text: string) => {
       status.textContent = text;
     },
@@ -1992,20 +2070,7 @@ function projectLoadFeedback(action: "open" | "import") {
     },
   };
 }
-async function rebuildProjectMeshes(editor: IndependentLayers, check: () => void) {
-  const priority = (layer: { id: string; visible: boolean }) =>
-    layer.id === editor.project.activeLayerId ? 0 : layer.visible ? 1 : 2;
-  for (const layer of [...editor.project.layerStack.layers].sort(
-    (a, b) => priority(a) - priority(b),
-  )) {
-    const runtime = editor.runtime(layer.id);
-    while (runtime.rebuild(2, 2)) {
-      check();
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
-    check();
-  }
-}
+let openingView: ReturnType<typeof stagingView> | undefined;
 async function openProjectFile(
   file: File,
   buffer?: ArrayBuffer,
@@ -2022,6 +2087,7 @@ async function openProjectFile(
     !window.confirm("Replace unsaved work? Cancel and Save first to keep your edits.")
   )
     return false;
+  evictEncodedRecords();
   recovery?.cancelJob();
   xrExperience?.controllers.suspend();
   precision?.start(0);
@@ -2035,10 +2101,19 @@ async function openProjectFile(
   let candidate: IndependentLayers | undefined;
   let releaseDisplayCache: (() => void) | undefined;
   let previewWarning = "";
-  let restoreOldMeshes = false;
+  let restoreOldMeshes = false,
+    restoreOldAssembly = false;
   const oldAssemblyPreview = layers.assemblyPreviewActive;
-  const { signal, progress, finish } = projectLoadFeedback("open");
+  const { signal, progress, finish, current } = projectLoadFeedback("open");
   try {
+    if (
+      libraryOpen &&
+      libraryDialog.open &&
+      !xrBlocked() &&
+      new URLSearchParams(location.search).get("deferHiddenMeshes") === "1"
+    ) {
+      openingView = stagingView(libraryDialog, renderer, camera, scene, controls);
+    }
     await recovery?.settle();
     if (file.size > MAX_PROJECT_BYTES)
       throw new Error("Project file exceeds the supported size limit.");
@@ -2053,7 +2128,7 @@ async function openProjectFile(
     // The existing Boolean display mesh is rebuildable. Stop its background work and
     // reclaim its allocation while keeping the old project, sources and Undo intact.
     if (prepared.nativeBudget) releaseDisplayCache = await layers.composite.releaseForExport();
-    if (signal.aborted) throw new Error("Project open cancelled.");
+    if (!current()) throw new Error("Project open cancelled.");
     const memoryLimit = 256 * 1024 ** 2;
     const availableStagingBytes = () =>
       memoryLimit - layers.trackedBytes - layers.composite.trackedBytes;
@@ -2085,13 +2160,34 @@ async function openProjectFile(
     if (libraryOpen) project.name = file.name.replace(/\.form$/i, "");
     candidate = new IndependentLayers(project, new LayerDisplayPreferences(), true);
     const checkStaging = () => {
-      if (signal.aborted) throw new Error("Project open cancelled.");
+      if (!current()) throw new Error("Project open cancelled.");
       if (candidate && prepared.nativeBudget)
         assertStagingBytes(candidate.trackedBytes + candidate.composite.trackedBytes);
     };
     checkStaging();
     progress("Rebuilding viewport meshes…");
-    await rebuildProjectMeshes(candidate, checkStaging);
+    const plan = openMeshPlan(project);
+    await rebuildProjectMeshes(candidate, checkStaging, plan.required);
+    checkStaging();
+    if (openingView && (plan.hidden.length || candidate.display.assemblyPreview)) {
+      progress("Source preview · Right-drag to orbit while the project opens");
+      openingView.preview(candidate);
+      openingView.render();
+    }
+    await rebuildProjectMeshes(candidate, checkStaging, plan.hidden);
+    checkStaging();
+    // Two evaluated rail assemblies need more than the open budget. Keep
+    // both source projects, but only one reconstructible assembly preview.
+    if (
+      prepared.nativeBudget &&
+      candidate.display.assemblyPreview &&
+      layers.assemblyPreviewActive
+    ) {
+      restoreOldAssembly = true;
+      layers.clearAssemblyPreview();
+      layers.syncPresentation();
+      stagingBudget = availableStagingBytes();
+    }
     candidate.viewMode = candidate.active.layer.detail ? "boolean" : layers.viewMode;
     try {
       await restoreAssemblyPreview(candidate, signal, stagingBudget);
@@ -2106,11 +2202,14 @@ async function openProjectFile(
     layers.dispose();
     layers = candidate;
     candidate = undefined;
-    restoreOldMeshes = false;
+    restoreOldMeshes = restoreOldAssembly = false;
     layers.setUndoMeshCacheEnabled(undoMeshCache.checked);
     clearPreparedExport();
     display = layers.display;
-    layers.interruptBackground = () => recovery?.cancelJob();
+    layers.interruptBackground = () => {
+      evictEncodedRecords();
+      recovery?.cancelJob();
+    };
     shapeGhost.reset();
     layers.composite.setQuality(
       Number(document.querySelector<HTMLSelectElement>("#composite-quality")!.value),
@@ -2147,13 +2246,15 @@ async function openProjectFile(
     if (libraryOpen) throw error;
     return false;
   } finally {
+    openingView?.dispose();
+    openingView = undefined;
     candidate?.dispose();
     releaseDisplayCache?.();
-    if (restoreOldMeshes) {
+    if (restoreOldMeshes || restoreOldAssembly) {
       progress("Restoring the current project view…");
       try {
-        await rebuildProjectMeshes(layers, () => {});
-        if (oldAssemblyPreview) await previewAssembly(layers);
+        if (restoreOldMeshes) await rebuildProjectMeshes(layers, () => {});
+        if (oldAssemblyPreview) await previewAssembly(layers, undefined, undefined, true);
       } catch (error) {
         ui.status(`Current project kept. View rebuild failed: ${message(error)}`);
       }
@@ -3710,6 +3811,7 @@ const projectBrowser = new ProjectBrowser(
     ready: () => !loadingProject && layers.recoveryReady,
     changed: () => {
       ui.activity("library", projectBrowser.busy);
+      updateSaveIndicator();
       renderProjectBrowser();
       if (!projectBrowser.busy) {
         layers.project.name = projectBrowser.name;
@@ -3720,7 +3822,6 @@ const projectBrowser = new ProjectBrowser(
       const source = layers,
         key = recoveryKey();
       loadingProject = true;
-      manualSaving = true;
       recovery?.cancelJob();
       stop();
       try {
@@ -3755,10 +3856,12 @@ const projectBrowser = new ProjectBrowser(
         }
       } finally {
         loadingProject = false;
-        manualSaving = false;
+        syncStats();
       }
     },
-    saved: () => (xrBlocked() ? headsetGuide : desktopGuide).mark("save"),
+    saveSignal: () => libraryAbort.signal,
+    saved: (id) => (xrBlocked() ? headsetGuide : desktopGuide).saved(id),
+    opened: (id) => (xrBlocked() ? headsetGuide : desktopGuide).opened(id),
     thumbnail: async () => {
       if (
         layers.project.layerStack.layers.some((l) => l.booleanModifiers?.length || l.array?.enabled)
@@ -3855,7 +3958,7 @@ xrExperience = new XRExperience(
     precision,
     projectBrowser,
     projectStatus: () =>
-      `${layers.project.layerStack.layers.length} layers · ${manualSaving ? "Saving…" : document.getElementById("header-save")!.dataset.state === "saved" ? "Manual save current" : "Save changes before replacing"}`,
+      `${layers.project.layerStack.layers.length} layers · ${projectBrowser.saving ? "Saving…" : document.getElementById("header-save")!.dataset.state === "saved" ? "Manual save current" : "Save changes before replacing"}`,
     projectAction: async (action) => {
       try {
         await leaveForProject(
@@ -4028,7 +4131,7 @@ xrExperience = new XRExperience(
 void xrExperience.check();
 const recoveryPanel = document.getElementById("recovery-slot")!;
 recoveryPanel.innerHTML =
-  '<section class="recovery-panel"><label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE</label><p id="recovery-status" role="status">Checking local recovery…</p><details id="recovery-available" hidden><summary>RECOVERY CHECKPOINTS <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary><select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select><div class="recovery-actions"><button id="discard-recovery" type="button" aria-label="Discard all recovery checkpoints" title="Discard all recovery checkpoints"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button><button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 4v6h6m2-2v5l3 2"/></svg></button></div><div id="recovery-confirm" hidden><p id="recovery-confirm-text"></p><div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div></div></details></section>';
+  '<section class="recovery-panel"><label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE · RECOVERY ONLY</label><p id="recovery-status" role="status">Checking local recovery…</p><details id="recovery-available" hidden><summary>RECOVERY CHECKPOINTS <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary><select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select><div class="recovery-actions"><button id="discard-recovery" type="button" aria-label="Discard all recovery checkpoints" title="Discard all recovery checkpoints"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button><button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 4v6h6m2-2v5l3 2"/></svg></button></div><div id="recovery-confirm" hidden><p id="recovery-confirm-text"></p><div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div></div></details></section>';
 const recoveryStatus = document.getElementById("recovery-status")!,
   recoveryAvailable = document.getElementById("recovery-available")!,
   recoverySelect = document.querySelector<HTMLSelectElement>("#recovery-selection")!,
@@ -4077,12 +4180,13 @@ function updateSaveIndicator(): void {
     key,
     manualKey: projectBrowser.savedKey,
     autosaveKey: record?.revision ?? restoredSaveKey,
-    saving: manualSaving || !!recovery?.active,
+    saving: projectBrowser.saving || !!recovery?.active,
     editing: !layers.recoveryReady,
     error: projectBrowser.error || !!manualSaveError || !!recoveryWarning,
     recoveryPending: !!recovery?.blocked,
   });
-  button.disabled = loadingProject || xrBlocked() || ui.modalOpen || !layers.recoveryReady;
+  button.disabled =
+    loadingProject || projectBrowser.busy || xrBlocked() || ui.modalOpen || !layers.recoveryReady;
   const label = SAVE_LABELS[state],
     title = `${label}${projectBrowser.error ? " · " + projectBrowser.status : manualSaveError ? " · " + manualSaveError : recoveryWarning ? " · " + recoveryWarning : ""} · Click to save in this browser · Hold to download .form`;
   if (button.dataset.state !== state || !button.dataset.label) {
@@ -4196,7 +4300,10 @@ recovery = new RecoveryController(
     },
   },
 );
-layers.interruptBackground = () => recovery?.cancelJob();
+layers.interruptBackground = () => {
+  evictEncodedRecords();
+  recovery?.cancelJob();
+};
 void recovery.init();
 autosaveEnabled.addEventListener(
   "change",
@@ -4375,6 +4482,7 @@ entryRecoveryEnter.addEventListener("click", () => {
 });
 function interruptSession(reason: string): void {
   primitivePreview?.cancel();
+  evictEncodedRecords();
   libraryAbort.abort();
   libraryAbort = new AbortController();
   recovery?.cancelJob();
@@ -4474,7 +4582,7 @@ syncRegions = mountRegions(
     );
   },
 );
-mountWorkspace(
+updateGuide = mountWorkspace(
   () => chooseWorkspace("brush"),
   () => {
     if (
@@ -4493,13 +4601,33 @@ mountWorkspace(
     xrRig.sculptureRoot.updateWorldMatrix(true, false);
     frameAgentBounds(camera, controls, bounds.applyMatrix4(xrRig.sculptureRoot.matrixWorld));
   },
+  () => {
+    if (loadingProject || ui.modalOpen || xrBlocked() || !controls.enabled || desktopStroke.active)
+      return;
+    const target = controls.target.clone();
+    controls.dispose();
+    camera.position.sub(target).negate().add(target);
+    cameraView = 0;
+    camera.up.set(0, 1, 0);
+    controls = createCameraControls();
+    controls.target.copy(target);
+    controls.update();
+    updateCameraViewLabel();
+    desktopGuide.mark("inspect");
+    ui.status("Opposite view · Flip again to return");
+  },
 );
 let orbitStart: THREE.Vector3 | undefined;
 renderer.domElement.addEventListener("pointerdown", (e) => {
-  if (e.button === 2 && controls.enabled) orbitStart = camera.position.clone();
+  if (e.button === 2 && controls.enabled && !e.shiftKey && !e.ctrlKey && !e.metaKey)
+    orbitStart = camera.position.clone().sub(controls.target).normalize();
 });
 renderer.domElement.addEventListener("pointerup", (e) => {
-  if (e.button === 2 && orbitStart && !camera.position.equals(orbitStart))
+  if (
+    e.button === 2 &&
+    orbitStart &&
+    camera.position.clone().sub(controls.target).normalize().angleTo(orbitStart) > 0.01
+  )
     desktopGuide.mark("inspect");
   orbitStart = undefined;
 });
@@ -4572,6 +4700,11 @@ const undoXRReplay =
     : undefined;
 let lastAssemblyUISync = 0;
 renderer.setAnimationLoop((now, frame) => {
+  // A modal open retains the old frame until navigation or a staged preview.
+  if (!frame && !xrBlocked() && projectLoadAbort && libraryDialog.open) {
+    openingView?.render();
+    return;
+  }
   // The modal owns input during export. Retain the last viewport frame and
   // leave the renderer's task time available to evaluation and download UI.
   if (exportAbort && !frame && document.querySelector<HTMLDialogElement>("#export-dialog")!.open)
@@ -4680,15 +4813,7 @@ renderer.setAnimationLoop((now, frame) => {
     ) &&
     hasUniformScale(runtime.layer.transform)
   ) {
-    raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObject(
-      booleanPreview && layers.composite.group.visible
-        ? layers.composite.group
-        : runtime.layer.detail
-          ? layers.runtime(runtime.layer.detail.hostId).surface.group
-          : runtime.surface.group,
-      true,
-    )[0];
+    const hit = brushHit();
     cursor.visible = !!hit;
     if (hit && hit.face) {
       normal
@@ -4709,11 +4834,7 @@ renderer.setAnimationLoop((now, frame) => {
       cursor.material.opacity = 0.4 + ui.strength * 0.6;
       if (desktopStroke.phase === "drawing") {
         try {
-          runtime.surface.group.updateWorldMatrix(true, false);
-          const local = hit.point
-            .clone()
-            .applyMatrix4(runtime.surface.group.matrixWorld.clone().invert());
-          desktopStroke.sample(local, performance.now());
+          samplePointer(hit, false);
           ui.status(`${ui.mode} · ${runtime.layer.name} · ${Math.round(ui.strength * 100)}%`);
         } catch (error) {
           desktopStroke.cancel();
@@ -4722,7 +4843,7 @@ renderer.setAnimationLoop((now, frame) => {
         }
       }
     } else if (desktopStroke.phase === "drawing") {
-      desktopStroke.pauseSurface(performance.now());
+      samplePointer(undefined, false);
       ui.status("Drag on visible clay to sculpt. Use Frame selected to find the layer.");
     } else layers.breakStrokePath();
     if (layers.drawing && now - lastRebuild >= 1000 / 30) {
@@ -4732,8 +4853,7 @@ renderer.setAnimationLoop((now, frame) => {
     }
   } else {
     cursor.visible = false;
-    if (desktopStroke.phase === "drawing" && !pointerInside)
-      desktopStroke.pauseSurface(performance.now());
+    if (desktopStroke.phase === "drawing" && !pointerInside) samplePointer(undefined, false);
     else layers.breakStrokePath();
   }
   if (!loadingProject) {

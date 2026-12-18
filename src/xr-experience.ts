@@ -1,4 +1,4 @@
-import type { Matrix4, Object3D, WebGLRenderer } from "three";
+import { type Matrix4, type Object3D, Quaternion, type WebGLRenderer } from "three";
 import { quietClay } from "./clay-audio";
 import { FactoryControllerModelProvider } from "./controller-model-provider";
 import { ControllerModels } from "./controller-models";
@@ -8,7 +8,7 @@ import type { LightRig } from "./light-rig";
 import { questCapture } from "./performance-capture";
 import type { PrecisionTools } from "./precision-tools";
 import type { ReferenceView } from "./reference-view";
-import { headsetGuide } from "./sculpt-guide";
+import { headsetGuide, sculptTarget } from "./sculpt-guide";
 import { turntableSettings } from "./world-settings";
 import { XRAlternateTool } from "./xr-alternate-tool";
 import { XRBrushSizing } from "./xr-brush-sizing";
@@ -60,6 +60,7 @@ export type XRExperienceHooks = {
 /** Existing renderer/session bridge. Layer editing uses the existing metadata transaction boundary. */
 export class XRExperience {
   readonly session: XRSessionController;
+  private readonly grabRotation = new Quaternion();
   readonly roles = new XRControllerRoles();
   readonly controllers: XRControllers;
   readonly diagnostics: XRDiagnostics;
@@ -514,6 +515,11 @@ export class XRExperience {
       this.framesWithPose++;
     }
     this.controllers.setGuideViewer(pose?.transform.position ?? null);
+    const rotation = this.rig.workspaceRoot.quaternion;
+    const beforeTurn =
+      this.controllers.grab?.active && headsetGuide.action
+        ? this.grabRotation.copy(rotation)
+        : null;
     this.controllers.update(time);
     const feedback = this.hooks.precision?.primitives.placing
       ? this.hooks.precision.primitives.feedback
@@ -522,8 +528,13 @@ export class XRExperience {
         : this.hooks.tools?.active === "move" && this.move?.notifying
           ? this.move.feedback
           : this.sizing?.feedback || this.alternate?.feedback || this.interaction?.feedback;
-    if (this.controllers.grab?.active) headsetGuide.mark("inspect");
-    if (this.sizing?.changing) headsetGuide.mark("size");
+    if (beforeTurn && this.controllers.grab?.active && beforeTurn.angleTo(rotation) > 0.001)
+      headsetGuide.mark("inspect");
+    if (
+      this.sizing?.changing &&
+      (this.hooks.tools?.active === "clay" || this.hooks.tools?.active === "smooth")
+    )
+      headsetGuide.mark("size");
     if (
       !this.interaction?.active &&
       ["clay", "smooth"].includes(this.hooks.tools?.active ?? "") &&
@@ -538,22 +549,27 @@ export class XRExperience {
         this.workingAreaAdvice = sparse?.capacityAdvice ?? "";
       }
     }
+    const idle = !feedback && !this.selection?.feedback && !this.controllers.grab?.active;
     const showWorkingArea =
-      !feedback &&
-      !this.selection?.feedback &&
-      !this.controllers.grab?.active &&
+      idle &&
       !!this.workingAreaWarning &&
       ["clay", "smooth"].includes(this.hooks.tools?.active ?? "");
+    const tools = this.hooks.tools;
     const hint =
-      this.diagnostics.hints.mode === "hidden" ||
-      !["clay", "smooth"].includes(this.hooks.tools?.active ?? "")
-        ? ""
-        : headsetGuide.action === "subtract" &&
-            this.hooks.tools?.alternateTool === "opposite" &&
-            this.hooks.tools.active === "clay" &&
-            this.hooks.tools.port.settings().mode === "add"
-          ? "Hold Support trigger while carving"
-          : headsetGuide.text;
+      idle &&
+      !showWorkingArea &&
+      !this.interaction?.active &&
+      this.diagnostics.hints.mode !== "hidden" &&
+      tools &&
+      (tools.active === "clay" || tools.active === "smooth") &&
+      headsetGuide.action
+        ? headsetGuide.prompt(
+            sculptTarget(tools.port.layers(), true),
+            tools.alternateTool === "opposite" &&
+              tools.active === "clay" &&
+              tools.port.settings().mode === "add",
+          )
+        : "";
     this.shortcutView.paint(
       this.controllers.shortcuts,
       time,
@@ -566,15 +582,19 @@ export class XRExperience {
           : hint,
       showWorkingArea
         ? this.workingAreaAdvice
-        : this.selection?.feedback
-          ? this.controllers.layerGrab?.active
-            ? "Release Tool grip to commit · Undo available"
-            : this.controllers.grab?.active
-              ? "Workspace navigation · project unchanged"
-              : "Trigger selects · Tool grip moves/rotates"
-          : this.move?.liveSizing === "move-falloff"
-            ? "Tool stick · Up softer / Down firmer"
-            : "Tool stick · Up grows / Down shrinks",
+        : hint
+          ? headsetGuide.action === "save" || headsetGuide.action === "reopen"
+            ? "Recovery is temporary · Download .form for backup"
+            : `Tool · ${this.roles.dominant}   Support · ${this.roles.support}   Tips · Preferences`
+          : this.selection?.feedback
+            ? this.controllers.layerGrab?.active
+              ? "Release Tool grip to commit · Undo available"
+              : this.controllers.grab?.active
+                ? "Workspace navigation · project unchanged"
+                : "Trigger selects · Tool grip moves/rotates"
+            : this.move?.liveSizing === "move-falloff"
+              ? "Tool stick · Up softer / Down firmer"
+              : "Tool stick · Up grows / Down shrinks",
     );
     if (this.session.session?.visibilityState === "visible") this.stats.frame(time);
     else this.stats.pause();

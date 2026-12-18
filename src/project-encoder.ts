@@ -37,7 +37,7 @@ import {
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import type { SDFVolume } from "./sdf";
-import { SparseSDFVolume } from "./sparse-sdf";
+import { SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
 import { validateToolPreferences } from "./tool-preferences";
 import { requireLegacyCubicGrid, volumeSampleCount } from "./volume-store";
 /** Write the canonical native format with exact stored or reconstructed voxel fields. */
@@ -45,6 +45,7 @@ export function saveSculptProject(
   project: SculptProject,
   display: ProjectDisplayPreferences | undefined = project.displayPreferences,
   maxArchiveBytes = MAX_PROJECT_BYTES,
+  cache?: NativeRecordCache,
 ): ArrayBuffer {
   validateBooleanGraph(project.layerStack.layers);
   const settings = validateSettings(project.settings),
@@ -70,6 +71,8 @@ export function saveSculptProject(
   let maskBytes = 0;
   const hasPaint = layers.some((l) => !sculptPaint(l.volume).empty);
   let paintBytes = 0;
+  const reuse = cache?.[records];
+  const fields: FieldPlan[] = [];
   const descriptors = layers.map((layer, index) => {
     const metadata = layer.metadata(),
       volume = layer.volume,
@@ -79,8 +82,13 @@ export function saveSculptProject(
     const sparse = volume instanceof SparseSDFVolume ? volume : undefined;
     if (sparse && layer.primitive)
       throw new Error("Sparse native primitive caches are unsupported.");
-    const source = analyticRecord(layer);
-    if (!source && layer.primitive) validatePrimitiveCache(layer.primitive, volume);
+    // Only the field section and its admission result are reusable. All graph,
+    // metadata, channels, reference bytes and section offsets are generated afresh.
+    const key = reuse ? fieldKey(layer, version) : "";
+    const prior = reuse?.get(layer.id);
+    const hit = prior && prior.key === key && sameField(prior, layer) ? prior : undefined;
+    const source = hit ? hit.source : analyticRecord(layer);
+    if (!hit && !source && layer.primitive) validatePrimitiveCache(layer.primitive, volume);
     const count = volumeSampleCount(volume);
     if (sparse) sparseBytes += sparse.pageMemoryBytes;
     else totalSamples += count;
@@ -89,12 +97,16 @@ export function saveSculptProject(
       throw new Error("Analytic reconstruction sample budget exceeded.");
     if (totalSamples > MAX_PROJECT_VOXELS)
       throw new Error("Aggregate project voxel budget exceeded.");
-    if (sparse) totalTriangles += validateSparseVoxels(sparse);
+    let triangles: number;
+    if (hit) triangles = hit.triangles;
+    else if (sparse) triangles = validateSparseVoxels(sparse);
     else {
       const dense = volume.getDenseView();
       if (!dense) throw new Error("Unsupported native volume storage.");
-      totalTriangles += validateVoxels(dense, volume.dimensions, volume.extent, !source);
+      triangles = validateVoxels(dense, volume.dimensions, volume.extent, !source);
     }
+    totalTriangles += triangles;
+    if (reuse) fields.push({ key, hit, triangles, source });
     if (totalTriangles > MAX_PROJECT_TRIANGLES)
       throw projectTriangleBudgetError(totalTriangles, layer.name);
     const mask = maskPayloads[index],
@@ -209,7 +221,9 @@ export function saveSculptProject(
     const { source, voxelOffset, voxelCount } = descriptors[a];
     if (source) continue;
     const start = 16 + metadata.length + voxelOffset * 4;
-    if (volume instanceof SparseSDFVolume) writeSparsePages(view, start, volume);
+    const hit = fields[a]?.hit;
+    if (hit) bytes.set(hit.payload, start);
+    else if (volume instanceof SparseSDFVolume) writeSparsePages(view, start, volume);
     else
       for (let i = 0; i < voxelCount; i++)
         view.setFloat32(start + i * 4, volume.readVoxel(i), true);
@@ -235,6 +249,15 @@ export function saveSculptProject(
     bytes.set(asset.bytes, assetStart);
     assetStart += asset.bytes.length;
   }
+  if (cache && reuse) {
+    try {
+      cache[remember](layers, fields, descriptors, bytes, 16 + metadata.length);
+    } catch {
+      // A failed optional allocation must never cost the completed archive.
+      reuse.clear();
+      cache.bytes = cache.hits = 0;
+    }
+  }
   return buffer;
 }
 /** Compatibility entry point for callers saving a standalone volume. */
@@ -244,4 +267,110 @@ export function saveProject(volume: SDFVolume, settings: ProjectSettings): Array
   return saveSculptProject(
     new SculptProject(new LayerStack([layer]), settings, "Untitled", "base-project"),
   );
+}
+
+type FieldRecord = {
+  key: string;
+  source: ReturnType<typeof analyticRecord>;
+  triangles: number;
+  payload: Uint8Array;
+};
+type FieldPlan = Omit<FieldRecord, "payload"> & { hit?: FieldRecord };
+
+// No revision or hash can prove equality after Undo and a divergent edit.
+// Compare all Float32 bits, including signed zero, against owned little-endian
+// records. Analytic layers retain their exact input as a witness instead.
+function sameField(record: FieldRecord, { volume }: SdfLayer) {
+  const view = new DataView(
+    record.payload.buffer,
+    record.payload.byteOffset,
+    record.payload.byteLength,
+  );
+  let at = 0;
+  function equal(values: Float32Array) {
+    for (let i = 0; i < values.length; i++, at += 4)
+      if (!Object.is(view.getFloat32(at, true), values[i])) return false;
+    return true;
+  }
+  if (volume instanceof SparseSDFVolume) {
+    if (volume.allocatedPages * SDF_PAGE_WORDS * 4 !== view.byteLength) return false;
+    for (const [id, values] of volume.orderedResidentPages()) {
+      for (const coordinate of sparsePageCoordinates(id)) {
+        if (view.getInt32(at, true) !== coordinate) return false;
+        at += 4;
+      }
+      if (!equal(values)) return false;
+    }
+    return at === view.byteLength;
+  }
+  const dense = volume.getDenseView();
+  return !!dense && dense.byteLength === view.byteLength && equal(dense);
+}
+
+function fieldKey({ volume: v, primitive }: SdfLayer, version: number) {
+  return JSON.stringify(
+    [
+      version,
+      v.resolution,
+      v.dimensions,
+      v.latticeMin,
+      v.extent,
+      v.voxelSize,
+      v instanceof SparseSDFVolume ? sparseDescriptor(v) : null,
+      primitive,
+    ],
+    (_, value) => (Object.is(value, -0) ? { negativeZero: true } : value),
+  );
+}
+
+const remember = Symbol("remember");
+const records = Symbol("field records");
+export const RECORD_CACHE_BYTES = 12 * 1024 ** 2;
+
+/** One worker, one previous successful generation. No live volumes or transferable
+ * output buffers are retained. Oversized records always use the ordinary encoder. */
+export class NativeRecordCache {
+  readonly [records] = new Map<string, FieldRecord>();
+  bytes = 0;
+  hits = 0;
+  constructor(private readonly limit = RECORD_CACHE_BYTES) {}
+  [remember](
+    layers: readonly SdfLayer[],
+    plans: FieldPlan[],
+    descriptors: { voxelOffset: number; voxelCount: number }[],
+    bytes: Uint8Array,
+    start: number,
+  ) {
+    this[records].clear();
+    this.bytes = this.hits = 0;
+    // Charge hits first so even temporarily retained old records fit the cap.
+    for (const [i, plan] of plans.entries())
+      if (plan.hit) {
+        this[records].set(layers[i].id, plan.hit);
+        this.bytes += plan.hit.payload.byteLength + plan.key.length * 2 + 512;
+        this.hits++;
+      }
+    for (const [i, plan] of plans.entries()) {
+      if (plan.hit) continue;
+      const { voxelOffset, voxelCount } = descriptors[i];
+      const witness = plan.source ? layers[i].volume.getDenseView() : undefined;
+      const size = (witness?.byteLength ?? voxelCount * 4) + plan.key.length * 2 + 512;
+      if (this.bytes + size > this.limit) continue;
+      const at = start + voxelOffset * 4;
+      const payload = witness
+        ? new Uint8Array(witness.byteLength)
+        : bytes.slice(at, at + voxelCount * 4);
+      if (witness) {
+        const view = new DataView(payload.buffer);
+        for (let j = 0; j < witness.length; j++) view.setFloat32(j * 4, witness[j], true);
+      }
+      this[records].set(layers[i].id, {
+        key: plan.key,
+        source: plan.source,
+        triangles: plan.triangles,
+        payload,
+      });
+      this.bytes += size;
+    }
+  }
 }

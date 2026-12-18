@@ -10,6 +10,7 @@ import {
 import type { PrecisionTools } from "./precision-tools";
 import { libraryModifiedLabel } from "./project-library";
 import type { ReferenceView } from "./reference-view";
+import { headsetGuide } from "./sculpt-guide";
 import type { Turntable } from "./turntable";
 import { mirrorGuideSettings, STUDIO_BACKGROUNDS, turntableSettings } from "./world-settings";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
@@ -905,6 +906,12 @@ export class XRWorldMenu {
         "Controller-attached hints · saved with project",
         layers.display.supportGuide,
       );
+      add(
+        "world-sculpt-tips",
+        headsetGuide.action ? "Dismiss sculpting tips" : "Replay sculpting tips",
+        844,
+        "Headset only · respects hidden controller hints",
+      );
     }
     if (this.port?.references?.error && this.section.startsWith("reference"))
       subtitle = this.port.references.error;
@@ -924,6 +931,10 @@ export class XRWorldMenu {
     };
   }
   activate(id: string): boolean {
+    if (id === "world-sculpt-tips") {
+      headsetGuide.reset(!!headsetGuide.action);
+      return true;
+    }
     if (this.port?.precision?.activate(id)) {
       this.tools.port.changed();
       return true;

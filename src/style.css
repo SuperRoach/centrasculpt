@@ -750,10 +750,6 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 #more-brushes { width:100%; margin:0 0 12px }
 #sculpt-brush .modes { margin-bottom:6px }
 #detail-spacing { font-size:11px; line-height:1.5; color:#46594c; margin:6px 0 14px }
-@media(min-width:1100px){
-  #header-save[data-state]::before {content:attr(data-label); position:absolute; right:calc(100% + 8px); font-size:11px; white-space:nowrap; color:#2b4839}
-  #header-save {margin-left:116px}
-}
 #viewport .bottom-label {
   left:16px; right:auto; bottom:10px; max-width:calc(100% - 32px);
   padding:0 0 0 11px; gap:4px; flex-wrap:nowrap; align-items:center;
@@ -780,13 +776,6 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 @media(max-width:760px) {main > aside:not(.layers-panel) {order:1} main > .layers-panel {order:2}}
 .build-shortcuts {display:none}
 .build-layout .build-shortcuts {display:grid; grid-template-columns:1fr 1fr; gap:6px}
-@media(max-width:1200px) {
-  #viewport:has(#mesh-details:not([hidden])) .viewport-tools { bottom:96px }
-  #viewport:has(#mesh-details:not([hidden])) .render-style-toggle { bottom:118px }
-}
-@media(pointer:coarse) {
-  #viewport:has(#mesh-details[hidden]) .viewport-tools { bottom:66px }
-}
 #diameter-mm,#sculpt-regions input,#sculpt-regions select {min-width:0;width:100%;font:inherit;color:inherit;background:white;border:1px solid #bbcbb6;border-radius:5px;padding:7px}
 #diameter-mm {width:82px}
 #sculpt-regions {font-size:12px;margin:10px 0;padding:10px;border:1px solid #afc2ab;border-radius:7px}
@@ -822,3 +811,95 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 .enclosure-size-tag{position:absolute;z-index:2;pointer-events:none;transform:translate(-50%,-50%);background:#183b34;color:#f5fffa;border:1px solid #92d9c7;border-radius:5px;box-shadow:0 1px 5px #0003;padding:4px 8px;white-space:nowrap;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 
 #working-area-warning:not([hidden]){order:-1;max-width:100%;padding:5px 9px;border:1px solid #d5b77a;border-radius:6px;background:#fff5d9;color:#795116;font-size:11px;line-height:1.4;letter-spacing:0;flex-basis:100%}
+
+/* Keep the first strokes, history and Library state within reach. */
+.workspace-panel { gap:6px; margin-bottom:10px }
+.canvas-actions { display:grid; grid-template-columns:auto auto auto; gap:4px }
+.canvas-actions button { padding:5px 2px; font-size:11px }
+.first-strokes { padding:5px 10px 7px }
+.first-strokes p { margin:0; line-height:1.35 }
+#guide-sphere { width:100%; font-size:12px; background:#fff9; margin-top:6px }
+#project-menu { max-height:calc(100dvh - 76px); overflow:auto }
+#project-menu-toggle::after { content:"▾"; font-size:14px }
+#workspace-help { display:grid; place-content:center; color:#25443e; font-size:13px; min-width:44px; min-height:44px }
+#header-save { width:44px; height:44px }
+#header-save[data-state]::before {content:attr(data-label); position:absolute; right:calc(100% + 8px); font-size:11px; white-space:nowrap; color:#2b4839}
+#header-save {margin-left:105px}
+#viewport { container-type:size }
+#viewport .bottom-label:has(#working-area-warning:not([hidden])) { flex-wrap:wrap }
+#viewport .bottom-label:has(#working-area-warning:not([hidden])) #mesh-details { flex-basis:65% }
+#viewport .viewport-tools { bottom:var(--stats-inset,66px) }
+#viewport .render-style-toggle { bottom:calc(var(--stats-inset,66px) + 20px) }
+@container (max-width:600px) or (max-height:500px) {
+  #viewport .viewport-tools { left:10px; gap:6px }
+  #viewport .wheel-toggle { width:44px; height:44px; padding:9px }
+  #viewport .tool-wheel { gap:3px }
+  #viewport .wheel-menu { bottom:68px; left:-6px }
+  #viewport .tool-wheel[data-wheel=layer] .wheel-menu { left:-72px }
+  #viewport .render-style-toggle { min-width:44px; padding:12px; right:10px }
+  #cycle-render-style-name, #frame-selected kbd { display:none }
+  #cycle-camera-view { left:10px; top:8px; min-height:44px; padding:6px; letter-spacing:0.5px }
+  #frame-selected { left:104px; top:8px; min-height:44px; padding:6px; font-size:10px }
+  #status { top:8px; right:8px; max-width:calc(100% - 208px); padding:6px; overflow-wrap:anywhere }
+  #viewport .bottom-label { left:10px; max-width:calc(100% - 20px); bottom:6px }
+  #viewport .bottom-label:has(#mesh-details:not([hidden])) { right:10px }
+  #mesh-details:not([hidden]) { line-height:1.25 }
+}
+@media(max-width:1150px) {
+  #app > header { padding:0 12px; gap:8px }
+  #app > header .subtitle, #xr-entry-slot label { display:none }
+  #xr-environment { max-width:124px }
+}
+@media(max-width:760px) {
+  #app > header { height:66px; padding:0 8px; gap:5px }
+  #app > header .brand { gap:4px; font-size:18px }
+  #app main > aside:not(.layers-panel) { padding:10px 12px 20px }
+  #viewport { height:clamp(360px,49dvh,570px) }
+  .workspace-panel { grid-template-columns:1fr 1fr; gap:6px }
+  .first-strokes, .canvas-actions, .build-shortcuts { grid-column:1 / -1 }
+  .workspace-history { grid-area:1 / 2 }
+  .workspace-tabs { padding:0 }
+  .workspace-tabs button, .workspace-history button { padding:4px; font-size:12px }
+  #sculpt-brush .sculpt-brush-body { padding-top:0 }
+  #sculpt-brush .modes { margin-top:0 }
+  #header-save[data-state]::before { width:68px; right:calc(100% + 4px); white-space:normal; text-align:right }
+  #header-save { margin-left:66px }
+}
+@media(max-width:580px) {
+  #project-menu-toggle { min-height:44px }
+  #project-menu-toggle > span:last-child { display:none }
+  #project-menu-toggle::after { content:"Menu ▾"; font-size:12px; letter-spacing:0 }
+  #xr-entry-slot { flex-direction:column; gap:2px }
+  #xr-entry-slot button, #xr-environment { width:92px; min-width:0; padding:6px 3px }
+}
+@media(max-width:360px) {
+  #project-menu-toggle .brand-mark { display:none }
+  #project-menu-toggle { min-width:44px; min-height:44px }
+}
+@media(pointer:coarse) {
+  .workspace-panel button, .modes button, #more-brushes, #project-menu :is(button,a), #radius { min-height:44px }
+  .first-strokes div button { width:44px; margin:-4px -6px -4px 0 }
+  #radius { margin:0 }
+}
+@media(prefers-reduced-motion:reduce) {
+  #app :is(button,a,summary), #app summary::before { transition:none }
+}
+
+/* Short landscape windows include desktop browsers at high zoom. */
+@media (min-width:620px) and (max-width:760px) and (max-height:540px) {
+  .canvas-wide main { flex-direction:row; height:calc(100dvh - 66px) }
+  .canvas-wide #viewport { order:1; flex:1; height:100% }
+  .canvas-wide #app main > aside:not(.layers-panel) { width:235px; order:0 }
+  .canvas-wide .workspace-panel { display:flex; flex-direction:column }
+  .canvas-wide .workspace-history { order:1 }
+  .canvas-wide #viewport .wheel-menu { bottom:52px }
+}
+
+/* A transparent modal keeps editing inert while the source preview can orbit. */
+.project-library-dialog.opening-project { width:100vw; height:100dvh; max-width:none; max-height:none; background:transparent; border:0; border-radius:0; padding:0; overflow:hidden; }
+.project-library-dialog.opening-project::backdrop { background:transparent; }
+.opening-project > :not(.opening-orbit,.opening-status,.opening-cancel) { display:none; }
+.opening-orbit { position:absolute; inset:0; cursor:grab; }
+.opening-project .opening-status, .opening-project .opening-cancel { position:absolute; z-index:1; left:50%; transform:translateX(-50%); background:#14272b; padding:10px 16px; border-radius:10px; margin:0; }
+.opening-project .opening-status { bottom:72px; pointer-events:none; text-align:center; }
+.opening-project .opening-cancel { bottom:22px; }

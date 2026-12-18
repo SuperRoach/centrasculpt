@@ -973,6 +973,8 @@ export class BooleanComposite {
       analyticPrimitives?: boolean;
       colours?: boolean;
       stagedEvaluation?: boolean;
+      /** Avoid nested timer delays when restoring an assembly in a modal open. */
+      openingProject?: boolean;
       targetExportStep?: number;
       boundedPreview?: boolean;
       inspectionLayout?: CompositeLayout;
@@ -1398,7 +1400,9 @@ export class BooleanComposite {
     };
     this.buildProgress = samplingProgress;
     const yieldBuild =
-      this.options.stagedEvaluation || this.options.boundedPreview ? yieldExportTask : yieldUI;
+      this.options.stagedEvaluation || this.options.boundedPreview || this.options.openingProject
+        ? yieldExportTask
+        : yieldUI;
     let maxSamplingSliceMs = 0,
       maxMeshingSliceMs = 0;
     let samplingMs = 0,

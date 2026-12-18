@@ -223,6 +223,20 @@ export class IncrementalMesher {
   private *chunkEntries(layout = this.layout): IterableIterator<[number, MeshChunk]> {
     yield* layout.sparse ?? layout.chunks.entries();
   }
+  /** A validated dense primitive supplies its own complete display geometry.
+   * Only the untouched initial queue may be skipped, never an edit or a rebind. */
+  skipInitialPrimitiveExtraction(): boolean {
+    if (
+      this.volume instanceof SparseSDFVolume ||
+      this.disposed ||
+      this.editRevision !== 1 ||
+      this.rebuilds ||
+      this.dirty.size !== this.chunks.length
+    )
+      return false;
+    this.dirty.clear();
+    return true;
+  }
   get pendingChunks(): number {
     return this.dirty.size;
   }
