@@ -2,7 +2,12 @@ import { ShapeUtils, Vector2 } from "three";
 import type { ExportWork } from "./export-mesh";
 import { transformMatrix, type VolumeTransform } from "./transform";
 
-const edgeKey = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+// Exact unordered pair including self edges. Even the 3M Fast corner
+// ceiling keeps the triangular number well below 2^53.
+export const edgeKey = (a: number, b: number) => {
+  const hi = Math.max(a, b);
+  return (hi * (hi + 1)) / 2 + Math.min(a, b);
+};
 type Edge = { a: number; b: number; face: number; other: number; count: number };
 /** Retriangulate fixed-plane regions without moving vertices or seam boundaries.
  * Oblique candidates allow at most bounded Float32 round-off, never chained plane drift.
@@ -20,7 +25,7 @@ export async function simplifyPlanarPatches(
     definitions: { axis: number; sign: number; exact: boolean }[] = [],
     weights = new Float64Array(count),
     planeIds = new Map<string, number>(),
-    edges = new Map<string, Edge>();
+    edges = new Map<number, Edge>();
   const root = (id: number): number => {
     while (parent[id] !== id) {
       parent[id] = parent[parent[id]];
@@ -343,7 +348,7 @@ export async function simplifyPlanarPatches(
         holes.map((loop) => loop.map(point)),
       ),
       candidate: (number[] | null)[] = [],
-      lookup = new Map<string, number>();
+      lookup = new Map<number, number>();
     const add = (face: number[]) => {
       const index = candidate.length;
       candidate.push(face);
@@ -386,7 +391,7 @@ export async function simplifyPlanarPatches(
     }
     if (!valid) continue;
     const final = candidate.filter((t): t is number[] => t !== null),
-      counts = new Map<string, { a: number; b: number; count: number; direction: number }>();
+      counts = new Map<number, { a: number; b: number; count: number; direction: number }>();
     if (final.length >= sizes[r]) continue;
     let replacementArea = 0;
     const replacementMin = originalMin.map(() => Infinity),

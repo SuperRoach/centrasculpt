@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import type { AccuracyReport } from "./export-accuracy";
 import type { CurvedReductionOptions, CurvedReductionReport } from "./export-decimation";
 import { validateCurvedReduction } from "./export-decimation";
 import {
@@ -9,7 +10,9 @@ import {
   exportAdmission,
   optimiseExportMesh,
 } from "./export-mesh";
+import type { RefinementStats } from "./export-refinement";
 import type { GlbExportResult } from "./glb-export";
+import { reducePrintPlanes } from "./print-planar";
 import { transformMatrix, validateTransform } from "./transform";
 export type PrintReport = {
   units: "mm";
@@ -25,9 +28,12 @@ export type PrintReport = {
   warnings: string[];
   unsupported: string[];
   precisionRetriangulations?: number;
+  exactPlanarRemoved?: number;
   /** Whole planar-region reconstruction phase only; excludes SDF sampling/local cleanup. */
   planarPatchDeviationMM?: number;
   effectiveResolutionMM?: number;
+  accuracy?: AccuracyReport;
+  refinement?: RefinementStats;
   curvedReduction?: CurvedReductionReport;
 };
 /** Resolve exact collinear bridge faces after Float32 unit conversion.
@@ -143,31 +149,42 @@ export async function stabilisePrintCoordinates(
 }
 export { STL_VALIDATION_BYTES_PER_CORNER } from "./export-mesh";
 export const STL_VALIDATION_MAX_TRIANGLES = EXPORT_PRESETS.fast.maxTriangles;
+// Stable 11-bit radix passes group equal tuples. Order between groups is immaterial.
 async function sortedPrintIndices(
   order: Uint32Array<ArrayBuffer>,
-  compare: (a: number, b: number) => number,
+  keys: ((index: number) => number)[],
+  bits: number,
   work: ExportWork,
   stage: string,
 ) {
   let source = order,
     target = new Uint32Array(order.length),
     processed = 0;
-  const passes = Math.ceil(Math.log2(Math.max(1, order.length)));
-  for (let width = 1; width < order.length; width *= 2) {
-    for (let start = 0; start < order.length; start += 2 * width) {
-      const middle = Math.min(start + width, order.length),
-        end = Math.min(start + 2 * width, order.length);
-      let left = start,
-        right = middle;
-      for (let at = start; at < end; at++) {
-        target[at] =
-          left < middle && (right >= end || compare(source[left], source[right]) <= 0)
-            ? source[left++]
-            : source[right++];
-        if (++processed % 8192 === 0) await work.pause(stage, processed, order.length * passes);
+  const bins = new Uint32Array(2048),
+    total = 2 * keys.length * Math.ceil(bits / 11) * order.length;
+  for (const key of keys) {
+    for (let shift = 0; shift < bits; shift += 11) {
+      bins.fill(0);
+      for (const count of [true, false]) {
+        for (let i = 0; i < source.length; i++) {
+          if (i % 8192 === 0) await work.pause(stage, processed + i, total);
+          const index = source[i],
+            bin = (key(index) >>> shift) & 2047;
+          if (count) bins[bin]++;
+          else target[bins[bin]++] = index;
+        }
+        processed += source.length;
+        if (count) {
+          let offset = 0;
+          for (let i = 0; i < bins.length; i++) {
+            const n = bins[i];
+            bins[i] = offset;
+            offset += n;
+          }
+        }
       }
+      [source, target] = [target, source];
     }
-    [source, target] = [target, source];
   }
   return source;
 }
@@ -176,6 +193,9 @@ export async function validatePrintMesh(
   p: Float32Array,
   work = new ExportWork(),
 ): Promise<PrintReport> {
+  return (await indexPrintMesh(p, work)).report;
+}
+async function indexPrintMesh(p: Float32Array, work: ExportWork, retainEdges = false) {
   if (!p.length || p.length % 9) throw new Error("Invalid print triangle buffer.");
   if (p.length / 9 > STL_VALIDATION_MAX_TRIANGLES)
     throw new Error(
@@ -186,9 +206,11 @@ export async function validatePrintMesh(
     parent = Int32Array.from({ length: n }, (_, i) => i),
     volume = new Float64Array(n),
     ids = new Uint32Array(corners),
+    twin = retainEdges ? new Uint32Array(corners) : undefined,
     min = [Infinity, Infinity, Infinity],
     max = [-Infinity, -Infinity, -Infinity];
-  let degenerate = 0;
+  let degenerate = 0,
+    slivers = 0;
   const root = (x: number): number => {
     while (parent[x] !== x) {
       parent[x] = parent[parent[x]];
@@ -208,13 +230,29 @@ export async function validatePrintMesh(
     const a = new Vector3().fromArray(p, f * 9),
       b = new Vector3().fromArray(p, f * 9 + 3),
       c = new Vector3().fromArray(p, f * 9 + 6);
-    if (b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() === 0) degenerate++;
+    const squaredArea = b.clone().sub(a).cross(c.clone().sub(a)).lengthSq();
+    if (squaredArea === 0) degenerate++;
+    if (
+      Math.max(a.distanceToSquared(b), b.distanceToSquared(c), c.distanceToSquared(a)) >
+      1000 * Math.sqrt(squaredArea)
+    )
+      slivers++;
     volume[f] = a.dot(b.clone().cross(c)) / 6;
   }
   let order = Uint32Array.from({ length: corners }, (_, i) => i);
   const compareVertices = (a: number, b: number) =>
     p[a * 3] - p[b * 3] || p[a * 3 + 1] - p[b * 3 + 1] || p[a * 3 + 2] - p[b * 3 + 2];
-  order = await sortedPrintIndices(order, compareVertices, work, "Indexing exact STL vertices");
+  const words = new Uint32Array(p.buffer, p.byteOffset, p.length);
+  order = await sortedPrintIndices(
+    order,
+    [2, 1, 0].map((axis) => (i: number) => {
+      const j = i * 3 + axis;
+      return p[j] === 0 ? 0 : words[j];
+    }),
+    32,
+    work,
+    "Indexing exact STL vertices",
+  );
   let vertex = 0;
   for (let i = 0; i < corners; i++) {
     if (i % 8192 === 0) await work.pause("Welding exact STL coordinates", i, corners);
@@ -225,9 +263,12 @@ export async function validatePrintMesh(
   const next = (edge: number) => edge - (edge % 3) + ((edge + 1) % 3);
   const lower = (edge: number) => Math.min(ids[edge], ids[next(edge)]);
   const upper = (edge: number) => Math.max(ids[edge], ids[next(edge)]);
+  // Fast STL can have 4.5 million distinct corners, requiring up to 23 bits.
+  const vertexBits = Math.max(1, 32 - Math.clz32(vertex));
   order = await sortedPrintIndices(
     order,
-    (a, b) => lower(a) - lower(b) || upper(a) - upper(b),
+    [upper, lower],
+    vertexBits,
     work,
     "Indexing STL continuity",
   );
@@ -248,6 +289,10 @@ export async function validatePrintMesh(
       if (end % 8192 === 0) await work.pause("Checking STL continuity", end, corners);
     }
     const count = end - start;
+    if (twin && count === 2) {
+      twin[first] = order[start + 1];
+      twin[order[start + 1]] = first;
+    }
     if (count === 1) boundaryEdges++;
     else if (count !== 2) nonManifoldEdges++;
     else if (direction !== 0) inconsistentEdges++;
@@ -283,7 +328,7 @@ export async function validatePrintMesh(
     warnings.push(
       `${components} disconnected surfaces; nested shells and separate parts need slicer inspection.`,
     );
-  return {
+  const report: PrintReport = {
     units: "mm",
     dimensions,
     triangles: n,
@@ -300,6 +345,7 @@ export async function validatePrintMesh(
       "No general mesh repair or guarantee of slicer success.",
     ],
   };
+  return { report, ids, vertices: vertex + 1, twin, slivers };
 }
 export async function encodeSTL(
   sources: ExportSource[],
@@ -366,7 +412,45 @@ export async function encodeSTL(
     Math.max(0, maxBytes - admission.corners * 96),
   );
   let finalPositions = stable.positions;
-  let report = await validatePrintMesh(finalPositions, work);
+  // Only single, unpainted High sources. Never bridge parts or infer a
+  // join across an open, ambiguous or multi-shell print.
+  const eligible =
+    quality === "high" && sources.length === 1 && !sources[0].chunks.some((c) => c.colours);
+  const original = await indexPrintMesh(finalPositions, work, eligible);
+  let finalIndex = original;
+  let report = original.report;
+  let printPlanarMs = 0;
+  const clean = (r: PrintReport) =>
+    !r.blocking.length && !r.boundaryEdges && r.components === 1 && !r.invertedComponents;
+  if (original.twin && clean(report)) {
+    const start = performance.now();
+    const candidate = await reducePrintPlanes(
+      finalPositions,
+      original.ids,
+      original.vertices,
+      original.twin,
+      work,
+    );
+    printPlanarMs = performance.now() - start;
+    if (candidate !== finalPositions) {
+      const checked = await indexPrintMesh(candidate, work);
+      const removed = report.triangles - checked.report.triangles;
+      if (
+        clean(checked.report) &&
+        checked.slivers <= original.slivers &&
+        original.vertices - checked.vertices === removed / 2 &&
+        report.dimensions.every((value, i) => value === checked.report.dimensions[i])
+      ) {
+        finalPositions = candidate;
+        finalIndex = checked;
+        report = checked.report;
+        report.exactPlanarRemoved = removed;
+        stats[0].triangles = checked.report.triangles;
+        stats[0].vertices = checked.vertices;
+        stats[0].planarRemoved += removed;
+      }
+    }
+  }
   let decimationMs = 0,
     curvedWorkspace = 0;
   if (curvedReduction) {
@@ -380,14 +464,25 @@ export async function encodeSTL(
       Math.max(0, maxBytes - admission.meshBytes),
       work,
       validatePrintMesh,
+      eligible && curvedReduction.method === "detail"
+        ? { index: finalIndex, inspect: indexPrintMesh }
+        : undefined,
     );
     finalPositions = reduced.positions;
     report = { ...reduced.topology, curvedReduction: reduced.report };
-    if (reduced.report.status === "applied")
+    if (reduced.report.status === "applied") {
+      if (curvedReduction.method === "detail") {
+        stats[0].triangles = report.triangles;
+        stats[0].vertices =
+          finalIndex.vertices - (reduced.report.inputTriangles - report.triangles) / 2;
+        if (finalIndex.report.exactPlanarRemoved !== undefined)
+          report.exactPlanarRemoved = finalIndex.report.exactPlanarRemoved;
+      }
       report.unsupported = [
         ...report.unsupported,
         "Curved reduction uses sampled checks, not a global surface-error, wall-thickness or mating-fit guarantee.",
       ];
+    }
     curvedWorkspace = reduced.report.workspaceBytes ?? 0;
     decimationMs = performance.now() - start;
   }
@@ -398,7 +493,7 @@ export async function encodeSTL(
   view.setUint32(80, report.triangles, true);
   if (stable.repaired) report.precisionRetriangulations = stable.repaired;
   if (patchDeviation > 0) report.planarPatchDeviationMM = patchDeviation * factor;
-  const validationMs = performance.now() - validationStart - decimationMs,
+  const validationMs = performance.now() - validationStart - decimationMs - printPlanarMs,
     encodingStart = performance.now();
   const a = new Vector3(),
     b = new Vector3(),
@@ -418,6 +513,7 @@ export async function encodeSTL(
     data,
     timings: {
       optimiserMs,
+      printPlanarMs,
       validationMs,
       ...(curvedReduction ? { decimationMs } : {}),
       encodingMs: performance.now() - encodingStart,
@@ -426,7 +522,7 @@ export async function encodeSTL(
     stats,
     milliseconds: performance.now() - start,
     estimatedBytes: Math.max(admission.estimatedBytes, admission.meshBytes + curvedWorkspace),
-    geometryBytes: curvedReduction ? finalPositions.byteLength : p.byteLength,
+    geometryBytes: finalPositions.byteLength,
     backend: "cooperative",
   };
 }

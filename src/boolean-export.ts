@@ -8,6 +8,7 @@ import {
   EXPORT_PRESETS,
   ExportWork,
 } from "./export-mesh";
+import type { RefinementOptions, RefinementStats } from "./export-refinement";
 import type { IndependentLayers } from "./independent-layers";
 import type { SculptProject } from "./layers";
 
@@ -60,6 +61,7 @@ export async function prepareBooleanExport(
   optimisedChunks = true,
   ready = () => layers.recoveryReady,
   targetExportStep?: number,
+  { refineEdges, refineSlots, refineSlotFaces }: RefinementOptions = {},
 ) {
   if (project.layerStack.layers.some((l) => l.visible && l.adaptive))
     throw Error(
@@ -70,12 +72,29 @@ export async function prepareBooleanExport(
   if (resolution !== 64) exportResolution(resolution);
   const revision = layers.sourceRevision,
     current = () => ready() && layers.sourceRevision === revision,
-    work = new ExportWork(signal, current, progress),
+    work = new ExportWork(signal, current, progress, true),
     material = new MeshBasicMaterial(),
+    refinement: RefinementStats | undefined =
+      refineEdges || refineSlots
+        ? {
+            samples: 0,
+            improved: 0,
+            ...(refineSlots && {
+              slots: {
+                patches: [],
+                cells: 0,
+                skipped: 0,
+                ...(refineSlotFaces && { refineFaces: true }),
+              },
+            }),
+          }
+        : undefined,
     composite = new BooleanComposite(project, material, resolution, material, current, {
       analyticPrimitives: true,
       stagedEvaluation: true,
       targetExportStep,
+      refinement,
+      refineEdges,
       samplingProgress: (completed, total, stage, stages) => {
         work.check();
         work.progress({
@@ -159,12 +178,14 @@ export async function prepareBooleanExport(
       composite.dispose();
     }
     const retainedBytes = () => editorBytes() + composite.trackedBytes + ownedBytes;
+    work.check();
     return {
       sources,
       retainedBytes,
       profile: {
         evaluation,
         evaluationWallMs,
+        ...(refinement && { refinement }),
         derivedBytes,
         extractionMs,
         precompactionMs: performance.now() - precompactionStart,

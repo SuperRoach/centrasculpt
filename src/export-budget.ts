@@ -1,4 +1,4 @@
-import { curvedWorkspaceBytes } from "./export-decimation";
+import { type CurvedReductionOptions, curvedWorkspaceBytes } from "./export-decimation";
 import {
   EXPORT_MEMORY_BUDGETS_MIB,
   EXPORT_MEMORY_LIMIT,
@@ -57,7 +57,7 @@ export class ExportBudget {
     format: "glb" | "stl",
     retained: () => number,
     reclaim?: (shortfall: number) => void,
-    curved = false,
+    curved?: CurvedReductionOptions,
   ) {
     let corners = 0;
     for (const source of sources)
@@ -70,7 +70,7 @@ export class ExportBudget {
     );
     const requested =
       curved && format === "stl"
-        ? Math.max(estimatedBytes, meshBytes + curvedWorkspaceBytes(corners / 3))
+        ? Math.max(estimatedBytes, meshBytes + curvedWorkspaceBytes(corners / 3, curved.method))
         : estimatedBytes;
     let remaining = this.available(retained(), requested);
     if (reclaim && remaining < estimatedBytes) {

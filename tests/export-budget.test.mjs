@@ -128,12 +128,31 @@ test("Manual budgets never escalate for any preset", () => {
 test("Optional curved reduction is bounded independently of the preset", () => {
   for (const quality of ["fast", "standard", "high"]) {
     const b = new ExportBudget(quality, "auto");
-    b.encoderBytes([source(200_000)], "stl", () => 0, undefined, true);
+    b.encoderBytes([source(200_000)], "stl", () => 0, undefined, { toleranceMM: 0.05 });
     assert.equal(b.limit, (quality === "high" ? 768 : 384) * MiB);
   }
   const ineligible = auto();
-  ineligible.encoderBytes([source(300_001)], "stl", () => 0, undefined, true);
+  ineligible.encoderBytes([source(300_001)], "stl", () => 0, undefined, { toleranceMM: 0.05 });
   assert.equal(ineligible.limit, 256 * MiB);
+});
+
+test("Auto accounts for the smaller detail workspace and preserves fixed memory choices", () => {
+  const mesh = [source(160_000)];
+  const detail = { method: "detail", toleranceMM: 0.025 };
+  const legacy = { toleranceMM: 0.05 };
+  for (const [options, tier] of [
+    [detail, 384],
+    [legacy, 768],
+  ]) {
+    const budget = new ExportBudget("high", "auto");
+    budget.encoderBytes(mesh, "stl", () => 0, undefined, options);
+    assert.equal(budget.limit, tier * MiB);
+  }
+  const fixed = new ExportBudget("high", 256 * MiB);
+  assert.equal(
+    fixed.encoderBytes(mesh, "stl", () => 0, undefined, detail),
+    256 * MiB,
+  );
 });
 
 test("Fast Auto stops above 768 MiB and 1.5M triangles, allowing only real reclaimed bytes", () => {

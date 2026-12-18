@@ -3,6 +3,8 @@ import { BufferAttribute, Color, Group, MeshStandardMaterial, Vector3 } from "th
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
 import type { ExportSource } from "./export-mesh";
 import { yieldExportTask } from "./export-mesh";
+import { exportRefiner, type RefinementStats } from "./export-refinement";
+import { localSlotCells } from "./export-slots";
 import type { LayerOperation, SculptProject, SdfLayer } from "./layers";
 import { booleanRoots, validateBooleanGraph } from "./live-boolean";
 import { IncrementalMesher } from "./mesh";
@@ -459,7 +461,7 @@ export function compositeSamplingStages(
   return stages;
 }
 /** Actual sampler calls per lattice point, including shared modifier references.
- * Hidden roots do no work; referenced hidden operands still do. Preview only. */
+ * Hidden roots do no work. Referenced hidden operands still do. */
 export function previewSourceWork(layers: readonly SdfLayer[]): number {
   validateBooleanGraph(layers);
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
@@ -973,6 +975,8 @@ export class BooleanComposite {
       /** Avoid nested timer delays when restoring an assembly in a modal open. */
       openingProject?: boolean;
       targetExportStep?: number;
+      refinement?: RefinementStats;
+      refineEdges?: boolean;
       boundedPreview?: boolean;
       inspectionLayout?: CompositeLayout;
       samplingProgress?: (completed: number, total: number, stage: number, stages: number) => void;
@@ -1373,6 +1377,31 @@ export class BooleanComposite {
       regions = full
         ? [{ min: [0, 0, 0], max: [n - 1, n - 1, n - 1] } as Bounds]
         : this.regions.map((r) => ({ min: [...r.min], max: [...r.max] }) as Bounds);
+    if (this.options.stagedEvaluation && this.options.refinement) {
+      const sourceWork = Math.max(
+        previewSourceWork(layers),
+        layers.reduce((sum, layer) => sum + (layer.array?.enabled ? layer.array.count : 1), 0),
+      );
+      const refine = exportRefiner(
+        evaluate,
+        layout.center,
+        volume.step,
+        n ** 3,
+        sourceWork,
+        this.options.refinement,
+      );
+      if (this.options.refineEdges) mesher.exportRefiner = refine;
+      if (this.options.refinement.slots)
+        mesher.exportSlots = localSlotCells(
+          layers,
+          volume,
+          layout.center,
+          refine.sample,
+          refine,
+          mesher.exportRefiner,
+          this.options.refinement.slots,
+        );
+    }
     const needsColours =
       this.options.colours !== false &&
       layers.some(
@@ -1471,11 +1500,18 @@ export class BooleanComposite {
       totalChunks = 0,
       triangles = 0;
     const meshBudgetMs = 3;
+    // Leave room for transient region arrays before the new buffers are tracked.
+    const slotScratch = mesher.exportSlots ? 32 * 1024 ** 2 : 0;
     const maxChunksPerYield = 32;
     let yieldStart = performance.now(),
       chunksSinceYield = 0;
     for (;;) {
       const sliceStart = performance.now();
+      const slotBytes = slotScratch && this.trackedBytes + slotScratch;
+      if (slotBytes && slotBytes > this.availableBytes(slotBytes))
+        throw new BooleanEvaluationBudgetError(
+          "Local slot refinement needs 32 MiB of temporary memory. Increase export memory or turn it off.",
+        );
       const update = mesher.rebuildChunks(2, Math.max(0, meshBudgetMs - (sliceStart - yieldStart)));
       if (!update) break;
       maxMeshingSliceMs = Math.max(maxMeshingSliceMs, performance.now() - sliceStart);

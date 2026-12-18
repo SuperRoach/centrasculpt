@@ -3,7 +3,20 @@ import type { Bounds } from "./sdf";
 import { SparseSDFVolume } from "./sparse-sdf";
 import type { VolumeStore } from "./volume-store";
 
-type Point = [number, number, number] & { normal?: [number, number, number]; vertexIndex?: number };
+export type Point = [number, number, number] & {
+  normal?: [number, number, number];
+  vertexIndex?: number;
+};
+export type EdgeRefiner = (a: Point, b: Point, va: number, vb: number, t: number) => number;
+export type LocalCells = {
+  intersects: (bounds: Bounds) => boolean;
+  cell: (
+    x: number,
+    y: number,
+    z: number,
+    emit: (a: Point, b: Point, c: Point, exterior: Point, interior: Point) => void,
+  ) => boolean;
+};
 const corners: Point[] = [
   [0, 0, 0],
   [1, 0, 0],
@@ -34,13 +47,17 @@ export function extractRegion(
   rows?: { offsets: Uint32Array; dirty?: Uint8Array; span: number },
   // Mixed grids must classify a shared zero with the same parent tolerance.
   detail?: {
-    zeroTolerance: number;
+    zeroTolerance?: number;
     normalAt?: (point: readonly number[]) => [number, number, number];
+    refine?: EdgeRefiner;
+    local?: LocalCells;
   },
 ): { positions: number[]; normals: number[]; mixedSigns: boolean; indices?: number[] } {
   const positions: number[] = [],
     normals: number[] = [];
   const dense = volume.getDenseView();
+  const refine = detail?.refine;
+  let local = detail?.local;
   const zeroTolerance = detail?.zeroTolerance ?? volume.step * Number.EPSILON * 32;
   let readCell: ((x: number, y: number, z: number, values: number[]) => void) | undefined;
   if (scratch && volume instanceof SparseSDFVolume) {
@@ -88,7 +105,8 @@ export function extractRegion(
         else exterior = true;
         if (negative && exterior) break occupancy;
       }
-  if (!negative || !exterior) return { positions, normals, mixedSigns: false };
+  if (!local?.intersects(bounds)) local = undefined;
+  if (!local && (!negative || !exterior)) return { positions, normals, mixedSigns: false };
   const values = new Array<number>(8);
   const edges: (Point | undefined)[] = new Array(64);
   const indices = new Array<number>(8);
@@ -148,6 +166,7 @@ export function extractRegion(
             continue;
           }
         }
+        if (local?.cell(x, y, z, triangle)) continue;
         // Treat only machine-roundoff distances as zero, consistently in every cell.
         // Analytic planar SDFs can otherwise disagree in sign at an exact face.
         if (readCell) readCell(x, y, z, values);
@@ -194,9 +213,13 @@ export function extractRegion(
             edges[key] = shared;
             return shared;
           }
-          const t = values[a] / (values[a] - values[b]);
+          const linear = values[a] / (values[a] - values[b]);
           const start = points[a],
             end = points[b];
+          const t =
+            refine && linear > 0 && linear < 1
+              ? refine(start, end, values[a], values[b], linear)
+              : linear;
           const endpoint = t === 0 ? start : t === 1 ? end : undefined;
           const vertex: Point = endpoint
             ? endpoint

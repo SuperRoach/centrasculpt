@@ -20,6 +20,12 @@ import { inspectRegion } from "./detail-inspection-ui";
 import { EnclosureControls } from "./enclosure-controls";
 import { enclosureUI } from "./enclosure-ui";
 import { EnclosureViewportGuide } from "./enclosure-viewport-guide";
+import {
+  type AccuracyReport,
+  clearanceSummary,
+  describeAccuracy,
+  describeSlots,
+} from "./export-accuracy";
 import type { CurvedReductionOptions } from "./export-decimation";
 import { CURVED_TOLERANCES, curvedReductionSummary } from "./export-decimation";
 import { mountExportDialog } from "./export-dialog";
@@ -2416,13 +2422,16 @@ exportMemory.addEventListener("change", () => {
 });
 
 function selectedCurvedReduction(): CurvedReductionOptions | undefined {
-  if (
-    exportFormat.value !== "stl" ||
-    !document.querySelector<HTMLInputElement>("#export-curved")?.checked
-  )
-    return;
+  if (exportFormat.value !== "stl") return;
+  const local =
+    document.querySelector<HTMLSelectElement>("#export-quality")!.value === "high" &&
+    document.querySelector<HTMLInputElement>("#export-curved-detail")!.checked;
+  if (!local && !document.querySelector<HTMLInputElement>("#export-curved")!.checked) return;
   const index = Number(document.querySelector<HTMLInputElement>("#export-curved-tolerance")!.value);
-  return { toleranceMM: CURVED_TOLERANCES[index] };
+  return {
+    toleranceMM: CURVED_TOLERANCES[index],
+    ...(local && { method: "detail" as const }),
+  };
 }
 
 async function exportSculpt(scope: "visible" | "selected" | "composite") {
@@ -2437,7 +2446,30 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
   const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
     .value as ExportQuality;
   const memoryChoice = selectedExportMemory();
-  const curvedReduction = selectedCurvedReduction();
+  const refineSlots = slotControl.checked;
+  const refineSlotFaces = refineSlots && slotFaceControl.checked;
+  if (
+    refineSlots &&
+    (format === "glb"
+      ? scope !== "composite"
+      : scope === "composite" || !layers.project.layerStack.layers.some((l) => l.assemblyPart))
+  ) {
+    exportMessage(
+      "Local slot refinement requires printable STL parts or Unified Boolean GLB. Turn it off for this scope.",
+      true,
+    );
+    return;
+  }
+  if (
+    refinePartEdges.checked &&
+    (scope === "composite" || !layers.project.layerStack.layers.some((l) => l.assemblyPart))
+  ) {
+    exportMessage(
+      "Surface refinement requires printable STL parts. Turn it off for this scope.",
+      true,
+    );
+    return;
+  }
   stop();
   if (
     format === "stl" &&
@@ -2451,9 +2483,9 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
       );
       return;
     }
-    if (curvedReduction) {
+    if (document.querySelector<HTMLInputElement>("#export-curved")!.checked) {
       exportMessage(
-        "Printable parts stay exact. Turn off curved reduction, or choose Unified Boolean for an experimental combined mesh.",
+        "Printable parts use calibrated STL. Turn off legacy curved reduction or choose Unified Boolean.",
         true,
       );
       return;
@@ -2502,6 +2534,8 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
     }
     return;
   }
+  // Resolve the default only after calibrated assembly exports have returned.
+  const curvedReduction = selectedCurvedReduction();
   clearPreparedExport();
   const name =
     scope === "selected"
@@ -2559,6 +2593,10 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
               },
               budget,
               exportResolution(Number(exportResolutionControl.value)),
+              true,
+              undefined,
+              undefined,
+              { refineSlots, refineSlotFaces },
             );
             sources = prepared.sources;
           } else
@@ -2566,15 +2604,8 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
               scope === "selected" ? "selected" : "visible",
               stlMM === undefined,
             );
-          if (stlMM !== undefined)
-            sources = sources.map((source) => ({
-              ...source,
-              chunks: source.chunks.map(({ positions, normals, indices }) => ({
-                positions,
-                normals,
-                indices,
-              })),
-            }));
+          // Both preparation paths already omit paint for STL. Keep the
+          // committed chunk indices that describe each triangle's corners.
           const actualDimensions = physicalExportDimensionsMM(
             sources,
             display.precision.millimetresPerUnit,
@@ -2599,7 +2630,7 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
             format,
             prepared?.retainedBytes ?? (() => layers.trackedBytes),
             prepared ? (shortfall) => layers.reclaimExportDisplayBytes(shortfall) : undefined,
-            !!curvedReduction,
+            curvedReduction,
           );
           exportSummary.textContent += ` · ${budget.automatic ? "Auto memory" : "Memory"} ${budget.limit / 1048576} MiB`;
           const result = await exportGlbAsync(sources, quality, {
@@ -2618,6 +2649,14 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
           const actualTriangles =
             result.report?.triangles ?? result.stats.reduce((n, stat) => n + stat.triangles, 0);
           exportSummary.textContent += ` · ${format.toUpperCase()} · Actual generated ${actualTriangles.toLocaleString()} triangles · ${Math.ceil(result.estimatedBytes / 1048576)} MiB encoder admission estimate`;
+          const slots = prepared?.profile.refinement?.slots;
+          if (slots && prepared)
+            exportSummary.textContent +=
+              " · " +
+              describeSlots(
+                slots,
+                prepared.sources[0].step * display.precision.millimetresPerUnit * sizing.scale,
+              );
           if (prepared && result.stats[0]) {
             result.stats[0].inputTriangles += prepared.removedTriangles;
             result.stats[0].planarRemoved += prepared.removedTriangles;
@@ -2814,6 +2853,7 @@ const printableDownloads = document.createElement("div");
 printableDownloads.id = "export-part-downloads";
 let partDownloadURLs: string[] = [];
 let partDownloadBytes = 0;
+const partMeasurements: AccuracyReport[] = [];
 const exportStatus = document.createElement("p");
 exportStatus.setAttribute("role", "status");
 const exportDownloadIcon =
@@ -2857,6 +2897,7 @@ function clearPreparedExport() {
   partDownloadURLs = [];
   partDownloadBytes = 0;
   printableDownloads.replaceChildren();
+  partMeasurements.length = 0;
   if (preparedExportURL) URL.revokeObjectURL(preparedExportURL);
   preparedExportURL = null;
   preparedExport.hidden = true;
@@ -2920,8 +2961,22 @@ printReport.setAttribute("role", "status");
 printPanel.append(printReport);
 document.getElementById("export-boolean")!.parentElement!.append(printPanel);
 mountWhatsNew(printPanel, whatsNew);
-mountExportDialog(exportEstimate, () => loadingProject || xrBlocked());
-for (const id of ["export-curved", "export-curved-tolerance"])
+mountExportDialog(
+  exportEstimate,
+  () => loadingProject || xrBlocked(),
+  () => layers.project.layerStack.layers.some((l) => l.assemblyPart),
+);
+const refinePartEdges = document.querySelector<HTMLInputElement>("#export-refinement")!;
+const slotControl = document.querySelector<HTMLInputElement>("#export-slots")!;
+const slotFaceControl = document.querySelector<HTMLInputElement>("#export-slot-faces")!;
+for (const id of [
+  "export-slots",
+  "export-slot-faces",
+  "export-refinement",
+  "export-curved",
+  "export-curved-detail",
+  "export-curved-tolerance",
+])
   document.getElementById(id)!.addEventListener("input", () => clearPreparedExport());
 const markedPartsExport = document.createElement("button");
 markedPartsExport.id = "export-marked-parts";
@@ -3564,6 +3619,17 @@ primitivesUI = primitiveUI(
 );
 precision.primitives.assembly.exportOptions = {
   retainedDownloadBytes: () => partDownloadBytes,
+  get refineSlotFaces() {
+    return slotFaceControl.checked && this.refineSlots;
+  },
+  get refineSlots() {
+    return slotControl.checked && document.querySelector<HTMLDialogElement>("#export-dialog")!.open;
+  },
+  get refineEdges() {
+    return (
+      refinePartEdges.checked && document.querySelector<HTMLDialogElement>("#export-dialog")!.open
+    );
+  },
   encode: async (sources, quality, maxBytes, stlMM, work = new ExportWork()) => {
     const result = await exportGlbAsync(sources, quality, {
       maxBytes,
@@ -3620,6 +3686,21 @@ precision.primitives.assembly.onExport = (result) => {
     const dimensions = report.dimensions.map((n) => n.toFixed(3)).join(" × ");
     details.querySelector("p")!.textContent =
       `${dimensions} mm · ${result.profile.automaticMemory ? "Auto memory" : "Memory"} ${result.profile.memoryBudgetBytes / 1048576} MiB · ${report.components} ${report.components === 1 ? "surface" : "surfaces"} · ${report.boundaryEdges} open edges · ${report.nonManifoldEdges} non-manifold edges · ${report.inconsistentEdges} winding issues`;
+    if (report.refinement?.slots)
+      details.querySelector("p")!.textContent +=
+        " · " + describeSlots(report.refinement.slots, report.effectiveResolutionMM!);
+    if (report.refinement && refinePartEdges.checked)
+      details.querySelector("p")!.textContent += " · Experimental surface refinement";
+    if (report.accuracy) {
+      const summary = details.querySelector("summary")!;
+      summary.textContent = report.warnings.length
+        ? "Dimensions and warnings · Review fit"
+        : "Dimensions and print checks";
+      const measurements = document.createElement("p");
+      measurements.style.whiteSpace = "pre-line";
+      measurements.textContent = describeAccuracy(report.accuracy);
+      details.querySelector("a")!.before(measurements);
+    }
     const warnings = details.querySelector("ul")!;
     warnings.hidden = !report.warnings.length;
     for (const warning of report.warnings) {
@@ -3651,6 +3732,17 @@ precision.primitives.assembly.onExport = (result) => {
     }
     partDownloadBytes += result.data.byteLength;
     printableDownloads.append(row);
+    if (report.accuracy) {
+      partMeasurements.push(report.accuracy);
+      printableDownloads.querySelector(".lid-clearance")?.remove();
+      const gaps = clearanceSummary(partMeasurements, layers.project.layerStack);
+      if (gaps) {
+        const message = document.createElement("p");
+        message.className = "lid-clearance";
+        message.textContent = gaps;
+        printableDownloads.prepend(message);
+      }
+    }
     exportProfile.textContent +=
       JSON.stringify(
         {

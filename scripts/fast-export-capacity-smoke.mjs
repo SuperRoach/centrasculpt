@@ -123,14 +123,15 @@ async function verify(bytes, format, triangles, hashes) {
   assert.equal(digest, hashes[format]);
   return digest;
 }
-const url = "http://127.0.0.1:5433";
+const port = process.env.EXPORT_SMOKE_PORT ?? "5433";
+const url = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, [
   "node_modules/vite/bin/vite.js",
   "preview",
   "--host",
   "127.0.0.1",
   "--port",
-  "5433",
+  port,
   "--strictPort",
 ]);
 let browser, page;
@@ -185,7 +186,8 @@ try {
     });
     const memory = loc("#export-memory");
     const quality = loc("#export-quality");
-    assert.equal(await quality.inputValue(), "fast");
+    assert.equal(await quality.inputValue(), "high");
+    await quality.selectOption("fast");
     assert.equal(await memory.inputValue(), "auto");
     assert.match(await loc("#export-quality-note").textContent(), /1,500,000.*Auto.*768 MiB/);
     const run = () => loc("#export-selected").click();
@@ -218,6 +220,8 @@ try {
       assert((await loc("#export-quality-note").textContent()).includes(cap));
       for (const format of ["stl", "glb"]) {
         await loc("#export-format").selectOption(format);
+        // Each format remembers its own quality, including the default High STL.
+        await quality.selectOption(preset);
         assert.equal(await memory.inputValue(), "auto");
         const expectedMiB = comparePresets
           ? { fast: 256, standard: 384, high: 768 }[preset]

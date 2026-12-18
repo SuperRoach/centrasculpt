@@ -9,8 +9,11 @@ import { saveSculptProject } from "../work/test-build/project.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { validatePrintMesh } from "../work/test-build/stl-export.mjs";
 
-await mkdir("work/export-controls", { recursive: true });
-const output = await mkdtemp("work/export-controls/run-");
+const folder = process.env.EXPORT_SMOKE_REPORT ?? "work/export-controls";
+const port = process.env.EXPORT_SMOKE_PORT ?? "5250";
+const url = `http://127.0.0.1:${port}`;
+await mkdir(folder, { recursive: true });
+const output = await mkdtemp(folder + "/run-");
 const volume = new SDFVolume(65, 1.6, false);
 for (let z = 0; z < 65; z++)
   for (let y = 0; y < 65; y++)
@@ -41,7 +44,7 @@ const server = spawn(
     "--host",
     "127.0.0.1",
     "--port",
-    "5250",
+    port,
     "--strictPort",
   ],
   { stdio: "ignore" },
@@ -49,8 +52,8 @@ const server = spawn(
 let browser, page;
 async function openExport(p) {
   await p.locator("#open-export").click();
-  await p.locator("#export-format").selectOption("stl");
-  await p.locator("#export-quality").selectOption("high");
+  assert.equal(await p.locator("#export-format").inputValue(), "stl");
+  assert.equal(await p.locator("#export-quality").inputValue(), "high");
   await p.locator("#export-advanced > summary").click();
   assert.equal(await p.locator("#export-curved").isVisible(), false);
   await p.locator(".export-experiments > summary").click();
@@ -79,13 +82,13 @@ async function prepare(p, button, name) {
 try {
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch("http://127.0.0.1:5250")).ok) break;
+      if ((await fetch(url)).ok) break;
     } catch {}
     await new Promise((r) => setTimeout(r, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  await page.goto("http://127.0.0.1:5250");
+  await page.goto(url);
   const history = await page.locator("#history-info").textContent();
   assert.equal(
     await page.locator("#open-export").getAttribute("aria-label"),
@@ -107,7 +110,10 @@ try {
   assert.equal(await page.locator("#export-sizing").inputValue(), "target");
   assert.equal(await page.locator("#print-size").isVisible(), true);
   await page.locator("#print-size").fill("200");
+  assert(await page.locator("#export-curved-detail").isChecked());
+  await page.locator("#export-curved-detail").uncheck();
   await page.locator("#export-curved").check();
+  assert.equal(await page.locator("#export-curved-detail").isChecked(), false);
   assert.equal(await page.locator("#export-curved-value").textContent(), "0.05 mm");
   await page.screenshot({ path: `${output}/desktop-controls.png` });
   const rejected = await prepare(page, "#export", "fallback.stl");
@@ -121,12 +127,17 @@ try {
   await page.locator("#export-format").selectOption("glb");
   assert.equal(await page.locator('#export-result [role="status"]').textContent(), "");
   assert.equal(await page.locator("#export-curved").isDisabled(), true);
+  assert.equal(await page.locator("#export-curved-detail").isDisabled(), true);
   assert.equal(await page.locator("#export-curved").isChecked(), false);
   const glb = await prepare(page, "#export", "sized.glb");
   assert.equal(glb.readUInt32LE(0), 0x46546c67);
   await page.locator("#export-format").selectOption("stl");
   await page.locator("#export-actual-size").check();
-  await page.locator("#export-curved").check();
+  assert.equal(await page.locator("#export-curved-detail").isChecked(), false);
+  await page.reload();
+  await openExport(page);
+  assert.equal(await page.locator("#export-curved-detail").isChecked(), false);
+  await page.locator("#export-curved-detail").check();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#export-dialog").evaluate((el) => {
     el.scrollTop = 0;
@@ -141,7 +152,7 @@ try {
   await page.close();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
   page = await context.newPage();
-  await page.goto("http://127.0.0.1:5250");
+  await page.goto(url);
   await page.locator("#project-file").setInputFiles(file);
   await page.locator('[data-library-action="library:open"]').click({ timeout: 30000 });
   await page
@@ -149,7 +160,39 @@ try {
     .filter({ hasText: /^Opened / })
     .waitFor();
   const curvedHistory = await page.locator("#history-info").textContent();
-  await openExport(page);
+  await page.locator("#open-export").click();
+  const detail = page.getByRole("switch", { name: "Reduce curved surfaces", exact: true });
+  assert.equal(await page.locator("#export-quality").inputValue(), "high");
+  assert.equal(await page.locator("#export-curved-detail").isVisible(), false);
+  assert.equal(await page.locator("#export-advanced").evaluate((el) => el.open), false);
+  const start = performance.now();
+  const local = await prepare(page, "#export-boolean", "detail.stl");
+  const detailMs = performance.now() - start;
+  assert.match(await page.locator("#export-summary").textContent(), /Local depth checks passed/);
+  assert.equal(local.readUInt32LE(80), 32802);
+  await page.locator("#export-advanced > summary").click();
+  assert(await detail.isChecked());
+  assert.equal(await page.locator("#export-curved-value").innerText(), "0.025 mm");
+  assert.equal(await page.locator(".export-experiments").evaluate((el) => el.open), false);
+  await page.screenshot({ path: `${output}/local.png` });
+  await detail.uncheck();
+  assert.equal(await page.locator("#export-download").isVisible(), false);
+  assert.equal(await page.locator("#export-curved").isChecked(), false);
+  const normal = await prepare(page, "#export-boolean", "normal.stl");
+  assert.equal(normal.readUInt32LE(80), 34028);
+  assert.doesNotMatch(
+    await page.locator("#export-summary").textContent(),
+    /Local depth|Curved reduction/,
+  );
+  await page.locator("#export-quality").selectOption("standard");
+  assert.equal(await page.locator("#export-curved-detail").isVisible(), false);
+  assert.equal(await page.locator("#export-download").isVisible(), false);
+  await page.locator("#export-quality").selectOption("high");
+  assert.equal(await detail.isChecked(), false);
+  await page.locator("#close-export").click();
+  await page.locator("#open-export").click();
+  assert.equal(await detail.isChecked(), false);
+  await page.locator(".export-experiments > summary").click();
   await page.locator("#export-curved").check();
   const accepted = await prepare(page, "#export-boolean", "reduced.stl");
   assert.match(await page.locator("#export-summary").textContent(), /✓ Curved reduction applied:/);
@@ -164,12 +207,38 @@ try {
   assert.equal(await page.locator("#history-info").textContent(), curvedHistory);
   assert.deepEqual(await readFile(file), Buffer.from(native));
   await page.screenshot({ path: `${output}/applied.png` });
+  await detail.check();
+  assert.equal(await page.locator("#export-curved").isChecked(), false);
+  assert.equal(await page.locator("#export-curved").isDisabled(), true);
+  assert.equal(await page.locator("#export-download").isVisible(), false);
+  assert.equal(await page.locator("#export-curved-value").textContent(), "0.025 mm");
+  await page.locator("#export-curved-tolerance").press("ArrowLeft");
+  assert.equal(await page.locator("#export-curved-value").textContent(), "0.01 mm");
+  await detail.uncheck();
+  await page.locator("#export-curved").check();
+  assert.equal(await page.locator("#export-curved-value").textContent(), "0.05 mm");
+  await detail.check();
+  assert.equal(await page.locator("#export-curved-value").textContent(), "0.01 mm");
+  await page.locator("#export-curved-tolerance").press("ArrowRight");
+  await page.locator("#export-format").selectOption("glb");
+  assert.equal(await page.locator("#export-quality").inputValue(), "fast");
+  assert.equal(await page.locator("#export-curved-detail").isVisible(), false);
+  await page.locator("#export-format").selectOption("stl");
+  assert.equal(await page.locator("#export-quality").inputValue(), "high");
+  assert(await detail.isChecked());
+  assert.equal(await page.locator("#export-curved-value").textContent(), "0.025 mm");
+  assert.deepEqual(await prepare(page, "#export-boolean", "restored.stl"), local);
+  assert.equal(await page.locator("#history-info").textContent(), curvedHistory);
+  assert.deepEqual(await readFile(file), Buffer.from(native));
   await writeFile(
     `${output}/verification.json`,
     JSON.stringify(
       {
         fallbackByteExact: true,
         appliedTriangles: count,
+        detailTriangles: local.readUInt32LE(80),
+        normalTriangles: normal.readUInt32LE(80),
+        detailMs,
         report,
         historyPreserved: true,
         mobileNoOverflow: true,

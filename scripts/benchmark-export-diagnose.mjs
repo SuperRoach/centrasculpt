@@ -18,6 +18,7 @@ if (!process.argv.includes("--child")) {
     "src/mesh.ts",
     "src/export-mesh.ts",
     "src/planar-patches.ts",
+    "src/print-planar.ts",
     "src/stl-export.ts",
     "src/glb-export.ts",
     "scripts/benchmark-export-diagnose.mjs",
@@ -119,7 +120,15 @@ const box = (width, height, depth, order, position = [0, 0, 0], operation = "uni
   });
 };
 let layers;
-if (name === "enclosure") {
+if (name === "box") {
+  layers = [box(1.4, 1, 0.8, 0)];
+} else if (name === "sphere") {
+  const primitive = { kind: "sphere", diameter: 1.4 };
+  const g = evaluatePrimitive(primitive, 65, 1e6);
+  let result = g.next();
+  while (!result.done) result = g.next();
+  layers = [new SdfLayer(result.value, { primitive, order: 0 })];
+} else if (name === "enclosure") {
   layers = [
     box(1.8, 1, 0.8, 0),
     box(1.7, 0.9, 0.8, 1, [0, 0, 0.05], "difference"),
@@ -146,7 +155,7 @@ if (name === "enclosure") {
     };
   }
 } else {
-  const n = name === "curved-192" ? 192 : 65,
+  const n = name === "curved-192" ? 192 : name === "relief-144" ? 144 : 65,
     v = new SDFVolume(n, 1.6, false);
   for (let z = 0; z < n; z++)
     for (let y = 0; y < n; y++)
@@ -154,7 +163,16 @@ if (name === "enclosure") {
         const px = v.coordinate(x),
           py = v.coordinate(y),
           pz = v.coordinate(z);
-        v.values[v.index(x, y, z)] = Math.hypot(px + 0.15 * Math.sin(py * 4), py, pz) - 0.85;
+        if (name === "relief-144") {
+          // A raised dab, a recessed dab and shallow striations on the front.
+          const dab = (dx, dy, width) => Math.exp(-(dx * dx + dy * dy) / (width * width));
+          const relief =
+            0.075 * dab(px + 0.24, py, 0.08) -
+            0.092 * dab(px - 0.24, py, 0.09) +
+            0.014 * Math.sin(70 * px) * dab(px, py - 0.29, 0.21);
+          v.values[v.index(x, y, z)] =
+            Math.hypot(px, py, pz) - 0.85 - relief * Math.max(0, Math.min(1, 4 * pz));
+        } else v.values[v.index(x, y, z)] = Math.hypot(px + 0.15 * Math.sin(py * 4), py, pz) - 0.85;
       }
   layers = [new SdfLayer(v)];
 }
@@ -173,12 +191,21 @@ const row = {
   requestedResolution: resolution,
   native: undefined,
   sourcePreparationMs: performance.now() - setupStart,
-  budgetMiB: 512,
+  budgetMiB: config.budgetMiB ?? 512,
   nativeInputBytes: native?.length,
   nativeSha256: native ? createHash("sha256").update(native).digest("hex") : undefined,
   qualities: [],
 };
 const mmPerUnit = editor.project.displayPreferences?.precision?.millimetresPerUnit ?? 100;
+let project = editor.project;
+if (config.isolateBase) {
+  const { partSources } = await import("../work/test-build/assembly.mjs");
+  const base = project.layerStack.layers.find((l) => l.assemblyPart?.enclosure?.role === "base");
+  project = new SculptProject(
+    new LayerStack(partSources(project.layerStack, base.id)),
+    project.settings,
+  );
+}
 row.mmPerUnit = mmPerUnit;
 row.memoryBefore = process.memoryUsage();
 const pipelineStart = performance.now();
@@ -189,11 +216,11 @@ try {
   const start = performance.now();
   prepared = await prepareBooleanExport(
     editor,
-    editor.project,
+    project,
     undefined,
     format === "stl",
     undefined,
-    512 * 1024 ** 2,
+    row.budgetMiB * 1024 ** 2,
     resolution,
     config.experimentalChunk,
   );
@@ -201,7 +228,8 @@ try {
   row.preparation = prepared.profile;
   row.resolution = prepared.resolution;
   row.preparedTriangles = prepared.sources.reduce(
-    (n, s) => n + s.chunks.reduce((n, c) => n + c.positions.length / 9, 0),
+    (n, s) =>
+      n + s.chunks.reduce((n, c) => n + (c.indices?.length ?? c.positions.length / 3) / 3, 0),
     0,
   );
   row.availableBytes = prepared.availableBytes();
@@ -222,12 +250,20 @@ try {
               available,
               work,
             )
-          : await encodeSTL(prepared.sources, quality, available, Math.max(...dims), work);
+          : await encodeSTL(
+              prepared.sources,
+              quality,
+              available,
+              Math.max(...dims),
+              work,
+              config.curvedReduction,
+            );
       row.cpuMicros = process.cpuUsage(cpuStart);
       row.pipelineWallMs = performance.now() - pipelineStart;
+      row.exportPeakKiB = process.resourceUsage().maxRSS;
       row.memoryAfterEncoding = process.memoryUsage();
       phase = "diagnostics";
-      const field = prepareComposite(editor.project.layerStack.compositionLayers);
+      const field = prepareComposite(project.layerStack.compositionLayers);
       const min = [Infinity, Infinity, Infinity],
         max = [-Infinity, -Infinity, -Infinity],
         point = new Vector3();

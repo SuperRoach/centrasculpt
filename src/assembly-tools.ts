@@ -2,6 +2,8 @@ import { Box3, Euler, Group, type Material, Quaternion, Vector3 } from "three";
 import { inspectFit, layerSources, partMembers, partSources } from "./assembly";
 import { prepareBooleanExport } from "./boolean-export";
 import { BooleanComposite, BooleanEvaluationBudgetError, compositeLayout } from "./compositor";
+import { inspectEnclosureSTL } from "./enclosure-export-inspection";
+import { accuracyWarnings } from "./export-accuracy";
 import { ExportBudget, type ExportMemoryChoice } from "./export-budget";
 import {
   EXPORT_MEMORY_LIMIT,
@@ -11,6 +13,7 @@ import {
   ExportWork,
   exportAdmission,
 } from "./export-mesh";
+import type { RefinementOptions } from "./export-refinement";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, newId, SculptProject } from "./layers";
 import { booleanRoots } from "./live-boolean";
@@ -18,7 +21,7 @@ import { primitiveDimensions, validatePrimitive } from "./parametric-primitive";
 import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import { encodeSTL } from "./stl-export";
 import { copyTransform, identityTransform, transformMatrix, type Vec3 } from "./transform";
-export type PartExportOptions = {
+export type PartExportOptions = RefinementOptions & {
   progress?: (progress: ExportProgress) => void;
   encode?: typeof encodeSTL;
   retainedDownloadBytes?: () => number;
@@ -378,6 +381,7 @@ async function encodePartSTL(
       undefined,
       undefined,
       targetExportStep,
+      options,
     );
   const admit = (prepared: Awaited<ReturnType<typeof prepare>>) => {
     const available = budget.encoderBytes(
@@ -440,6 +444,18 @@ async function encodePartSTL(
     result.report.effectiveResolutionMM =
       Math.max(...exported.map((source) => source.step)) *
       layers.display.precision.millimetresPerUnit;
+    if (prepared.profile.refinement) {
+      const r = result.report;
+      if (
+        !intent &&
+        prepared.profile.refinement.samples &&
+        (r.blocking.length || r.boundaryEdges || r.invertedComponents)
+      )
+        throw new Error(
+          "Refined STL has topology or winding issues. Turn off surface refinement and inspect the part.",
+        );
+      r.refinement = prepared.profile.refinement;
+    }
     if (intent) {
       const r = result.report;
       if (
@@ -466,7 +482,27 @@ async function encodePartSTL(
         r.warnings.push(
           "Export spacing is coarser than sculpt detail. Fine marks may disappear. Inspect the mesh before printing.",
         );
-      if (intent.parameters.lid.clearanceMm < (r.effectiveResolutionMM ?? Infinity))
+      if (!options.diagnostics) {
+        const stack = layers.project.layerStack;
+        r.accuracy = await inspectEnclosureSTL(
+          stack.get(id),
+          sources,
+          stack.layers.filter((l) => l.visible && l.detail?.hostId === id),
+          result.data,
+          box.getCenter(new Vector3()),
+          r.dimensions,
+          layers.display.precision.millimetresPerUnit,
+          r.effectiveResolutionMM!,
+          work,
+          r.refinement?.slots,
+        );
+        r.warnings.push(...accuracyWarnings(r.accuracy, resolution));
+        work.check();
+      }
+      if (
+        (r.accuracy?.clearanceMM ?? intent.parameters.lid.clearanceMm) <
+        (r.effectiveResolutionMM ?? Infinity)
+      )
         r.warnings.push(
           "Lid clearance is below exported sampling spacing; mating-surface fit is approximate.",
         );
