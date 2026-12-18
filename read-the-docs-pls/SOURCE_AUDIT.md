@@ -1,4 +1,6 @@
-# Current-source audit — 10 November 2026
+# Historical source audit — 10 November 2026
+
+For the latest review see [REVIEW_LOG.md](REVIEW_LOG.md) and [BACKLOG.md](BACKLOG.md).
 
 Repository: `/Users/brettjames/development/vrappPOC`. Initial `git status --short`
 was empty. No existing `read-the-docs-pls` or public docs implementation existed.

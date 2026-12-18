@@ -77,7 +77,9 @@ document.querySelector("#run").onclick = async () => {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
     });
     assert(result.violations.length === 0, "alternate theme passes axe");
-    for (const modifier of ["ctrlKey", "metaKey"]) {
+    {
+      const shortcut = doc.querySelector(".pf-trigger-btn").getAttribute("aria-keyshortcuts");
+      const modifier = /^Meta/i.test(shortcut) ? "metaKey" : "ctrlKey";
       doc.dispatchEvent(
         new frame.contentWindow.KeyboardEvent("keydown", {
           key: "k",
@@ -102,7 +104,7 @@ document.querySelector("#run").onclick = async () => {
     for (const [term, route] of [["Helvetiker", "text.html"], ["Key shadows", "lighting.html"], ["mounting bore", "enclosures.html"]]) {
       input.value = term;
       input.dispatchEvent(new frame.contentWindow.Event("input", { bubbles: true }));
-      await until(() => doc.querySelector(".pf-result-link"));
+      await until(() => [...doc.querySelectorAll(".pf-result-link")].some(link => link.href.includes(route)));
       assert(
         [...doc.querySelectorAll(".pf-result-link")].some((link) => link.href.includes(route)),
         `real Pagefind search finds ${term} in ${route}`,

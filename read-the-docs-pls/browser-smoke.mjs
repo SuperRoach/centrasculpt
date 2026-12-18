@@ -5,7 +5,7 @@ import { serve } from "./preview.mjs";
 const server = serve(0);
 await new Promise((resolve) => server.once("listening", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
-const evidence = new URL("../work/docs-7-6/", import.meta.url);
+const evidence = new URL("../work/guide-review/browser/", import.meta.url);
 await mkdir(evidence, { recursive: true });
 let browser;
 try {
@@ -29,7 +29,11 @@ try {
     for (const image of await page.locator('article img').all()) {
       await image.scrollIntoViewIfNeeded();
       await image.evaluate(e=>e.decode());
-      assert.equal(await image.evaluate(e=>e.naturalWidth),1600, `${route} screenshot pixels`);
+      assert.ok(await image.evaluate(e =>
+        e.naturalWidth === Number(e.getAttribute("width")) &&
+        e.naturalHeight === Number(e.getAttribute("height")) &&
+        e.clientWidth <= e.naturalWidth
+      ), `${route} screenshot pixels`);
     }
     await page.evaluate(()=>scrollTo(0,0));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${route} desktop overflow`);
@@ -58,7 +62,10 @@ try {
   await page.reload();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   await page.screenshot({ path: new URL("desktop-dark.png", evidence).pathname, fullPage: true });
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+  const shortcut = await page.locator(".pf-trigger-btn").getAttribute("aria-keyshortcuts");
+  assert.match(shortcut, /^(Meta|Control)\+k$/i);
+  const keys = shortcut.toLowerCase().startsWith("meta") ? "Meta+k" : "Control+k";
+  await page.keyboard.press(keys);
   await page.locator("pagefind-modal dialog input").waitFor();
   await page.locator("pagefind-modal dialog input").fill("tyre");
   await page.locator(".pf-result-link").first().waitFor();
@@ -82,7 +89,7 @@ try {
   await page.screenshot({ path: new URL("search.png", evidence).pathname });
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(":focus").evaluate((el) => el.matches(".pf-trigger-btn")), true);
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press(keys);
   assert.equal(await page.locator("pagefind-modal dialog").evaluate((d) => d.open), true);
   await page.keyboard.press("Escape");
   // Exercise the real search API, all routes, and a nested deployment path.
@@ -137,6 +144,15 @@ try {
       fullPage: true,
     });
   }
+  for (const width of [320, 390, 421, 680, 761, 1024, 1440]) {
+    await page.setViewportSize({width, height: 900});
+    const fits = await page.evaluate(() => {
+      const brand = document.querySelector(".brand").getBoundingClientRect();
+      const actions = document.querySelector(".top-actions").getBoundingClientRect();
+      return actions.right <= innerWidth && (brand.right <= actions.left || brand.bottom <= actions.top);
+    });
+    assert.ok(fits, "Header overlap at " + width);
+  }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(base + "/export.html");
   await page.screenshot({ path: new URL("export-guide.png", evidence).pathname, fullPage: true });
@@ -173,9 +189,15 @@ try {
   await page.goto(base + '/quick-start.html');
   const screenshot = page.locator('[data-zoom]').first();
   await screenshot.click();
-  await page.waitForFunction(()=>document.querySelector('.image-dialog img')?.naturalWidth===1600);
+  const full = page.locator(".image-dialog img");
+  await full.evaluate(e => e.decode());
   assert.equal(await page.locator('.image-dialog').evaluate(e=>e.open), true);
-  assert.equal(await page.locator('.image-dialog img').evaluate(e=>e.naturalWidth),1600);
+  assert.equal(await full.getAttribute("src"), await screenshot.evaluate(a => a.href));
+  const actual = page.getByRole("button", {name:"Actual pixels"});
+  await actual.click();
+  assert.ok(await full.evaluate(e => e.clientWidth === e.naturalWidth));
+  await page.getByRole("button", {name:"Fit image"}).click();
+  assert.ok(await full.evaluate(e => e.clientWidth <= e.parentElement.clientWidth && e.clientHeight <= e.parentElement.clientHeight));
   await page.addScriptTag({content:axe});
   assert.deepEqual((await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}))).violations.map(v=>v.id),[]);
   await page.keyboard.press('Escape');
@@ -189,7 +211,15 @@ try {
   await tp.goto(base+'/quick-start.html');await tp.locator('[data-zoom]').first().tap();
   assert.equal(await tp.locator('.image-dialog').evaluate(e=>e.open),true);
   await tp.getByRole('button',{name:'Close image · Esc',exact:true}).tap();
+  await tp.getByRole("button", {name: /Search/i}).first().tap();
+  await tp.locator("pagefind-modal dialog input").waitFor();
   await touch.close();
+  const plain = await browser.newPage({javaScriptEnabled:false, viewport:{width:390,height:844}});
+  await plain.goto(base + "/quick-start.html");
+  assert.ok(await plain.locator("#sidebar").isVisible());
+  await plain.locator("[data-zoom]").first().click();
+  assert.ok(plain.url().endsWith("/screenshots/clay-after.png"));
+  await plain.close();
   assert.deepEqual(errors, []);
   await writeFile(
     new URL("browser-report.json", evidence),
@@ -198,7 +228,7 @@ try {
         pages: report,
         search,
         mobileWidths: [390, 320],
-        keyboard: ["skip", "Control+K", "Meta+K", "Escape", "focus return"],
+        keyboard: ["skip", keys, "Escape", "focus return"],
         newInteractions: ['wheel keyboard/mouse/touch', 'lightbox pixels/Escape/focus/touch', 'reduced motion', 'previous/next navigation', 'all article image decoding'],
         errors,
       },

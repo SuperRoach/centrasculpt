@@ -1,0 +1,37 @@
+<figure data-shot="enclosure-open">A hollow base and a lift-off lid. The lip under the lid sits just inside the walls.</figure>
+<h2>Start with an empty project</h2>
+<p>Allow about 30 minutes on desktop. You’ll save an editable case and two STL files for inspection. You can follow along without a printer.</p>
+<p>Save any open project. Choose <strong>Centra Sculpt → New Project</strong>. Name it <strong>Case</strong>, choose <strong>Empty clay volume</strong> and <strong>64³</strong>, then click <strong>Create Project</strong>. Choose <strong>Build</strong> on the left. In Layers, hide the starter layer called Base by clicking its eye.</p>
+<figure data-shot="build">Choose Enclosure to open the box and lid controls.</figure>
+
+<h2>1. Size the inside</h2>
+<p>Select <strong>New enclosure</strong>, enter <strong>Case</strong> in Name and leave <strong>Live preview</strong> on. If the preview is tiny, click <strong>Frame preview</strong>. You can also open <strong>Guide me through an enclosure</strong> and choose <strong>2 · Housing</strong> to jump to the measurements.</p>
+<p>Check the inside dimensions. Use <strong>24 mm wide, 20 mm deep and 14 mm high</strong>. Set Wall and Floor to <strong>3 mm</strong> each. Leave Corner radius at <strong>4 mm</strong>.</p>
+<figure data-shot="enclosures">Start with the space you need inside. The walls add 3 mm on each side.</figure>
+
+<h2>2. Leave room for the lid</h2>
+<p>Set <strong>Lid style</strong> to <strong>Lift-off</strong>. Change <strong>Clearance</strong> from <strong>0.05</strong> to <strong>0.3 mm</strong> for this exercise. Set Lip depth to 4 mm and Thickness to 3 mm.</p>
+<figure data-shot="lid">Clearance is the gap on each side of the lip. This example leaves 10 mm of height below it.</figure>
+<p class="checkpoint"><strong>Check the outside size.</strong> The base should read <strong>30 × 26 × 17 mm</strong> in width, depth, height order. The lid is measured separately.</p>
+<p>Wait until <strong>Create enclosure</strong> becomes available, then click it. If Live preview is off, click <strong>Preview changes</strong> first. If creation stays disabled, check the message under the buttons for an invalid field or a shortage of free layers.</p>
+<figure data-shot="create-case">With Live preview on, the button beside Create enclosure reads Refresh.</figure>
+<p>Close the Enclosure panel. Choose <strong>Boolean</strong> under Surface View and click <strong>Frame sculpture</strong>.</p>
+<figure data-shot="enclosure-result">Look for a lid above the base and two separate names in Layers, Case Base and Case Lid.</figure>
+
+<h2>3. Check how the parts meet</h2>
+<p>Choose <strong>Build → Assembly → Check fit</strong>. In Layers click <strong>Case Base</strong>, then <strong>Case Lid</strong>. Check both names in the report. Leave the small cavity and lip layers alone.</p>
+<figure data-shot="assemblies">Start the check here, then pick the two parts.</figure>
+<figure data-shot="fit">This run flagged an overlap. The reported 1.19 mm resolution is coarser than the 0.3 mm gap we want to inspect.</figure>
+<p><strong>Pause on a warning.</strong> The check samples the surfaces and can miss small details. It cannot settle whether this lip will fit. Click <strong>Dismiss</strong> and check the dimensions and lid position. To revise the gap, select Case Base and use <strong>Enclosure → Edit selected</strong>. Review the preview before choosing <strong>Apply changes</strong>.</p>
+<p>Save using the disk button, then choose <strong>Centra Sculpt → Download .form</strong> to keep the assembled project.</p>
+
+<h2>4. Look inside</h2>
+<p>Select <strong>Case Lid</strong>. Choose <strong>Build → Primitives → Edit selected → Position, rotation &amp; scale</strong>. Set Position X to <strong>45 mm</strong> and press Tab. Leave Y and Z alone.</p>
+<p>Close Primitives, press <kbd>B</kbd> and click <strong>Frame sculpture</strong>. Right-drag to see the cavity and lip, as in the picture at the top. Choose <strong>Undo</strong> once to seat the lid again.</p>
+
+<h2>5. Download both parts</h2>
+<p>Open <strong>Export…</strong> in the left panel. Choose <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>. Click <strong>Marked printable parts · STL</strong>.</p>
+<figure data-shot="marked">This option keeps the base and lid in separate files.</figure>
+<figure data-shot="parts">Open Extra info for each part, then use both download links.</figure>
+<p class="checkpoint"><strong>Check both downloads.</strong> In XYZ order the base is about <strong>30 × 17 × 26 mm</strong> and the lid is <strong>30 × 7 × 26 mm</strong> including the lip. If one is missing, make sure both parts are visible and check <strong>Assembly → Parts &amp; export</strong>.</p>
+<p>Inspect the separate meshes in a slicer, particularly the walls and lip. Test a short section of the rim with your printer and material before relying on the clearance. Next, try <a href="labelled-enclosure.html">adding raised lettering</a> or explore <a href="enclosures.html">mounting posts and openings</a>.</p>

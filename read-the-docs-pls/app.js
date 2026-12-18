@@ -42,26 +42,41 @@ for (const [i, button] of wheelButtons.entries()) {
 }
 if (wheelButtons.length) chooseWheel(wheelButtons[0]);
 
-// A native modal provides focus containment and Escape; links still open full images without JS.
-const zoom = document.createElement('dialog');
-zoom.className = 'image-dialog';
-zoom.setAttribute('aria-label', 'Enlarged application screenshot');
-const zoomClose = document.createElement('button');
-zoomClose.textContent = 'Close image · Esc';
-const zoomImage = document.createElement('img');
-const zoomCaption = document.createElement('p');
-zoom.append(zoomClose, zoomImage, zoomCaption);
+// The plain link still opens the source PNG when scripting is unavailable.
+const zoom = document.createElement("dialog");
+zoom.className = "image-dialog";
+zoom.setAttribute("aria-label", "Enlarged application screenshot");
+zoom.innerHTML = `<div class="zoom-tools">
+  <button type="button" aria-controls="zoom-stage">Actual pixels</button>
+  <button type="button">Close image · Esc</button>
+</div>
+<div class="zoom-stage" id="zoom-stage" tabindex="0" role="region" aria-label="Screenshot"></div>
+<p></p>`;
+const [sizeButton, closeButton] = zoom.querySelectorAll("button");
+const stage = zoom.querySelector(".zoom-stage");
+const fullImage = document.createElement("img");
+stage.append(fullImage);
 document.body.append(zoom);
-let zoomOpener;
-for (const link of document.querySelectorAll('[data-zoom]')) {
-  link.addEventListener('click', e => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault(); zoomOpener = link;
-    zoomImage.src = link.href; zoomImage.alt = link.querySelector('img').alt;
-    zoomCaption.textContent = link.closest('figure').querySelector('figcaption').textContent;
-    zoom.showModal(); zoomClose.focus();
+let opener;
+function showOriginal(original) {
+  stage.classList.toggle("original", original);
+  sizeButton.textContent = original ? "Fit image" : "Actual pixels";
+  stage.scrollTo(0, 0);
+}
+for (const link of document.querySelectorAll("[data-zoom]")) {
+  link.addEventListener("click", event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    opener = link;
+    fullImage.src = link.href;
+    fullImage.alt = link.querySelector("img").alt;
+    zoom.querySelector("p").textContent = link.closest("figure").querySelector("figcaption").textContent;
+    showOriginal(false);
+    zoom.showModal();
+    closeButton.focus();
   });
 }
-zoomClose.addEventListener('click', () => zoom.close());
-zoom.addEventListener('click', e => { if (e.target === zoom) zoom.close(); });
-zoom.addEventListener('close', () => zoomOpener?.focus());
+sizeButton.addEventListener("click", () => showOriginal(!stage.classList.contains("original")));
+closeButton.addEventListener("click", () => zoom.close());
+zoom.addEventListener("click", event => { if (event.target === zoom) zoom.close(); });
+zoom.addEventListener("close", () => opener?.focus());
