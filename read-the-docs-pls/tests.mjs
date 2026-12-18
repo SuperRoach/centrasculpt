@@ -109,6 +109,10 @@ test("critical topics, commands, format units and deferred boundaries are docume
       "Passthrough",
     ],
     enclosures: [
+      "Guide me through an enclosure",
+      "Inspect local Boolean",
+      "Build inspection",
+      "Back to sculpt",
       "outside elevation",
       "inside face",
       "Mounting posts",
@@ -119,6 +123,7 @@ test("critical topics, commands, format units and deferred boundaries are docume
       "lid fit",
     ],
     export: [
+      "384 and 768 MiB",
       "Actual size (1:1)",
       "200 mm",
       "millimetres",
@@ -177,7 +182,11 @@ test("documentation source facts still match app bindings and limits", async () 
   const shortcuts = await read("../src/xr-support-shortcuts.ts");
   for (const action of ['action: "undo"', 'action: "redo"', 'menu: "tool-wheel"', 'menu: "layers"'])
     assert.ok(shortcuts.includes(action));
-  assert.ok((await read("../src/project.ts")).includes("MAX_PROJECT_LAYERS = 20"));
+  const format = await read("../src/project-format.ts");
+  assert.match(format, /MAX_PROJECT_LAYERS = 24;/);
+  assert.match(format, /MAX_DETAIL_LAYERS = 8;/);
+  assert.doesNotMatch(JSON.stringify(pages), /20-layer capacity|20-layer and sampling/);
+  assert.match(await read("../src/export-mesh.ts"), /EXPORT_MEMORY_BUDGETS_MIB = \[256, 384, 768\]/);
   assert.ok((await read("../src/export-dialog.ts")).includes("Actual size (1:1)"));
 });
 

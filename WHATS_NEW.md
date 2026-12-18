@@ -1,3 +1,9 @@
+### Enclosure guides and fine detail — Phase 11
+
+- In Build, open Enclosure and choose **Guide me through an enclosure**. Check available space before previewing a housing.
+- In Sculpt, select an enclosure region and choose **Inspect local Boolean** to see small cuts and raised marks. Export quality is set separately.
+- Interior grip edits can now update just the affected area of a settled Boolean preview. Changes to the overall bounds can still require a full rebuild.
+
 ### Sparse clay is the default — Phase 9 closure
 
 - New projects and clay layers use sparse storage. Choose a **(dense)**

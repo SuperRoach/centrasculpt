@@ -547,7 +547,7 @@ export class XRControllers {
       // Complete the layer transaction before workspace takeover. A held Tool after
       // workspace release starts a fresh anchor at the current pose, without a delta.
       if (transition) {
-        this.layerGrab?.finish();
+        this.layerGrab?.finish(allowGrab && !!tool?.buttons.grip.justReleased);
         this.grab.cancel();
       }
       const toolPose = tool ? this.slots[tool.slot].grip.matrixWorld : undefined;

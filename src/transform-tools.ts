@@ -1,5 +1,6 @@
 import { type Camera, type Object3D, type Scene, Vector2 } from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { land } from "./clay-audio";
 import {
   anchoredBoxPose,
   type Face,
@@ -394,7 +395,7 @@ export class LayerTransformTools {
     this.controls.addEventListener("dragging-changed", (event) => {
       if (event.value) return;
       if (this.resize) this.completeResize();
-      else this.layers().finishTransform();
+      else if (this.layers().finishTransform()) land("layer");
       this.callbacks.clearSurfaceSnap?.();
       input.end("transform");
       callbacks.camera(input.cameraEnabled);

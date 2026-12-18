@@ -243,7 +243,31 @@ const parameters = z
       .strict(),
   })
   .strict();
+const enclosureMode = z.enum(["solid", "xray", "technical"]);
 export const tools = {
+  capture_enclosure_preview: {
+    schema: z
+      .object({
+        ...revision,
+        proposalId: id.optional(),
+        baseId: id.optional(),
+        lidId: id.optional(),
+        mode: enclosureMode.default("solid"),
+        viewpoint: z
+          .enum(["front", "back", "left", "right", "top", "isometric", "underside"])
+          .default("isometric"),
+        width: number.int().min(256).max(512).default(512),
+        height: number.int().min(256).max(512).default(512),
+      })
+      .strict(),
+    description:
+      "Capture a revision-checked enclosure PNG. Supply either baseId and lidId for committed parts, or proposalId from propose_enclosure for a pending create, update, feature-set or feature-remove. Use xray for construction shapes, technical for base dimensions in mm, solid for sampled geometry. Does not apply, approve or replace desktop work. Check fit separately.",
+  },
+  set_enclosure_preview_mode: {
+    schema: z.object({ ...revision, mode: enclosureMode }).strict(),
+    description:
+      "Switch the current desktop enclosure preview between solid, xray and technical. Requires editing access and an open draft. Never applies it. For an independent image use capture_enclosure_preview.",
+  },
   capture_scene_preview: {
     schema: z
       .object({
@@ -306,7 +330,7 @@ export const tools = {
   scene_summary: {
     schema: z.object({}).strict(),
     description:
-      "Start every task here. Read the approved editor's stable project/revision, object count, units, resource capacity, active grid spacing in mm, pending mesh and Boolean preview state before choosing queries or edits. Preview spacing is not export accuracy.",
+      "Start every task here. Check enclosurePreview.pending before edits. If processing, wait for busy to clear. Use capture_enclosure_preview for independent proposal and committed images. Read the approved editor's stable project/revision, object count, units, resource capacity, active grid spacing in mm, pending mesh and Boolean preview state before choosing queries or edits. Preview spacing is not export accuracy.",
   },
   list_objects: {
     schema: z.object({}).strict(),
@@ -475,7 +499,7 @@ tools.update_enclosure = {
 tools.get_capabilities = {
   schema: z.object({}).strict(),
   description:
-    "Read the live adapter/build/session identity, registered tools, feature availability, limits and reconnect steps. Run after connecting or restarting; compare with tools/list to detect a stale client schema.",
+    "Discover enclosure preview modes, proposal images and desktop draft status. Read the live adapter/build/session identity, registered tools, feature availability, limits and reconnect steps. Run after connecting or restarting; compare with tools/list to detect a stale client schema.",
 };
 tools.propose_changes = {
   schema: z
@@ -541,7 +565,7 @@ tools.propose_enclosure = {
     })
     .strict(),
   description:
-    "Stage one standalone enclosure recipe. For paired sculpt grips use sculpt-regions with the base hostId, -X and +X faces, sizeMm cube edge and optional offsets from face centre along the remaining local axes in XYZ order, in physical mm. Creates empty sparse layers before recipe cuts. Inspect sculptRegion via list_objects. A new enclosure may include up to ten cutout and mounting definitions in the same atomic proposal. Set waitForPreview:false to return while the browser shows Previewing…, then poll get_proposal until it reaches awaiting approval or rejected/error. Separate browser approval required; it cannot nest in apply_changes/propose_changes or combine with connector commands.",
+    "Stage one standalone enclosure recipe. Before approval call capture_enclosure_preview with proposalId and expectedRevision for create/update/feature-set/feature-remove. After applying, inspect_enclosure and capture again with baseId and lidId. For paired sculpt grips use sculpt-regions with the base hostId, -X and +X faces, sizeMm cube edge and optional offsets from face centre along the remaining local axes in XYZ order, in physical mm. Creates empty sparse layers before recipe cuts. Inspect sculptRegion via list_objects. A new enclosure may include up to ten cutout and mounting definitions in the same atomic proposal. Set waitForPreview:false to return while the browser shows Previewing…, then poll get_proposal until it reaches awaiting approval or rejected/error. Separate browser approval required; it cannot nest in apply_changes/propose_changes or combine with connector commands.",
 };
 const componentLength = number.min(0).max(1000);
 const componentCoordinate = number.min(-1000).max(1000);
@@ -775,6 +799,15 @@ tools.remove_enclosure_feature = {
 
 // One source of truth for get_capabilities and the live tools/list adapter.
 export const capabilityRegistry = {
+  enclosurePreview: {
+    capture: "capture_enclosure_preview",
+    desktopMode: "set_enclosure_preview_mode",
+    modes: ["solid", "xray", "technical"],
+    pending: "scene_summary.enclosurePreview",
+    proposalTypes: ["create", "update", "feature-set", "feature-remove"],
+    afterApply: ["inspect_enclosure", "capture_enclosure_preview", "inspect_parts"],
+    requiresApprovalToApply: true,
+  },
   scenePreview: {
     scopes: ["whole-visible-scene", "object-hierarchy", "printable-part"],
     objectId:
@@ -828,9 +861,11 @@ export const requestSchema = z
     args: z.record(z.string(), z.unknown()),
   })
   .strict();
-export const hasImage = (name) => ["capture_scene_preview", "inspect_print_mesh"].includes(name);
+export const hasImage = (name) =>
+  ["capture_scene_preview", "capture_enclosure_preview", "inspect_print_mesh"].includes(name);
 export const isWrite = (name) =>
   ![
+    "capture_enclosure_preview",
     "get_proposal",
     "get_transaction",
     "inspect_components",

@@ -2,8 +2,10 @@ import { newId } from "./layers";
 import "./agent-access.css";
 import type { Box3, Object3D, WebGLRenderer } from "three";
 import { AgentActivityHistory } from "./agent-activity";
+import { captureEnclosure, previewModes } from "./agent-enclosure-preview";
 import { AgentFeedback } from "./agent-feedback";
 import { captureScenePreview } from "./agent-preview";
+import type { EnclosureControls } from "./enclosure-controls";
 
 export { frameAgentBounds } from "./agent-feedback";
 
@@ -19,6 +21,7 @@ export function mountAgentAccess(
   changed: () => void,
   viewport?: {
     renderer: WebGLRenderer;
+    enclosure?: EnclosureControls;
     scene: Object3D;
     frame: (bounds: Box3) => void;
     feedbackBlocked?: () => boolean;
@@ -224,11 +227,30 @@ export function mountAgentAccess(
   approvePlan.textContent = "Approve this exact plan";
   const rejectPlan = document.createElement("button");
   rejectPlan.textContent = "Reject proposal";
-  proposalPanel.append(activity, explanation, summary, operations, raw, approvePlan, rejectPlan);
+  const image = document.createElement("img");
+  image.alt = "Agent enclosure proposal preview";
+  image.style.maxWidth = "100%";
+  image.hidden = true;
+  let imageId = "";
+  proposalPanel.append(
+    activity,
+    explanation,
+    image,
+    summary,
+    operations,
+    raw,
+    approvePlan,
+    rejectPlan,
+  );
   panel.append(proposalPanel);
   const proposals = new AgentProposals(() => {
     const p = proposals.current;
     proposalPanel.hidden = !p;
+    if (p?.id !== imageId || !["awaiting approval", "approved"].includes(p.state)) {
+      image.hidden = true;
+      if (image.src) URL.revokeObjectURL(image.src);
+      image.removeAttribute("src");
+    }
     activity.textContent = p ? `${p.title} · ${p.state}` : "";
     activityLabel = p
       ? {
@@ -566,17 +588,74 @@ export function mountAgentAccess(
         const profile = agentPerformanceEnabled();
         const started = profile ? performance.now() : 0;
         const operation = async () => {
-          if (job.name !== "capture_scene_preview" && job.name !== "inspect_print_mesh")
-            return execute(job, controller.signal);
+          const controls = viewport?.enclosure;
+          const status = () => ({
+            pending: !!controls?.hasPreview,
+            processing: !!controls?.pending,
+            mode: controls?.view.toLowerCase().replace("-", ""),
+            kind: controls?.liveKind,
+            ready: controls?.ready ?? false,
+          });
+          const fail = (code: string, message: string) => ({
+            ok: false,
+            revision: editor().modellingRevision,
+            error: { code, message },
+          });
+          if (job.name === "set_enclosure_preview_mode") {
+            if (!edit.checked) return fail("permission_denied", "Enable editing first.");
+            if (job.args.expectedRevision !== editor().modellingRevision)
+              return fail("revision_conflict", "Refresh scene_summary.");
+            if (blocked() || !controls?.preview.parent || controls.pending || viewport?.blocked())
+              return fail("busy", "Open an enclosure preview first.");
+            controls.setView(previewModes[job.args.mode as keyof typeof previewModes]);
+            return { ok: true, revision: editor().modellingRevision, value: status() };
+          }
+          if (job.write && controls?.pending)
+            return fail(
+              "busy",
+              "Enclosure operation in progress. Poll scene_summary until busy clears.",
+            );
+          if (job.write && status().pending)
+            return fail(
+              "busy",
+              "Desktop enclosure draft active. Ask the user to apply or cancel it first.",
+            );
+          if (
+            !["capture_scene_preview", "capture_enclosure_preview", "inspect_print_mesh"].includes(
+              job.name,
+            )
+          ) {
+            const result = (await execute(job, controller.signal)) as {
+              ok: boolean;
+              value?: unknown;
+            };
+            if (result.ok && ["scene_summary", "get_capabilities"].includes(job.name))
+              Object.assign(result.value as object, {
+                enclosurePreview: status(),
+                ...(job.name === "scene_summary" && controls?.pending ? { busy: true } : {}),
+              });
+            return result;
+          }
           if (!viewport)
             return { ok: false, error: { code: "unavailable", message: "No desktop renderer." } };
-          const result = await captureScenePreview(
-            viewport.renderer,
-            editor,
-            () => blocked() || viewport.blocked(),
-            job,
-            controller.signal,
-          );
+          const result =
+            job.name === "capture_enclosure_preview"
+              ? await captureEnclosure(
+                  viewport.renderer,
+                  editor,
+                  () => blocked() || viewport.blocked(),
+                  job,
+                  controller.signal,
+                  proposals,
+                  () => approved && edit.checked,
+                )
+              : await captureScenePreview(
+                  viewport.renderer,
+                  editor,
+                  () => blocked() || viewport.blocked(),
+                  job,
+                  controller.signal,
+                );
           if (!result.ok) return result;
           const { blob, ...metadata } = result;
           if (!approved || controller.signal.aborted) throw new Error("Capture cancelled.");
@@ -593,6 +672,7 @@ export function mountAgentAccess(
             },
           );
           if (!response.ok) throw new Error("Preview upload refused or expired.");
+          await response.arrayBuffer();
           if (
             !approved ||
             controller.signal.aborted ||
@@ -600,9 +680,26 @@ export function mountAgentAccess(
             editor().modellingRevision !== metadata.revision
           )
             throw new Error("Capture cancelled: scene or connection changed during upload.");
+          if (job.name === "capture_enclosure_preview" && job.args.proposalId) {
+            const p = proposals.current;
+            if (
+              !p ||
+              p.id !== job.args.proposalId ||
+              !edit.checked ||
+              Date.now() >= p.expiresAt ||
+              !["awaiting approval", "approved"].includes(p.state)
+            )
+              return fail("revision_conflict", "Proposal changed during upload.");
+            if (image.src) URL.revokeObjectURL(image.src);
+            imageId = p.id;
+            image.src = URL.createObjectURL(blob);
+            image.hidden = false;
+          }
           return metadata;
         };
         const evaluatingMesh =
+          job.name === "capture_enclosure_preview" ||
+          job.name === "update_enclosure" ||
           job.name === "inspect_print_mesh" ||
           job.name === "get_geometry_diagnostics" ||
           job.name === "inspect_parts" ||

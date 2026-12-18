@@ -429,6 +429,8 @@ test("official stdio MCP process drives the active authoritative editor and shut
       "get_bounds",
       "get_geometry_diagnostics",
       "capture_scene_preview",
+      "capture_enclosure_preview",
+      "set_enclosure_preview_mode",
     ]) {
       const listedTool = listed.find((tool) => tool.name === name);
       assert(listedTool?.description, `${name} is described in official tools/list`);
@@ -455,6 +457,7 @@ test("official stdio MCP process drives the active authoritative editor and shut
     const capabilities = await call("get_capabilities", {});
     assert.deepEqual(capabilities.value.tools.sort(), Object.keys(tools).sort());
     assert.deepEqual(capabilities.value.featureAvailability, capabilityRegistry);
+    assert.match(client.getInstructions(), /capture_enclosure_preview/);
     assert.equal(
       capabilities.value.featureAvailability.scenePreview.scopes.includes("object-hierarchy"),
       true,

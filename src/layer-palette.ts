@@ -1,4 +1,5 @@
 import { booleanUI } from "./boolean-ui";
+import { land } from "./clay-audio";
 import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerGroup, validateHierarchy } from "./layer-hierarchy";
@@ -740,6 +741,7 @@ export class LayerPaletteModel {
             this.feedback = text;
           })
           .then(() => {
+            land("duplicate");
             this.view = "list";
             this.context = null;
             this.tools.port.changed();
@@ -1115,6 +1117,7 @@ export class DesktopLayerPalette {
             void l
               .duplicateAsync(n.id, this.abort.signal)
               .then(() => {
+                land("duplicate");
                 this.key = "";
                 this.changed();
               })

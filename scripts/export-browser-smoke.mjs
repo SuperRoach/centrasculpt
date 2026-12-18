@@ -6,6 +6,8 @@ import { chromium } from "@playwright/test";
 import { Box3, Vector3 } from "three";
 import { readGlb } from "./fixtures/export-node.mjs";
 
+const port = Number(process.env.EXPORT_SMOKE_PORT ?? 5199);
+const origin = `http://127.0.0.1:${port}`;
 const server = spawn(
   process.execPath,
   [
@@ -14,23 +16,24 @@ const server = spawn(
     "--host",
     "127.0.0.1",
     "--port",
-    "5199",
+    String(port),
     "--strictPort",
   ],
   { stdio: "ignore" },
 );
+const output = process.env.EXPORT_SMOKE_REPORT ?? "work/phase-7-5-2";
 let browser, page;
 try {
-  await mkdir("work/phase-7-5-2", { recursive: true });
+  await mkdir(output, { recursive: true });
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch("http://127.0.0.1:5199")).ok) break;
+      if ((await fetch(origin)).ok) break;
     } catch {}
     await new Promise((r) => setTimeout(r, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  await page.goto("http://127.0.0.1:5199");
+  await page.goto(origin);
   await page.locator("#open-export").click();
   await page.locator("#export-actual-size").waitFor();
   await page.locator("#export-advanced").evaluate((el) => {
@@ -70,7 +73,7 @@ try {
     const file = await download;
     if (scope === "composite")
       assert.match(await page.locator("#export-summary").textContent(), /max 256³/);
-    const path = `work/phase-7-5-2/browser-${scope ?? "selected"}-${target ?? "actual"}.${format}`;
+    const path = `${output}/browser-${scope ?? "selected"}-${target ?? "actual"}.${format}`;
     await file.saveAs(path);
     const bytes = await readFile(path);
     if (format === "stl") {
@@ -106,13 +109,14 @@ try {
   assert(
     await page.locator("#export-dialog").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
   );
-  await page.screenshot({ path: "work/phase-7-5-2/browser-summary.png" });
+  await page.screenshot({ path: `${output}/browser-summary.png` });
   await page.setViewportSize({ width: 1440, height: 1000 });
   // A large box contains the starter sphere: unified output is a densely sampled cube.
   // Create it only in this disposable profile, then compare actual worker files.
   await page.locator("#close-export").click();
   const primitivePanel = page.locator("details.primitive-panel");
-  await primitivePanel.locator("summary").first().click();
+  await page.click("#build-layout");
+  await page.locator(".build-shortcuts").getByText("Primitives").click();
   await primitivePanel.getByRole("button", { name: "Create new", exact: true }).click();
   await primitivePanel.getByRole("button", { name: "Box", exact: true }).click();
   for (const dimension of ["width", "height", "depth"]) {
@@ -137,7 +141,7 @@ try {
   await page.locator("#open-export").click();
   await page.locator("#export-format").selectOption("stl");
   await page.locator("#export-actual-size").setChecked(true);
-  await page.locator("#export-memory").selectOption("512");
+  await page.locator("#export-memory").selectOption("768");
   if (!(await page.locator("#export-dialog").isVisible()))
     await page.locator("#open-export").click();
   for (const quality of ["fast", "high"]) {
@@ -147,7 +151,7 @@ try {
     const download = page.waitForEvent("download", { timeout: 120000 });
     await page.locator("#export-download").click();
     const file = await download,
-      path = `work/phase-7-5-2/browser-planar-${quality}.stl`;
+      path = `${output}/browser-planar-${quality}.stl`;
     await file.saveAs(path);
     const bytes = await readFile(path),
       count = bytes.readUInt32LE(80);
@@ -169,7 +173,7 @@ try {
   console.log(
     `Real browser planar cube: Fast ${boxCounts[0]}, High ${boxCounts[1]} triangles; unchanged 300 mm bounds and Undo.`,
   );
-  await page.screenshot({ path: "work/phase-7-5-2/browser-planar-patches.png" });
+  await page.screenshot({ path: `${output}/browser-planar-patches.png` });
   await page.locator("#close-export").click();
   await primitivePanel.locator("summary").first().click();
   for (const [axis, degrees] of [
@@ -192,7 +196,7 @@ try {
     const download = page.waitForEvent("download", { timeout: 120000 });
     await page.locator("#export-download").click();
     const file = await download,
-      path = `work/phase-7-5-2/browser-oblique-${quality}.stl`;
+      path = `${output}/browser-oblique-${quality}.stl`;
     await file.saveAs(path);
     const bytes = await readFile(path),
       count = bytes.readUInt32LE(80);
@@ -219,7 +223,7 @@ try {
     .getByRole("button", { name: "Download optional print report (.json)", exact: true })
     .click();
   const reportFile = await reportDownload,
-    reportPath = "work/phase-7-5-2/browser-oblique-report.json";
+    reportPath = `${output}/browser-oblique-report.json`;
   await reportFile.saveAs(reportPath);
   const report = JSON.parse(await readFile(reportPath, "utf8"));
   assert(report.repairs[0].planarPatchDeviationBound > 0);
@@ -251,7 +255,7 @@ try {
   );
   assert.match(await failure.textContent(), /Source sculpture kept/);
   assert.equal(await page.locator("#export-download").isVisible(), false);
-  await page.screenshot({ path: "work/phase-7-5-2/browser-failure.png" });
+  await page.screenshot({ path: `${output}/browser-failure.png` });
   console.log(
     "Injected worker optimisation failure is shown with its stage, cause and alert role.",
   );
@@ -261,9 +265,7 @@ try {
   );
 } catch (error) {
   if (page) {
-    await page
-      .screenshot({ path: "work/phase-7-5-2/browser-unexpected-failure.png" })
-      .catch(() => {});
+    await page.screenshot({ path: `${output}/browser-unexpected-failure.png` }).catch(() => {});
     console.error(
       await page
         .locator("#export-result")

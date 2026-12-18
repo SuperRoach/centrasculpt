@@ -36,6 +36,7 @@ import type { Vec3 } from "./transform";
 import { scaledPrimitive } from "./transform-tools";
 
 export type AgentJob = {
+  write?: boolean;
   id: string;
   deadline: number;
   name: string;
@@ -73,7 +74,7 @@ export type AgentProposal = {
   preview?: { ok: boolean; value?: BatchReport; [key: string]: unknown };
   result?: unknown;
 };
-async function executeProposal(
+export async function executeProposal(
   layers: IndependentLayers,
   api: ModellingAPI,
   proposal: AgentProposal,

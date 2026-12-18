@@ -1,4 +1,5 @@
 import type { Matrix4, Object3D, WebGLRenderer } from "three";
+import { quietClay } from "./clay-audio";
 import { FactoryControllerModelProvider } from "./controller-model-provider";
 import { ControllerModels } from "./controller-models";
 import type { EditorToolState } from "./editor-tool-state";
@@ -93,7 +94,10 @@ export class XRExperience {
   private readonly renderMetrics: HTMLElement;
   private statsSession: XRSession | null = null;
   private readonly pauseFrames = () => {
-    if (this.statsSession?.visibilityState !== "visible") this.stats.pause();
+    if (this.statsSession?.visibilityState !== "visible") {
+      quietClay();
+      this.stats.pause();
+    }
   };
   private readonly dismissedEntryReasons = new Set<string>();
   private lastReport = 0;
@@ -330,6 +334,7 @@ export class XRExperience {
         this.framesWithPose = 0;
       },
       restore: () => {
+        quietClay();
         questCapture.stop();
         this.statsSession?.removeEventListener("visibilitychange", this.pauseFrames);
         this.statsSession = null;

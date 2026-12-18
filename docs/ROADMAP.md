@@ -1,5 +1,13 @@
 # Centra Sculpt roadmap
 
+## After Phase 11.7
+
+[Desktop release verification](PHASE_11_7_RELEASE.md) passed for the guided workspace, local Boolean inspection, sparse editing and separate browser exports. Continue with the outstanding [Phase 11 acceptance work](PHASE_11_CONTINUATION.md).
+
+1. Observe a new user creating and revising the same populated electronics enclosure through desktop and MCP. Verify reconnection after reopen and preserve cutter identity.
+2. Measure sustained Quest frame times, tracking loss and recovery on an awake headset before changing extraction or scheduling defaults.
+3. Print and measure a lid, rail and opening coupon. Keep fit defaults unchanged until physical measurements support a revision.
+
 [Sculpt enclosure detail, paired grips, MCP and measured limits](PHASE_11_SCULPT_DETAIL.md)
 
 [Continue Phase 11 with the remaining work and acceptance checks](PHASE_11_CONTINUATION.md)

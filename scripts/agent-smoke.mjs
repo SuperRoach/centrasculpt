@@ -550,7 +550,7 @@ smoke: try {
   const caps = await call("get_capabilities");
   assert(caps.ok);
   assert(caps.value.tools.includes("boolean_create"));
-  assert.equal(caps.value.limits.layers, 20);
+  assert.equal(caps.value.limits.layers, 24);
   const steps = [
     {
       as: "body",
@@ -826,7 +826,7 @@ smoke: try {
     "proposal apply and Undo each append a committed activity; Undo does not erase session history",
   );
   assert.equal((await call("get_object", { id: holderIds.body })).error.code, "not_found");
-  assert.equal((await call("get_capabilities")).value.limits.layers, 20);
+  assert.equal((await call("get_capabilities")).value.limits.layers, 24);
   // Phase 7.2: actual staged desktop authoring, native API reflow, approved attachment edit.
   const enclosureParameters = {
     units: "mm",
@@ -844,7 +844,15 @@ smoke: try {
     parameters: enclosureParameters,
   });
   assert(enclosure.ok, JSON.stringify(enclosure));
+  assert.match(client.getInstructions(), /capture_enclosure_preview/);
   const pair = enclosure.value.partIds;
+  const enclosureImage = async (args) => {
+    const result = await client.callTool({ name: "capture_enclosure_preview", arguments: args });
+    assert(result.structuredContent.ok, JSON.stringify(result.structuredContent));
+    assert(result.content.some((item) => item.type === "image"));
+    assert.equal(result.structuredContent.value.fitVerified, false);
+    return result.structuredContent.value;
+  };
   await page.locator(".enclosure-panel > summary").click();
   await page.getByRole("button", { name: "Edit selected enclosure", exact: true }).click();
   await page.getByText("Cutouts & mounting", { exact: true }).click();
@@ -858,6 +866,16 @@ smoke: try {
     "Attachment preview not ready",
   );
   assert.equal((await call("scene_summary")).revision, beforeFeature);
+  assert((await call("scene_summary")).value.enclosurePreview.pending);
+  assert.equal((await call("undo", { expectedRevision: beforeFeature })).error.code, "busy");
+  assert(
+    (
+      await call("set_enclosure_preview_mode", {
+        mode: "technical",
+        expectedRevision: beforeFeature,
+      })
+    ).ok,
+  );
   await page.screenshot({ path: `${output}/browser-associative-preview.png` });
   await page.getByRole("button", { name: "Apply attachment", exact: true }).click();
   await waitUntil(async () => {
@@ -895,6 +913,14 @@ smoke: try {
     },
   });
   if (proposal.ok) {
+    for (const mode of ["technical", "xray"]) {
+      const image = await enclosureImage({
+        expectedRevision: resized.revision,
+        proposalId: proposal.value.id,
+        mode,
+      });
+      assert.equal(image.renderState, "draft");
+    }
     const openAccess = page.getByRole("button", {
       name: "Open local agent access",
       exact: true,
@@ -910,9 +936,16 @@ smoke: try {
       exact: true,
     });
     assert.equal(await approvePlan.isEnabled(), true, "staged proposal needs browser approval");
+    await page.locator(".agent-proposal img").waitFor();
     await approvePlan.click();
     const portApplied = await call("apply_approved_proposal", { proposalId: proposal.value.id });
     assert(portApplied.ok, JSON.stringify(portApplied));
+    await enclosureImage({
+      expectedRevision: portApplied.revision,
+      baseId: pair.base,
+      lidId: pair.lid,
+      mode: "solid",
+    });
     assert.equal(
       (
         await call("get_enclosure_feature", {
@@ -1021,6 +1054,8 @@ smoke: try {
       "Agent activity outlines",
       "centra.agent.editing-choice",
       "capture_scene_preview",
+      "capture_enclosure_preview",
+      "set_enclosure_preview_mode",
       "preview-image",
       "evaluated-live-display",
     ])

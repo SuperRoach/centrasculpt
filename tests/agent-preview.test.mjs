@@ -654,3 +654,80 @@ test("isolated capture identifies the requested object, evaluates independently 
   assert.equal(evaluated.ok, true, JSON.stringify(evaluated));
   assert.equal(evaluated.value.geometry, "independently-evaluated-scope");
 });
+
+test("enclosure capture supports read-only committed pairs and isolated proposals with revision and consent guards", async (t) => {
+  const { captureEnclosure } = await import("../work/test-build/agent-enclosure-preview.mjs");
+  const { DEFAULT_ENCLOSURE } = await import("../work/test-build/enclosure-recipe.mjs");
+  const { agentExecutor, AgentProposals } = await import("../work/test-build/agent-access.mjs");
+  const { layers, api } = createHeadlessEditor();
+  const proposals = new AgentProposals();
+  const run = agentExecutor(
+    layers,
+    () => true,
+    () => false,
+    () => {},
+    proposals,
+  );
+  const name = "capture_enclosure_preview";
+  assert.equal(isWrite(name), false);
+  assert.equal(isWrite("set_enclosure_preview_mode"), true);
+  assert.throws(() =>
+    validateCall({ name, args: { expectedRevision: api.revision, mode: "wire" } }),
+  );
+  assert.throws(() => validateCall({ name, args: { expectedRevision: api.revision, width: 513 } }));
+  const renderer = rendererMock();
+  const previous = globalThis.document;
+  t.after(() => {
+    layers.dispose();
+    globalThis.document = previous;
+  });
+  canvasMock();
+  const expectedRevision = api.revision;
+  const capture = (args, edit = false) =>
+    captureEnclosure(
+      renderer,
+      () => layers,
+      () => false,
+      {
+        ...job(),
+        deadline: Date.now() + 15000,
+        ...validateCall({ name, args: { expectedRevision, mode: "xray", ...args } }),
+      },
+      signal(),
+      proposals,
+      () => edit,
+    );
+  const before = saveSculptProject(layers.project);
+  const staged = await run(
+    {
+      ...job({
+        expectedRevision,
+        title: "Housing",
+        description: "Check",
+        recipe: { type: "create", parameters: DEFAULT_ENCLOSURE },
+      }),
+      name: "propose_enclosure",
+    },
+    signal(),
+  );
+  assert(staged.ok, JSON.stringify(staged.error));
+  const proposalId = staged.value.id;
+  assert(!(await capture({ proposalId })).ok);
+  const draft = await capture({ proposalId }, true);
+  assert(draft.ok, JSON.stringify(draft.error));
+  assert.equal(draft.value.renderState, "draft");
+  assert.equal(proposals.current.state, "awaiting approval");
+  assert.deepEqual(saveSculptProject(layers.project), before);
+  proposals.invalidate();
+  assert(!(await capture({ proposalId }, true)).ok);
+  const made = await api.enclosure.create(DEFAULT_ENCLOSURE, { expectedRevision });
+  const { base, lid } = made.value.partIds;
+  const pair = { baseId: base, lidId: lid };
+  assert(!(await capture(pair)).ok);
+  const history = layers.undoCount;
+  const committed = await capture({ ...pair, expectedRevision: api.revision, mode: "solid" });
+  assert(committed.ok, JSON.stringify(committed.error));
+  assert(committed.value.effectiveStepMm > 0);
+  assert.equal(committed.value.fitVerified, false);
+  assert.equal(layers.undoCount, history);
+});

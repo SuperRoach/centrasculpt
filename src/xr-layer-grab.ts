@@ -1,4 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { land } from "./clay-audio";
 import type { IndependentLayers } from "./independent-layers";
 import { snappedTransform } from "./physical-units";
 import type { VolumeTransform } from "./transform";
@@ -27,8 +28,8 @@ export class XRLayerGrab {
     ) => VolumeTransform,
     private readonly clearSurfaceSnap: () => void = () => {},
   ) {}
-  finish(): void {
-    if (this.active) this.layers().finishTransform();
+  finish(released = true): void {
+    if (this.active && this.layers().finishTransform() && released) land("layer");
     this.clearSurfaceSnap();
     this.owner = 0;
     this.id = "";
@@ -76,9 +77,7 @@ export class XRLayerGrab {
       return interrupted;
     }
     if (this.active && !tool!.buttons.grip.pressed) {
-      layers.finishTransform();
-      this.owner = 0;
-      this.id = "";
+      this.finish();
       return false;
     }
     if (!this.active && (!tool!.buttons.grip.justPressed || !tool!.buttons.grip.pressed))

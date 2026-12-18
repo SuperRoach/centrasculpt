@@ -105,6 +105,8 @@ Keep the remaining checklist open for desktop and MCP parity on the same populat
 
 ## 11.7 · Release and next handoff
 
+[14 December 2026 release results, timing comparisons, limitations and next validation](PHASE_11_7_RELEASE.md). The desktop release checks passed. Earlier open tasks, including headset, usability and printed fit validation, remain open.
+
 Run these from the repository root. The browser checks need a current production build, Playwright and local ports. See the [benchmark recipes](PHASE_11_SCULPT_WORKSPACE.md#reproduction) for trace and fixture paths.
 
 ```sh
@@ -114,10 +116,12 @@ npm run test:studio:browser
 node scripts/sparse-persistence-browser-smoke.mjs
 node scripts/sparse-csg-browser-smoke.mjs
 node scripts/sparse-move-browser-smoke.mjs
-CENTRA_COMPONENT_REPORT=work/phase-11/components node scripts/component-mcp-smoke.mjs --model-only
-npm run benchmark:studio
+mkdir -p work/117
+CENTRA_COMPONENT_REPORT=work/117/model CENTRA_COMPONENT_MCP_PORT=5299 node scripts/component-mcp-smoke.mjs --model-only
+CENTRA_COMPONENT_REPORT=work/117/model CENTRA_COMPONENT_MCP_PORT=5298 node scripts/component-mcp-smoke.mjs --export-only --cancel-first
+STUDIO_REPORT=work/117/starters.json npm run benchmark:studio
 ```
 
-- [ ] Run the component browser export scenarios separately without `--model-only`. Compare matched JSON reports with `npm run benchmark:studio:compare -- before.json after.json`. Save raw traces under an ignored work directory.
-- [ ] Update the user guide, status, roadmap and this checklist. For each change record the fixture, revision, device, repetitions, baseline, candidate, tail regressions, correctness evidence, fallback and next unresolved question.
-- [ ] Keep paging, indexed live geometry, background workers and contiguous reads opt-in unless paired evidence supports promotion. WebGPU, adaptive resolution and replacing the SDF engine remain separate research.
+- [x] Run the component browser export scenarios separately without `--model-only`. Compare matched JSON reports with `npm run benchmark:studio:compare -- before.json after.json`. Save raw traces under an ignored work directory.
+- [x] Update the user guide, status, roadmap and this checklist. For each change record the fixture, revision, device, repetitions, baseline, candidate, tail regressions, correctness evidence, fallback and next unresolved question.
+- [x] Keep paging, indexed live geometry, background workers and contiguous reads opt-in unless paired evidence supports promotion. WebGPU, adaptive resolution and replacing the SDF engine remain separate research.

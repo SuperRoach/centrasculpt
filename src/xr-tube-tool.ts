@@ -16,6 +16,7 @@ import {
   TubeGeometry,
   Vector3,
 } from "three";
+import { land } from "./clay-audio";
 import { CLAY_TIP_REACH_METRES, filterClayPath, type PathPoint } from "./clay-path";
 import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
@@ -207,6 +208,7 @@ export class XRTubeTool implements XRStrokeInteraction {
       })
       .then(() => {
         if (this.pending !== abort) return;
+        if (!id) land("tube");
         this.note = "Tube ready · grab a spline point to reshape";
         this.changed();
       })

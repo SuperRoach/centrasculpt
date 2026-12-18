@@ -1,4 +1,5 @@
 import { Euler, Vector3 } from "three";
+import { land } from "./clay-audio";
 import type { EditorTool, EditorToolState } from "./editor-tool-state";
 import { MOVE_VARIANT_LABELS, VR_WHEEL_TOOLS } from "./editor-tool-state";
 import { LayerPaletteModel } from "./layer-palette";
@@ -844,6 +845,7 @@ export class XRMenuModel {
             if (this.mergeAbort !== abort) return;
             this.mergeAbort = null;
             this.merge = null;
+            land("merge");
             this.feedback = "Merged · originals hidden · Undo restores";
             this.tools.port.shape.sync(l.project.layerStack);
             this.tools.port.changed();

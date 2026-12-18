@@ -1,4 +1,5 @@
 import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
+import { land } from "./clay-audio";
 import { CLAY_TIP_REACH_METRES } from "./clay-path";
 import { planDenseGrowth } from "./dense-growth";
 import type { EditorToolState } from "./editor-tool-state";
@@ -497,7 +498,10 @@ export class XRShapeStamp implements XRStrokeInteraction {
           : "Stamp applied · release trigger for next stamp"
         : "No material changed · release trigger";
       this.until = time + 900;
-      if (edited) this.changed();
+      if (edited) {
+        land();
+        this.changed();
+      }
     } catch (error) {
       this.issue("error");
       this.pendingPreview.visible = false;
@@ -561,7 +565,7 @@ export class XRShapeStamp implements XRStrokeInteraction {
       !this.pending &&
       !layers.active.mesher.pendingChunks
     ) {
-      layers.finishStroke();
+      if (layers.finishStroke()) land();
       this.continuous = false;
       this.strokeLayers = undefined;
       this.previous = undefined;

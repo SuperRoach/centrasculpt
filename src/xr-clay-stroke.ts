@@ -10,6 +10,7 @@ import {
   Uint16BufferAttribute,
   Vector3,
 } from "three";
+import { quietClay, spray } from "./clay-audio";
 import { CLAY_TIP_REACH_METRES } from "./clay-path";
 import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS, ClayStrokeSession } from "./clay-stroke-session";
 import {
@@ -156,6 +157,7 @@ export class XRClayStroke implements XRStrokeInteraction {
   }
   cancel(): void {
     this.snapGuide.hide();
+    if (this.active) quietClay();
     if (this.active) this.issue("cancel");
     this.rotatingSampler.reset();
     this.pausedForNavigation = false;
@@ -189,6 +191,14 @@ export class XRClayStroke implements XRStrokeInteraction {
     try {
       this.step(tool, pose, time, enabled, gripPose, supportWorkspaceGrab);
     } finally {
+      if (
+        this.session.phase === "drawing" &&
+        this.capturedTool === "clay" &&
+        !this.pausedForNavigation &&
+        tool?.buttons.trigger.pressed
+      )
+        spray(tool.buttons.trigger.value);
+      else quietClay();
       this.session.accountFrameCPU(performance.now() - start);
       if (metrics.enabled && this.processingMeasured && (wasActive || this.active)) {
         this.processingMs += performance.now() - start;

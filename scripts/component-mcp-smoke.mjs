@@ -235,7 +235,7 @@ async function verifyBrowserExports() {
     await page.locator("#export-format").selectOption("stl");
     await page.locator("#export-quality").selectOption("high");
     await page.locator("#export-advanced > summary").click();
-    await page.locator("#export-memory").selectOption("512");
+    await page.locator("#export-memory").selectOption("768");
     if (cancelFirst) {
       await page.locator("#export-marked-parts").click();
       await page.getByText(/Evaluating Boolean · stage/).waitFor();

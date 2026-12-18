@@ -5,6 +5,15 @@ stdio server and Zod schemas. Phase 7.0 `ModellingAPI` and Phase 7.1 enclosure r
 remain the only modelling implementation. Phase 7.2 now supplies bounded associative wall cutouts, explicit floor mounting
 patterns and named frames; see [feature tools and limits](PHASE_7_2_FEATURES.md).
 
+## Enclosure previews for MCP clients
+
+Restart the development agent server and reconnect the stdio adapter after upgrading. Approve the current tab and refresh the client's tool list. The server supplies startup instructions, tool descriptions and a machine-readable `get_capabilities.featureAvailability.enclosurePreview` entry. Confirm both new tools are listed and `scene_summary` returns `enclosurePreview`. Older running sessions can have stale schemas.
+
+1. Call `scene_summary`. If `enclosurePreview.processing` is true, wait for `busy` to clear. If `enclosurePreview.pending` is true, keep the desktop draft intact. Ask the user to apply or dismiss it before changing the model. Independent captures use committed geometry. With editing permission, `set_enclosure_preview_mode` takes `expectedRevision` and `mode` to change the current desktop preview without applying anything.
+2. For a new housing, resize, opening or post change, use `propose_enclosure`. Wait for the proposal to reach `awaiting approval`. Call `capture_enclosure_preview` with `expectedRevision`, `proposalId` and `mode`. Show the returned PNG to the user. The latest requested proposal image also appears in the approval panel. The image does not grant approval. A cancelled, expired or superseded proposal cannot be reused.
+3. Apply only after separate browser approval. Use the returned inspection results and `inspect_enclosure`. Capture again with the **new** revision and both `baseId` and `lidId` instead of `proposalId`. This committed capture is available read-only. Use `inspect_parts` and export checks for fit.
+4. Use `solid` for sampled geometry including sculpt detail, `xray` for translucent construction primitives and `technical` for edges and overall base dimensions in millimetres. The latter two show source shapes including cutting volumes, omit sculpt fields and do not represent the final surface. The renderer isolates the enclosure from unrelated scene objects. Image sizes are 256–512 px per side. Proposal captures support create, update, feature-set and feature-remove. For sculpt regions or component proposals inspect the proposal metadata and capture the committed pair after approval.
+
 ## Start and connect
 
 1. Run `npm install` in the repository (Node 22+ recommended).

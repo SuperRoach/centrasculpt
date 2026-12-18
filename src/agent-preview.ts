@@ -81,6 +81,14 @@ export async function captureScenePreview(
   blocked: () => boolean,
   job: AgentJob,
   signal: AbortSignal,
+  enclosure?: {
+    group: Group;
+    mode: string;
+    dimensions: number[];
+    spacing?: number;
+    ids: string[];
+    proposalId?: string;
+  },
 ) {
   const layers = editor(),
     revision = layers.modellingRevision;
@@ -161,7 +169,7 @@ export async function captureScenePreview(
       );
     if (expectedRevision !== undefined && expectedRevision !== revision)
       return fail("stale_revision", "Query the current revision before capture.");
-    if (layers.pendingChunks || layers.display.assemblyPreview)
+    if (!enclosure && (layers.pendingChunks || layers.display.assemblyPreview))
       return fail(
         "render_pending",
         "Source meshing or assembly preview is active; no capture returned.",
@@ -194,11 +202,11 @@ export async function captureScenePreview(
       return fail("invalid_input", "Object is missing or hidden.");
     const scoped = scopeId !== undefined;
     const evaluated = scoped || print;
-    const composite = !evaluated && layers.viewMode === "boolean";
+    const composite = !enclosure && !evaluated && layers.viewMode === "boolean";
     const hasOperations = layers.project.layerStack.layers.some(
       (l) => l.booleanModifiers?.length || l.array?.enabled || l.operation !== "union",
     );
-    if (!evaluated && !composite && hasOperations)
+    if (!enclosure && !evaluated && !composite && hasOperations)
       return fail(
         "not_evaluated",
         "Switch the editor to Boolean preview and wait for evaluation. Separate source surfaces would misrepresent live operations.",
@@ -292,15 +300,21 @@ export async function captureScenePreview(
         }
     }
     const displaySampling = composite ? layers.composite.stats : null;
-    const sources = evaluated
-      ? [isolatedGroup]
-      : composite
-        ? [layers.composite.group]
-        : layers.project.layerStack.layers
-            .filter((l) => l.visible && (objectId === undefined || l.id === objectId))
-            .map((l) => layers.runtime(l.id).surface.group);
+    const sources = enclosure
+      ? [enclosure.group]
+      : evaluated
+        ? [isolatedGroup]
+        : composite
+          ? [layers.composite.group]
+          : layers.project.layerStack.layers
+              .filter((l) => l.visible && (objectId === undefined || l.id === objectId))
+              .map((l) => layers.runtime(l.id).surface.group);
     let triangles = 0,
       meshes = 0;
+    if (enclosure) {
+      inspectedIds = enclosure.ids;
+      model.add(enclosure.group);
+    }
     for (const source of sources) {
       source.updateWorldMatrix(true, true);
       source.traverseVisible((object) => {
@@ -310,6 +324,7 @@ export async function captureScenePreview(
         triangles += (object.geometry.index?.count ?? count) / 3;
         if (++meshes > 4096 || triangles > 600000)
           throw new Error("resource_limit: display exceeds 4096 meshes or 600000 triangles");
+        if (enclosure) return;
         const mesh = new Mesh(object.geometry, print ? object.material : material);
         mesh.matrixAutoUpdate = false;
         mesh.matrix.copy(object.matrixWorld);
@@ -324,7 +339,7 @@ export async function captureScenePreview(
     const w = width as number,
       h = height as number;
     const camera = previewCamera(bounds, w, h, viewpoint as keyof typeof previewDirections);
-    scene.background = new Color("#dfe4e1");
+    scene.background = new Color(enclosure && enclosure.mode !== "solid" ? "#24353b" : "#dfe4e1");
     if (inspection?.section.length) {
       const geometry = new BufferGeometry();
       owned.push(geometry);
@@ -372,6 +387,21 @@ export async function captureScenePreview(
       for (let y = 0; y < h; y++)
         image.data.set(pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
       context.putImageData(image, 0, 0);
+      if (enclosure?.mode === "technical") {
+        const [x, y, z] = enclosure.dimensions;
+        context.fillStyle = "#132421";
+        context.fillRect(0, h - 32, w, 32);
+        context.fillStyle = "#fff";
+        context.font = "bold 13px sans-serif";
+        context.textAlign = "center";
+        context.fillText(
+          "Base mm   " +
+            [x, z, y].map((v, i) => ["W", "D", "H"][i] + " " + Number(v.toFixed(3))).join("   "),
+          w / 2,
+          h - 11,
+          w - 10,
+        );
+      }
       const blob = await new Promise<Blob | null>((resolve, reject) => {
         const abort = () => finish(new Error("cancelled: PNG encoding interrupted"));
         const timer = setTimeout(abort, Math.max(0, job.deadline - Date.now()));
@@ -408,16 +438,30 @@ export async function captureScenePreview(
           projectId: layers.project.id,
           revision,
           capturedAt: new Date().toISOString(),
-          geometry: print
-            ? "evaluated-print-mesh"
-            : scoped
-              ? "independently-evaluated-scope"
-              : composite
-                ? "evaluated-live-display"
-                : "committed-source-surfaces",
-          renderState: draft || coarse ? "draft" : "current",
-          scope:
-            partId !== undefined
+          ...(enclosure
+            ? {
+                mode: enclosure.mode,
+                proposalId: enclosure.proposalId,
+                baseSizeMmXYZ: enclosure.dimensions,
+                effectiveStepMm: enclosure.spacing,
+                fitVerified: false,
+              }
+            : {}),
+          geometry: enclosure
+            ? enclosure.mode === "solid"
+              ? "sampled-enclosure"
+              : "construction-shapes"
+            : print
+              ? "evaluated-print-mesh"
+              : scoped
+                ? "independently-evaluated-scope"
+                : composite
+                  ? "evaluated-live-display"
+                  : "committed-source-surfaces",
+          renderState: enclosure?.proposalId || draft || coarse ? "draft" : "current",
+          scope: enclosure
+            ? "enclosure-pair"
+            : partId !== undefined
               ? "isolated-printable-part"
               : scoped
                 ? "isolated-object"
@@ -435,7 +479,11 @@ export async function captureScenePreview(
             up: camera.up.toArray(),
             target: bounds.getCenter(new Vector3()).toArray(),
           },
-          material: print ? "overhang-highlight" : "neutral-untextured",
+          material: enclosure
+            ? enclosure.mode
+            : print
+              ? "overhang-highlight"
+              : "neutral-untextured",
           bounds: { min: bounds.min.toArray(), max: bounds.max.toArray(), units: "render-world" },
           triangles,
           meshes,

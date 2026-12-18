@@ -26,7 +26,13 @@ const post = async (path, body, signal) => {
     signal,
   });
 };
-const server = new McpServer({ name: "centra-sculpt-local", version: buildVersion });
+const server = new McpServer(
+  { name: "centra-sculpt-local", version: buildVersion },
+  {
+    instructions:
+      "Start with get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. For enclosure changes use propose_enclosure, then capture_enclosure_preview with the proposalId and expectedRevision to show a solid, xray or technical PNG before separate browser approval. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
+  },
+);
 for (const [name, tool] of Object.entries(tools)) {
   server.registerTool(
     name,

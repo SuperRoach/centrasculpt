@@ -25,6 +25,7 @@ import {
   validateConnectorSizes,
   withExportMemory,
 } from "./assembly-tools";
+import { land } from "./clay-audio";
 import { type ConnectorPlacement, ConnectorPlacer, placedConnector } from "./connector-placement";
 import { EXPORT_MEMORY_LIMIT, type ExportQuality, ExportWork } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
@@ -624,6 +625,7 @@ export class AssemblyControls {
           type: "connector.create",
           options: { ...this.connector, pegPart: this.partA, socketPart: this.partB },
         });
+        land("connector");
         if (interactiveConnector) {
           this.connectorCommitted = this.connectorPlaced = true;
           this.feedback = "Peg and socket created. Preparing the assembly preview…";

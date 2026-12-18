@@ -16,6 +16,7 @@ import {
   Vector3,
 } from "three";
 import { BRUSH_RADIUS_LIMITS } from "./brush-settings";
+import { land } from "./clay-audio";
 import { CLAY_TIP_REACH_METRES } from "./clay-path";
 import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers, LayerRuntime } from "./independent-layers";
@@ -619,6 +620,7 @@ export class XRMoveTool implements XRStrokeInteraction {
         this.until = this.currentTime + 1800;
         if (committed) {
           this.pulse("release");
+          land();
           this.committed();
         }
       })

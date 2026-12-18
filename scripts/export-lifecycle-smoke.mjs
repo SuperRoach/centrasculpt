@@ -39,12 +39,12 @@ try {
   await page.locator("#export-format").selectOption("stl");
   await page.locator("#export-quality").selectOption("high");
   await page.locator("#export-resolution").selectOption("256");
-  await page.locator("#export-memory").selectOption("512");
+  await page.locator("#export-memory").selectOption("768");
   const history = await page.locator("#history-info").textContent();
   if (process.argv.includes("--baseline")) {
     await page.locator("#export-boolean").click();
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-    const status = page.locator("#export-result [role=status]");
+    const status = page.locator("#export-result > p[role=status]");
     await status.filter({ hasText: "Export cancelled by request" }).waitFor({ timeout: 10000 });
     console.log("REPRODUCED: window blur without Cancel reports: " + (await status.textContent()));
   } else {
@@ -63,8 +63,8 @@ try {
     await download;
     assert.equal(await page.locator("#history-info").textContent(), history);
     assert.match(
-      await page.locator("#export-result [role=status]").textContent(),
-      /Download requested/,
+      await page.locator("#export-result > p[role=status]").textContent(),
+      /STL download requested/,
     );
     await page.evaluate(() => {
       delete document.visibilityState;
@@ -76,7 +76,7 @@ try {
       else if (method === "escape") await page.keyboard.press("Escape");
       else await page.evaluate(() => window.dispatchEvent(new Event("error")));
       const status = page.locator(
-        `#export-result [role=${method === "error" ? "alert" : "status"}]`,
+        `#export-result > p[role=${method === "error" ? "alert" : "status"}]`,
       );
       await status
         .filter({

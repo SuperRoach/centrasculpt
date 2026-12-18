@@ -43,9 +43,14 @@ if (base.rows) {
     (r) => r.fixture,
     (id, a, b) => {
       // Generated starter projects have fresh IDs on each run.
-      if (!/^Starter (64|128)$/.test(id)) assert.equal(a.digest, b.digest, id);
+      assert.equal(a.bytes, b.bytes, id + " native size");
+      if (!/^Starter (64|128)$/.test(id)) {
+        assert.match(a.digest, /^[0-9a-f]{64}$/, id + " missing digest");
+        assert.equal(a.digest, b.digest, id);
+      }
       for (const m of ["capture", "encode", "decode", "mesh"])
-        compare(id, m + " p50", a[m].p50, b[m].p50);
+        for (const percentile of ["p50", "p95", "p99"])
+          compare(id, m + " " + percentile, a[m][percentile], b[m][percentile]);
     },
   );
 } else if (base.results[0].editMs) {
@@ -63,7 +68,12 @@ if (base.rows) {
   pair(
     (r) => [r.fixture, r.edit, r.run].join("/"),
     (id, a, b) => {
-      for (const k of ["field", "mesh", "colour"]) assert.equal(a[k], b[k], id + " " + k);
+      for (const k of ["field", "mesh", "colour"]) {
+        assert.match(a[k], /^[0-9a-f]{64}$/, id + " missing " + k);
+        assert.equal(a[k], b[k], id + " " + k);
+      }
+      assert.equal(a.passes.length, b.passes.length, id + " pass count");
+      assert.equal(a.sourceCount, b.sourceCount, id + " source count");
       if (a.run < 0) return;
       const key = a.fixture + "/" + a.edit;
       if (!groups.has(key)) groups.set(key, []);

@@ -237,7 +237,12 @@ export async function startAgentBridge({
           resolve,
           ...(profile ? { queuedAt: performance.now() } : {}),
           delivered: false,
-          job: { ...call, id: randomUUID(), deadline: Date.now() + timeout - 2000 },
+          job: {
+            ...call,
+            write: isWrite(call.name),
+            id: randomUUID(),
+            deadline: Date.now() + timeout - 2000,
+          },
           timer: setTimeout(() => {
             if (project) failPending("Operation timed out. Inspect the scene before retrying.");
             else revoke("Operation timed out; access revoked. Query again after reconnecting.");

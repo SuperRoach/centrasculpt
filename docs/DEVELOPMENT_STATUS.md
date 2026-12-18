@@ -1,5 +1,11 @@
 # Centra Sculpt development status
 
+## Phase 11.7 · Desktop release verification
+
+[Release results and reproduction](PHASE_11_7_RELEASE.md) cover 1,907 passing tests, the production workspace, sparse editing, 29 guide pages and nine isolated MCP scenarios. Two browser runs produced byte-identical base, lid, plunger and retainer STLs. The 0.3 mm nominal gap remains finer than the sampled base and lid. Physical fit, first-time user observation and sustained Quest performance remain unverified.
+
+[Local Boolean inspection](PHASE_11_5_BOOLEAN_INSPECTION.md) is available on desktop for selected enclosure regions. **Build → Enclosure → Guide me through an enclosure** links the existing editing tools. New housing proposals now check capacity before staging. Export and experimental engine defaults are unchanged.
+
 [Sculpt enclosure detail, paired grips, MCP and measured limits](PHASE_11_SCULPT_DETAIL.md)
 
 [Continue Phase 11 with the remaining work and acceptance checks](PHASE_11_CONTINUATION.md)

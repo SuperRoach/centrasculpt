@@ -8,6 +8,7 @@ import {
 } from "./assembly-tools";
 import { assemblyUI } from "./assembly-ui";
 import { exportNeedsEvaluation, exportResolution, prepareBooleanExport } from "./boolean-export";
+import { installSound, land, quietClay, spray } from "./clay-audio";
 import { clayCreationOptions, newClayVolume } from "./clay-volume";
 import { ComponentTransformTool } from "./component-transform";
 import { componentUI } from "./component-ui";
@@ -495,6 +496,7 @@ function refresh() {
   transformTools?.sync();
 }
 var desktopLayers: DesktopLayerPalette | undefined;
+installSound();
 const desktopStroke = new ClayStrokeSession(
   () => layers,
   () => refresh(),
@@ -505,6 +507,7 @@ function stopSculpt(commit = false) {
   activePointer = null;
   input.end("sculpt");
   controls.enabled = input.cameraEnabled;
+  quietClay();
   if (desktopStroke.active) {
     if (desktopStroke.phase === "drawing" && (commit || !desktopStroke.buffered))
       desktopStroke.end();
@@ -735,6 +738,7 @@ async function applyShapeStamp(definition?: ShapeDefinition): Promise<void> {
         return;
       }
     } else changed = layers.stampShape(intent);
+    if (changed) land();
     const s = layers.lastStampStats;
     if (!s) return;
     ui.projectMessage(
@@ -1538,6 +1542,7 @@ ui.onLayerAction(async (action, id, value) => {
       });
     if (action === "duplicate") {
       await layers.duplicateAsync(id, undefined, (text) => ui.projectMessage(text));
+      land("duplicate");
       refresh();
       return;
     }
@@ -1663,6 +1668,7 @@ document.getElementById("bake-layers")!.addEventListener("click", async () => {
   try {
     const layer = await layers.bake(options, bakeAbort.signal, ui.bakeProgress),
       s = layers.lastBakeStats!;
+    if (options.sourceIds?.length === 2) land("merge");
     cursor.visible = false;
     pointerInside = false;
     ui.projectMessage(
@@ -3516,6 +3522,7 @@ if (__AGENT_ENABLED__) {
       },
       {
         renderer,
+        enclosure: precision!.primitives.enclosure,
         scene,
         camera,
         installFeedbackRenderer: (render) => {
@@ -4771,6 +4778,15 @@ renderer.setAnimationLoop((now, frame) => {
     );
     desktopFieldCursor.showField(runtime.volume, p, ui.mode);
     cursor.visible = false;
+  }
+  if (!renderer.xr.isPresenting) {
+    if (
+      desktopStroke.phase === "drawing" &&
+      (ui.mode === "add" || ui.mode === "subtract") &&
+      pointerInside
+    )
+      spray(0.725);
+    else quietClay();
   }
   desktopPaths.visible = desktopStroke.active && desktopStroke.preview.length > 0;
   if (desktopPaths.visible) {
