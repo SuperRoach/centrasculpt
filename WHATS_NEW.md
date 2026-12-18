@@ -1,3 +1,9 @@
+### Sculpt sounds
+
+- Clay now makes a soft spray sound as you sculpt. In VR, squeeze the trigger harder to raise the pitch slightly.
+- A soft thud confirms a stamp or Move. Listen for distinct sounds when you set down a moved layer, finish a new tube, place a connector, duplicate a layer or merge two layers.
+- Sound starts at 35% volume. Open Sculpt sounds in the sidebar to preview the cues, adjust the volume, mute sounds or turn off pressure-linked pitch. Your browser remembers your settings.
+
 ### Enclosure guides and fine detail — Phase 11
 
 - In Build, open Enclosure and choose **Guide me through an enclosure**. Check available space before previewing a housing.
