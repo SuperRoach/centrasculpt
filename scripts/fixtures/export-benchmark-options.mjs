@@ -32,7 +32,16 @@ export function parseBenchmarkOptions(args) {
       options.fixtures = value.split(",");
       if (
         options.fixtures.some(
-          (n) => !["clay", "curved-192", "holder-443", "boolean-array"].includes(n),
+          (n) =>
+            ![
+              "clay",
+              "curved-192",
+              "holder-443",
+              "boolean-array",
+              "box",
+              "sphere",
+              "enclosure",
+            ].includes(n),
         )
       )
         throw new Error("Unknown fixture");

@@ -90,6 +90,7 @@ for (const name of [
   "export-estimate",
   "export-outcome",
   "planar-patches",
+  "print-planar",
   "stl",
   "stl-export",
   "performance-capture",

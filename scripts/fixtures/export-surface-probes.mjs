@@ -2,7 +2,7 @@
 // samples up to 2048 evenly spaced faces at one vertex and the centroid.
 import { Box3, Triangle, Vector3 } from "three";
 
-export function sampledDistance(from, to) {
+export function sampledDistance(from, to, distance) {
   const face = new Triangle(),
     p = new Vector3(),
     closest = new Vector3();
@@ -25,7 +25,10 @@ export function sampledDistance(from, to) {
         face.a.fromArray(to, id);
         face.b.fromArray(to, id + 3);
         face.c.fromArray(to, id + 6);
-        best = Math.min(best, face.closestPointToPoint(p, closest).distanceTo(p));
+        best = Math.min(
+          best,
+          distance ? distance(face, p) : face.closestPointToPoint(p, closest).distanceTo(p),
+        );
       }
       return best;
     }

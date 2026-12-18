@@ -1,4 +1,4 @@
-import { simplifyPlanarPatches } from "./planar-patches";
+import { edgeKey, simplifyPlanarPatches } from "./planar-patches";
 import type { VolumeTransform } from "./transform";
 export type ExportQuality = "fast" | "standard" | "high";
 export const EXPORT_PRESETS = Object.freeze({
@@ -84,14 +84,18 @@ export class ExportWork {
     readonly signal: AbortSignal = new AbortController().signal,
     readonly current: () => boolean = () => true,
     readonly progress: (p: ExportProgress) => void = () => {},
+    // Boolean preparation already checks each chunk/pass explicitly. Avoid
+    // serialising all source metadata again on every inner loop clock poll.
+    private readonly batchRevisionChecks = false,
   ) {}
   check(): void {
     if (this.signal.aborted) throw new Error("Export cancelled.");
     if (!this.current()) throw new Error("Export cancelled: source changed.");
   }
   async pause(stage: string, completed: number, total: number): Promise<void> {
-    this.check();
-    if (performance.now() >= this.deadline) {
+    const due = performance.now() >= this.deadline;
+    if (!this.batchRevisionChecks || due || this.signal.aborted) this.check();
+    if (due) {
       this.progress({ stage, completed, total });
       await yieldExportTask();
       this.deadline = performance.now() + 5;
@@ -151,7 +155,6 @@ const cross = (p: readonly number[] | Float32Array, a: number, b: number, c: num
     vz = p[c * 3 + 2] - p[a * 3 + 2];
   return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
 };
-const edgeKey = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
 /** Exact-position weld only. Never quantise nearby thin features or change source samples. */
 export async function optimiseExportMesh(
   source: ExportSource,
@@ -226,11 +229,17 @@ async function optimiseMesh(
   const positions: number[] = [],
     normals: number[] = [],
     indices: number[] = [],
-    weld = new Map<string, number>(),
-    faces = new Set<string>();
+    weld = new Map<number | string, number>(),
+    links = new Int32Array(corners),
+    faces = new Set<string | number>();
   let cursor = 0;
   const ids = [0, 0, 0];
-  for (const chunk of source.chunks)
+  for (const chunk of source.chunks) {
+    const bits = new Uint32Array(
+      chunk.positions.buffer,
+      chunk.positions.byteOffset,
+      chunk.positions.length,
+    );
     for (let i = 0, count = exportCornerCount(chunk); i < count; i += 3) {
       if (cursor % 1024 === 0) await work.pause("Welding / cleaning", cursor, corners / 3);
       cursor++;
@@ -251,21 +260,40 @@ async function optimiseMesh(
           !Number.isFinite(nz)
         )
           throw new Error("Export source contains non-finite positions or normals.");
-        const rgb = painted
-          ? chunk.colours
-            ? Array.from(chunk.colours.subarray(offset, offset + 3))
-            : [1, 1, 1]
-          : undefined;
-        if (rgb && !rgb.every((v) => Number.isFinite(v) && v >= 0 && v <= 1))
+        const r = chunk.colours?.[offset] ?? 1,
+          g = chunk.colours?.[offset + 1] ?? 1,
+          blue = chunk.colours?.[offset + 2] ?? 1;
+        if (painted && !(r >= 0 && r <= 1 && g >= 0 && g <= 1 && blue >= 0 && blue <= 1))
           throw new Error("Invalid export colour.");
-        const positionKey = `${x},${y},${z}`;
-        const key = rgb ? `${positionKey},${rgb.join(",")}` : positionKey;
+        // Hash only selects a short bucket. Compare all attributes exactly,
+        // including colour seams. Canonicalise signed zero as the old keys did.
+        let key: number | string =
+          Math.imul(x === 0 ? 0 : bits[offset], 73856093) ^
+          Math.imul(y === 0 ? 0 : bits[offset + 1], 19349663) ^
+          Math.imul(z === 0 ? 0 : bits[offset + 2], 83492791);
         let id = weld.get(key);
+        for (let depth = 0; id !== undefined; depth++) {
+          const j = id * 3;
+          if (
+            positions[j] === x &&
+            positions[j + 1] === y &&
+            positions[j + 2] === z &&
+            (!painted || (colours[j] === r && colours[j + 1] === g && colours[j + 2] === blue))
+          )
+            break;
+          if (depth === 7) {
+            key = `${x},${y},${z},${r},${g},${blue}`;
+            id = weld.get(key);
+            break;
+          }
+          id = links[id] ? links[id] - 1 : undefined;
+        }
         if (id === undefined) {
           id = positions.length / 3;
           positions.push(x, y, z);
           normals.push(nx, ny, nz);
-          if (rgb) colours.push(...rgb);
+          if (painted) colours.push(r, g, blue);
+          links[id] = (weld.get(key) ?? -1) + 1;
           weld.set(key, id);
         } else {
           normals[id * 3] += nx;
@@ -283,7 +311,9 @@ async function optimiseMesh(
       }
       const lo = Math.min(a, b, c),
         hi = Math.max(a, b, c);
-      const key = `${lo},${a + b + c - lo - hi},${hi}`;
+      const mid = a + b + c - lo - hi;
+      // Three 17-bit vertex IDs fit exactly. Larger sources keep string keys.
+      const key = hi < 131072 ? (lo * 131072 + mid) * 131072 + hi : `${lo},${mid},${hi}`;
       if (faces.has(key)) {
         stats.removedDuplicate++;
         continue;
@@ -291,6 +321,7 @@ async function optimiseMesh(
       faces.add(key);
       indices.push(...ids);
     }
+  }
   weld.clear();
   faces.clear();
   // A chunk is an open patch of a larger surface. Its gradient vote cannot choose
@@ -314,7 +345,7 @@ async function optimiseMesh(
       triangles = await simplifyPlanar(positions, normals, triangles, source.step, stats, work);
       // Every accepted one-ring removes two faces. Equal counts mean identical
       // triangles and unchanged positions/normals: another pass cannot help.
-      if (options.optimisedChunks && triangles.length === previousCount) break;
+      if (triangles.length === previousCount) break;
     }
   }
   // Compact unused vertices and normalise a single consistent normal per welded position.
@@ -331,8 +362,7 @@ async function optimiseMesh(
     if (id < 0) {
       id = outP.length / 3;
       remap[old] = id;
-      if (!options.optimisedChunks || painted)
-        outC.push(colours[old * 3], colours[old * 3 + 1], colours[old * 3 + 2]);
+      if (painted) outC.push(colours[old * 3], colours[old * 3 + 1], colours[old * 3 + 2]);
       outP.push(positions[old * 3], positions[old * 3 + 1], positions[old * 3 + 2]);
       const length = Math.hypot(normals[old * 3], normals[old * 3 + 1], normals[old * 3 + 2]);
       if (length < 1e-12) throw new Error("Export source has an undefined surface normal.");
@@ -344,7 +374,7 @@ async function optimiseMesh(
     }
     outI[i] = id;
   }
-  const edges = new Map<string, { count: number; direction: number }>();
+  const edges = new Map<number, { count: number; direction: number }>();
   for (let i = 0; !options.optimisedChunks && i < outI.length; i += 3) {
     if (i % 6144 === 0) await work.pause("Checking continuity", i, outI.length);
     for (let k = 0; k < 3; k++) {
@@ -391,7 +421,7 @@ async function orientMesh(
     neighbors = new Int32Array(tri.length);
   neighbors.fill(-1);
   const parity = new Int8Array(tri.length),
-    edges = new Map<string, { face: number; slot: number; sign: number; count: number }>();
+    edges = new Map<number, { face: number; slot: number; sign: number; count: number }>();
   for (let f = 0; f < faces; f++) {
     if (f % 2048 === 0) await work.pause("Orienting connected surfaces", f, faces);
     for (let k = 0; k < 3; k++) {
@@ -478,47 +508,75 @@ async function simplifyPlanar(
   work: ExportWork,
 ): Promise<number[]> {
   const count = p.length / 3,
-    adj: number[][] = Array.from({ length: count }, () => []),
-    edges = new Map<string, number>();
-  for (let i = 0; i < tri.length; i += 3) {
-    if (i % 6144 === 0) await work.pause("Indexing planar regions", i, tri.length);
+    head = new Int32Array(count).fill(-1),
+    link = new Int32Array(tri.length),
+    degree = new Uint32Array(count),
+    successor = new Int32Array(count),
+    owner = new Int32Array(count).fill(-1);
+  // Prepend in reverse order to keep the original first face and ear order.
+  let largeFan = false;
+  for (let i = tri.length - 3; i >= 0; i -= 3) {
+    if (i % 6144 === 0) await work.pause("Indexing planar regions", tri.length - i, tri.length);
     for (let k = 0; k < 3; k++) {
-      adj[tri[i + k]].push(i);
-      const key = edgeKey(tri[i + k], tri[i + ((k + 1) % 3)]);
-      edges.set(key, (edges.get(key) ?? 0) + 1);
+      const v = tri[i + k];
+      link[i + k] = head[v];
+      head[v] = i + k;
+      if (++degree[v] > 128) largeFan = true;
     }
   }
+  // A new diagonal must not already occur anywhere in the mesh. Keep the
+  // search bounded even for a large fan produced by patch reconstruction.
+  const hubs = new Set<number>();
+  if (largeFan)
+    for (let i = 0; i < tri.length; i++) {
+      if (i % 8192 === 0) await work.pause("Indexing large planar fans", i, tri.length);
+      const a = tri[i],
+        b = tri[i % 3 === 2 ? i - 2 : i + 1];
+      if (degree[a] > 128 && degree[b] > 128) hubs.add(edgeKey(a, b));
+    }
+  const hasEdge = (a: number, b: number) => {
+    if (degree[a] > degree[b]) [a, b] = [b, a];
+    if (degree[a] > 128) return hubs.has(edgeKey(a, b));
+    for (let i = head[a]; i >= 0; i = link[i]) {
+      const f = i - (i % 3);
+      if (tri[f] === b || tri[f + 1] === b || tri[f + 2] === b) return true;
+    }
+    return false;
+  };
   const blocked = new Uint8Array(count),
     removed = new Uint8Array(tri.length / 3),
     added: number[] = [],
     epsilon = step * 1e-6;
   for (let v = 0; v < count; v++) {
     if (v % 128 === 0) await work.pause("Optimising planar regions", v, count);
-    const star = adj[v];
-    if (blocked[v] || star.length < 3 || star.length > 64) continue;
-    const next = new Map<number, number>();
+    if (blocked[v] || degree[v] < 3 || degree[v] > 64) continue;
+    const first = head[v];
     let valid = true;
-    for (const i of star) {
-      const k = tri.slice(i, i + 3).indexOf(v),
+    // A single directed cycle visiting every neighbour once implies exactly
+    // two incident faces per spoke, one in each direction.
+    for (let corner = first; corner >= 0; corner = link[corner]) {
+      const k = corner % 3,
+        i = corner - k,
         a = tri[i + ((k + 1) % 3)],
         b = tri[i + ((k + 2) % 3)];
-      if (next.has(a) || blocked[a] || blocked[b] || edges.get(edgeKey(v, a)) !== 2) {
+      if (owner[a] === v || blocked[a] || blocked[b]) {
         valid = false;
         break;
       }
-      next.set(a, b);
+      owner[a] = v;
+      successor[a] = b;
     }
-    if (!valid || next.size !== star.length) continue;
-    const ring = [next.keys().next().value!];
-    while (ring.length < star.length) {
-      const n = next.get(ring.at(-1)!);
-      if (n === undefined || ring.includes(n)) {
+    if (!valid) continue;
+    const ring = [tri[first - (first % 3) + ((first + 1) % 3)]];
+    while (ring.length < degree[v]) {
+      const n = successor[ring[ring.length - 1]];
+      if (owner[n] !== v || ring.includes(n)) {
         valid = false;
         break;
       }
       ring.push(n);
     }
-    if (!valid || next.get(ring.at(-1)!) !== ring[0]) continue;
+    if (!valid || successor[ring[ring.length - 1]] !== ring[0]) continue;
     let base = cross(p, ring[0], ring[1], ring[2]),
       length = Math.hypot(...base);
     for (let j = 2; length <= step * step * 1e-12 && j < ring.length - 1; j++) {
@@ -526,11 +584,15 @@ async function simplifyPlanar(
       length = Math.hypot(...base);
     }
     if (length <= step * step * 1e-12) continue;
-    const n = base.map((x) => x / length);
+    const n = [base[0] / length, base[1] / length, base[2] / length];
     let maxDeviation = 0;
-    for (const id of [v, ...ring]) {
+    const origin = ring[0] * 3;
+    for (let j = -1; j < ring.length; j++) {
+      const i = (j < 0 ? v : ring[j]) * 3;
       const distance = Math.abs(
-        n.reduce((s, x, k) => s + x * (p[id * 3 + k] - p[ring[0] * 3 + k]), 0),
+        n[0] * (p[i] - p[origin]) +
+          n[1] * (p[i + 1] - p[origin + 1]) +
+          n[2] * (p[i + 2] - p[origin + 2]),
       );
       maxDeviation = Math.max(maxDeviation, distance);
       if (distance > epsilon) {
@@ -539,13 +601,19 @@ async function simplifyPlanar(
       }
     }
     if (!valid) continue;
-    for (const id of [v, ...ring]) {
-      const length = Math.hypot(normals[id * 3], normals[id * 3 + 1], normals[id * 3 + 2]);
+    for (let j = -1; j < ring.length; j++) {
+      const i = (j < 0 ? v : ring[j]) * 3;
+      const length = Math.hypot(normals[i], normals[i + 1], normals[i + 2]);
       if (
         length === 0 ||
-        n.reduce((s, x, k) => s + (x * normals[id * 3 + k]) / length, 0) < 0.99999
-      )
+        (n[0] * normals[i]) / length +
+          (n[1] * normals[i + 1]) / length +
+          (n[2] * normals[i + 2]) / length <
+          0.99999
+      ) {
         valid = false;
+        break;
+      }
     }
     if (!valid) continue;
     // Convex ring and center inside it guarantee that replacing the fan preserves
@@ -565,8 +633,7 @@ async function simplifyPlanar(
       }
     }
     if (!valid) continue;
-    const boundary = new Set(ring.map((id, i) => edgeKey(id, ring[(i + 1) % ring.length]))),
-      polygon = [...ring],
+    const polygon = [...ring],
       replacement: number[] = [];
     const area = (a: number, b: number, c: number) =>
       cross(p, a, b, c).reduce((sum, value, k) => sum + value * n[k], 0);
@@ -575,9 +642,11 @@ async function simplifyPlanar(
       for (let j = 0; j < polygon.length; j++) {
         const a = polygon[(j + polygon.length - 1) % polygon.length],
           b = polygon[j],
-          c = polygon[(j + 1) % polygon.length],
-          diagonal = edgeKey(a, c);
-        if (area(a, b, c) <= step * step * 1e-6 || (edges.has(diagonal) && !boundary.has(diagonal)))
+          c = polygon[(j + 1) % polygon.length];
+        if (
+          area(a, b, c) <= step * step * 1e-6 ||
+          (successor[a] !== c && successor[c] !== a && hasEdge(a, c))
+        )
           continue;
         // Keep every boundary vertex, including collinear points on a proposed diagonal.
         if (
@@ -603,10 +672,11 @@ async function simplifyPlanar(
       replacement.push(...polygon);
     else valid = false;
     // Preserve the original orientation and reject pathological normal fields.
-    const original = cross(p, tri[star[0]], tri[star[0] + 1], tri[star[0] + 2]);
+    const f = first - (first % 3);
+    const original = cross(p, tri[f], tri[f + 1], tri[f + 2]);
     if (original.reduce((s, x, k) => s + x * n[k], 0) <= 0) valid = false;
     if (!valid) continue;
-    for (const i of star) removed[i / 3] = 1;
+    for (let i = first; i >= 0; i = link[i]) removed[Math.floor(i / 3)] = 1;
     for (const id of [v, ...ring]) blocked[id] = 1;
     added.push(...replacement);
     stats.planarRemoved += 2;

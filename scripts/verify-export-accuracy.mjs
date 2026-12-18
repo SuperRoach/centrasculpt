@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { loadavg } from "node:os";
 import { Ray, Vector3 } from "three";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { partSources } from "../work/test-build/assembly.mjs";
@@ -72,6 +73,7 @@ const before = sha(saveSculptProject(project)),
   history = layers.undoCount;
 const mm = layers.display.precision.millimetresPerUnit;
 const results = {
+  load: loadavg(),
   fixture,
   mode,
   offsetMM,
@@ -256,6 +258,8 @@ async function glb(part, report) {
     peakKiB,
     sha: sha(result.data),
     profile: result.profile,
+    timings: result.timings,
+    bytes: result.data.byteLength,
     triangles: g.getAttribute("position").count / 3,
     colours: colours.count,
     slotCorners,
@@ -296,6 +300,8 @@ try {
       sha: sha(data),
       report,
       profile,
+      timings: result.timings,
+      stats: result.stats,
     };
     results.parts.push(row);
     await writeFile(out + "/" + role + ".stl", new Uint8Array(data));

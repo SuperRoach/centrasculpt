@@ -18,6 +18,7 @@ if (!process.argv.includes("--child")) {
     "src/mesh.ts",
     "src/export-mesh.ts",
     "src/planar-patches.ts",
+    "src/print-planar.ts",
     "src/stl-export.ts",
     "src/glb-export.ts",
     "scripts/benchmark-export-diagnose.mjs",
@@ -119,7 +120,15 @@ const box = (width, height, depth, order, position = [0, 0, 0], operation = "uni
   });
 };
 let layers;
-if (name === "enclosure") {
+if (name === "box") {
+  layers = [box(1.4, 1, 0.8, 0)];
+} else if (name === "sphere") {
+  const primitive = { kind: "sphere", diameter: 1.4 };
+  const g = evaluatePrimitive(primitive, 65, 1e6);
+  let result = g.next();
+  while (!result.done) result = g.next();
+  layers = [new SdfLayer(result.value, { primitive, order: 0 })];
+} else if (name === "enclosure") {
   layers = [
     box(1.8, 1, 0.8, 0),
     box(1.7, 0.9, 0.8, 1, [0, 0, 0.05], "difference"),
@@ -201,7 +210,8 @@ try {
   row.preparation = prepared.profile;
   row.resolution = prepared.resolution;
   row.preparedTriangles = prepared.sources.reduce(
-    (n, s) => n + s.chunks.reduce((n, c) => n + c.positions.length / 9, 0),
+    (n, s) =>
+      n + s.chunks.reduce((n, c) => n + (c.indices?.length ?? c.positions.length / 3) / 3, 0),
     0,
   );
   row.availableBytes = prepared.availableBytes();
@@ -225,6 +235,7 @@ try {
           : await encodeSTL(prepared.sources, quality, available, Math.max(...dims), work);
       row.cpuMicros = process.cpuUsage(cpuStart);
       row.pipelineWallMs = performance.now() - pipelineStart;
+      row.exportPeakKiB = process.resourceUsage().maxRSS;
       row.memoryAfterEncoding = process.memoryUsage();
       phase = "diagnostics";
       const field = prepareComposite(editor.project.layerStack.compositionLayers);

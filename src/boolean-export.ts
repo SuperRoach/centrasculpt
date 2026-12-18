@@ -57,7 +57,7 @@ export async function prepareBooleanExport(
   if (resolution !== 64) exportResolution(resolution);
   const revision = layers.sourceRevision,
     current = () => ready() && layers.sourceRevision === revision,
-    work = new ExportWork(signal, current, progress),
+    work = new ExportWork(signal, current, progress, true),
     material = new MeshBasicMaterial(),
     refinement: RefinementStats | undefined =
       refineEdges || refineSlots
@@ -168,6 +168,7 @@ export async function prepareBooleanExport(
       );
       composite.dispose();
     }
+    work.check();
     return {
       sources,
       profile: {
