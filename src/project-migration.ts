@@ -5,9 +5,9 @@ import { projectTransfer } from "./project-transfer";
 
 function equalEditableData(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (a instanceof Float32Array || a instanceof Uint8Array)
+  if (a instanceof Float32Array || a instanceof Uint8Array || a instanceof Uint32Array)
     return (
-      (b instanceof Float32Array || b instanceof Uint8Array) &&
+      (b instanceof Float32Array || b instanceof Uint8Array || b instanceof Uint32Array) &&
       a.constructor === b.constructor &&
       a.length === b.length &&
       a.every((value, i) => Object.is(value, b[i]))

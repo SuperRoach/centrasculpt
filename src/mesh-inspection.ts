@@ -48,14 +48,14 @@ export async function evaluateMeshScope(
       name: only.name,
       layerId: only.id,
       transform: only.transform,
-      step: only.primitive ? 0 : only.volume.step,
+      step: only.primitive ? 0 : only.volume.step / (only.adaptive?.factor ?? 1),
       chunks: runtime
         .exportUpdates()
         .filter((u) => u.geometry.getAttribute("position").count)
         .map(({ geometry }) => ({
           positions: geometry.getAttribute("position").array as Float32Array,
           normals: geometry.getAttribute("normal").array as Float32Array,
-          indices: geometry.index?.array as Uint16Array | undefined,
+          indices: geometry.index?.array as Uint16Array | Uint32Array | undefined,
         })),
     };
     return { sources: [source], evaluation: null, dispose: () => {} };

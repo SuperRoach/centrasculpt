@@ -113,6 +113,8 @@ export function validateLayerMetadata(value: unknown): LayerMetadata {
   };
 }
 export class SdfLayer {
+  // Binary native data, kept out of JSON layer metadata.
+  adaptive?: import("./adaptive-record").AdaptiveRecord;
   // Derived only for evaluation. Keep the exact links out of the native payload.
   detailContext?: { host: SdfLayer; openings: { layer: SdfLayer; axis: 1 | 2 }[] };
   detail?: DetailLink;
@@ -201,7 +203,11 @@ export class SdfLayer {
   get editable(): boolean {
     return this.visible && !this.locked;
   }
-  assertEditable(): void {
+  assertEditable(allowLocalDetail = false): void {
+    if (this.adaptive && !allowLocalDetail)
+      throw Error(
+        "This layer has local detail. Open Local detail to edit it or remove the detail first.",
+      );
     if (!this.visible) throw new Error(`Layer “${this.name}” is hidden.`);
     if (this.locked) throw new Error(`Layer “${this.name}” is locked.`);
   }

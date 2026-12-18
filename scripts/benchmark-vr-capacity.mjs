@@ -7,13 +7,14 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { pathToFileURL } from "node:url";
 import { Vector3 } from "three";
 import { BrowserWorker } from "./fixtures/node-browser-worker.mjs";
+import { fillSpheres } from "./fixtures/sculpt-capacity.mjs";
 
 const candidate = process.argv.includes("--2m");
 mkdirSync("work/vr-face", { recursive: true });
 const build = mkdtempSync("work/vr-face/capacity-");
 cpSync("work/test-build", build, { recursive: true });
 if (candidate) {
-  const file = build + "/project-format.mjs",
+  const file = build + "/triangle-limits.mjs",
     source = readFileSync(file, "utf8");
   assert.match(source, /MAX_PROJECT_TRIANGLES = 1_500_000;/);
   writeFileSync(
@@ -41,17 +42,7 @@ assert.equal(MAX_PROJECT_TRIANGLES, candidate ? 2000000 : 1500000);
 console.log(build, MAX_PROJECT_TRIANGLES);
 function spheres() {
   const volume = new SparseSDFVolume(192);
-  const radius = candidate ? 25.62628173828125 : 22.1976318359375;
-  for (let z = 0; z < 64; z++)
-    for (let y = 0; y < 64; y++)
-      for (let x = 0; x < 64; x++) {
-        const d = Math.hypot(x - 31.5, y - 31.5, z - 31.5) - radius;
-        if (d >= 4) continue;
-        for (let k = z; k < 192; k += 64)
-          for (let j = y; j < 192; j += 64)
-            for (let i = x; i < 192; i += 64)
-              volume.writeVoxel(volume.index(i, j, k), d * volume.step);
-      }
+  fillSpheres(volume, candidate ? 25.62628173828125 : 22.1976318359375);
   assert.equal(validateSparseVoxels(volume), candidate ? 1997784 : 1492992);
   return saveSculptProject(createBaseProject(volume, settings));
 }

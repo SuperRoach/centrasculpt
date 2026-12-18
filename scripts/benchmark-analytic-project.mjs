@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
 import { partSources } from "../work/test-build/assembly.mjs";
 import { prepareBooleanExport } from "../work/test-build/boolean-export.mjs";
-import { EXPORT_MEMORY_MAX } from "../work/test-build/export-mesh.mjs";
+import { EXPORT_MEMORY_MAX, ExportAdmissionBudgetError } from "../work/test-build/export-mesh.mjs";
 import { encodeExport } from "../work/test-build/glb-export.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
@@ -148,7 +148,7 @@ async function verifyGeometry(project, workload) {
         const stl = await encodeSTL(sources, "fast", memoryLimit, 100);
         return { glbSHA256, stlSHA256: hash(stl.data) };
       } catch (error) {
-        if (!error.message.startsWith("STL topology validation exceeds")) throw error;
+        if (!(error instanceof ExportAdmissionBudgetError)) throw error;
         return { glbSHA256, stlRefusal: error.message };
       }
     } finally {

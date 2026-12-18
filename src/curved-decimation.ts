@@ -1,6 +1,10 @@
 import { Box3, Triangle, Vector3 } from "three";
 import type { CurvedReductionOptions, CurvedReductionReport } from "./export-decimation";
-import { validateCurvedReduction } from "./export-decimation";
+import {
+  CURVED_TRIANGLE_LIMIT,
+  curvedWorkspaceBytes,
+  validateCurvedReduction,
+} from "./export-decimation";
 import type { ExportWork } from "./export-mesh";
 import type { PrintReport } from "./stl-export";
 
@@ -198,8 +202,8 @@ export async function reduceCurvedSTL(
     report: { ...report, reason },
   });
   if (!closed(before)) return keep("Requires one closed, outward surface.");
-  if (faces > 300_000) return keep("Experimental input limit is 300,000 triangles.");
-  const estimate = faces * 1024 + 16 * 1024 ** 2;
+  if (faces > CURVED_TRIANGLE_LIMIT) return keep("Experimental input limit is 300,000 triangles.");
+  const estimate = curvedWorkspaceBytes(faces);
   if (estimate > workspaceBytes) return keep("Not enough workspace in the selected memory budget.");
   report.workspaceBytes = estimate;
   try {

@@ -1,7 +1,8 @@
 ### Larger clay sculptures
 
 - Sculpting now uses indexed geometry, compact Move and faster Clay expansion by default. To turn one off, add `?indexedLiveMesh=0`, `?compactMove=0` or `?fastGrowth=0` to the editor URL. XR batching remains opt-in with `?batchChunks=1`.
-- Save, recover and reopen up to 1,500,000 triangles across voxel layers, including hidden layers. Use the updated editor on both Quest and desktop for projects above 1,000,000 triangles. Export limits are unchanged.
+- Save, recover and reopen up to 1,500,000 triangles across voxel layers, including hidden layers. Use the updated editor on both Quest and desktop for projects above 1,000,000 triangles.
+- Fast, Standard and High now choose 256, 384 or 768 MiB automatically for each GLB or STL export. To set a fixed limit, open Advanced settings and choose Export memory. Fast accepts up to 1,500,000 triangles, Standard 600,000 and High 500,000.
 
 ### Sculpt sounds
 

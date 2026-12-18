@@ -9,6 +9,9 @@ import {
   Quaternion,
   Vector3,
 } from "three";
+import { AdaptiveDetail } from "./adaptive-detail";
+import { type AdaptiveRecord, recordBytes } from "./adaptive-record";
+import type { AdaptiveSurface } from "./adaptive-surface";
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
 import { validateAssembly } from "./assembly";
 import type { BakeOptions, BakeProgress, BakeStats, SurfaceView } from "./bake";
@@ -20,6 +23,7 @@ import {
   validateBakeOptions,
   yieldBake,
 } from "./bake";
+import { CLAY_MESH_BUDGET_MS } from "./clay-stroke-session";
 import { type ClayBackend, DEFAULT_CLAY_BACKEND, newClayVolume } from "./clay-volume";
 import { type ComponentReference, validateComponents } from "./component-references";
 import { BooleanComposite, prepareCompositeColour } from "./compositor";
@@ -81,6 +85,7 @@ import {
 } from "./project";
 import { applyRenderStyle } from "./render-style";
 import { refineSparse, resampleVolume } from "./resolution";
+import { sparseBrushLayout, workingArea } from "./sculpt-capacity";
 import { type DetailRegion, planRegion } from "./sculpt-detail";
 import {
   copySculptMask,
@@ -123,6 +128,10 @@ import { volumeSampleCount } from "./volume-store";
 export class LayerRuntime {
   mesher: IncrementalMesher;
   surface: ChunkSurface;
+  adaptiveSurface?: AdaptiveSurface;
+  get displayTriangles() {
+    return this.adaptiveSurface?.triangles ?? this.triangles;
+  }
   readonly history: SculptHistory;
   readonly material: MeshStandardMaterial;
   readonly maskOverlay = new MaskOverlay();
@@ -200,6 +209,7 @@ export class LayerRuntime {
     );
   }
   releaseDisplayMesh(): void {
+    this.adaptiveSurface?.release(false);
     const previous = this.mesher;
     this.mesher = this.createMesher();
     this.surface.clear();
@@ -282,12 +292,23 @@ export class LayerRuntime {
     return this.rebuild(maxChunks, maxMilliseconds, undefined, false, true);
   }
   /** During release, scale the cooperative slice with depth and available frame time. */
-  drainReleasedMesh(headroomMs: number): boolean {
+  drainReleasedMesh(headroomMs: number, fresh = false): boolean {
     const depth = this.mesher.pendingChunks;
     if (!depth) return false;
+    const chunks = Math.min(12, 2 + Math.ceil(depth / 2));
+    if (fresh) {
+      // A small released queue can fit in one batch. Use the caller's
+      // remaining Clay budget to avoid deferring a final chunk by a frame.
+      const canFinish =
+        depth <= chunks &&
+        this.volume instanceof SparseSDFVolume &&
+        !this.backgroundLiveMesh &&
+        !this.resumableLiveMesh;
+      headroomMs = Math.min(headroomMs, canFinish ? CLAY_MESH_BUDGET_MS : 2);
+    }
     if (!(this.volume instanceof SparseSDFVolume)) return this.rebuild(2, Math.max(0, headroomMs));
     return this.rebuild(
-      Math.min(12, 2 + Math.ceil(depth / 2)),
+      chunks,
       Math.max(0, Math.min(8, headroomMs, 2 + depth / 2)),
       undefined,
       this.predictReleasedMeshCost,
@@ -303,11 +324,15 @@ export class LayerRuntime {
       : 0;
   }
   exportUpdates() {
+    if (this.adaptiveSurface) return this.adaptiveSurface.exportUpdates();
+    if (this.layer.adaptive)
+      throw Error("Local detail mesh unavailable. Reopen the project before exporting.");
     return this.primitiveGeometry
       ? [{ geometry: this.primitiveGeometry }]
       : this.mesher.snapshotUpdates();
   }
   dispose(): void {
+    this.adaptiveSurface?.release(false);
     this.primitiveGeometry?.dispose();
     this.mesher.dispose();
     this.material.dispose();
@@ -390,6 +415,7 @@ type HierarchyEntry = {
 };
 type PaintEntry = { kind: "paint"; layerId: string; before: PaintSnapshot; after: PaintSnapshot };
 type TimelineEntry =
+  | { kind: "adaptive"; layerId: string; before?: AdaptiveRecord; after?: AdaptiveRecord }
   | {
       kind: "components";
       layerId: string;
@@ -592,7 +618,10 @@ export class IndependentLayers {
     runtime: LayerRuntime;
     volume: LayerRuntime["volume"];
     mesher: IncrementalMesher;
-    chunks: ReadonlyMap<number, BufferGeometry>;
+    chunks: Map<number, BufferGeometry>;
+    // Sparse edits capture a chunk only on its first invalidation, including
+    // the originally empty case. Subsequent in-stroke rebuilds are ineligible.
+    seen?: Set<number>;
     bytes: number;
     entry?: TimelineEntry;
   };
@@ -608,6 +637,17 @@ export class IndependentLayers {
   }
   private captureUndoMesh(runtime: LayerRuntime): void {
     if (!this.undoMeshEnabled || runtime.mesher.pendingChunks || runtime.primitiveSource) return;
+    if (runtime.volume instanceof SparseSDFVolume) {
+      this.undoMesh = {
+        runtime,
+        volume: runtime.volume,
+        mesher: runtime.mesher,
+        chunks: new Map(),
+        seen: new Set(),
+        bytes: 0,
+      };
+      return;
+    }
     const limit = Math.min(
       40 * 1024 ** 2,
       (this.growthLimits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes) -
@@ -995,6 +1035,9 @@ export class IndependentLayers {
       for (const layer of project.layerStack.layers)
         this.install(new LayerRuntime(layer, this.neutral, layer.volume, deferMesh));
       this.syncPresentation();
+      if (!deferMesh)
+        for (const runtime of this.runtimes.values())
+          if (runtime.layer.adaptive) AdaptiveDetail.restoreNow(this, runtime);
     } catch (error) {
       this.dispose();
       throw error;
@@ -1004,7 +1047,7 @@ export class IndependentLayers {
    * Includes retained Bake runtimes; excludes pending Maps, derived CSG and JS/GPU overhead. */
   get recoveryReady(): boolean {
     return (
-      (!this.modellingOwner || this.modellingAccess) &&
+      (!this.modellingOwner || this.modellingAccess || this.localDetailReady) &&
       !this.copyPending &&
       !this.tubePending &&
       !this.cutPending &&
@@ -1018,6 +1061,57 @@ export class IndependentLayers {
       !this.baking &&
       !this.pendingChunks
     );
+  }
+  private localDetail?: {
+    owner: symbol;
+    layer: SdfLayer;
+    before?: AdaptiveRecord;
+    bytes: () => number;
+    ready: () => boolean;
+  };
+  get localDetailReady() {
+    return (
+      !!this.localDetail &&
+      this.modellingOwner === this.localDetail.owner &&
+      this.localDetail.ready()
+    );
+  }
+  beginLocalDetail(owner: symbol, bytes: () => number, ready: () => boolean) {
+    if (owner !== this.modellingOwner || this.localDetail)
+      throw Error("Invalid local detail session.");
+    const layer = this.active.layer;
+    this.localDetail = { owner, layer, before: layer.adaptive, bytes, ready };
+  }
+  // Publish only complete immutable fields. Autosave sees changes immediately,
+  // but a whole visit to the workspace is a single project Undo entry.
+  publishLocalDetail(owner: symbol, after: AdaptiveRecord | undefined) {
+    const session = this.localDetail;
+    if (!session || session.owner !== owner || session.layer !== this.active.layer)
+      throw Error("Local detail source changed.");
+    session.layer.adaptive = after;
+    this.committedRevision++;
+  }
+  endLocalDetail(owner: symbol) {
+    const session = this.localDetail;
+    if (!session || session.owner !== owner) throw Error("Invalid local detail session.");
+    this.localDetail = undefined;
+    const { layer, before } = session,
+      after = layer.adaptive;
+    if (before === after) return;
+    this.discardFuture();
+    this.past.push({ kind: "adaptive", layerId: layer.id, before, after });
+  }
+  removeLocalDetail() {
+    this.assertAvailable();
+    const layer = this.active.layer;
+    layer.assertEditable(true);
+    const before = layer.adaptive;
+    if (!before) return;
+    this.discardFuture();
+    this.past.push({ kind: "adaptive", layerId: layer.id, before, after: undefined });
+    layer.adaptive = undefined;
+    this.active.adaptiveSurface?.release();
+    this.committedRevision++;
   }
   private readonly commandScope = newId();
   private commandKey = "";
@@ -1061,6 +1155,7 @@ export class IndependentLayers {
     ]);
   }
   resourceStats() {
+    const paintBuffers = new Set<ArrayBufferLike>();
     let paintAttributeBytes = 0,
       maskAttributeBytes = 0,
       voxelBytes = 0,
@@ -1095,11 +1190,16 @@ export class IndependentLayers {
           : volumeSampleCount(r.volume) * 8;
       historyBytes += r.history.memoryBytes;
       pendingHistoryBytes += r.history.pendingMemoryEstimate;
-      geometryBytes += r.mesher.ownedGeometryBytes + r.surface.batchBytes;
+      geometryBytes +=
+        r.mesher.ownedGeometryBytes + r.surface.batchBytes + (r.adaptiveSurface?.ownedBytes ?? 0);
       chunks += r.mesher.allocatedChunks;
       for (const mesh of r.surface.group.children) {
         const geometry = (mesh as Mesh).geometry;
-        paintAttributeBytes += geometry?.getAttribute("color")?.array.byteLength ?? 0;
+        const buffer = geometry?.getAttribute("color")?.array.buffer;
+        if (buffer && !paintBuffers.has(buffer)) {
+          paintBuffers.add(buffer);
+          paintAttributeBytes += buffer.byteLength;
+        }
         maskAttributeBytes += geometry?.getAttribute("sculptMaskWeight")?.array.byteLength ?? 0;
         const count = geometry?.getAttribute("position").count ?? 0;
         vertices += count;
@@ -1146,53 +1246,21 @@ export class IndependentLayers {
     if (!(volume instanceof SparseSDFVolume)) return undefined;
     const queue = this.sparseQueue();
     const trackedBytes = this.memoryEstimate(true);
-    const axisLimit = Math.min(
-      this.growthLimits.maxAxisSamples ?? MAX_SPARSE_AXIS,
-      MAX_SPARSE_AXIS,
-    );
-    const remainingAxisSamples = Math.max(0, axisLimit - Math.max(...volume.dimensions));
-    const remainingPages = volume.pageLimit - volume.allocatedPages;
-    const remainingNegativeSamples = MAX_SPARSE_AXIS + Math.min(...volume.latticeMin);
-    const logicalLimit = this.growthLimits.maxSamples;
-    const remainingLogicalSamples =
-      logicalLimit === undefined
-        ? undefined
-        : Math.max(0, logicalLimit - volume.dimensions.reduce((count, size) => count * size, 1));
-    const remainingBytes = Math.max(
-      0,
-      this.sparseMemoryLimit - trackedBytes - this.composite.trackedBytes,
-    );
-    const capacityWarning =
-      remainingBytes <= this.sparseMemoryLimit * 0.15
-        ? "Project memory limit approaching"
-        : remainingAxisSamples <= axisLimit * 0.15 ||
-            remainingNegativeSamples <= MAX_SPARSE_AXIS * 0.15
-          ? "Sparse axis limit approaching"
-          : logicalLimit !== undefined &&
-              remainingLogicalSamples !== undefined &&
-              remainingLogicalSamples <= logicalLimit * 0.15
-            ? "Logical sample limit approaching"
-            : remainingPages <= volume.pageLimit * 0.15
-              ? "Resident page limit approaching"
-              : undefined;
-    const capacityAdvice =
-      capacityWarning === "Project memory limit approaching"
-        ? "Save a copy and reopen to release session Undo history."
-        : capacityWarning
-          ? "Use a separate clay layer for local detail if capacity allows."
-          : undefined;
+    let publishedTriangles = 0;
+    for (const r of this.runtimes.values())
+      publishedTriangles += r.triangles + (r.layer.adaptive?.extraTriangles ?? 0);
     return {
       backend: "sparse" as const,
       pages: volume.allocatedPages,
       spacing: volume.step,
       trackedBytes,
-      remainingAxisSamples,
-      remainingPages,
-      remainingBytes,
-      remainingNegativeSamples,
-      remainingLogicalSamples,
-      capacityWarning,
-      capacityAdvice,
+      ...workingArea(
+        volume,
+        this.growthLimits,
+        this.sparseMemoryLimit,
+        trackedBytes + this.composite.trackedBytes,
+        publishedTriangles,
+      ),
       pending: queue.pending,
       oldestMs: queue.oldest === Infinity ? 0 : performance.now() - queue.oldest,
       brushMs: runtime.brushMs,
@@ -1222,7 +1290,9 @@ export class IndependentLayers {
           held.add(cut.negative);
           held.add(cut.positive);
         }
+    const details = new Set<AdaptiveRecord>();
     for (const r of held) {
+      if (r.layer.adaptive) details.add(r.layer.adaptive);
       bytes +=
         (r.volume instanceof SparseSDFVolume
           ? r.volume.pageMemoryBytes +
@@ -1238,14 +1308,30 @@ export class IndependentLayers {
         r.history.memoryBytes +
         sculptMask(r.volume).memoryBytes +
         sculptPaint(r.volume).memoryBytes;
-      for (const mesh of r.surface.group.children) {
+      // The parent stays in the mesher during local editing. Count all of
+      // it once, then charge only the owned replacement blocks separately.
+      if (r.adaptiveSurface) bytes += r.adaptiveSurface.ownedBytes;
+      for (const mesh of r.adaptiveSurface
+        ? r.mesher.snapshotUpdates()
+        : r.surface.group.children) {
         const geometry = (mesh as import("three").Mesh).geometry;
         if (geometry) {
-          for (const attr of Object.values(geometry.attributes)) bytes += attr.array.byteLength;
+          // Reserve logical colour capacity even while base arrays share
+          // storage, so a repaint can always detach. Avoid per-chunk arrays.
+          for (const name in geometry.attributes)
+            bytes += geometry.attributes[name].array.byteLength;
           if (geometry.index) bytes += geometry.index.array.byteLength;
         }
       }
     }
+    for (const entry of timeline)
+      if (entry.kind === "adaptive") {
+        if (entry.before) details.add(entry.before);
+        if (entry.after) details.add(entry.after);
+      }
+    if (this.localDetail?.before) details.add(this.localDetail.before);
+    for (const d of details) bytes += recordBytes(d);
+    bytes += this.localDetail?.bytes() ?? 0;
     const caches = new Set<VolumeStore>();
     for (const e of timeline)
       if (e.kind === "tube") {
@@ -1303,12 +1389,8 @@ export class IndependentLayers {
     // must not grow the live mesh allocation while that allowance is in use.
     if (this.strokeLayer || this.movePending || this.cutPending) return false;
     const { runtime, oldest } = this.sparseQueue(true);
-    // Keep the first viewport submission short, then spend the available
-    // headroom on the backlog. One indivisible chunk can still make progress.
-    if (runtime) {
-      const budget = performance.now() - oldest < 16 ? Math.min(2, headroomMs) : headroomMs;
-      return runtime.drainReleasedMesh(budget);
-    }
+    // Preserve FIFO age, including across a second callback within 16 ms.
+    if (runtime) return runtime.drainReleasedMesh(headroomMs, performance.now() - oldest < 16);
     if (
       this.previewOwner ||
       this.baking ||
@@ -1413,14 +1495,21 @@ export class IndependentLayers {
     if (runtime.volume instanceof SparseSDFVolume) {
       runtime.volume.pageHistory = runtime.history;
       runtime.volume.admitAllocation = (bytes) => {
-        if (
-          this.trackedBytes +
-            this.composite.trackedBytes +
-            runtime.history.pendingMemoryEstimate +
-            bytes >
-          (this.growthLimits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes)
-        )
-          throw new Error("Sparse edit exceeds the resident and transient memory budget.");
+        const available =
+          this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes - bytes;
+        const withoutCache = available + this.undoMeshCacheBytes;
+        if (runtime.history.pendingMemoryEstimate > available) {
+          if (runtime.history.pendingMemoryEstimate > withoutCache)
+            throw new Error(
+              "Sparse edit exceeds the resident and transient memory budget. Try a smaller brush or save and reopen a copy.",
+            );
+          this.undoMesh = undefined;
+        }
+        if (runtime.history.active)
+          runtime.history.pendingBudgetBytes = Math.min(
+            runtime.history.pendingBudgetBytes,
+            withoutCache,
+          );
       };
     }
   }
@@ -1437,7 +1526,9 @@ export class IndependentLayers {
       (options.maxSamples !== undefined &&
         layout.dimensions.reduce((n, d) => n * d, 1) > options.maxSamples)
     )
-      throw new Error("Sparse growth exceeds the logical lattice limit. Existing sculpture kept.");
+      throw new Error(
+        "Sparse growth exceeds the logical lattice limit. Use a smaller brush or a separate layer. Existing sculpture kept.",
+      );
     // A stamp/Boolean can replace even positive face distances. Such faces have
     // no defined implicit continuation in this growth policy.
     if (runtime.layer.detail)
@@ -1510,16 +1601,18 @@ export class IndependentLayers {
   ): void {
     const started = performance.now(),
       options = this.growthLimits;
-    const layout = growthLayout(source, footprint, options);
+    const layout = sparseBrushLayout(source, footprint, options);
     if (!layout) return;
     this.validateSparseGrowth(runtime, source, layout, options);
+    // Growth retires this optional cache anyway. Release it before staging
+    // so it cannot prevent a valid expansion or shrink the next dab's budget.
+    this.undoMesh = undefined;
     const chunks = runtime.mesher.allocatedChunks;
     const limit = options.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes;
     let staged =
       this.trackedBytes +
       this.composite.trackedBytes +
-      runtime.history.pendingMemoryEstimate * 2.5 +
-      runtime.history.memoryBytes / 3 +
+      runtime.history.sparseGrowthBytes(this.fastGrowth) +
       source.pageMemoryBytes +
       chunks * 512;
     const check = (bytes: number) => {
@@ -1532,8 +1625,7 @@ export class IndependentLayers {
     check(0);
     const validated = performance.now();
     const next = source.copyForGrowth(layout),
-      copied = performance.now(),
-      snapshot = this.undoMesh;
+      copied = performance.now();
     if (!this.fastGrowth) {
       sculptMask(next).restore(sculptMask(source).snapshot(), check);
       sculptPaint(next).restore(sculptPaint(source).snapshot(), check);
@@ -1548,14 +1640,6 @@ export class IndependentLayers {
     const channels = performance.now(),
       publishHistory = runtime.history.prepareVolumeRebind(next, this.fastGrowth),
       history = performance.now();
-    const cache =
-      snapshot?.runtime === runtime
-        ? new Map(
-            [...snapshot.chunks].filter(([id]) =>
-              runtime.mesher.chunkCanReuseAfterGrowth(id, next),
-            ),
-          )
-        : undefined;
     const publishMesh = runtime.mesher.prepareRebindVolume(next),
       mesh = performance.now();
     publishMesh();
@@ -1567,10 +1651,6 @@ export class IndependentLayers {
     this.bindSparseBudget(runtime);
     next.finishGrowth();
     runtime.totalChunks = runtime.mesher.allocatedChunks;
-    if (cache && snapshot) {
-      snapshot.volume = next;
-      snapshot.chunks = cache;
-    }
     runtime.history.pendingBudgetBytes = Math.min(
       runtime.history.pendingBudgetBytes,
       Math.max(0, limit - this.trackedBytes - this.composite.trackedBytes),
@@ -1680,7 +1760,7 @@ export class IndependentLayers {
   reclaimExportDisplayBytes(shortfall: number): void {
     if (shortfall <= 0 || this.exportDisplayLeases === 0) return;
     const candidates = [...this.runtimes.values()]
-      .filter((runtime) => !this.exportDisplayMeshes.has(runtime))
+      .filter((runtime) => !runtime.adaptiveSurface && !this.exportDisplayMeshes.has(runtime))
       .map((runtime) => ({
         runtime,
         bytes: runtime.mesher.ownedGeometryBytes + runtime.mesher.liveMeshBytes,
@@ -2003,7 +2083,32 @@ export class IndependentLayers {
     return dirty;
   }
   private sparseStrokeRecorder(runtime: LayerRuntime) {
-    const invalidate = this.replayInvalidator(runtime);
+    const snapshot = this.undoMesh;
+    const seen = snapshot?.seen;
+    const capture =
+      seen && snapshot.runtime === runtime
+        ? (id: number, geometry?: BufferGeometry | null) => {
+            if (this.undoMesh !== snapshot || seen.has(id)) return;
+            seen.add(id);
+            if (!geometry) return;
+            const bytes = Object.values(geometry.attributes).reduce(
+              (n, a) => n + a.array.byteLength,
+              geometry.index?.array.byteLength ?? 0,
+            );
+            if (
+              snapshot.bytes + bytes > 40 * 1024 ** 2 ||
+              snapshot.bytes + bytes + runtime.history.pendingMemoryEstimate >
+                runtime.history.pendingBudgetBytes
+            ) {
+              this.undoMesh = undefined;
+              snapshot.chunks.clear();
+              return;
+            }
+            snapshot.chunks.set(id, geometry);
+            snapshot.bytes += bytes;
+          }
+        : undefined;
+    const invalidate = this.replayInvalidator(runtime, capture);
     return Object.assign(
       (index: number, before: number, after: number) => {
         runtime.history.record(index, before, after);
@@ -2011,13 +2116,27 @@ export class IndependentLayers {
       },
       {
         hasPendingSample: (index: number) => runtime.history.hasPendingSample(index),
-        reservePendingSamples: (additional: number) =>
-          runtime.history.reservePendingSamples(additional),
+        reservePendingSamples: (additional: number) => {
+          // Account for scratch and the current mesh before publishing this
+          // dab. Drop optional acceleration before refusing a real edit.
+          const available =
+            this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes;
+          const budget = Math.min(
+            runtime.history.pendingBudgetBytes,
+            available + this.undoMeshCacheBytes,
+          );
+          runtime.history.reservePendingSamples(additional, budget);
+          runtime.history.pendingBudgetBytes = budget;
+          if (runtime.history.pendingMemoryEstimate > available) this.undoMesh = undefined;
+        },
       },
     );
   }
-  private replayInvalidator(runtime: LayerRuntime) {
-    const invalidate = runtime.mesher.stampInvalidator(),
+  private replayInvalidator(
+    runtime: LayerRuntime,
+    capture?: (id: number, g?: BufferGeometry | null) => void,
+  ) {
+    const invalidate = runtime.mesher.stampInvalidator(capture),
       tolerance = -runtime.volume.step * Number.EPSILON * 32;
     return (index: number, before: number, after: number) =>
       invalidate(index, before < tolerance !== after < tolerance);
@@ -2200,7 +2319,8 @@ export class IndependentLayers {
       entry?.kind === "voxels"
     ) {
       snapshot.entry = entry;
-      this.undoMesh = snapshot;
+      snapshot.seen = undefined;
+      if (snapshot.bytes) this.undoMesh = snapshot;
     }
     this.metrics.endStroke(overhead);
     return committed;
@@ -2611,7 +2731,17 @@ export class IndependentLayers {
       return this.project.activeLayerId;
     }
     const layer = this.project.layerStack.get(entry.layerId);
-    if (entry.kind === "paint") {
+    if (entry.kind === "adaptive") {
+      layer.assertEditable(true);
+      const previous = layer.adaptive;
+      layer.adaptive = redo ? entry.after : entry.before;
+      try {
+        AdaptiveDetail.restoreNow(this, this.runtime(layer.id));
+      } catch (error) {
+        layer.adaptive = previous;
+        throw error;
+      }
+    } else if (entry.kind === "paint") {
       layer.assertEditable();
       sculptPaint(layer.volume).restore(redo ? entry.after : entry.before);
       this.updateMaskOverlays();
@@ -4109,6 +4239,7 @@ export class IndependentLayers {
     if (layer.detail && operation === "intersect")
       throw new Error("Choose Union or Difference for sculpt detail.");
     if (layer.operation === operation) return;
+    if (layer.adaptive) throw Error("Remove local detail before changing the layer operation.");
     const before = layer.operation;
     layer.operation = operation;
     this.recordMetadata({ kind: "operation", layerId: id, before, after: operation });
@@ -5411,11 +5542,17 @@ export class IndependentLayers {
   /** Borrow committed SDF-derived chunk buffers, never display/GPU deformation helpers.
    * Snapshotting owns copies; guards reject edits/replacement while those copies are made. */
   exportSources(scope: "visible" | "selected" = "visible", includePaint = true): ExportSource[] {
+    if (this.localDetail) throw Error("Finish local detail before exporting.");
+    const adaptive = this.project.layerStack.layers.some((l) => l.visible && l.adaptive);
     if (
       this.project.layerStack.layers.some((l) => l.booleanModifiers?.length || l.array?.enabled)
     ) {
       if (scope === "selected")
         throw new Error("Export the visible Boolean result for scenes with live modifiers.");
+      if (adaptive)
+        throw Error(
+          "Local detail requires a direct layer export. Disable live Boolean modifiers first.",
+        );
       this.composite.syncMetadata();
       return this.composite
         .exportSources()
@@ -5460,7 +5597,7 @@ export class IndependentLayers {
       return {
         name: layer.name,
         layerId: layer.id,
-        step: volume.step,
+        step: volume.step / (layer.adaptive?.factor ?? 1),
         transform: copyTransform(layer.transform),
         chunks: runtime
           .exportUpdates()
@@ -5468,7 +5605,7 @@ export class IndependentLayers {
           .map(({ geometry }) => ({
             positions: geometry.getAttribute("position").array as Float32Array,
             normals: geometry.getAttribute("normal").array as Float32Array,
-            indices: geometry.index?.array as Uint16Array | undefined,
+            indices: geometry.index?.array as Uint16Array | Uint32Array | undefined,
             colours:
               !includePaint || sculptPaint(volume).empty
                 ? undefined
@@ -5491,6 +5628,7 @@ export class IndependentLayers {
     });
   }
   exportGroup(): Group {
+    if (this.localDetail) throw Error("Finish local detail before exporting.");
     this.finishStroke();
     this.finishTransform();
     if (
@@ -5499,12 +5637,25 @@ export class IndependentLayers {
       )
     )
       throw new Error("Wait for committed surface meshing before exporting.");
+    const visible = this.project.layerStack.layers.filter((l) => l.visible);
+    if (visible.some((l) => l.adaptive)) {
+      const bytes = visible.reduce(
+        (n, l) =>
+          n + this.runtime(l.id).displayTriangles * 9 * (sculptPaint(l.volume).empty ? 8 : 12),
+        0,
+      );
+      if (this.trackedBytes + this.composite.trackedBytes + bytes > this.sparseMemoryLimit)
+        throw Error(
+          "Flattening local detail exceeds the working memory budget. Export fewer layers.",
+        );
+    }
     const group = new Group();
     group.name = this.project.name;
     for (const layer of this.project.layerStack.layers) {
       if (!layer.visible) continue;
-      const r = this.runtime(layer.id),
-        mesh = buildExportMesh(r.surface.group, this.neutral, "local");
+      const r = this.runtime(layer.id);
+      if (layer.adaptive) r.exportUpdates();
+      const mesh = buildExportMesh(r.surface.group, this.neutral, "local");
       if (!sculptPaint(r.volume).empty) {
         mesh.geometry.setAttribute(
           "color",

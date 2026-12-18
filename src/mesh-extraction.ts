@@ -32,11 +32,16 @@ export function extractRegion(
   haloRead?: (x: number, y: number, z: number) => number,
   contiguousCells = false,
   rows?: { offsets: Uint32Array; dirty?: Uint8Array; span: number },
+  // Mixed grids must classify a shared zero with the same parent tolerance.
+  detail?: {
+    zeroTolerance: number;
+    normalAt?: (point: readonly number[]) => [number, number, number];
+  },
 ): { positions: number[]; normals: number[]; mixedSigns: boolean; indices?: number[] } {
   const positions: number[] = [],
     normals: number[] = [];
-  const dense = volume.getDenseView(),
-    zeroTolerance = volume.step * Number.EPSILON * 32;
+  const dense = volume.getDenseView();
+  const zeroTolerance = detail?.zeroTolerance ?? volume.step * Number.EPSILON * 32;
   let readCell: ((x: number, y: number, z: number, values: number[]) => void) | undefined;
   if (scratch && volume instanceof SparseSDFVolume) {
     const halo = meshSamplingBounds(bounds, volume.dimensions);
@@ -67,9 +72,10 @@ export function extractRegion(
       return dense ? dense[index] : volume.readVoxel(index);
     });
   const normal =
-    haloRead && volume instanceof SparseSDFVolume
+    detail?.normalAt ??
+    (haloRead && volume instanceof SparseSDFVolume
       ? (point: Point) => volume.normalAt(point, haloRead)
-      : (point: Point) => volume.normalAt(point);
+      : (point: Point) => volume.normalAt(point));
   // Read every inclusive sample once before allocating per-cell intersections.
   // No cached occupancy: trusted replay and direct dense writes remain valid.
   let negative = false,

@@ -21,6 +21,7 @@ import { createBaseProject } from "../work/test-build/layers.mjs";
 import { IncrementalMesher } from "../work/test-build/mesh.mjs";
 import { RadialMoveField } from "../work/test-build/move-field.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import { MAX_PROJECT_TRIANGLES } from "../work/test-build/project-format.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { identityTransform, transformMatrix } from "../work/test-build/transform.mjs";
 
@@ -108,6 +109,41 @@ test("larger export budgets are opt-in, bounded and retain triangle safety limit
     () => exportAdmission([reportedCase], "high", exportMemoryBudget(768)),
     /Too many triangles/,
   );
+});
+test("Fast GLB and STL admit the viewport limit across layers and reject over-budget work before copying", async () => {
+  assert.equal(MAX_PROJECT_TRIANGLES, 1_500_000);
+  const indexed = (n) => {
+    const s = source(triangle, up);
+    s.chunks[0].indices = new Uint16Array(n * 3);
+    return s;
+  };
+  const sources = [indexed(1_000_000), indexed(500_000)];
+  const high = exportMemoryBudget(768);
+  const glb = exportAdmission(sources, "fast", high, "glb");
+  const stl = exportAdmission(sources, "fast", high, "stl");
+  assert.equal(glb.corners, MAX_PROJECT_TRIANGLES * 3);
+  assert.equal(glb.estimatedBytes, glb.corners * 112 + 2 * 4096);
+  assert.equal(stl.estimatedBytes, glb.corners * 128);
+  for (const quality of ["standard", "high"]) {
+    assert.throws(() => exportAdmission(sources, quality, high), /Too many triangles/);
+  }
+  // Only the GLB fits here. STL validation must be accounted for before the worker snapshot.
+  await assert.rejects(
+    exportGlbAsync(sources, "fast", { maxBytes: glb.estimatedBytes, stlMM: 100 }),
+    /Not enough memory/,
+  );
+  for (const stlMM of [undefined, 100]) {
+    for (const mib of [256, 384]) {
+      await assert.rejects(
+        exportGlbAsync(sources, "fast", { maxBytes: exportMemoryBudget(mib), stlMM }),
+        /Not enough memory.*Advanced settings/,
+      );
+    }
+    await assert.rejects(
+      exportGlbAsync([...sources, source(triangle, up)], "fast", { maxBytes: high, stlMM }),
+      /Too many triangles.*1500001.*1500000.*Export fewer layers/,
+    );
+  }
 });
 const area = (r) => {
   let sum = 0;

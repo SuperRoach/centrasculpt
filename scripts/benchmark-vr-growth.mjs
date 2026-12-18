@@ -7,8 +7,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 const { newClayVolume } = await import("../work/test-build/clay-volume.mjs");
 const { createBaseProject } = await import("../work/test-build/layers.mjs");
-const { IndependentLayers } = await import("../work/test-build/independent-layers.mjs");
-const { saveSculptProject, openSculptProject } = await import("../work/test-build/project.mjs");
+const paired = process.argv.includes("--capacity");
+async function load(path) {
+  return {
+    ...(await import(path + "/independent-layers.mjs")),
+    ...(await import(path + "/project.mjs")),
+  };
+}
+const current = await load("../work/test-build");
+const baseline = paired ? await load("../work/phase-11-9/base") : current;
 const settings = {
   mode: "add",
   radius: 0.5,
@@ -16,9 +23,13 @@ const settings = {
   hardness: 0.6,
   camera: { position: [2, 2, 3], target: [0, 0, 0] },
 };
-const archive = saveSculptProject(createBaseProject(newClayVolume(128), settings));
+const archive = current.saveSculptProject(createBaseProject(newClayVolume(128), settings));
 const rows = [];
-function trial(fast, channels, pair) {
+function trial(candidate, channels, pair) {
+  const { IndependentLayers, openSculptProject, saveSculptProject } = candidate
+    ? current
+    : baseline;
+  const fast = paired || candidate;
   globalThis.location = { search: "?localClayMesh=1&indexedLiveMesh=1&fastGrowth=" + Number(fast) };
   const layers = new IndependentLayers(openSculptProject(archive));
   try {
@@ -59,13 +70,16 @@ function trial(fast, channels, pair) {
       pair,
       fast,
       channels,
+      ...(paired ? { build: candidate ? "current" : "base", scratch: rt.volume.scratchBytes } : {}),
       wall,
       memoryBytes,
       pendingMemoryEstimate,
       total: rt.lastExpansionMs,
       ...rt.lastGrowthStages,
     };
+    const release = performance.now();
     layers.finishStroke();
+    if (paired) row.release = performance.now() - release;
     drain();
     row.final = digest();
     assert(layers.undo());
@@ -79,8 +93,9 @@ function trial(fast, channels, pair) {
     layers.dispose();
   }
 }
-mkdirSync("work/vr-face", { recursive: true });
-const file = "work/vr-face/growth-" + Date.now() + ".json";
+const folder = paired ? "work/phase-11-9" : "work/vr-face";
+mkdirSync(folder, { recursive: true });
+const file = folder + "/growth-" + Date.now() + ".json";
 console.log(file);
 for (const channels of [false, true]) {
   let reference;

@@ -460,24 +460,25 @@ export class SparseSDFVolume extends LatticeVolume {
     const high = this.origin.map(
       (v, a) => layout.latticeMin[a] + layout.dimensions[a] > v + this.sparseShape[a],
     );
-    for (const [id, stored] of this.pages) {
-      const start = sparsePageCoordinates(id).map((p, a) => p * 8 - this.origin[a]);
-      if (
-        !start.some(
-          (p, a) =>
-            (low[a] && p <= 0 && p + 7 >= 0) ||
-            (high[a] && p <= this.sparseShape[a] - 1 && p + 7 >= this.sparseShape[a] - 1),
-        )
-      )
-        continue;
-      const page = rawPage(stored);
-      for (let i = 0; i < page.length; i++) {
-        if (page[i] === this.defaultValue) continue;
-        const p = [start[0] + (i & 7), start[1] + ((i >> 3) & 7), start[2] + (i >> 6)];
-        if (p.some((n, a) => (low[a] && n === 0) || (high[a] && n === this.sparseShape[a] - 1)))
-          throw new Error(
-            "Sparse growth requires the expanding boundary to retain its default distance.",
-          );
+    // Read only the 8×8 face of each intersecting page, including packed
+    // pages. Absolute page coordinates survive signed lattice growth.
+    const check = (page: ResidentPage, axis: number, sample: number) => {
+      const fixed = (sample & 7) << (3 * axis),
+        row = axis === 2 ? 8 : 64,
+        stride = axis === 0 ? 8 : 1;
+      for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 8; i++)
+          if (pageValue(page, fixed + j * row + i * stride) !== this.defaultValue)
+            throw new Error(
+              "Sparse growth requires the expanding boundary to retain its default distance.",
+            );
+    };
+    const last = this.origin.map((v, a) => v + this.sparseShape[a] - 1);
+    for (const [id, page] of this.pages) {
+      const p = sparsePageCoordinates(id);
+      for (let a = 0; a < 3; a++) {
+        if (low[a] && p[a] === this.origin[a] >> 3) check(page, a, this.origin[a]);
+        if (high[a] && p[a] === last[a] >> 3) check(page, a, last[a]);
       }
     }
   }
@@ -704,7 +705,9 @@ export class SparseSDFVolume extends LatticeVolume {
   }
   protected brushScratch(samples: number): Float32Array {
     if (samples > MAX_BRUSH_SAMPLES)
-      throw new Error("Sparse brush footprint exceeds its scratch budget.");
+      throw new Error(
+        "Sparse brush footprint exceeds its scratch budget. Reduce the radius, shorten the stroke or turn off mirror.",
+      );
     if (samples > this.scratch.length) {
       const allocation = 2 ** Math.ceil(Math.log2(samples));
       this.admitAllocation?.(allocation * 4);

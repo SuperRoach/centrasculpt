@@ -27,7 +27,8 @@ import {
 } from "./assembly-tools";
 import { land } from "./clay-audio";
 import { type ConnectorPlacement, ConnectorPlacer, placedConnector } from "./connector-placement";
-import { EXPORT_MEMORY_LIMIT, type ExportQuality, ExportWork } from "./export-mesh";
+import type { ExportMemoryChoice } from "./export-budget";
+import { type ExportQuality, ExportWork } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
 import { pickVisibleLayer } from "./layer-picking";
 import { ModellingAPI, type ModellingCommand, type PartMetadata } from "./modelling-api";
@@ -47,7 +48,7 @@ export class AssemblyControls {
     new PointsMaterial({ color: 0xff604d, size: 0.012, depthTest: false }),
   );
   exportQuality: ExportQuality = "fast";
-  exportMemoryLimit = EXPORT_MEMORY_LIMIT;
+  exportMemoryLimit: ExportMemoryChoice = "auto";
   exportResolution: 192 | 256 = 192;
   exportSummary?: (dimensionsMM: number[]) => Promise<void>;
   open = false;

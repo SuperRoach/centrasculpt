@@ -411,6 +411,6 @@ test("typed topology validates over 300k triangles with exact connectivity, wind
   );
 });
 
-test("STL validation retains the explicit 600k triangle ceiling", async () => {
-  await assert.rejects(validatePrintMesh(new Float32Array(600001 * 9)), /600,000 triangles/);
+test("print validation refuses geometry beyond the Fast ceiling before allocating topology workspace", async () => {
+  await assert.rejects(validatePrintMesh(new Float32Array(1_500_001 * 9)), /1,500,000 triangles/);
 });

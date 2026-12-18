@@ -21,10 +21,7 @@ import { SDFVolume } from "./sdf";
 import { SparseSDFVolume } from "./sparse-sdf";
 import { buildExportMesh, ChunkSurface } from "./surface";
 import { copyTransform, transformMatrix, uniformScale, type VolumeTransform } from "./transform";
-
-// The configured export memory budget also applies. Two million
-// intermediate triangles use about 144 MiB for positions and normals.
-const MAX_INTERMEDIATE_TRIANGLES = 2_000_000;
+import { MAX_INTERMEDIATE_TRIANGLES } from "./triangle-limits";
 
 export class BooleanEvaluationBudgetError extends Error {}
 
@@ -744,7 +741,7 @@ export type BooleanPreviewProgress = {
 /** Disposable rendering cache, never part of native serialization or source history. */
 export class BooleanComposite {
   readonly group = new Group();
-  availableBytes: () => number = () => 256 * 1024 ** 2;
+  availableBytes: (required?: number) => number = () => 256 * 1024 ** 2;
   paintBase: (l: SdfLayer) => Color = () => new Color("#afbd94");
   private readonly paintedExport = new MeshStandardMaterial({
     color: 0xffffff,
@@ -1327,10 +1324,8 @@ export class BooleanComposite {
       this.stats = null;
     }
     const keepSurface = keepDraft || this.adaptive;
-    if (
-      gridBytes + (this.retained?.bytes ?? (keepSurface ? this.trackedBytes : 0)) >
-      this.availableBytes()
-    )
+    const required = gridBytes + (this.retained?.bytes ?? (keepSurface ? this.trackedBytes : 0));
+    if (required > this.availableBytes(required))
       throw new BooleanEvaluationBudgetError(
         "Boolean evaluation exceeds the available memory budget.",
       );
@@ -1516,7 +1511,8 @@ export class BooleanComposite {
         this.stats = null;
         this.group.add(surface.group);
       }
-      if (this.trackedBytes > this.availableBytes())
+      const meshBytes = this.trackedBytes;
+      if (meshBytes > this.availableBytes(meshBytes))
         throw new BooleanEvaluationBudgetError(
           "Boolean evaluation exceeds the available memory budget.",
         );

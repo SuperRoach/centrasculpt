@@ -44,7 +44,9 @@ export class ChunkSurface {
   }
   update(updates: ChunkUpdate[]): void {
     if (updates.length) this.revision++;
-    let rebuild = !this.batches;
+    // Replacement keeps the same leaf even without XR batching. Refit its
+    // ancestors only. Membership changes still need one complete rebuild.
+    let rebuild = false;
     for (const { id, geometry } of updates) {
       let mesh = this.meshes.get(id);
       if (!geometry.getAttribute("position").count) {

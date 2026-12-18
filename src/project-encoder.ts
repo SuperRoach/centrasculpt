@@ -1,3 +1,4 @@
+import { detailLayout, nativeScratch } from "./adaptive-record";
 import { analyticRecord } from "./analytic-cache";
 import { validateAssembly } from "./assembly";
 import { type ProjectDisplayPreferences, validateProjectDisplay } from "./display-preferences";
@@ -12,7 +13,9 @@ import {
 } from "./layers";
 import { validateBooleanGraph } from "./live-boolean";
 import { validatePrimitiveCache } from "./parametric-primitive";
+import { descriptor as adaptiveDescriptor } from "./project-adaptive";
 import {
+  ADAPTIVE_PROJECT_VERSION,
   assertLayerCapacity,
   DETAIL_PROJECT_VERSION,
   MAGIC,
@@ -30,6 +33,7 @@ import {
 } from "./project-format";
 import { SDF_PAGE_WORDS, sparseDescriptor, writeSparsePages } from "./project-sparse-pages";
 import {
+  nativeDetailTriangles,
   projectTriangleBudgetError,
   validateSparseVoxels,
   validateVoxels,
@@ -52,11 +56,18 @@ export function saveSculptProject(
     layers = project.layerStack.layers;
   if (!layers.length) throw new Error("Projects require a layer.");
   assertLayerCapacity(layers);
-  const version = layers.some((l) => l.detail)
-    ? DETAIL_PROJECT_VERSION
-    : layers.some(({ volume }) => volume instanceof SparseSDFVolume)
-      ? SPARSE_PROJECT_VERSION
-      : PROJECT_VERSION;
+  let adaptiveBytes = 0,
+    adaptiveSamples = 0;
+  const hasDetail = layers.some((l) => l.adaptive);
+  if (hasDetail && maxArchiveBytes < nativeScratch)
+    throw Error("Native archive exceeds the available memory budget.");
+  const version = hasDetail
+    ? ADAPTIVE_PROJECT_VERSION
+    : layers.some((l) => l.detail)
+      ? DETAIL_PROJECT_VERSION
+      : layers.some(({ volume }) => volume instanceof SparseSDFVolume)
+        ? SPARSE_PROJECT_VERSION
+        : PROJECT_VERSION;
   let sparseBytes = 0;
   let offset = 0,
     totalSamples = 0,
@@ -105,7 +116,15 @@ export function saveSculptProject(
       if (!dense) throw new Error("Unsupported native volume storage.");
       triangles = validateVoxels(dense, volume.dimensions, volume.extent, !source);
     }
-    totalTriangles += triangles;
+    // Cache hits attest the base field only. Always recount local overrides.
+    totalTriangles += triangles + nativeDetailTriangles(layer);
+    const adaptive = adaptiveDescriptor(layer, adaptiveBytes);
+    if (layer.adaptive && sparse) {
+      adaptiveBytes += layer.adaptive.words.byteLength;
+      adaptiveSamples += detailLayout(sparse, layer.adaptive.box, layer.adaptive.factor).samples;
+      if (adaptiveSamples > MAX_PROJECT_VOXELS)
+        throw Error("Aggregate local detail sample budget exceeded.");
+    }
     if (reuse) fields.push({ key, hit, triangles, source });
     if (totalTriangles > MAX_PROJECT_TRIANGLES)
       throw projectTriangleBudgetError(totalTriangles, layer.name);
@@ -124,6 +143,7 @@ export function saveSculptProject(
       : undefined;
     const result = {
       ...metadata,
+      adaptive,
       source,
       sparse: sparse && sparseDescriptor(sparse),
       paint,
@@ -190,11 +210,17 @@ export function saveSculptProject(
   );
   if (metadata.length > MAX_METADATA_BYTES)
     throw new Error("Project metadata exceeds the supported limit.");
-  if (16 + metadata.length + offset * 4 + maskBytes + paintBytes + assetOffset > MAX_PROJECT_BYTES)
+  const fileBytes =
+    16 + metadata.length + offset * 4 + maskBytes + paintBytes + adaptiveBytes + assetOffset;
+  if (fileBytes > MAX_PROJECT_BYTES)
     throw new Error("Project including paint exceeds the native file size limit.");
+  if (fileBytes + (hasDetail ? nativeScratch : 0) > maxArchiveBytes)
+    throw Error("Native archive exceeds the available memory budget.");
   if (
     16 +
       MAX_METADATA_BYTES +
+      2 * adaptiveBytes +
+      (hasDetail ? nativeScratch + layers.length * 256 : 0) +
       offset * 4 +
       maskBytes +
       paintBytes +
@@ -208,9 +234,7 @@ export function saveSculptProject(
     MAX_NATIVE_DECODE_BYTES
   )
     throw new Error("Native project reconstruction exceeds the memory budget. Split the project.");
-  const buffer = new ArrayBuffer(
-      16 + metadata.length + offset * 4 + maskBytes + paintBytes + assetOffset,
-    ),
+  const buffer = new ArrayBuffer(fileBytes),
     bytes = new Uint8Array(buffer),
     view = new DataView(buffer);
   bytes.set(MAGIC);
@@ -244,6 +268,12 @@ export function saveSculptProject(
           view.setFloat32(maskStart + 4, value, true);
           maskStart += 8;
         }
+  for (const layer of layers)
+    if (layer.adaptive)
+      for (const word of layer.adaptive.words) {
+        view.setUint32(maskStart, word, true);
+        maskStart += 4;
+      }
   let assetStart = maskStart;
   for (const asset of assets) {
     bytes.set(asset.bytes, assetStart);

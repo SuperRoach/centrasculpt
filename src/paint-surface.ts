@@ -9,6 +9,7 @@ import {
   Vector3,
 } from "three";
 import { sculptPaint } from "./sculpt-paint";
+import { SparseSDFVolume } from "./sparse-sdf";
 import type { VolumeStore } from "./volume-store";
 export function paintColours(
   geometry: BufferGeometry,
@@ -36,6 +37,9 @@ export class PaintSurface {
   private baseKey = "";
   private box = new Box3();
   private states = new WeakMap<object, RefreshState>();
+  // Each chunk still has its own BufferAttribute and GPU upload. Only
+  // immutable all-base CPU values share storage, until the first write.
+  private uniformAttributes = new WeakSet<BufferAttribute>();
   private settled?: {
     group: Group;
     volume: VolumeStore;
@@ -43,6 +47,9 @@ export class PaintSurface {
     paint: number;
     base: string;
   };
+  get refreshPending() {
+    return !this.settled;
+  }
   update(
     group: Group,
     volume: VolumeStore,
@@ -131,11 +138,43 @@ export class PaintSurface {
     }
     const point = { x: 0, y: 0, z: 0 },
       colour = new Color();
+    let plain: Float32Array | undefined;
     for (let j = 0; j < pending.length; j++) {
       const at = (this.next + j) % pending.length,
         { geometry, p, state } = pending[at];
       let { attribute } = pending[at];
-      // Allocate only the admitted chunk; untouched chunks use the base-colour shader default.
+      const box = geometry.boundingBox;
+      if (
+        (!attribute || this.uniformAttributes.has(attribute)) &&
+        volume instanceof SparseSDFVolume &&
+        box &&
+        !box.isEmpty() &&
+        paint.channels.every((channel) => !channel.maySampleNonzero(box.min, box.max))
+      ) {
+        if (!plain || plain.length < p.count * 3) {
+          plain = new Float32Array(p.count * 3);
+          for (let i = 0; i < p.count; i++) this.base.toArray(plain, i * 3);
+        }
+        const values = plain.subarray(0, p.count * 3);
+        if (attribute) {
+          attribute.array = values;
+          attribute.clearUpdateRanges();
+          attribute.needsUpdate = true;
+        } else {
+          attribute = new BufferAttribute(values, 3);
+          this.uniformAttributes.add(attribute);
+          geometry.setAttribute("color", attribute);
+        }
+        state.cursor = p.count;
+        state.again = false;
+        if (performance.now() >= deadline) {
+          this.next = at + 1;
+          return;
+        }
+        continue;
+      }
+      if (attribute && this.uniformAttributes.delete(attribute))
+        attribute.array = attribute.array.slice();
       if (!attribute) {
         attribute = new BufferAttribute(new Float32Array(p.count * 3), 3);
         for (let i = 0; i < p.count; i++)

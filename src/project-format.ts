@@ -15,9 +15,11 @@ export const MAGIC = [70, 79, 82, 77, 83, 68, 70, 0]; // FORMSDF\0
 export const PROJECT_VERSION = 24;
 /** Compatibility alias for the first analytic format. */
 export const ANALYTIC_PROJECT_VERSION = PROJECT_VERSION;
+export const ADAPTIVE_PROJECT_VERSION = 27;
 export const DETAIL_PROJECT_VERSION = 26;
 export const SPARSE_PROJECT_VERSION = 25;
 export const isCanonicalProjectVersion = (version: number) =>
+  version === ADAPTIVE_PROJECT_VERSION ||
   version === DETAIL_PROJECT_VERSION ||
   version === PROJECT_VERSION ||
   version === SPARSE_PROJECT_VERSION;
@@ -30,8 +32,7 @@ export const SPARSE_PAGE_SAMPLES = 256;
 export const SPARSE_PAGE_BYTES = 4 * SPARSE_PAGE_SAMPLES + 64;
 
 export const MAX_PROJECT_RESOLUTION = MAX_RESOLUTION;
-// Aggregate voxel surfaces, including hidden layers, across editing, recovery and native I/O.
-export const MAX_PROJECT_TRIANGLES = 1_500_000;
+export { MAX_PROJECT_TRIANGLES } from "./triangle-limits";
 export const MAX_PROJECT_LAYERS = 24;
 export const MAX_DETAIL_LAYERS = 8;
 export function layerCapacity(records: readonly { detail?: unknown }[]) {

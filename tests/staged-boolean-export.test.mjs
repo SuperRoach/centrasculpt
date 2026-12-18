@@ -9,7 +9,13 @@ import {
   compositeSamplingStages,
 } from "../work/test-build/compositor.mjs";
 import { exportGlbAsync } from "../work/test-build/export-client.mjs";
-import { EXPORT_MEMORY_LIMIT, exportMemoryBudget } from "../work/test-build/export-mesh.mjs";
+import {
+  EXPORT_MEMORY_LIMIT,
+  EXPORT_PRESETS,
+  exportCornerCount,
+  exportMemoryBudget,
+  STL_VALIDATION_BYTES_PER_CORNER,
+} from "../work/test-build/export-mesh.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
 import { evaluatePrimitive } from "../work/test-build/parametric-primitive.mjs";
@@ -79,15 +85,18 @@ test("house unified STL preserves winding when admitted or refuses denser output
     try {
       assert(prepared.removedTriangles > 0);
       const triangles = prepared.sources.reduce(
-        (n, source) => n + source.chunks.reduce((n, c) => n + c.positions.length / 9, 0),
+        (n, source) => n + source.chunks.reduce((n, c) => n + exportCornerCount(c) / 3, 0),
         0,
       );
       // Tighter bounds spend more samples on the house's fine window/roof detail.
-      // Preserve final safety limits instead of silently falling back to the old coarser field.
-      if (triangles > 600_000) {
+      // Never silently fall back to a coarser field when the preset is over budget.
+      if (
+        triangles > EXPORT_PRESETS.fast.maxTriangles ||
+        triangles * 3 * STL_VALIDATION_BYTES_PER_CORNER > prepared.availableBytes()
+      ) {
         await assert.rejects(
           encodeSTL(prepared.sources, "fast", prepared.availableBytes(), 100),
-          /safety limits/,
+          /Too many triangles|Not enough memory/,
         );
         assert.deepEqual(saveSculptProject(editor.project), before);
         assert.equal(editor.undoCount, history);
@@ -101,6 +110,16 @@ test("house unified STL preserves winding when admitted or refuses denser output
         assert.equal(result.report.nonManifoldEdges, 0);
         assert.equal(result.report.degenerateTriangles, 0);
         assert.equal(Math.max(...result.report.dimensions), mm);
+      }
+      if (triangles > EXPORT_PRESETS.standard.maxTriangles) {
+        for (const quality of ["standard", "high"])
+          await assert.rejects(
+            encodeSTL(prepared.sources, quality, prepared.availableBytes(), 100),
+            /Too many triangles/,
+          );
+        assert.deepEqual(saveSculptProject(editor.project), before);
+        assert.equal(editor.undoCount, history);
+        return;
       }
       const defaultAvailable = prepared.availableBytes() - (512 * 1024 ** 2 - EXPORT_MEMORY_LIMIT);
       for (const quality of ["standard", "high"])

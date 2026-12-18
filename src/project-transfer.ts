@@ -21,6 +21,7 @@ export function projectTransfer(p: SculptProject, packed = false): ProjectTransf
     hierarchy: p.layerStack.hierarchy.enabled ? p.layerStack.hierarchy.snapshot() : undefined,
     layers: p.layerStack.layers.map((l) => ({
       metadata: l.metadata(),
+      adaptive: l.adaptive,
       resolution: l.volume.resolution,
       extent: l.volume.extent,
       dimensions: l.volume.dimensions,
@@ -73,7 +74,9 @@ export function hydrateProject(s: ProjectTransferSnapshot): SculptProject {
         );
     if (l.mask) sculptMask(v).restore(l.mask);
     if (l.paint) sculptPaint(v).restore(l.paint);
-    return new SdfLayer(v, l.metadata);
+    const layer = new SdfLayer(v, l.metadata);
+    layer.adaptive = l.adaptive;
+    return layer;
   });
   const p = new SculptProject(new LayerStack(layers, s.activeLayerId), s.settings, s.name, s.id);
   if (s.hierarchy) p.layerStack.hierarchy.restore(s.hierarchy);
@@ -84,7 +87,7 @@ export function hydrateProject(s: ProjectTransferSnapshot): SculptProject {
 
 /** Transfer only owned voxel buffers. Recovery captures independent copies first. */
 export function projectFieldBuffers(snapshot: ProjectTransferSnapshot): ArrayBuffer[] {
-  return snapshot.layers.flatMap(({ values, sparse }) =>
+  const fields = snapshot.layers.flatMap(({ values, sparse }) =>
     values
       ? [values.buffer as ArrayBuffer]
       : [...(sparse?.pages.values() ?? [])].flatMap((page) =>
@@ -96,4 +99,7 @@ export function projectFieldBuffers(snapshot: ProjectTransferSnapshot): ArrayBuf
               ],
         ),
   );
+  for (const l of snapshot.layers)
+    if (l.adaptive) fields.push(l.adaptive.words.buffer as ArrayBuffer);
+  return fields;
 }

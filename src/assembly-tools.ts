@@ -2,6 +2,7 @@ import { Box3, Euler, Group, type Material, Quaternion, Vector3 } from "three";
 import { inspectFit, layerSources, partMembers, partSources } from "./assembly";
 import { prepareBooleanExport } from "./boolean-export";
 import { BooleanComposite, BooleanEvaluationBudgetError, compositeLayout } from "./compositor";
+import { ExportBudget, type ExportMemoryChoice } from "./export-budget";
 import {
   EXPORT_MEMORY_LIMIT,
   ExportAdmissionBudgetError,
@@ -20,6 +21,7 @@ import { copyTransform, identityTransform, transformMatrix, type Vec3 } from "./
 export type PartExportOptions = {
   progress?: (progress: ExportProgress) => void;
   encode?: typeof encodeSTL;
+  retainedDownloadBytes?: () => number;
   diagnostics?: { coarse?: boolean };
 };
 export type MateOptions = {
@@ -326,7 +328,7 @@ export async function exportPartSTL(
   id: string,
   signal?: AbortSignal,
   quality: ExportQuality = "fast",
-  memoryLimit = EXPORT_MEMORY_LIMIT,
+  memoryLimit: ExportMemoryChoice = EXPORT_MEMORY_LIMIT,
   summary?: (dimensionsMM: number[]) => Promise<void>,
   resolution: 192 | 256 = 192,
   options: PartExportOptions = {},
@@ -346,7 +348,7 @@ async function encodePartSTL(
   id: string,
   signal: AbortSignal | undefined,
   quality: ExportQuality,
-  memoryLimit: number,
+  memoryLimit: ExportMemoryChoice,
   summary: ((dimensionsMM: number[]) => Promise<void>) | undefined,
   resolution: 192 | 256,
   options: PartExportOptions,
@@ -363,6 +365,7 @@ async function encodePartSTL(
     intent && !options.diagnostics && resolution === 256
       ? (intent.parameters.lid.clearanceMm * 0.98) / layers.display.precision.millimetresPerUnit
       : undefined;
+  const budget = new ExportBudget(quality, memoryLimit, options.retainedDownloadBytes?.());
   const prepare = (targetExportStep?: number) =>
     prepareBooleanExport(
       layers,
@@ -370,23 +373,29 @@ async function encodePartSTL(
       signal,
       true,
       options.progress,
-      memoryLimit,
+      budget,
       options.diagnostics?.coarse ? 64 : resolution,
       undefined,
       undefined,
       targetExportStep,
     );
   const admit = (prepared: Awaited<ReturnType<typeof prepare>>) => {
-    const { estimatedBytes } = exportAdmission(prepared.sources, quality, Number.MAX_SAFE_INTEGER);
-    layers.reclaimExportDisplayBytes(estimatedBytes - prepared.availableBytes());
-    exportAdmission(prepared.sources, quality, prepared.availableBytes());
+    const available = budget.encoderBytes(
+      prepared.sources,
+      "stl",
+      prepared.retainedBytes,
+      (shortfall) => layers.reclaimExportDisplayBytes(shortfall),
+    );
+    exportAdmission(prepared.sources, quality, available, "stl");
   };
+  let refinedAdmitted = false;
   const prepared = await (async () => {
     if (targetStep === undefined) return prepare();
     let refined: Awaited<ReturnType<typeof prepare>> | undefined;
     try {
       refined = await prepare(targetStep);
       admit(refined);
+      refinedAdmitted = true;
       return refined;
     } catch (error) {
       refined?.dispose();
@@ -399,7 +408,7 @@ async function encodePartSTL(
     }
   })();
   try {
-    if (targetStep === undefined) admit(prepared);
+    if (!refinedAdmitted) admit(prepared);
     const exported = prepared.sources;
     const work = new ExportWork(signal, current, options.progress);
     const boundsStart = performance.now();
@@ -480,6 +489,8 @@ async function encodePartSTL(
         summaryMs,
         elapsedMs: performance.now() - start,
         trackedEditorBytes: layers.trackedBytes,
+        memoryBudgetBytes: budget.limit,
+        automaticMemory: budget.automatic,
         encoderAdmissionBytes: result.estimatedBytes,
         outputBytes: result.data.byteLength,
       },

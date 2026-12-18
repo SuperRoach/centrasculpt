@@ -77,7 +77,7 @@ try {
   });
   await page.locator("#export-format").selectOption("stl");
   await page.locator("#export-quality").selectOption("high");
-  assert.equal(await page.locator("#export-memory").inputValue(), "256");
+  assert.equal(await page.locator("#export-memory").inputValue(), "auto");
   assert.equal(await page.locator("#export-sizing").inputValue(), "actual");
   assert.match(await page.locator("#export-estimate").textContent(), /Evaluated count unknown/);
   const rows = [];

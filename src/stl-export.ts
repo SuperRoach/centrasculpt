@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import type { CurvedReductionOptions, CurvedReductionReport } from "./export-decimation";
 import { validateCurvedReduction } from "./export-decimation";
 import {
+  EXPORT_PRESETS,
   type ExportQuality,
   type ExportSource,
   ExportWork,
@@ -140,10 +141,8 @@ export async function stabilisePrintCoordinates(
   }
   return { positions, repaired };
 }
-/** Includes coordinate/copy/packing buffers and bounded typed topology workspace.
- * Quality-specific admission still applies independently. */
-export const STL_VALIDATION_BYTES_PER_CORNER = 128;
-export const STL_VALIDATION_MAX_TRIANGLES = 600_000;
+export { STL_VALIDATION_BYTES_PER_CORNER } from "./export-mesh";
+export const STL_VALIDATION_MAX_TRIANGLES = EXPORT_PRESETS.fast.maxTriangles;
 async function sortedPrintIndices(
   order: Uint32Array<ArrayBuffer>,
   compare: (a: number, b: number) => number,
@@ -179,7 +178,9 @@ export async function validatePrintMesh(
 ): Promise<PrintReport> {
   if (!p.length || p.length % 9) throw new Error("Invalid print triangle buffer.");
   if (p.length / 9 > STL_VALIDATION_MAX_TRIANGLES)
-    throw new Error("Print validation limit is 600,000 triangles. Export selected parts.");
+    throw new Error(
+      `Print validation limit is ${STL_VALIDATION_MAX_TRIANGLES.toLocaleString("en-US")} triangles. Export selected parts.`,
+    );
   const n = p.length / 9,
     corners = n * 3,
     parent = Int32Array.from({ length: n }, (_, i) => i),
@@ -312,14 +313,7 @@ export async function encodeSTL(
     throw new Error("Target longest dimension must be 0.1–10,000 mm.");
   if (curvedReduction) validateCurvedReduction(curvedReduction);
   const start = performance.now(),
-    admission = exportAdmission(sources, quality, maxBytes);
-  if (
-    admission.corners / 3 > STL_VALIDATION_MAX_TRIANGLES ||
-    admission.corners * STL_VALIDATION_BYTES_PER_CORNER > maxBytes
-  )
-    throw new Error(
-      "STL topology validation exceeds memory/triangle safety limits. Export selected parts.",
-    );
+    admission = exportAdmission(sources, quality, maxBytes, "stl");
   const chunks: Float32Array[] = [],
     stats: GlbExportResult["stats"] = [],
     min = [Infinity, Infinity, Infinity],
@@ -382,7 +376,8 @@ export async function encodeSTL(
       finalPositions,
       report,
       curvedReduction,
-      Math.max(0, maxBytes - admission.estimatedBytes),
+      // Reduction runs after validation and can reuse its temporary topology workspace.
+      Math.max(0, maxBytes - admission.meshBytes),
       work,
       validatePrintMesh,
     );
@@ -430,10 +425,7 @@ export async function encodeSTL(
     report,
     stats,
     milliseconds: performance.now() - start,
-    estimatedBytes: Math.max(
-      admission.estimatedBytes + curvedWorkspace,
-      admission.corners * STL_VALIDATION_BYTES_PER_CORNER,
-    ),
+    estimatedBytes: Math.max(admission.estimatedBytes, admission.meshBytes + curvedWorkspace),
     geometryBytes: curvedReduction ? finalPositions.byteLength : p.byteLength,
     backend: "cooperative",
   };

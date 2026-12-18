@@ -62,7 +62,7 @@ export async function encodeRecovery(
     const reuse =
       reuseRequested &&
       layers.trackedBytes + layers.composite.trackedBytes + RECORD_CACHE_BYTES <=
-        MAX_NATIVE_DECODE_BYTES;
+        Math.min(MAX_NATIVE_DECODE_BYTES, layers.growthLimits.maxTransientBytes ?? Infinity);
     if (reuse) layers.encodedRecordBytes = RECORD_CACHE_BYTES;
     else {
       worker?.terminate();

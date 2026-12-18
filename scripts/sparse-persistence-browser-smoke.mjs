@@ -124,7 +124,8 @@ try {
     const before = await downloadNative();
     await page.setViewportSize({ width: 1024, height: 640 });
     await page.keyboard.press("Escape");
-    await page.locator('[data-tool="sculpt"]').click();
+    // At this viewport the layer tools can be hidden. Use the brush workspace shortcut.
+    await page.keyboard.press("b");
     await page.locator("#add").click();
     await page.locator("#frame-selected").click();
     const canvas = page.locator("#viewport canvas").first();

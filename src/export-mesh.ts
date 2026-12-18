@@ -1,8 +1,13 @@
 import { simplifyPlanarPatches } from "./planar-patches";
 import type { VolumeTransform } from "./transform";
+import { MAX_PROJECT_TRIANGLES } from "./triangle-limits";
 export type ExportQuality = "fast" | "standard" | "high";
 export const EXPORT_PRESETS = Object.freeze({
-  fast: { label: "Fast · existing triangles", maxTriangles: 1_000_000, bytesPerCorner: 112 },
+  fast: {
+    label: "Fast · existing triangles",
+    maxTriangles: MAX_PROJECT_TRIANGLES,
+    bytesPerCorner: 112,
+  },
   standard: { label: "Standard · welded and cleaned", maxTriangles: 600_000, bytesPerCorner: 288 },
   high: {
     label: "High · welded + planar optimisation",
@@ -10,6 +15,8 @@ export const EXPORT_PRESETS = Object.freeze({
     bytesPerCorner: 480,
   },
 });
+/** Includes coordinate copies, binary packing and bounded typed topology validation. */
+export const STL_VALIDATION_BYTES_PER_CORNER = 128;
 export const EXPORT_MEMORY_LIMIT = 256 * 1024 * 1024;
 /** Temporary export workspace; editing and preview limits remain independent. */
 export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 768] as const;
@@ -105,7 +112,8 @@ export function exportAdmission(
   sources: readonly ExportSource[],
   quality: ExportQuality,
   maxBytes = EXPORT_MEMORY_LIMIT,
-): { corners: number; estimatedBytes: number } {
+  format: "glb" | "stl" = "glb",
+): { corners: number; meshBytes: number; estimatedBytes: number } {
   if (!Object.hasOwn(EXPORT_PRESETS, quality) || !Number.isFinite(maxBytes) || maxBytes <= 0)
     throw new Error("Invalid export quality or memory limit.");
   let corners = 0;
@@ -126,17 +134,36 @@ export function exportAdmission(
       corners += exportCornerCount(c);
     }
   }
-  if (!corners) throw new Error("No surface to export.");
-  const estimatedBytes = corners * EXPORT_PRESETS[quality].bytesPerCorner + sources.length * 4096;
-  if (corners / 3 > EXPORT_PRESETS[quality].maxTriangles)
-    throw new ExportAdmissionBudgetError(
-      `Too many triangles for ${quality} export (${corners / 3}; limit ${EXPORT_PRESETS[quality].maxTriangles}). Choose Fast or export fewer layers. Your model is unchanged.`,
-    );
+  const { meshBytes, estimatedBytes } = exportMemoryEstimate(
+    corners,
+    sources.length,
+    quality,
+    format,
+  );
   if (estimatedBytes > maxBytes)
     throw new ExportAdmissionBudgetError(
-      `Not enough memory for ${quality} export. Needs about ${Math.ceil(estimatedBytes / 1048576)} MiB; ${Math.floor(maxBytes / 1048576)} MiB available. Increase export memory or choose Fast. Your model is unchanged.`,
+      `Not enough memory for ${quality} export. Needs about ${Math.ceil(estimatedBytes / 1048576)} MiB; ${Math.floor(maxBytes / 1048576)} MiB available. ${quality === "fast" ? "Increase export memory in Advanced settings or export fewer layers." : "Increase export memory or choose Fast."} Your model is unchanged.`,
     );
-  return { corners, estimatedBytes };
+  return { corners, meshBytes, estimatedBytes };
+}
+export function exportMemoryEstimate(
+  corners: number,
+  sourceCount: number,
+  quality: ExportQuality,
+  format: "glb" | "stl",
+) {
+  if (!corners) throw new Error("No surface to export.");
+  // Check the same peak before snapshotting and again in the encoder.
+  const meshBytes = corners * EXPORT_PRESETS[quality].bytesPerCorner + sourceCount * 4096;
+  const estimatedBytes = Math.max(
+    meshBytes,
+    format === "stl" ? corners * STL_VALIDATION_BYTES_PER_CORNER : 0,
+  );
+  if (corners / 3 > EXPORT_PRESETS[quality].maxTriangles)
+    throw new ExportAdmissionBudgetError(
+      `Too many triangles for ${quality} export (${corners / 3}; limit ${EXPORT_PRESETS[quality].maxTriangles}). ${quality === "fast" ? "Export fewer layers or reduce the triangle count." : "Choose Fast or export fewer layers."} Your model is unchanged.`,
+    );
+  return { meshBytes, estimatedBytes };
 }
 export function exportCornerCount(chunk: ExportChunk): number {
   return chunk.indices?.length ?? chunk.positions.length / 3;
@@ -625,7 +652,7 @@ async function simplifyPlanar(
  * Closed planar one-rings only: curved features and all chunk boundaries stay fixed. */
 export async function compactPlanarSources(
   sources: readonly ExportSource[],
-  maxBytes: number,
+  maxBytes: number | ((required: number) => number),
   work = new ExportWork(),
   optimisedChunks = true,
 ): Promise<{ sources: ExportSource[]; removedTriangles: number; maxPlanarDeviation: number }> {
@@ -644,7 +671,14 @@ export async function compactPlanarSources(
       };
       for (let pass = 0; pass < 12; pass++) {
         work.check();
-        exportAdmission([{ ...source, chunks: [chunk] }], "high", maxBytes - bytes);
+        const limit =
+          typeof maxBytes === "number"
+            ? maxBytes
+            : maxBytes(
+                bytes +
+                  exportMemoryEstimate(exportCornerCount(chunk), 1, "high", "stl").estimatedBytes,
+              );
+        exportAdmission([{ ...source, chunks: [chunk] }], "high", limit - bytes);
         const mesh = await optimiseMesh({ ...source, chunks: [chunk] }, "high", work, {
             preserveWinding: true,
             optimisedChunks,
@@ -684,7 +718,7 @@ export async function compactPlanarSources(
       removedTriangles += (exportCornerCount(original) - exportCornerCount(chunk)) / 3;
       bytes +=
         chunk.positions.byteLength + chunk.normals.byteLength + (chunk.indices?.byteLength ?? 0);
-      if (bytes > maxBytes)
+      if (bytes > (typeof maxBytes === "number" ? maxBytes : maxBytes(bytes)))
         throw new Error("Compact Boolean export exceeds the memory budget. Export fewer parts.");
       chunks.push(chunk);
     }

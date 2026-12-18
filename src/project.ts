@@ -1,6 +1,7 @@
 export { openProject, openSculptProject } from "./project-decoder";
 export { saveProject, saveSculptProject } from "./project-encoder";
 export {
+  ADAPTIVE_PROJECT_VERSION,
   ANALYTIC_PROJECT_VERSION,
   assertLayerCapacity,
   cameraForProjectSave,

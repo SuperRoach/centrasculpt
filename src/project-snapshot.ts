@@ -1,3 +1,4 @@
+import { type AdaptiveRecord, copyRecord, nativeScratch, recordBytes } from "./adaptive-record";
 import type { ProjectDisplayPreferences } from "./display-preferences";
 import type { IndependentLayers } from "./independent-layers";
 import type { HierarchyState } from "./layer-hierarchy";
@@ -19,6 +20,7 @@ export type ProjectSnapshot<Page = Float32Array> = {
   toolPreferences?: ToolPreferences;
   layers: {
     metadata: LayerMetadata;
+    adaptive?: AdaptiveRecord;
     resolution: number;
     extent: number;
     dimensions: [number, number, number];
@@ -51,7 +53,9 @@ export function encodeManualProject(
   project.toolPreferences = tools;
   const sparse = layerStack.layers.some(({ volume }) => volume instanceof SparseSDFVolume);
   const available = sparse
-    ? MAX_NATIVE_DECODE_BYTES - layers.trackedBytes - layers.composite.trackedBytes
+    ? Math.min(MAX_NATIVE_DECODE_BYTES, layers.growthLimits.maxTransientBytes ?? Infinity) -
+      layers.trackedBytes -
+      layers.composite.trackedBytes
     : undefined;
   return saveSculptProject(project, display, available);
 }
@@ -67,6 +71,12 @@ export async function captureProject(
   maxBytes = 256 * 1024 ** 2,
 ): Promise<{ snapshot: ProjectSnapshot; copyMs: number; temporaryBytes: number }> {
   if (!layers.recoveryReady) throw new Error("Recovery waits for completed edits.");
+  const adaptiveBytes = layers.project.layerStack.layers.reduce(
+    (n, l) => n + recordBytes(l.adaptive),
+    0,
+  );
+  if (adaptiveBytes || layers.localDetailReady)
+    maxBytes = Math.min(maxBytes, layers.growthLimits.maxTransientBytes ?? Infinity);
   const fields = layers.project.layerStack.layers.reduce(
       (n, { volume }) =>
         n +
@@ -77,6 +87,7 @@ export async function captureProject(
     ),
     temporaryBytes =
       fields +
+      (adaptiveBytes ? adaptiveBytes * 4 + nativeScratch : 0) +
       layers.project.layerStack.layers.reduce(
         (n, l) => n + (sculptMask(l.volume).memoryBytes + sculptPaint(l.volume).memoryBytes) * 3,
         0,
@@ -123,6 +134,7 @@ export async function captureProject(
             : undefined;
       snapshot.layers.push({
         metadata: layer.metadata(),
+        adaptive: layer.adaptive ? copyRecord(layer.adaptive) : undefined,
         resolution: v.resolution,
         extent: v.extent,
         dimensions: v.dimensions,

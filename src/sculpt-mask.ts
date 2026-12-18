@@ -142,6 +142,31 @@ export class SculptMask {
     this.revision++;
     this.dirty = "all";
   }
+  /** Conservative support test for trilinear display sampling. A page
+   * spanning several rows can give false positives, never false negatives. */
+  maySampleNonzero(min: Point3, max: Point3): boolean {
+    if (this.defaultValue !== 0) return true;
+    if (!this.pages.size) return false;
+    const [nx, ny, nz] = this.dims,
+      [ox, oy, oz] = this.origin,
+      step = this.volume.step;
+    const lo = (x: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(x / step) - 1));
+    const hi = (x: number, n: number) => Math.max(0, Math.min(n - 1, Math.ceil(x / step) + 1));
+    const x0 = lo(min.x - ox, nx),
+      x1 = hi(max.x - ox, nx),
+      y0 = lo(min.y - oy, ny),
+      y1 = hi(max.y - oy, ny),
+      z0 = lo(min.z - oz, nz),
+      z1 = hi(max.z - oz, nz);
+    for (let z = z0; z <= z1; z++)
+      for (let y = y0; y <= y1; y++) {
+        const row = nx * (y + ny * z),
+          last = Math.floor((row + x1) / PAGE);
+        for (let page = Math.floor((row + x0) / PAGE); page <= last; page++)
+          if (this.pages.has(page)) return true;
+      }
+    return false;
+  }
   sample(p: Point3): number {
     if (!this.pages.size) return this.defaultValue;
     const v = this.volume,

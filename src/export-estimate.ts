@@ -1,4 +1,5 @@
 import { EXPORT_PRESETS, type ExportQuality } from "./export-mesh";
+import { MAX_INTERMEDIATE_TRIANGLES } from "./triangle-limits";
 
 /** O(1) metadata only: never inspect colour/position buffers or schedule mesh work. */
 export function exportCountEstimate(triangles: number, quality: ExportQuality, evaluated: boolean) {
@@ -7,9 +8,9 @@ export function exportCountEstimate(triangles: number, quality: ExportQuality, e
   if (evaluated)
     return {
       lower: 0,
-      upper: 1_000_000,
+      upper: MAX_INTERMEDIATE_TRIANGLES,
       exact: false,
-      text: "Evaluated count unknown until preparation (up to 1,000,000 intermediate triangles; final STL ceiling 600,000).",
+      text: `Evaluated count unknown until preparation. Up to ${MAX_INTERMEDIATE_TRIANGLES.toLocaleString()} intermediate triangles. The ${quality} preset accepts up to ${EXPORT_PRESETS[quality].maxTriangles.toLocaleString()} prepared triangles.`,
     };
   return {
     lower: quality === "fast" ? triangles : 0,

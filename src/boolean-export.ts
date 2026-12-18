@@ -1,11 +1,10 @@
 import { MeshBasicMaterial } from "three";
 import { BooleanComposite } from "./compositor";
+import { ExportBudget } from "./export-budget";
 import type { ExportProgress } from "./export-mesh";
 import {
   compactPlanarSources,
   EXPORT_MEMORY_LIMIT,
-  EXPORT_MEMORY_MAX,
-  EXPORT_MEMORY_MAX_MIB,
   EXPORT_PRESETS,
   ExportWork,
 } from "./export-mesh";
@@ -24,6 +23,18 @@ export function exportNeedsEvaluation(
   scope: "visible" | "selected" | "composite",
   stl: boolean,
 ): boolean {
+  // A single additive layer already is its union. Keep its exact transition
+  // mesh instead of resampling the local brush onto the Boolean grid.
+  if (scope === "composite") {
+    const visible = project.layerStack.layers.filter((l) => l.visible);
+    if (
+      visible.length === 1 &&
+      visible[0].adaptive &&
+      visible[0].operation === "union" &&
+      !project.layerStack.layers.some((l) => l.booleanModifiers?.length || l.array?.enabled)
+    )
+      return false;
+  }
   return (
     scope === "composite" ||
     project.layerStack.layers.some(
@@ -43,15 +54,19 @@ export async function prepareBooleanExport(
   signal?: AbortSignal,
   format: boolean | "geometry-only" = true,
   progress?: (p: ExportProgress) => void,
-  memoryLimit = EXPORT_MEMORY_LIMIT,
+  memoryLimit: number | ExportBudget = EXPORT_MEMORY_LIMIT,
   resolution: ExportResolution | 64 = 192,
   // Pass false to retain the original chunk pipeline for diagnosis/rollback.
   optimisedChunks = true,
   ready = () => layers.recoveryReady,
   targetExportStep?: number,
 ) {
-  if (!Number.isFinite(memoryLimit) || memoryLimit <= 0 || memoryLimit > EXPORT_MEMORY_MAX)
-    throw new Error(`Invalid export memory budget; maximum is ${EXPORT_MEMORY_MAX_MIB} MiB.`);
+  if (project.layerStack.layers.some((l) => l.visible && l.adaptive))
+    throw Error(
+      "Unified Boolean evaluation cannot preserve local detail. Export the selected layer or use separate additive layers.",
+    );
+  const budget =
+    typeof memoryLimit === "number" ? new ExportBudget("fast", memoryLimit) : memoryLimit;
   if (resolution !== 64) exportResolution(resolution);
   const revision = layers.sourceRevision,
     current = () => ready() && layers.sourceRevision === revision,
@@ -75,8 +90,8 @@ export async function prepareBooleanExport(
       },
       colours: format === false,
     });
-  composite.availableBytes = () =>
-    memoryLimit - layers.trackedBytes - layers.composite.trackedBytes;
+  const editorBytes = () => layers.trackedBytes + layers.composite.trackedBytes;
+  composite.availableBytes = (required) => budget.available(editorBytes(), required);
   composite.paintBase = (layer) => layers.runtime(layer.id).paintSurface.base;
   const cancel = () => composite.dispose();
   signal?.addEventListener("abort", cancel, { once: true });
@@ -113,25 +128,19 @@ export async function prepareBooleanExport(
       );
       // New rounded prisms already fitting the strictest final admission can skip
       // redundant chunk-local compaction. Final quality optimisation/topology still run.
+      const retained = editorBytes();
       const direct =
         project.layerStack.layers.some(
           (l) => l.primitive?.kind === "box" && l.primitive.cornerRadius !== undefined,
         ) &&
         corners / 3 <= EXPORT_PRESETS.high.maxTriangles &&
-        corners * EXPORT_PRESETS.high.bytesPerCorner +
-          buffers +
-          layers.trackedBytes +
-          layers.composite.trackedBytes +
-          sources.length * 4096 <
-          memoryLimit;
+        corners * EXPORT_PRESETS.high.bytesPerCorner + buffers + sources.length * 4096 <
+          budget.available(retained);
       const compact = direct
         ? { sources, removedTriangles: 0, maxPlanarDeviation: 0 }
         : await compactPlanarSources(
             sources,
-            memoryLimit -
-              layers.trackedBytes -
-              layers.composite.trackedBytes -
-              composite.trackedBytes,
+            (required) => budget.available(retained + derivedBytes, required),
             work,
             optimisedChunks,
           );
@@ -149,8 +158,10 @@ export async function prepareBooleanExport(
       );
       composite.dispose();
     }
+    const retainedBytes = () => editorBytes() + composite.trackedBytes + ownedBytes;
     return {
       sources,
+      retainedBytes,
       profile: {
         evaluation,
         evaluationWallMs,
@@ -163,15 +174,7 @@ export async function prepareBooleanExport(
       dispose,
       removedTriangles,
       maxPlanarDeviation,
-      availableBytes: () =>
-        Math.max(
-          1,
-          memoryLimit -
-            layers.trackedBytes -
-            layers.composite.trackedBytes -
-            composite.trackedBytes -
-            ownedBytes,
-        ),
+      availableBytes: () => Math.max(1, budget.available(retainedBytes())),
     };
   } catch (error) {
     dispose();

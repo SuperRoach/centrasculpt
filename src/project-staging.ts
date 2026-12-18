@@ -6,6 +6,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { AdaptiveDetail } from "./adaptive-detail";
 import { partMembers } from "./assembly";
 import { yieldExportTask } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
@@ -40,6 +41,7 @@ export async function rebuildProjectMeshes(
   editor: IndependentLayers,
   check: () => void,
   batch: readonly SdfLayer[] = editor.project.layerStack.layers,
+  admit?: (peak: number) => void,
 ) {
   let deadline = performance.now() + 4;
   for (const layer of batch) {
@@ -54,6 +56,17 @@ export async function rebuildProjectMeshes(
         check();
         deadline = performance.now() + 4;
       }
+    }
+    if (layer.adaptive) {
+      check();
+      for (const _ of AdaptiveDetail.restore(editor, runtime, admit)) {
+        if (performance.now() >= deadline) {
+          await yieldExportTask();
+          check();
+          deadline = performance.now() + 4;
+        }
+      }
+      check();
     }
   }
 }

@@ -1,11 +1,14 @@
 import { assertExactLatticeGrowth } from "./dense-growth";
 import { type Bounds, type DenseLatticeLayout, SDFVolume, type VoxelChangeListener } from "./sdf";
 import { SparseSDFVolume } from "./sparse-sdf";
+import { SparseStrokeHistory } from "./sparse-stroke-history";
 import type { VolumeStore } from "./volume-store";
 export type HistoryKind = "stroke" | "reset" | "shape-stamp" | "move";
 export type HistoryTransaction = { layerId: string; kind: HistoryKind; changedVoxels: number };
 type Action = { layerId: string; kind: HistoryKind } & {
   indices: Uint32Array;
+  // When present, indices holds row starts and ends holds exclusive value offsets.
+  ends?: Uint32Array;
   before: Float32Array;
   after: Float32Array;
   bounds: Bounds;
@@ -13,6 +16,30 @@ type Action = { layerId: string; kind: HistoryKind } & {
   // completed sparse actions can retain indices from an earlier layout.
   indexLayout?: DenseLatticeLayout;
 };
+
+function actionBytes(action: Action) {
+  return (
+    action.indices.byteLength +
+    (action.ends?.byteLength ?? 0) +
+    action.before.byteLength +
+    action.after.byteLength
+  );
+}
+
+function visitAction(
+  action: Action,
+  volume: VolumeStore,
+  visit: (index: number, i: number) => void,
+) {
+  const map = action.indexLayout && indexMapper(action.indexLayout, volume);
+  let i = 0;
+  for (let r = 0; r < action.indices.length; r++) {
+    const id = action.indices[r],
+      end = action.ends ? action.ends[r] : r + 1;
+    let index = map ? map(id) : id;
+    while (i < end) visit(index++, i++);
+  }
+}
 
 function indexMapper(layout: DenseLatticeLayout, next: VolumeStore) {
   const [nx, ny] = layout.dimensions,
@@ -30,6 +57,7 @@ function indexMapper(layout: DenseLatticeLayout, next: VolumeStore) {
 /** Sparse, exact Float32 deltas. Each voxel's original value is captured only once per action. */
 export class SculptHistory {
   private pending: Map<number, { before: number; after: number }> | null = null;
+  private stroke?: SparseStrokeHistory;
   private past: Action[] = [];
   private future: Action[] = [];
   private bytes = 0;
@@ -104,6 +132,7 @@ export class SculptHistory {
         item.action.bounds = item.bounds;
         item.action.indexLayout = item.indexLayout;
       }
+      if (next instanceof SparseSDFVolume) this.stroke?.bind(next);
       this.pending = newPending;
       this.volume = next;
       this.revision++;
@@ -138,12 +167,15 @@ export class SculptHistory {
         )
       )
         continue;
-      const map = action.indexLayout && indexMapper(action.indexLayout, source);
-      for (let i = 0; i < action.indices.length; i++) {
-        const id = action.indices[i];
-        check(map ? map(id) : id, action.before[i], action.after[i]);
-      }
+      visitAction(action, source, (index, i) => check(index, action.before[i], action.after[i]));
     }
+    this.stroke?.forEach(
+      check,
+      origin.map((v, a) => [
+        low[a] ? v >> 3 : undefined,
+        high[a] ? (v + dims[a] - 1) >> 3 : undefined,
+      ]),
+    );
     this.pending?.forEach(({ before, after }, id) => {
       check(id, before, after);
     });
@@ -159,8 +191,19 @@ export class SculptHistory {
       action.min.every((v, a) => v <= bounds.max[a] && action.max[a] >= bounds.min[a]);
     return this.past.some(intersects) || this.future.some(intersects);
   }
+  sparseGrowthBytes(defer: boolean) {
+    // Absolute stroke pages survive growth unchanged. Only mergeable stamps
+    // and non-deferred action indices need replacement buffers.
+    let bytes = this.pendingMemoryEstimate + (this.packed?.indices.byteLength ?? 0);
+    if (!defer) for (const a of [...this.past, ...this.future]) bytes += a.indices.byteLength;
+    return bytes;
+  }
   get pendingMemoryEstimate(): number {
-    return (this.pending?.size ?? 0) * 160 + (this.packed?.indices.length ?? 0) * 12;
+    return (
+      (this.stroke?.bytes ?? 0) +
+      (this.pending?.size ?? 0) * 160 +
+      (this.packed?.indices.length ?? 0) * 12
+    );
   }
   get canUndo(): boolean {
     return this.past.length > 0;
@@ -170,7 +213,7 @@ export class SculptHistory {
   }
   discardRedo(): void {
     this.revision++;
-    for (const action of this.future) this.bytes -= action.indices.length * 12;
+    for (const action of this.future) this.bytes -= actionBytes(action);
     this.future.length = 0;
   }
   get active(): boolean {
@@ -188,7 +231,7 @@ export class SculptHistory {
   get nextUndo(): HistoryTransaction | null {
     const action = this.past.at(-1);
     return action
-      ? { layerId: action.layerId, kind: action.kind, changedVoxels: action.indices.length }
+      ? { layerId: action.layerId, kind: action.kind, changedVoxels: action.before.length }
       : null;
   }
   begin(kind: HistoryKind = "stroke"): void {
@@ -196,12 +239,18 @@ export class SculptHistory {
     if (this.pending) throw new Error("A history action is already active");
     this.revision++;
     this.pendingKind = kind;
+    if (kind === "stroke" && this.volume instanceof SparseSDFVolume)
+      this.stroke = new SparseStrokeHistory(this.volume);
     this.pending = new Map();
   }
   hasPendingSample(index: number): boolean {
-    return this.pending?.has(index) ?? true;
+    return this.stroke?.probe(index) ?? this.pending?.has(index) ?? true;
   }
-  reservePendingSamples(additional: number): void {
+  reservePendingSamples(additional: number, budget = this.pendingBudgetBytes): void {
+    if (this.stroke) {
+      this.stroke.reserve(additional, budget);
+      return;
+    }
     if (this.pending && (this.pending.size + additional) * 160 > this.pendingBudgetBytes)
       throw new Error(
         "Edit history memory safety limit reached. The unfinished edit must be cancelled.",
@@ -210,6 +259,7 @@ export class SculptHistory {
   readonly record: VoxelChangeListener = (index, before, after) => {
     if (!this.pending) return;
     this.revision++;
+    if (this.stroke) return this.stroke.record(index, before, after, this.pendingBudgetBytes);
     const existing = this.pending.get(index);
     if (existing) existing.after = after;
     else {
@@ -223,11 +273,20 @@ export class SculptHistory {
       const action = this.packed;
       const retained = this.retain(action);
       this.packed = null;
+      this.stroke = undefined;
       this.pending = null;
       this.revision++;
       return retained;
     }
     this.revision++;
+    if (this.stroke) {
+      const data = this.stroke.compact();
+      const retained =
+        !!data && this.retain({ ...data, layerId: this.targetLayerId, kind: this.pendingKind });
+      this.stroke = undefined;
+      this.pending = null;
+      return retained;
+    }
     const entries = Array.from(this.pending).filter(([, value]) => value.before !== value.after);
     if (!entries.length) {
       this.pending = null;
@@ -280,7 +339,8 @@ export class SculptHistory {
     },
     maxNewBytes = Infinity,
   ): Generator<void> {
-    if (!this.pending || this.pending.size) throw new Error("Stamp transaction unavailable.");
+    if (!this.pending || this.pending.size || this.stroke?.bytes)
+      throw new Error("Stamp transaction unavailable.");
     if (!patch.indices.length || !patch.bounds) return;
     const old = this.packed;
     let a = 0,
@@ -438,9 +498,9 @@ export class SculptHistory {
       after: patch.after.slice(),
       bounds: { min: [...patch.bounds.min], max: [...patch.bounds.max] },
     });
-    let bytes = past.reduce((n, a) => n + a.indices.length * 12, 0);
+    let bytes = past.reduce((n, a) => n + actionBytes(a), 0);
     while (past.length > 1 && (bytes > this.byteLimit || past.length > this.actionLimit))
-      bytes -= past.shift()!.indices.length * 12;
+      bytes -= actionBytes(past.shift()!);
     const future: Action[] = [];
     let used = false;
     return {
@@ -466,13 +526,13 @@ export class SculptHistory {
   private retain(action: Action): boolean {
     this.discardRedo();
     this.past.push(action);
-    this.bytes += action.indices.length * 12;
+    this.bytes += actionBytes(action);
     // Retain the latest action even when a single very large action exceeds the soft budget.
     while (
       this.past.length > 1 &&
       (this.bytes > this.byteLimit || this.past.length > this.actionLimit)
     ) {
-      this.bytes -= this.past.shift()!.indices.length * 12;
+      this.bytes -= actionBytes(this.past.shift()!);
     }
     return true;
   }
@@ -493,10 +553,10 @@ export class SculptHistory {
         this.volume.writeVoxel(index, action.before[i]);
       }
     }
-    for (const [index, value] of pending) {
-      if (value.before === value.after) continue;
-      record?.(index, this.volume.readVoxel(index), value.before);
-      this.volume.writeVoxel(index, value.before);
+    const restore = (index: number, before: number, after: number) => {
+      if (Object.is(before, after)) return;
+      record?.(index, this.volume.readVoxel(index), before);
+      this.volume.writeVoxel(index, before);
       const p = [index % nx, Math.floor(index / nx) % ny, Math.floor(index / (nx * ny))] as [
         number,
         number,
@@ -508,7 +568,10 @@ export class SculptHistory {
           bounds.min[a] = Math.min(bounds.min[a], p[a]);
           bounds.max[a] = Math.max(bounds.max[a], p[a]);
         }
-    }
+    };
+    this.stroke?.forEach(restore);
+    this.stroke = undefined;
+    for (const [index, value] of pending) restore(index, value.before, value.after);
     return bounds;
   }
   replayBounds(redo: boolean): Bounds | undefined {
@@ -531,17 +594,14 @@ export class SculptHistory {
     this.revision++;
     const action = from.pop();
     if (!action) return null;
-    const map = action.indexLayout && indexMapper(action.indexLayout, this.volume);
-    for (let i = 0; i < action.indices.length; i++) {
-      const id = action.indices[i],
-        index = map ? map(id) : id;
+    visitAction(action, this.volume, (index, i) => {
       record?.(index, this.volume.readVoxel(index), action[key][i]);
       this.volume.writeVoxel(index, action[key][i]);
-    }
+    });
     this.lastApplied = {
       layerId: action.layerId,
       kind: action.kind,
-      changedVoxels: action.indices.length,
+      changedVoxels: action.before.length,
     };
     to.push(action);
     return action.bounds;

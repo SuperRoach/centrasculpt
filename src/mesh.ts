@@ -117,6 +117,9 @@ export class IncrementalMesher {
   }
   private borrowed = new Set<BufferGeometry>();
   private ownedBytes = 0;
+  // The overlay passes attach additional attributes independently. Only
+  // subtract bytes that were actually charged to this mesher.
+  private readonly charged = new WeakMap<BufferGeometry, number>();
   get haloBytes(): number {
     return this.halo?.byteLength ?? 0;
   }
@@ -128,8 +131,10 @@ export class IncrementalMesher {
     const { geometry } = update;
     if (this.chunkAt(update.id)?.geometry !== geometry || this.borrowed.has(geometry))
       throw new Error("Chunk colours require a current owned geometry.");
-    this.ownedBytes += colours.byteLength - (geometry.getAttribute("color")?.array.byteLength ?? 0);
     geometry.setAttribute("color", new BufferAttribute(colours, 3));
+    const size = this.bytes(geometry);
+    this.ownedBytes += size - this.charged.get(geometry)!;
+    this.charged.set(geometry, size);
   }
   private bytes(g: BufferGeometry): number {
     let n = 0;
@@ -465,7 +470,9 @@ export class IncrementalMesher {
   /** Coalesce identical chunk/gradient-halo coverage during a staged stamp patch.
    * A rebuild or any outside invalidation clears the cache, so later writes still
    * dirty geometry extracted between publication slices. Clay keeps its API. */
-  stampInvalidator(): (index: number, signChanged: boolean) => void {
+  stampInvalidator(
+    capture?: (id: number, previous?: BufferGeometry | null) => void,
+  ): (index: number, signChanged: boolean) => void {
     if (this.chunkSize < 4)
       return (index, signChanged) => this.invalidateSample(index, signChanged);
     const layout = this.layout,
@@ -503,7 +510,10 @@ export class IncrementalMesher {
           for (let y = ly; y <= hy; y++)
             for (let x = lx; x <= hx; x++) {
               const id = this.idAt(x, y, z);
-              if (signChanged || this.chunkAt(id)?.mixedSigns) this.enqueue(id);
+              if (signChanged || this.chunkAt(id)?.mixedSigns) {
+                capture?.(id, this.chunkAt(id)?.geometry);
+                this.enqueue(id);
+              }
             }
         visited.add(key);
       }
@@ -762,7 +772,7 @@ export class IncrementalMesher {
         (meshCornerCount(geometry) - (chunk.geometry ? meshCornerCount(chunk.geometry) : 0)) / 3;
       if (chunk.geometry) {
         if (!this.borrowed.delete(chunk.geometry)) {
-          this.ownedBytes -= this.bytes(chunk.geometry);
+          this.ownedBytes -= this.charged.get(chunk.geometry)!;
           chunk.geometry.dispose();
         }
       }
@@ -770,7 +780,9 @@ export class IncrementalMesher {
         this.layout.sparse.delete(id);
       else {
         chunk.geometry = geometry;
-        this.ownedBytes += this.bytes(geometry);
+        const size = this.bytes(geometry);
+        this.charged.set(geometry, size);
+        this.ownedBytes += size;
       }
       updates.push({ id, bounds: chunk.bounds, geometry });
       this.liveSelection?.delete(id);
@@ -862,7 +874,9 @@ export class IncrementalMesher {
     let adoptedBytes = 0;
     for (const g of this.borrowed) {
       shared.add(g);
-      adoptedBytes += this.bytes(g);
+      const size = source.charged.get(g)!;
+      this.charged.set(g, size);
+      adoptedBytes += size;
     }
     const total = this.ownedBytes + adoptedBytes;
     return () => {

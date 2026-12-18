@@ -54,9 +54,10 @@ import { installDesktopColourPicker } from "./desktop-colour-picker";
 import { DesktopTubeTool } from "./desktop-tube-tool";
 import { LayerDisplayPreferences } from "./display-preferences";
 import { EditorToolState } from "./editor-tool-state";
+import { ExportBudget, type ExportMemoryChoice } from "./export-budget";
 import { exportGlbAsync } from "./export-client";
 import type { ExportQuality, ExportSource } from "./export-mesh";
-import { exportAdmission, exportMemoryBudget } from "./export-mesh";
+import { exportMemoryBudget } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
 import type { EditorMode } from "./interaction";
 import { handleLayerDeleteShortcut, InputOwnership } from "./interaction";
@@ -415,14 +416,16 @@ function syncSparseStats() {
   }
   lastSparseStats = performance.now();
   lastSparseLayer = layers.active.layer.id;
+  const savedDetail = layers.active.layer.adaptive;
   ui.workingArea(
-    sparse.capacityWarning
-      ? `${sparse.capacityWarning}. ${
-          sparse.capacityWarning === "Project memory limit approaching"
-            ? sparse.capacityAdvice
-            : "Use Place detail sphere in Sculpt if a layer slot and memory are available."
-        }`
-      : "",
+    [
+      sparse.desktopWarning,
+      savedDetail
+        ? `${savedDetail.factor}× local detail · Select Local detail to sculpt inside the box.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
   );
   ui.performance(
     `Sparse · ${sparse.pages} pages · Δ ${sparse.spacing.toPrecision(3)} model units · ${(sparse.trackedBytes / 1024 ** 2).toFixed(1)} MiB tracked · queue ${sparse.pending} / ${sparse.oldestMs.toFixed(0)} ms · brush ${sparse.brushMs.toFixed(1)} ms · mesh ${sparse.meshMs.toFixed(1)} ms`,
@@ -440,7 +443,7 @@ function syncStats() {
   );
   const runtime = layers.active;
   const triangles = layers.project.layerStack.layers.reduce(
-    (sum, layer) => sum + (layer.visible ? layers.runtime(layer.id).triangles : 0),
+    (sum, layer) => sum + (layer.visible ? layers.runtime(layer.id).displayTriangles : 0),
     0,
   );
   if (booleanPreview) {
@@ -1654,7 +1657,14 @@ ui.onLayerAction(async (action, id, value) => {
 });
 document.getElementById("composition-mode")!.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>("[data-surface-view]");
-  if (xrBlocked() || !button) return;
+  if (xrBlocked() || loadingProject || !button) return;
+  if (
+    button.dataset.surfaceView === "boolean" &&
+    layers.project.layerStack.layers.some((l) => l.visible && l.adaptive)
+  )
+    return ui.toast(
+      "Local detail needs Layers view. Hide detailed layers for the Boolean preview.",
+    );
   stop();
   layers.viewMode = button.dataset.surfaceView === "boolean" ? "boolean" : "separate";
   syncView();
@@ -1801,6 +1811,23 @@ diameterInput.onchange = () => {
 };
 function updateSpacing() {
   const { volume, layer } = layers.active;
+  const adaptive = document.getElementById("adaptive-detail");
+  if (adaptive) {
+    adaptive.hidden =
+      !layer.adaptive &&
+      (!adaptiveEnabled ||
+        !(volume instanceof SparseSDFVolume) ||
+        !!layer.primitive ||
+        !!layer.procedural ||
+        !!layer.detail ||
+        !!layer.assemblyPart ||
+        !!layer.array ||
+        layer.operation !== "union" ||
+        !!layer.booleanModifiers?.length);
+    adaptive.textContent = layer.adaptive
+      ? `Edit local detail · ${layer.adaptive.factor}×`
+      : "Local detail · Experimental";
+  }
   const output = document.getElementById("detail-spacing")!;
   const button = document.querySelector<HTMLButtonElement>("#refine-copy")!;
   if (!hasUniformScale(layer.transform)) {
@@ -1817,7 +1844,8 @@ function updateSpacing() {
   const edge = volume.extent * 2 * uniformScale(layer.transform);
   if (layer.detail && ui.radius > edge * 0.4) ui.setSettings({ ...ui.settings, radius: edge / 10 });
   radiusInput.max = String(layer.detail ? Math.min(0.5, edge * 0.4) : 0.5);
-  document.querySelector<HTMLButtonElement>("#apply-resolution")!.disabled = !!layer.detail;
+  document.querySelector<HTMLButtonElement>("#apply-resolution")!.disabled =
+    !!layer.detail || !!layer.adaptive;
   const wheel = document.querySelector<HTMLInputElement>(".tool-radius");
   if (wheel) {
     wheel.step = "any";
@@ -1832,6 +1860,7 @@ function updateSpacing() {
       : "";
   const expanded = !isLegacyCubicGrid(volume);
   button.hidden =
+    !!layer.adaptive ||
     !!layer.detail ||
     !(volume instanceof SparseSDFVolume) ||
     !!layer.primitive ||
@@ -1861,6 +1890,49 @@ document.getElementById("inspect-region")!.addEventListener("click", () => {
   }
 });
 document.getElementById("radius")!.addEventListener("input", updateSpacing);
+const adaptiveEnabled = new URLSearchParams(location.search).get("adaptiveDetail") !== "0";
+{
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "adaptive-detail";
+  button.textContent = "Local detail · Experimental";
+  document.getElementById("refine-copy")?.after(button);
+  updateSpacing();
+  button.onclick = async () => {
+    if (loadingProject || projectBrowser.busy || xrBlocked() || ui.modalOpen || layers.drawing)
+      return;
+    stop();
+    if (!layers.recoveryReady) return ui.toast("Wait for the current edit to finish.");
+    loadingProject = true;
+    ui.projectBusy(true);
+    let downloadProject = false;
+    try {
+      recovery?.cancelJob();
+      await recovery?.settle();
+      layers.viewMode = "separate";
+      syncView();
+      cursor.visible = false;
+      const { useAdaptiveBrush } = await import("./adaptive-workspace");
+      const action = await useAdaptiveBrush(
+        layers,
+        renderer.domElement,
+        scene,
+        camera,
+        controls,
+        syncStats,
+      );
+      if (action === "remove") layers.removeLocalDetail();
+      downloadProject = action === "download";
+    } catch (error) {
+      ui.toast(message(error));
+    } finally {
+      loadingProject = false;
+      ui.projectBusy(false);
+      refresh();
+    }
+    if (downloadProject) await downloadCurrentProject();
+  };
+}
 document.getElementById("refine-copy")!.addEventListener("click", async () => {
   if (loadingProject || xrBlocked() || ui.modalOpen) return;
   stop();
@@ -2152,6 +2224,7 @@ async function openProjectFile(
           (sum, layer) =>
             sum +
             2 * (layer.values?.byteLength ?? 0) +
+            (layer.adaptive?.words.byteLength ?? 0) +
             (layer.sparse?.pages.size ?? 0) * SDF_PAGE_MEMORY,
           0,
         ),
@@ -2167,14 +2240,14 @@ async function openProjectFile(
     checkStaging();
     progress("Rebuilding viewport meshes…");
     const plan = openMeshPlan(project);
-    await rebuildProjectMeshes(candidate, checkStaging, plan.required);
+    await rebuildProjectMeshes(candidate, checkStaging, plan.required, assertStagingBytes);
     checkStaging();
     if (openingView && (plan.hidden.length || candidate.display.assemblyPreview)) {
       progress("Source preview · Right-drag to orbit while the project opens");
       openingView.preview(candidate);
       openingView.render();
     }
-    await rebuildProjectMeshes(candidate, checkStaging, plan.hidden);
+    await rebuildProjectMeshes(candidate, checkStaging, plan.hidden, assertStagingBytes);
     checkStaging();
     // Two evaluated rail assemblies need more than the open budget. Keep
     // both source projects, but only one reconstructible assembly preview.
@@ -2188,7 +2261,11 @@ async function openProjectFile(
       layers.syncPresentation();
       stagingBudget = availableStagingBytes();
     }
-    candidate.viewMode = candidate.active.layer.detail ? "boolean" : layers.viewMode;
+    candidate.viewMode = project.layerStack.layers.some((l) => l.visible && l.adaptive)
+      ? "separate"
+      : candidate.active.layer.detail
+        ? "boolean"
+        : layers.viewMode;
     try {
       await restoreAssemblyPreview(candidate, signal, stagingBudget);
     } catch (error) {
@@ -2307,7 +2384,8 @@ exportResolutionControl.addEventListener("change", () => {
   clearPreparedExport();
   exportSummary.textContent = `Boolean export maximum: ${exportResolutionControl.value}³. Exact dimensions and evaluation resolution appear before encoding.`;
 });
-const selectedExportMemory = () => exportMemoryBudget(Number(exportMemory.value));
+const selectedExportMemory = (): ExportMemoryChoice =>
+  exportMemory.value === "auto" ? "auto" : exportMemoryBudget(Number(exportMemory.value));
 cancelExport.addEventListener("click", () => exportAbort?.abort("user"));
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && exportAbort) {
@@ -2318,7 +2396,7 @@ window.addEventListener("keydown", (event) => {
 function exportEstimate(): void {
   const evaluated = exportNeedsEvaluation(layers.project, "visible", exportFormat.value === "stl");
   const count = layers.project.layerStack.layers.reduce(
-    (n, l) => n + (l.visible ? layers.runtime(l.id).triangles : 0),
+    (n, l) => n + (l.visible ? layers.runtime(l.id).displayTriangles : 0),
     0,
   );
   const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
@@ -2333,6 +2411,7 @@ document.getElementById("export-quality")!.addEventListener("change", () => {
 });
 exportMemory.addEventListener("change", () => {
   clearPreparedExport();
+  exportMessage("");
   exportEstimate();
 });
 
@@ -2355,7 +2434,9 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
   let stlMM = format === "stl" ? Number(printSize.value) : undefined;
   let calibratedLongestMM = 0;
   if (loadingProject || xrBlocked()) return;
-  const memoryLimit = selectedExportMemory();
+  const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
+    .value as ExportQuality;
+  const memoryChoice = selectedExportMemory();
   const curvedReduction = selectedCurvedReduction();
   stop();
   if (
@@ -2378,9 +2459,8 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
       return;
     }
     const assembly = precision!.primitives.assembly;
-    assembly.exportQuality = document.querySelector<HTMLSelectElement>("#export-quality")!
-      .value as ExportQuality;
-    assembly.exportMemoryLimit = memoryLimit;
+    assembly.exportQuality = quality;
+    assembly.exportMemoryLimit = memoryChoice;
     assembly.exportResolution = exportResolution(Number(exportResolutionControl.value));
     if (scope === "selected") {
       const owner = partOwner(layers.project.layerStack, layers.project.activeLayerId);
@@ -2446,6 +2526,7 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
   exportMessage("Preparing sculpture…");
   let exportStage = "preparation";
   try {
+    const budget = new ExportBudget(quality, memoryChoice);
     await recovery?.settle();
     if (signal.aborted) throw new Error("Export cancelled.");
     await paint();
@@ -2476,7 +2557,7 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
                   `${p.stage} · ${Math.round((100 * p.completed) / Math.max(1, p.total))}% of stage`,
                 );
               },
-              memoryLimit,
+              budget,
               exportResolution(Number(exportResolutionControl.value)),
             );
             sources = prepared.sources;
@@ -2488,7 +2569,11 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
           if (stlMM !== undefined)
             sources = sources.map((source) => ({
               ...source,
-              chunks: source.chunks.map(({ positions, normals }) => ({ positions, normals })),
+              chunks: source.chunks.map(({ positions, normals, indices }) => ({
+                positions,
+                normals,
+                indices,
+              })),
             }));
           const actualDimensions = physicalExportDimensionsMM(
             sources,
@@ -2500,8 +2585,7 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
             printSizing.value === "actual" ? "actual" : "target",
             Number(printSize.value),
           );
-          const qualityName = document.querySelector<HTMLSelectElement>("#export-quality")!.value;
-          exportSummary.textContent = `${scope === "composite" ? "Unified evaluated SDF" : prepared ? `${scope} · evaluated SDF` : scope} · ${printSizing.value === "actual" ? "Actual size (1:1)" : "Scale to target"} · Actual ${actualDimensions.map((n) => n.toFixed(3)).join(" × ")} mm → Export ${sizing.dimensionsMM.map((n) => n.toFixed(3)).join(" × ")} mm · ${sizing.scale.toFixed(6)}× · ${qualityName}${prepared ? ` · evaluated ${prepared.resolution}³ · max ${exportResolutionControl.value}³${prepared.profile.evaluation.capped ? " · Warning: sample target capped at selected maximum; inspect spacing in print report" : ""}` : " · committed surface"}`;
+          exportSummary.textContent = `${scope === "composite" && prepared ? "Unified evaluated SDF" : prepared ? `${scope} · evaluated SDF` : scope} · ${printSizing.value === "actual" ? "Actual size (1:1)" : "Scale to target"} · Actual ${actualDimensions.map((n) => n.toFixed(3)).join(" × ")} mm → Export ${sizing.dimensionsMM.map((n) => n.toFixed(3)).join(" × ")} mm · ${sizing.scale.toFixed(6)}× · ${quality}${prepared ? ` · evaluated ${prepared.resolution}³ · max ${exportResolutionControl.value}³${prepared.profile.evaluation.capped ? " · Warning: sample target capped at selected maximum; inspect spacing in print report" : ""}` : " · committed surface"}`;
           await paint();
           if (stlMM !== undefined) stlMM = sizing.longestMM;
           else
@@ -2509,18 +2593,20 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
               sources,
               display.precision.millimetresPerUnit * sizing.scale,
             );
-          const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
-            .value as ExportQuality;
           exportStage = "mesh encoding";
-          if (prepared) {
-            const { estimatedBytes } = exportAdmission(sources, quality, Number.MAX_SAFE_INTEGER);
-            layers.reclaimExportDisplayBytes(estimatedBytes - prepared.availableBytes());
-          }
+          const maxBytes = budget.encoderBytes(
+            sources,
+            format,
+            prepared?.retainedBytes ?? (() => layers.trackedBytes),
+            prepared ? (shortfall) => layers.reclaimExportDisplayBytes(shortfall) : undefined,
+            !!curvedReduction,
+          );
+          exportSummary.textContent += ` · ${budget.automatic ? "Auto memory" : "Memory"} ${budget.limit / 1048576} MiB`;
           const result = await exportGlbAsync(sources, quality, {
             signal,
             stlMM,
             curvedReduction,
-            maxBytes: prepared?.availableBytes() ?? Math.max(1, memoryLimit - layers.trackedBytes),
+            maxBytes,
             progress: (p) => {
               exportStage = p.stage;
               exportFeedback.progress(p);
@@ -2553,7 +2639,8 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
               format,
               quality,
               backend: result.backend,
-              memoryBudgetBytes: memoryLimit,
+              memoryBudgetBytes: budget.limit,
+              automaticMemory: budget.automatic,
               encoderAdmissionBytes: result.estimatedBytes,
               geometryBytes: result.geometryBytes,
               outputBytes: result.data.byteLength,
@@ -3476,6 +3563,7 @@ primitivesUI = primitiveUI(
   },
 );
 precision.primitives.assembly.exportOptions = {
+  retainedDownloadBytes: () => partDownloadBytes,
   encode: async (sources, quality, maxBytes, stlMM, work = new ExportWork()) => {
     const result = await exportGlbAsync(sources, quality, {
       maxBytes,
@@ -3509,7 +3597,7 @@ precision.primitives.assembly.onExport = (result) => {
   if (document.querySelector<HTMLDialogElement>("#export-dialog")!.open) {
     if (
       partDownloadBytes + result.data.byteLength >
-      Math.min(32 * 1048576, Math.max(0, selectedExportMemory() - layers.trackedBytes))
+      Math.min(32 * 1048576, Math.max(0, result.profile.memoryBudgetBytes - layers.trackedBytes))
     )
       throw new Error(
         "Prepared part downloads exceed their 32 MiB/available memory budget. Export one part at a time; source kept.",
@@ -3531,7 +3619,7 @@ precision.primitives.assembly.onExport = (result) => {
     const details = row.querySelector("details")!;
     const dimensions = report.dimensions.map((n) => n.toFixed(3)).join(" × ");
     details.querySelector("p")!.textContent =
-      `${dimensions} mm · ${report.components} ${report.components === 1 ? "surface" : "surfaces"} · ${report.boundaryEdges} open edges · ${report.nonManifoldEdges} non-manifold edges · ${report.inconsistentEdges} winding issues`;
+      `${dimensions} mm · ${result.profile.automaticMemory ? "Auto memory" : "Memory"} ${result.profile.memoryBudgetBytes / 1048576} MiB · ${report.components} ${report.components === 1 ? "surface" : "surfaces"} · ${report.boundaryEdges} open edges · ${report.nonManifoldEdges} non-manifold edges · ${report.inconsistentEdges} winding issues`;
     const warnings = details.querySelector("ul")!;
     warnings.hidden = !report.warnings.length;
     for (const warning of report.warnings) {
@@ -4081,7 +4169,10 @@ xrExperience = new XRExperience(
         recovery?.cancelJob();
         layers.project.settings = {
           ...ui.archiveSettings,
-          camera: { position: camera.position.toArray(), target: controls.target.toArray() },
+          camera: cameraForProjectSave(
+            { position: camera.position.toArray(), target: controls.target.toArray() },
+            layers.project.settings.camera,
+          ),
         };
         stop();
         savedTarget = controls.target.clone();
@@ -4151,8 +4242,7 @@ const recoveryReady = () =>
   !recoveryAction &&
   !restoringRecovery &&
   layers.recoveryReady &&
-  !loadingProject &&
-  !ui.modalOpen &&
+  (layers.localDetailReady || (!loadingProject && !ui.modalOpen)) &&
   document.visibilityState === "visible" &&
   !layers.composite.busy &&
   !xrExperience?.controllers.grab?.active &&
@@ -4214,6 +4304,8 @@ function updateRecoveryUI(): void {
   if (!recovery) return;
   updateSaveIndicator();
   const status = recovery.status();
+  const detailStatus = document.getElementById("patch-recovery");
+  if (detailStatus) detailStatus.textContent = status;
   if (recoveryStatus.textContent !== status) recoveryStatus.textContent = status;
   recoveryStatus.title = recovery.lastSuccess
     ? `Last local save: ${new Date(recovery.lastSuccess).toLocaleString()}`
@@ -4289,12 +4381,12 @@ recovery = new RecoveryController(
         source,
         {
           ...ui.archiveSettings,
-          camera: {
-            position: xrBlocked()
-              ? layers.project.settings.camera.position
-              : camera.position.toArray(),
-            target: xrBlocked() ? layers.project.settings.camera.target : controls.target.toArray(),
-          },
+          camera: xrBlocked()
+            ? source.project.settings.camera
+            : cameraForProjectSave(
+                { position: camera.position.toArray(), target: controls.target.toArray() },
+                source.project.settings.camera,
+              ),
         },
         display.snapshot(source.project.id, source.project.layerStack.layers),
         editorTools?.snapshotPreferences(),

@@ -1,3 +1,4 @@
+import { nativeScratch } from "./adaptive-record";
 import { analyticDimensions, rebuildAnalyticCache } from "./analytic-cache";
 import { validateAssembly } from "./assembly";
 import { validateProjectDisplay } from "./display-preferences";
@@ -13,7 +14,9 @@ import {
 } from "./layers";
 import { validateBooleanGraph } from "./live-boolean";
 import { validatePrimitiveCache } from "./parametric-primitive";
+import { parseDetail, readDetail } from "./project-adaptive";
 import {
+  ADAPTIVE_PROJECT_VERSION,
   ANALYTIC_ENCODING,
   assertLayerCapacity,
   DETAIL_PROJECT_VERSION,
@@ -37,7 +40,7 @@ import {
 } from "./project-format";
 import { openLegacyProject, validateLegacyLayerVersion } from "./project-legacy";
 import { parseSparseDescriptor, readSparsePages, SDF_PAGE_WORDS } from "./project-sparse-pages";
-import { validateSparseVoxels, validateVoxels } from "./project-validation";
+import { nativeDetailTriangles, validateSparseVoxels, validateVoxels } from "./project-validation";
 import { REFERENCE_LIMITS } from "./reference-images";
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
@@ -62,8 +65,8 @@ export function openSculptProject(
     const legacy = openLegacyProject(buffer);
     return createBaseProject(legacy.volume, legacy.settings, true);
   }
-  if (version < 3 || version > DETAIL_PROJECT_VERSION)
-    throw new Error("Unsupported project version. This app supports versions 1–26.");
+  if (version < 3 || version > ADAPTIVE_PROJECT_VERSION)
+    throw new Error("Unsupported project version. This app supports versions 1–27.");
   const length = view.getUint32(12, true);
   if (length < 2 || length > MAX_METADATA_BYTES || 16 + length > buffer.byteLength)
     throw new Error("Invalid project metadata length.");
@@ -84,7 +87,7 @@ export function openSculptProject(
     !Array.isArray(metadata.layers) ||
     metadata.layers.length < 1 ||
     metadata.layers.length >
-      MAX_PROJECT_LAYERS + (version === DETAIL_PROJECT_VERSION ? MAX_DETAIL_LAYERS : 0)
+      MAX_PROJECT_LAYERS + (version >= DETAIL_PROJECT_VERSION ? MAX_DETAIL_LAYERS : 0)
   )
     throw new Error("Invalid stored layer count.");
   let expectedOffset = 0,
@@ -321,6 +324,32 @@ export function openSculptProject(
     }
     assetStart += offset;
   }
+  let adaptiveBytes = 0,
+    adaptiveSamples = 0;
+  const adaptiveStart = assetStart;
+  const details = records.map(({ record }, i) => {
+    if (record.adaptive === undefined) return undefined;
+    const { dims, latticeMin, sparse } = plans[i];
+    if (version !== ADAPTIVE_PROJECT_VERSION || !sparse)
+      throw Error("Unsupported local detail layer.");
+    const plan = parseDetail(
+      record.adaptive,
+      dims,
+      latticeMin as Vec3,
+      adaptiveBytes,
+      buffer.byteLength - assetStart,
+    );
+    adaptiveBytes += plan.bytes;
+    adaptiveSamples += plan.samples;
+    if (adaptiveSamples > MAX_PROJECT_VOXELS)
+      throw Error("Aggregate local detail sample budget exceeded.");
+    const start = assetStart;
+    assetStart += plan.bytes;
+    return { plan, start };
+  });
+  if (version === ADAPTIVE_PROJECT_VERSION && assetStart === adaptiveStart)
+    throw Error("Missing local detail data.");
+  if (adaptiveBytes) sparseBytes += adaptiveBytes + nativeScratch + layers.length * 256;
   const savedDisplay = metadata.displayPreferences as
     | { references?: Record<string, unknown>[] }
     | undefined;
@@ -406,10 +435,17 @@ export function openSculptProject(
       volume = dense;
       if (layer.primitive) validatePrimitiveCache(layer.primitive, volume);
     }
+    layer.volume = volume;
+    const detail = details[index];
+    if (detail) {
+      readDetail(layer, view, detail.start, detail.plan);
+      const extra = nativeDetailTriangles(layer);
+      if (layer.adaptive) layer.adaptive.extraTriangles = extra;
+      totalTriangles += extra;
+    }
     if (totalTriangles > MAX_PROJECT_TRIANGLES)
       throw new Error("Aggregate project triangle budget exceeded.");
     onProgress?.(index + 1, plans.length);
-    layer.volume = volume;
   }
   for (const restore of restoreChannels) restore();
   const project = new SculptProject(stack, settings, name, id);

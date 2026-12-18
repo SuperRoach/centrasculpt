@@ -4,12 +4,7 @@ import type { ExportProgress, ExportQuality, ExportSource } from "./export-mesh"
 import { EXPORT_MEMORY_LIMIT, ExportWork, exportAdmission } from "./export-mesh";
 import type { GlbExportResult } from "./glb-export";
 import { encodeExport } from "./glb-export";
-import {
-  encodeSTL,
-  type PrintReport,
-  STL_VALIDATION_BYTES_PER_CORNER,
-  STL_VALIDATION_MAX_TRIANGLES,
-} from "./stl-export";
+import { encodeSTL, type PrintReport } from "./stl-export";
 
 let generation = 0;
 /** Snapshot committed mesher buffers cooperatively; never transfer/detach source data.
@@ -33,18 +28,17 @@ export async function exportGlbAsync(
     maxBytes = options.maxBytes ?? EXPORT_MEMORY_LIMIT,
     current = () => sources.every((s) => !s.current || s.current()),
     work = new ExportWork(signal, current, options.progress),
-    admission = exportAdmission(sources, quality, maxBytes);
+    admission = exportAdmission(
+      sources,
+      quality,
+      maxBytes,
+      options.stlMM === undefined ? "glb" : "stl",
+    );
   if (
     options.stlMM !== undefined &&
-    (!Number.isFinite(options.stlMM) ||
-      options.stlMM < 0.1 ||
-      options.stlMM > 10000 ||
-      admission.corners / 3 > STL_VALIDATION_MAX_TRIANGLES ||
-      admission.corners * STL_VALIDATION_BYTES_PER_CORNER > maxBytes)
+    (!Number.isFinite(options.stlMM) || options.stlMM < 0.1 || options.stlMM > 10000)
   )
-    throw new Error(
-      "STL target dimension or validation memory/triangle safety limit exceeded. Use 0.1–10,000 mm and export fewer parts.",
-    );
+    throw new Error("Target longest dimension must be 0.1–10,000 mm.");
   work.check();
   if (typeof Worker === "undefined" && admission.corners / 3 > 10_000)
     throw new Error(

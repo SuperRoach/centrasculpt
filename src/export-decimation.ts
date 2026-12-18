@@ -1,5 +1,9 @@
 /** Experimental STL-only reduction. Values are physical millimetres after sizing. */
 export const CURVED_TOLERANCES = [0.01, 0.025, 0.05, 0.1] as const;
+export const CURVED_TRIANGLE_LIMIT = 300_000;
+export function curvedWorkspaceBytes(triangles: number) {
+  return triangles > CURVED_TRIANGLE_LIMIT ? 0 : triangles * 1024 + 16 * 1024 ** 2;
+}
 export type CurvedReductionOptions = { toleranceMM: number };
 export type CurvedReductionReport = {
   status: "applied" | "kept-original";

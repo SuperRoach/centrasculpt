@@ -1,4 +1,5 @@
 import { CURVED_TOLERANCES } from "./export-decimation";
+import { EXPORT_MEMORY_MAX_MIB, EXPORT_PRESETS } from "./export-mesh";
 
 /** Move existing controls, preserving their handlers and the shared Quest export path. */
 export function mountExportDialog(refresh: () => void, busy: () => boolean): void {
@@ -27,6 +28,9 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
   const format = dialog.querySelector<HTMLSelectElement>("#export-format")!;
   const quality = dialog.querySelector<HTMLSelectElement>("#export-quality")!;
   const sizing = dialog.querySelector<HTMLSelectElement>("#export-sizing")!;
+  const memory = dialog.querySelector<HTMLSelectElement>("#export-memory")!;
+  // A fixed choice stays binding across quality changes until the user returns to Auto.
+  memory.prepend(new Option(`Auto · up to ${EXPORT_MEMORY_MAX_MIB} MiB`, "auto", true, true));
   dialog.querySelector('label[for="export-format"]')!.textContent = "File type";
   dialog.querySelector('label[for="export-quality"]')!.textContent = "Quality preset";
   for (const option of format.options) option.textContent = option.value.toUpperCase();
@@ -140,13 +144,19 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
       glb: "GLB · 3D scene in metres, with colour and layer transforms.",
     };
     format.title = descriptions[format.value] ?? "Choose the export file type.";
-    qualityNote.textContent = [
+    const memoryNote =
+      memory.value === "auto"
+        ? `Auto selects up to ${EXPORT_MEMORY_MAX_MIB} MiB as needed.`
+        : `Memory limit is ${memory.value} MiB.`;
+    const description = [
       enable.checked && format.value === "stl"
         ? "Keep prepared triangles, then try curved reduction."
         : "Keep prepared triangles.",
       "Weld and clean the surface.",
       "Also simplify flat regions, preserving holes and sharp edges.",
     ][quality.selectedIndex];
+    const preset = EXPORT_PRESETS[quality.value as keyof typeof EXPORT_PRESETS];
+    qualityNote.textContent = `${description} Up to ${preset.maxTriangles.toLocaleString()} input triangles. ${memoryNote}`;
     if (format.value !== "stl") enable.checked = false;
     enable.disabled = format.disabled || quality.disabled || format.value !== "stl";
     tolerance.disabled = enable.disabled || !enable.checked;
@@ -164,7 +174,7 @@ export function mountExportDialog(refresh: () => void, busy: () => boolean): voi
     sizing.value = actual.checked ? "actual" : "target";
     sizing.dispatchEvent(new Event("change"));
   };
-  for (const control of [format, quality, sizing, enable, tolerance])
+  for (const control of [format, quality, sizing, memory, enable, tolerance])
     control.addEventListener("change", sync);
   tolerance.addEventListener("input", sync);
   const observer = new MutationObserver(sync);

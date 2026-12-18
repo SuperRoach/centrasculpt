@@ -1,0 +1,35 @@
+#local-detail {
+  position: absolute;
+  z-index: 22;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 18px;
+  width: min(640px, calc(100% - 32px));
+  max-height: 42%;
+  overflow: auto;
+  padding: 12px 16px;
+  background: #fbfcf6f7;
+  border: 1px solid #b4c4b5;
+  color: #243f38;
+  box-shadow: 0 6px 24px #18392d22;
+  border-radius: 16px;
+  font-size: 12px;
+}
+#viewport:has(#local-detail) :is(.viewport-tools,.bottom-label,#status) { display: none; }
+#local-detail [hidden] {display:none;}
+#local-detail > div:not([hidden]) {display:flex; align-items:center; gap:8px;flex-wrap:wrap;}
+#local-detail .patch-head {margin-bottom:10px;}
+#local-detail .patch-head h2 {margin:0; font:600 16px "Space Grotesk",sans-serif;}
+#local-detail button {padding:7px 10px; font-size:12px;}
+#local-detail #patch-remove {border-color:transparent; color:#904d40;}
+#local-detail #patch-close {background:#294640;color:white;}
+#patch-stats {margin-right:auto;}
+#patch-open, #patch-save, #patch-recovery {margin-left:auto;}
+#local-detail label {display:flex;gap:6px;align-items:center;color:inherit;font-size:12px;letter-spacing:0;}
+#local-detail select {font:inherit; color:inherit; background:white; padding:6px; border:1px solid #cbd4be; border-radius:6px;}
+#local-detail input[type=range] {width:84px;margin:0;}
+#local-detail output {font-size:11px; color:#475944;}
+#patch-size { min-width:58px; }
+#local-detail .patch-info {margin-top:10px; font-size:12px; color:#475944;}
+#patch-message {font-weight:500;}
+#patch-recovery {font-size:11px;}

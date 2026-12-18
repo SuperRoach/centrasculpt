@@ -1602,6 +1602,10 @@ test("independent Boolean export preparation retains GLB colours and rejects ove
     Object.defineProperty(l, "trackedBytes", { configurable: true, get: () => 256 * 1024 ** 2 });
     try {
       await assert.rejects(exportPartSTL(l, a.id), /memory budget/);
+      const automatic = await exportPartSTL(l, a.id, undefined, "fast", "auto");
+      assert.equal(automatic.profile.automaticMemory, true);
+      assert.equal(automatic.profile.memoryBudgetBytes, 384 * 1024 ** 2);
+      assert.equal(automatic.report.boundaryEdges, 0);
     } finally {
       delete l.trackedBytes;
     }

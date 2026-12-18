@@ -1,5 +1,6 @@
 import { analyticRecord } from "./analytic-cache";
 import type { SdfLayer } from "./layers";
+import { detailTriangleDelta } from "./project-adaptive";
 import { MAX_PROJECT_TRIANGLES } from "./project-format";
 
 import { SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
@@ -15,6 +16,8 @@ const CELL_TRIANGLES = POPCOUNT.map((_, mask) =>
     return count + (inside === 2 ? 2 : inside === 1 || inside === 3 ? 1 : 0);
   }, 0),
 );
+export const nativeDetailTriangles = (layer: SdfLayer) =>
+  detailTriangleDelta(layer, CELL_TRIANGLES);
 export function validateVoxels(
   values: Float32Array,
   resolution: number | [number, number, number],
@@ -133,6 +136,7 @@ export function assertProjectTriangleBudget(
       if (!dense) throw new Error("Unsupported native volume storage.");
       triangles += countProjectVolumeTriangles(dense, volume.dimensions);
     }
+    triangles += nativeDetailTriangles(layer);
     if (triangles > MAX_PROJECT_TRIANGLES) throw projectTriangleBudgetError(triangles, layer.name);
   }
 }
