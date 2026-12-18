@@ -1,0 +1,287 @@
+<figure data-shot="holder-result">Three pockets share a solid floor. You can change their spacing later.</figure>
+<h2>Start an empty project</h2>
+<p>Allow 25–40 minutes on desktop. Save any open work. Choose <strong>Centra Sculpt → New Project</strong>, name it <strong>Holder</strong>, choose <strong>Empty clay volume</strong> at 64³ and click <strong>Create Project</strong>.</p>
+<p>Choose <strong>Build</strong>. Click the eye beside the empty <strong>Base</strong> in Layers to hide it. Leave this starter layer alone. You’ll add five boxes on their own layers.</p>
+<figure data-shot="build">Choose Primitives to make a box you can resize later.</figure>
+
+<h2>1. Make the body</h2>
+<p>Open <strong>Primitives → Create new → Box</strong>. Check the unit reads <strong>mm</strong>. Set Height to 20, Depth to 40 and Width to 90. Press Tab after each value.</p>
+<figure data-shot="holder-body">Check the width, height and depth before clicking Create Box.</figure>
+<ol>
+  <li>Click <strong>Create Box</strong>. In Layers, type <strong>Body</strong> in the selected layer’s name field and press Enter.</li>
+  <li>In Primitives, open <strong>Position, rotation &amp; scale</strong>. Under Position set <strong>Y</strong> to <strong>13</strong>. Leave X and Z at zero, rotation at zero and scale at 1.</li>
+</ol>
+<p class="checkpoint"><strong>Check the size.</strong> The physical bounds should read 90 × 20 × 40 mm. Use the Position fields in Primitives for all the measurements below. The separate numeric layer controls use model units.</p>
+
+<h2>2. Add a wider base</h2>
+<p>Choose <strong>Create new → Box</strong> again. Set Height to 16, Depth to 50 and Width to 110. Create the box, name it <strong>Base plate</strong> and press Enter. Set its Position to <strong>X 0, Y 4, Z 0</strong>.</p>
+<p>The plate sticks out beyond the body on every side. They overlap by 9 mm so they can join into a single piece.</p>
+
+<h2>3. Make three cutters</h2>
+<p>A cutter marks the space you’ll hollow out. Create three more boxes. For each one, enter <strong>Height 22</strong>, then <strong>Depth 14</strong>, then <strong>Width 8 mm</strong>. Setting the narrow width last avoids a temporary shape that’s too thin for the editor.</p>
+<p>After each <strong>Create Box</strong>, check for <strong>8 × 22 × 14 mm</strong>. Rename it, press Enter and enter the position below.</p>
+<table><thead><tr><th>Layer</th><th>X (mm)</th><th>Y (mm)</th><th>Z (mm)</th></tr></thead>
+<tbody><tr><td>Left slot</td><td>−24</td><td>13</td><td>0</td></tr><tr><td>Centre slot</td><td>0</td><td>13</td><td>0</td></tr><tr><td>Right slot</td><td>24</td><td>13</td><td>0</td></tr></tbody></table>
+<figure data-shot="slot">Only X changes between cutters. Use a minus sign for the left one.</figure>
+<p>Each cutter reaches 1 mm above and below the body. Its bottom ends inside the plate, leaving a floor.</p>
+
+<h2>4. Join the plate and cut the slots</h2>
+<ol>
+  <li>Select <strong>Body</strong> in Layers. Open its <strong>Live Boolean Shapes</strong> section. Keep Body selected throughout this step.</li>
+  <li>Choose <strong>Base plate</strong> in the source list, then click <strong>Add / Union</strong>. This joins the two boxes.</li>
+  <li>Choose <strong>Left slot</strong> and click <strong>Subtract / Difference</strong>. Repeat for Centre slot and Right slot.</li>
+</ol>
+<figure data-shot="booleans">Check which cutter is selected before each subtraction.</figure>
+<p>Click the eye beside Base plate and each slot to hide them as separate shapes. Body still uses them. Press <kbd>B</kbd> to leave the transform handles, switch <strong>Surface View</strong> to <strong>Boolean</strong> and click <strong>Frame selected</strong> with Body selected.</p>
+<figure data-shot="surface">Wait for Preview ready before inspecting the openings.</figure>
+<p class="checkpoint"><strong>Count three openings.</strong> If one is filled in, check the four operations under Body. The union comes first, followed by three enabled differences. Check that each slot has a different X position.</p>
+
+<h2>5. Save and check the STL</h2>
+<p>Click the disk button to save, then <strong>Centra Sculpt → Download .form</strong> for an editable copy. Open <strong>Export…</strong> in the left panel. Choose <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>.</p>
+<figure data-shot="scopes">Choose Unified Boolean to include the three cuts in one mesh.</figure>
+<p>Wait for the download link. Expand <strong>Extra info</strong> and check the dimensions in XYZ order. Expect about <strong>110 × 27 × 50 mm</strong>. Read the print report before downloading.</p>
+<figure data-shot="holder-export">Extra info is just below the prepared file.</figure>
+<p>Open the STL in a slicer and step through the layers. Check that all three pockets open at the top and have a floor. Test the size with the object you want to hold before printing a full batch.</p>
+<p>For a separate lid, try <a href="enclosure-tutorial.html">making a small box</a>. For more on how cuts work, see <a href="booleans-arrays.html">Booleans and arrays</a>.</p>
+<details><summary>Optional — build the same holder with a local agent</summary>
+<p>Start with <a href="agents.html">connecting a local modelling agent</a>. Use a fresh project for this example.</p>
+<h3>Plan the geometry</h3><p>The body is 90 × 20 × 40 mm at [0,13,0]. The base is 110 × 16 × 50 mm at [0,4,0], overlapping it by 9 mm. Three 8 × 22 × 14 mm cutters sit at X −24, 0 and +24, Y 13, Z 0. Union the base into the body, then subtract each cutter. Expected evaluated XYZ bounds are 110 × 27 × 50 mm. This is an editable fixture, not a certified fitted product.</p>
+<div class="flow" role="img" aria-label="Holder operation order: body union base, then subtract left, centre and right slots"><span>Body ∪ base</span><b>→</b><span>− left − centre − right</span><b>→</b><span>Evaluated holder</span></div>
+<h3>Submit the exact batch</h3><p>First call scene_summary and replace LATEST_REVISION. The following is the argument object for <code>propose_changes</code>, not a shell command. It uses 14 commands and five layer slots. Dimensions/positions use explicit mm; object.transform rotations use XYZ radians, here all zero.</p>
+<pre><code>{
+  &quot;expectedRevision&quot;: &quot;LATEST_REVISION&quot;,
+  &quot;title&quot;: &quot;90 mm three-slot holder with 110 mm base&quot;,
+  &quot;description&quot;: &quot;Create a 90 \u00d7 20 \u00d7 40 mm body, three 8 \u00d7 22 \u00d7 14 mm slot cutters at X \u221224/0/+24 mm, and a 110 \u00d7 16 \u00d7 50 mm base at Y 4 mm. Union the base, subtract the cutters, then inspect bounds and front/isometric captures.&quot;,
+  &quot;steps&quot;: [
+    {
+      &quot;as&quot;: &quot;body&quot;,
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;primitive.create&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;source&quot;: {
+          &quot;kind&quot;: &quot;box&quot;,
+          &quot;width&quot;: 90,
+          &quot;height&quot;: 20,
+          &quot;depth&quot;: 40
+        }
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;object.transform&quot;,
+        &quot;id&quot;: &quot;$body&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;transform&quot;: {
+          &quot;position&quot;: [
+            0,
+            13,
+            0
+          ],
+          &quot;rotation&quot;: [
+            0,
+            0,
+            0
+          ],
+          &quot;scale&quot;: [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      &quot;as&quot;: &quot;base&quot;,
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;primitive.create&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;source&quot;: {
+          &quot;kind&quot;: &quot;box&quot;,
+          &quot;width&quot;: 110,
+          &quot;height&quot;: 16,
+          &quot;depth&quot;: 50
+        }
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;object.transform&quot;,
+        &quot;id&quot;: &quot;$base&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;transform&quot;: {
+          &quot;position&quot;: [
+            0,
+            4,
+            0
+          ],
+          &quot;rotation&quot;: [
+            0,
+            0,
+            0
+          ],
+          &quot;scale&quot;: [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      &quot;as&quot;: &quot;slot1&quot;,
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;primitive.create&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;source&quot;: {
+          &quot;kind&quot;: &quot;box&quot;,
+          &quot;width&quot;: 8,
+          &quot;height&quot;: 22,
+          &quot;depth&quot;: 14
+        }
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;object.transform&quot;,
+        &quot;id&quot;: &quot;$slot1&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;transform&quot;: {
+          &quot;position&quot;: [
+            -24,
+            13,
+            0
+          ],
+          &quot;rotation&quot;: [
+            0,
+            0,
+            0
+          ],
+          &quot;scale&quot;: [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      &quot;as&quot;: &quot;slot2&quot;,
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;primitive.create&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;source&quot;: {
+          &quot;kind&quot;: &quot;box&quot;,
+          &quot;width&quot;: 8,
+          &quot;height&quot;: 22,
+          &quot;depth&quot;: 14
+        }
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;object.transform&quot;,
+        &quot;id&quot;: &quot;$slot2&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;transform&quot;: {
+          &quot;position&quot;: [
+            0,
+            13,
+            0
+          ],
+          &quot;rotation&quot;: [
+            0,
+            0,
+            0
+          ],
+          &quot;scale&quot;: [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      &quot;as&quot;: &quot;slot3&quot;,
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;primitive.create&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;source&quot;: {
+          &quot;kind&quot;: &quot;box&quot;,
+          &quot;width&quot;: 8,
+          &quot;height&quot;: 22,
+          &quot;depth&quot;: 14
+        }
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;object.transform&quot;,
+        &quot;id&quot;: &quot;$slot3&quot;,
+        &quot;unit&quot;: &quot;mm&quot;,
+        &quot;transform&quot;: {
+          &quot;position&quot;: [
+            24,
+            13,
+            0
+          ],
+          &quot;rotation&quot;: [
+            0,
+            0,
+            0
+          ],
+          &quot;scale&quot;: [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;boolean.create&quot;,
+        &quot;id&quot;: &quot;$body&quot;,
+        &quot;sourceId&quot;: &quot;$base&quot;,
+        &quot;operation&quot;: &quot;union&quot;
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;boolean.create&quot;,
+        &quot;id&quot;: &quot;$body&quot;,
+        &quot;sourceId&quot;: &quot;$slot1&quot;,
+        &quot;operation&quot;: &quot;difference&quot;
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;boolean.create&quot;,
+        &quot;id&quot;: &quot;$body&quot;,
+        &quot;sourceId&quot;: &quot;$slot2&quot;,
+        &quot;operation&quot;: &quot;difference&quot;
+      }
+    },
+    {
+      &quot;command&quot;: {
+        &quot;type&quot;: &quot;boolean.create&quot;,
+        &quot;id&quot;: &quot;$body&quot;,
+        &quot;sourceId&quot;: &quot;$slot3&quot;,
+        &quot;operation&quot;: &quot;difference&quot;
+      }
+    }
+  ]
+}</code></pre>
+<p>Aliases refer to earlier results in this batch; provisional preview IDs are not stable applied IDs. The browser shows the staged plan without changing scene/history. Ask the person to review and approve it there, then call <code>get_proposal</code> and <code>apply_approved_proposal</code> with the returned proposal ID (these proposal tools take proposalId, not an extra expectedRevision). An agent cannot approve its own proposal.</p>
+<p>A staged proposal expires after two minutes. If it expires or the scene changes, inspect current state and rebuild the plan rather than applying stale work.</p><pre><code>get_proposal {"proposalId":"RETURNED_PROPOSAL_ID"}
+# Only after the person approves in the browser:
+apply_approved_proposal {"proposalId":"RETURNED_PROPOSAL_ID"}
+# Read calls after application:
+get_booleans {"id":"APPLIED_BODY_ID"}
+get_bounds {"id":"APPLIED_BODY_ID"}
+capture_scene_preview {"objectId":"APPLIED_BODY_ID","viewpoint":"front"}
+capture_scene_preview {"objectId":"APPLIED_BODY_ID","viewpoint":"isometric"}
+# If the latest action is still this batch and undo is intended:
+undo {"expectedRevision":"LATEST_REVISION"}</code></pre><h3>Verify the result</h3><p>Read the applied object IDs and get_booleans for the body: one Union and three ordered Difference modifiers should reference the separate editable base/cutters. Check source dimensions and transforms, get_bounds/get_geometry_diagnostics, then capture_scene_preview of the body in front and isometric views at the current revision.</p><p>One <code>undo</code> at the returned revision removes the whole applied batch. Undo affects the editor’s latest action, including manual actions, so check the revision and ask for the intended scope before undoing unrelated work.</p>
+<h3>Other workflows</h3><p>For direct editing, send the same steps and revision to preview_changes, inspect the source-cache dry-run, then apply_changes. Proposal and direct-batch APIs are separate; do not nest a proposal in apply_changes. Standalone enclosure recipes use propose_enclosure and cannot be mixed with connector commands in the same batch. Discover strict live schemas for each tool rather than guessing fields.</p>
+</details>

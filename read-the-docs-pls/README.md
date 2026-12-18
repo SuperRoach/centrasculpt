@@ -1,13 +1,10 @@
 # Centra Sculpt field guide
 
-Phase 8.5b public user documentation: 29 pages, three screenshot-illustrated tutorials and one text walkthrough, an
-interactive Tool Wheel schematic, a glossary and a tool-choice guide. This independent static site lives here;
-`../docs/` remains the technical engineering/handover archive. No app/engine imports
-are shipped to readers. No runtime API, account, CDN, analytics or external font.
+The public guide has 29 stable routes and four illustrated desktop projects. Start each update with [the latest review](REVIEW_LOG.md) and [the ranked backlog](BACKLOG.md). Follow [the editorial guide](EDITORIAL_GUIDE.md) to reproduce a task, update the instructions and capture original screenshots. The engineering archive lives in ../docs/.
 
 ## Same-site app build and Help menu
 
-The app's normal `npm run build` now builds the guide and Pagefind index and
+The app's normal `npm run build` builds the guide and Pagefind index and
 includes them at **`dist/read-the-docs/`**. Deploy the complete root `dist/` using
 the normal app deployment process. No separate documentation deployment or account
 is needed. At a site root the guide is `/read-the-docs/`; a Vite base such as
@@ -52,11 +49,8 @@ needs a web origin. Rebuild and reload after edits; preview does not hot-reload.
 
 ## Edit and validate
 
-- `content.json`: ordered guide records with stable IDs, groups, descriptions and
-  trusted author-written semantic HTML. This is a repository authoring format,
-  not an untrusted user-content API. Escape literal code examples as HTML.
-- `build.mjs`: generates one full HTML document per route and shared navigation,
-  breadcrumbs, local section links, previous/next and the full text index page.
+- `content.json` holds ordered page records and trusted article HTML. Each tutorial body lives in its matching `tutorials/<id>.html` fragment. Escape literal code examples as HTML.
+- `pages.mjs` loads the articles and screenshot manifest. It fills the four home cards, grouped directory and captioned figures. `build.mjs` creates documents, navigation and section links.
 - `routes.json`: explicit public route contract. Keep old filenames or supply
   static redirect pages when changing a route. Section IDs are positional; review
   fragment links when changing headings. `tests.mjs` checks every generated link.
@@ -66,14 +60,10 @@ needs a web origin. Rebuild and reload after edits; preview does not hot-reload.
   Component UI modal and keyboard trigger load from its generated bundle. The
   configured bundle and result paths are relative, so GitHub Pages project
   prefixes work.
-- The existing app favicon supplies the brand mark; the welcome illustration is
-  original CSS geometry, not an app screenshot. Accessible HTML flows explain
-  source/evaluation and the holder operation order. No copyrighted stock assets.
-
 Run `npm --prefix read-the-docs-pls run test:browser` for the Playwright smoke.
 It uses the root repository's Playwright and installed Chromium. Optionally set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed compatible Chromium executable.
-Screenshots and reports go to ignored `../work/docs-7-6/`.
+Screenshots and reports go to ignored `../work/guide-review/browser/`.
 
 If shell browser launch is blocked by host permissions, keep preview running and
 open http://127.0.0.1:4176/__qa.html in a real browser. Click **Run checks**. This
@@ -108,43 +98,6 @@ or server rewrite is needed. Do not upload the repository root, input projects,
 `work/`, `.certs`, session credentials or development servers. Preview's QA
 endpoints and test prefix alias are development conveniences, not hosting rules.
 
-## Accuracy maintenance
+## Capture and review
 
-See `SOURCE_AUDIT.md` for the actual source reviewed and `../docs/PHASE_7_6_UX_GAPS.md`
-for app UX gaps deliberately left outside this phase. Verify changed commands
-against `scripts/agent-schemas.mjs` and current UI, not historical engineering
-plans. Run tests after changing content; the holder JSON is validated against the
-executable proposal schema. Manual Quest/hardware/print acceptance is separate.
-
-## Phase 7.6.1 screenshots and interaction
-
-`screenshots/` contains original 1600 × 1000 PNG captures from the running app in
-fresh disposable Chromium contexts. `manifest.json` records capture time, origin,
-size and caption. No user browser profile, saved scene or recovery data is used.
-Captions provide readable annotations outside the original image. Images link to
-original pixels without JavaScript; the native modal adds Escape, focus return,
-mouse/touch interaction and horizontal scrolling at full resolution.
-
-Reproduce with the app at loopback port 5261, then `node
-read-the-docs-pls/capture.mjs`. `CENTRA_CAPTURE_URL` overrides the app URL;
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE` selects an installed Chromium. The separate
-`capture-tutorials.mjs` exercises numeric holder and enclosure controls. All
-modelling is confined to disposable browser storage. These scripts write only
-this guide's captures, never user projects. Inspect captures before accepting a
-new manifest; do not substitute generated illustrations for screenshots.
-
-The Tool Wheel uses the nine `VR_WHEEL_TOOLS` sectors in source order. It is a
-labelled schematic, with layout adapted for reading, rather than a Quest capture.
-Native buttons support Tab, Enter/Space, arrows, Home/End and touch. All detail
-sections and image links remain available without JavaScript.
-
-Authentic Quest captures still needed: wheel, tool Options (especially Move
-variants), Paint/Mask, Layers and Boolean order, World Settings/precision,
-project library, enclosure and assembly interactions. No headset or physical
-print acceptance is claimed. Keep pending labels until real captures are checked.
-
-Validation: build then `npm --prefix read-the-docs-pls test` (links, assets,
-provenance and source/schema checks), then `npm --prefix read-the-docs-pls run
-test:browser` (29 routes, axe, actual Pagefind search, responsive layouts,
-keyboard/touch, lightbox and reduced motion). Repository `npm run check` is also
-required. See `docs/DEVELOPMENT_STATUS.md` for this run's exact results.
+After building the app, run `node read-the-docs-pls/capture.mjs` from the repository root. Supply one or more of `face holder enclosure label` to limit the run. The [editorial guide](EDITORIAL_GUIDE.md) describes the evidence, manual checks and follow-up process. [SOURCE_AUDIT.md](SOURCE_AUDIT.md) is a historical record. The current findings live in [REVIEW_LOG.md](REVIEW_LOG.md).

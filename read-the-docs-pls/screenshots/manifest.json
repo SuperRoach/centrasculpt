@@ -1,138 +1,838 @@
 [
   {
-    "name": "workspace",
-    "caption": "Desktop workspace: brushes on the left, the starter sphere in the centre and Layers on the right.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:14.393Z"
-  },
-  {
-    "name": "clay-before",
-    "caption": "Before: the untouched 64³ starter sphere, with Add selected.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:15.058Z"
-  },
-  {
-    "name": "clay-after",
-    "caption": "After: short repeated Add dabs followed by Smooth. The history records the real edits.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:19.237Z"
-  },
-  {
-    "name": "primitives",
-    "caption": "Primitives: actual desktop controls in the current application.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:19.952Z"
-  },
-  {
-    "name": "precision",
-    "caption": "Measure & precision: actual desktop controls in the current application.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:20.684Z"
-  },
-  {
-    "name": "enclosures",
-    "caption": "Enclosure: actual desktop controls in the current application.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:21.401Z"
+    "name": "arrays",
+    "caption": "Linear repetition settings for the selected box.",
+    "kind": "controls",
+    "width": 516,
+    "height": 328,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 686,
+      "width": 258,
+      "height": 164
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:00:19.230Z"
   },
   {
     "name": "assemblies",
-    "caption": "Assembly: actual desktop controls in the current application.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:22.124Z"
-  },
-  {
-    "name": "arrays",
-    "caption": "Primitives → Array / Repeat: linear and radial repetition settings for the selected Box.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:24.408Z"
+    "caption": "Check fit in the Assembly panel.",
+    "kind": "controls",
+    "width": 516,
+    "height": 200,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 65,
+      "width": 258,
+      "height": 100
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:06:53.502Z"
   },
   {
     "name": "booleans",
-    "caption": "Live Boolean Shapes: choose another layer as an operand, then Add / Union, Subtract / Difference or Intersect.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:26.733Z"
+    "caption": "Left slot selected as the source for Subtract / Difference.",
+    "kind": "controls",
+    "width": 450,
+    "height": 320,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 1131,
+      "y": 690,
+      "width": 225,
+      "height": 160
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:00:35.959Z"
   },
   {
-    "name": "layers",
-    "caption": "Layers retains the starter sculpt and two separately editable Box sources.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:27.430Z"
+    "name": "brushes",
+    "caption": "Add, Subtract and Smooth in the Sculpt Brush panel.",
+    "kind": "controls",
+    "width": 512,
+    "height": 346,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 13,
+      "y": 297,
+      "width": 256,
+      "height": 173
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:24.248Z"
   },
   {
-    "name": "library",
-    "caption": "Project Library in a fresh browser context, after saving this disposable demonstration.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:28.860Z"
+    "name": "build",
+    "caption": "The Build workspace shortcuts.",
+    "kind": "controls",
+    "width": 516,
+    "height": 188,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 214,
+      "width": 258,
+      "height": 94
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:04:03.687Z"
   },
   {
-    "name": "export",
-    "caption": "Export dialog: file type, quality, Actual size (1:1) and optional experimental STL controls.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-09T15:48:29.572Z"
+    "name": "clay-after",
+    "caption": "The saved face with a curved smile and a softened edge.",
+    "kind": "model",
+    "width": 1436,
+    "height": 972,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 342,
+      "y": 220,
+      "width": 718,
+      "height": 486
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:40.523Z"
   },
   {
-    "name": "holder-body",
-    "caption": "Holder step 1: Body source, 90 × 20 × 40 mm at Y 13 mm.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-10T00:26:06.764Z"
+    "name": "clay-before",
+    "caption": "Two raised eyes before carving the mouth.",
+    "kind": "model",
+    "width": 980,
+    "height": 972,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 456,
+      "y": 220,
+      "width": 490,
+      "height": 486
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:28.323Z"
   },
   {
-    "name": "holder-result",
-    "caption": "Holder step 3: evaluated body with one union and three differences, with operand roots hidden.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-10T00:26:25.263Z"
-  },
-  {
-    "name": "holder-export",
-    "caption": "Prepared Unified Boolean STL for the tutorial holder. Review its evaluated XYZ dimensions and Print report before downloading.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-10T00:26:42.662Z"
-  },
-  {
-    "name": "enclosure-result",
-    "caption": "Separate enclosure base and lid created through Preview changes → Create enclosure, using the tutorial dimensions.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-10T00:28:57.526Z"
+    "name": "create-case",
+    "caption": "The enabled Create enclosure button with Live preview on.",
+    "kind": "controls",
+    "width": 516,
+    "height": 118,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 433,
+      "width": 258,
+      "height": 59
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:04:20.449Z"
   },
   {
     "name": "enclosure-open",
-    "caption": "The generated lid moved 45 mm along X for inspection. The base opening and lid lip remain separate editable components.",
-    "width": 1600,
-    "height": 1000,
-    "url": "http://127.0.0.1:5261/",
-    "captured": "2026-11-10T00:29:05.412Z"
+    "caption": "The lid moved aside to reveal the hollow base and lip.",
+    "kind": "model",
+    "width": 1596,
+    "height": 924,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 302,
+      "y": 232,
+      "width": 798,
+      "height": 462
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:13:01.831Z"
+  },
+  {
+    "name": "enclosure-result",
+    "caption": "The closed case with a separate lid resting on the rim.",
+    "kind": "model",
+    "width": 1352,
+    "height": 1120,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 363,
+      "y": 183,
+      "width": 676,
+      "height": 560
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:05:58.453Z"
+  },
+  {
+    "name": "enclosures",
+    "caption": "Inside size, walls and floor for the practice case.",
+    "kind": "controls",
+    "width": 516,
+    "height": 386,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 438,
+      "width": 258,
+      "height": 193
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:04:13.546Z"
+  },
+  {
+    "name": "export",
+    "caption": "STL, Standard quality and Actual size (1:1).",
+    "kind": "controls",
+    "width": 1300,
+    "height": 294,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 358,
+      "y": 223,
+      "width": 650,
+      "height": 147
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:03:19.095Z"
+  },
+  {
+    "name": "export-memory",
+    "caption": "Middle · 384 MiB selected under Export memory.",
+    "kind": "controls",
+    "width": 652,
+    "height": 164,
+    "task": "label",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 682,
+      "y": 353,
+      "width": 326,
+      "height": 82
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56929/",
+    "captured": "2026-12-18T15:16:11.482Z"
+  },
+  {
+    "name": "fit",
+    "caption": "The two selected parts and their sampled fit report.",
+    "kind": "controls",
+    "width": 722,
+    "height": 348,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 520,
+      "y": 142,
+      "width": 361,
+      "height": 174
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:07:34.228Z"
+  },
+  {
+    "name": "hardness",
+    "caption": "Brush Hardness at 40% for two well-defined eyes.",
+    "kind": "controls",
+    "width": 464,
+    "height": 126,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 25,
+      "y": 683,
+      "width": 232,
+      "height": 63
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:24.713Z"
+  },
+  {
+    "name": "holder-body",
+    "caption": "Box dimensions in millimetres before creating the body.",
+    "kind": "controls",
+    "width": 516,
+    "height": 444,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 412,
+      "width": 258,
+      "height": 222
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T14:59:06.436Z"
+  },
+  {
+    "name": "holder-export",
+    "caption": "The holder download and Extra info below it.",
+    "kind": "controls",
+    "width": 650,
+    "height": 186,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 358,
+      "y": 613,
+      "width": 325,
+      "height": 93
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:03:49.779Z"
+  },
+  {
+    "name": "holder-result",
+    "caption": "The connected base and all three slot openings.",
+    "kind": "model",
+    "width": 1492,
+    "height": 944,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 328,
+      "y": 227,
+      "width": 746,
+      "height": 472
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:02:51.485Z"
+  },
+  {
+    "name": "label-position",
+    "caption": "The text centre sits 13.3 mm along the Z axis.",
+    "kind": "controls",
+    "width": 516,
+    "height": 326,
+    "task": "label",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 395,
+      "width": 258,
+      "height": 163
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56929/",
+    "captured": "2026-12-18T15:15:29.544Z"
+  },
+  {
+    "name": "label-result",
+    "caption": "Raised FORM lettering on the front wall under the Key light.",
+    "kind": "model",
+    "width": 1260,
+    "height": 932,
+    "task": "label",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 386,
+      "y": 230,
+      "width": 630,
+      "height": 466
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56929/",
+    "captured": "2026-12-18T15:16:00.667Z"
+  },
+  {
+    "name": "layers",
+    "caption": "The selected Body layer and its visibility and lock controls.",
+    "kind": "controls",
+    "width": 486,
+    "height": 534,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 1121,
+      "y": 583,
+      "width": 243,
+      "height": 267
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:00:27.643Z"
+  },
+  {
+    "name": "library",
+    "caption": "The saved face and its project name in the library.",
+    "kind": "controls",
+    "width": 686,
+    "height": 254,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 346,
+      "y": 403,
+      "width": 343,
+      "height": 127
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:37.788Z"
+  },
+  {
+    "name": "lid",
+    "caption": "Lift-off lid with 0.3 mm clearance per side and the outside base size.",
+    "kind": "controls",
+    "width": 516,
+    "height": 452,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 624,
+      "width": 258,
+      "height": 226
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:04:17.322Z"
+  },
+  {
+    "name": "lighting",
+    "caption": "Cast shadows enabled under Key Light.",
+    "kind": "controls",
+    "width": 464,
+    "height": 174,
+    "task": "label",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 25,
+      "y": 396,
+      "width": 232,
+      "height": 87
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56929/",
+    "captured": "2026-12-18T15:15:59.844Z"
+  },
+  {
+    "name": "marked",
+    "caption": "Marked printable parts prepares one STL per visible part.",
+    "kind": "controls",
+    "width": 662,
+    "height": 122,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 677,
+      "y": 529,
+      "width": 331,
+      "height": 61
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:14:45.712Z"
+  },
+  {
+    "name": "paint",
+    "caption": "Paint Colour and Mask Paint in the expanded brush list.",
+    "kind": "controls",
+    "width": 464,
+    "height": 420,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 25,
+      "y": 286,
+      "width": 232,
+      "height": 210
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:40.919Z"
+  },
+  {
+    "name": "parts",
+    "caption": "Two prepared STL files with separate reports.",
+    "kind": "controls",
+    "width": 594,
+    "height": 362,
+    "task": "enclosure",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 358,
+      "y": 563,
+      "width": 297,
+      "height": 181
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:14:59.780Z"
+  },
+  {
+    "name": "precision",
+    "caption": "The selected body’s measurements and unit selector.",
+    "kind": "controls",
+    "width": 516,
+    "height": 410,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 289,
+      "width": 258,
+      "height": 205
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:00:25.216Z"
+  },
+  {
+    "name": "preview-quality",
+    "caption": "The composite quality cap set to 128³ · Balanced.",
+    "kind": "controls",
+    "width": 486,
+    "height": 192,
+    "task": "label",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 1121,
+      "y": 754,
+      "width": 243,
+      "height": 96
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56929/",
+    "captured": "2026-12-18T15:15:29.910Z"
+  },
+  {
+    "name": "primitives",
+    "caption": "Box selected in the list of editable primitives.",
+    "kind": "controls",
+    "width": 516,
+    "height": 628,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 103,
+      "width": 258,
+      "height": 314
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T14:59:03.058Z"
+  },
+  {
+    "name": "project-menu",
+    "caption": "The Centra Sculpt menu with project and backup commands.",
+    "kind": "controls",
+    "width": 470,
+    "height": 784,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 18,
+      "y": 5,
+      "width": 235,
+      "height": 392
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:23.707Z"
+  },
+  {
+    "name": "save",
+    "caption": "Saved in browser beside the disk button.",
+    "kind": "controls",
+    "width": 478,
+    "height": 130,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 1109,
+      "y": 5,
+      "width": 239,
+      "height": 65
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:37.179Z"
+  },
+  {
+    "name": "scopes",
+    "caption": "Choose Unified Boolean for a single mesh with the cuts applied.",
+    "kind": "controls",
+    "width": 662,
+    "height": 122,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 358,
+      "y": 529,
+      "width": 331,
+      "height": 61
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:03:29.510Z"
+  },
+  {
+    "name": "slot",
+    "caption": "The left cutter is 24 mm left of centre.",
+    "kind": "controls",
+    "width": 516,
+    "height": 326,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 270,
+      "width": 258,
+      "height": 163
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T14:59:45.821Z"
+  },
+  {
+    "name": "surface",
+    "caption": "Boolean selected under Surface View.",
+    "kind": "controls",
+    "width": 486,
+    "height": 236,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 1121,
+      "y": 128,
+      "width": 243,
+      "height": 118
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:54828/",
+    "captured": "2026-12-18T15:02:43.601Z"
+  },
+  {
+    "name": "text",
+    "caption": "FORM centred with 4 mm letters, 0.5 mm spacing and 1.2 mm depth.",
+    "kind": "controls",
+    "width": 516,
+    "height": 620,
+    "task": "label",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 448,
+      "width": 258,
+      "height": 310
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56929/",
+    "captured": "2026-12-18T15:15:22.148Z"
+  },
+  {
+    "name": "undo",
+    "caption": "Flip view, Undo and Redo above the brushes.",
+    "kind": "controls",
+    "width": 516,
+    "height": 190,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 248,
+      "width": 258,
+      "height": 95
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:36.114Z"
+  },
+  {
+    "name": "workspace",
+    "caption": "Sculpt and Build on the left, the viewport in the middle and Layers on the right.",
+    "kind": "overview",
+    "width": 2732,
+    "height": 1700,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1366,
+      "height": 850
+    },
+    "scale": 2,
+    "build": "/assets/editor-hHGhsDLI.js",
+    "url": "http://127.0.0.1:56550/",
+    "captured": "2026-12-18T15:13:22.978Z"
   }
 ]

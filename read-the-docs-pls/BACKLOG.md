@@ -1,0 +1,16 @@
+# Field guide backlog
+
+Read this alongside [the review log](REVIEW_LOG.md) before each pass. Rank by the consequence of a wrong action, how often a new reader will face it and the strength of the evidence. Pick the highest open item you can check. If it needs equipment you lack, record that and continue with the next reproducible task.
+
+| Rank | ID | Reader problem and evidence | Next check | Done when |
+| --- | --- | --- | --- | --- |
+| 1 | G01 | **Can I trust this lid?** The sample in `enclosure-tutorial` reports overlap at 1.19 mm resolution with 0.3 mm clearance. | Inspect aligned sections of both exported meshes, check the lip and rim and try a short physical fit sample. Record orientation, material, printer and settings. | The log distinguishes design dimensions, the sampled warning, slicer measurements and the physical result. Revise the example if interference is confirmed. Keep a route for readers who see a warning. |
+| 2 | G02 | **Can a first-time reader finish unaided?** Browser runs verify the steps, while clarity and durations are still estimates. | Watch a new desktop reader make and reopen the face, then choose a measured project. Record their first pause, words searched and time without coaching. Start with save vs recovery and the two dimension orders. | A second reader can finish the revised steps and explain which file to keep. Update the lesson and timing from observations. |
+| 3 | G03 | **Where is my backup on Quest?** The hand roles, menu paths and exit to the file picker were checked in source. | Follow Quest setup, the eight tips and a .form transfer on real hardware. Check swapped roles, the Tool Wheel, My Shapes, lighting and Passthrough. Record headset, browser and build. | Hardware observations replace assumptions. Add only authentic headset crops that clarify a different action. |
+| 4 | G04 | **Will a small word survive slicing?** Thin counters, shallow joins and layer orientation affect the labelled case. | Inspect the O and R and the 0.3 mm wall overlap in a slicer at the tutorial settings. Compare a larger size or Extra detail if a feature closes. | A repeatable check identifies the missing feature and a verified remedy. Record settings and avoid general print claims. |
+| 5 | G05 | **Can I restore my shape library?** Project files and .cshapes backups have different jobs. | In two disposable profiles, follow `projects#shape-library-backup`, inspect the conflict preview, cancel once and confirm a second import. Try Insert and Use as Stamp. | The instructions explain the observed choices in the current UI and a reader can identify where the restored master lives. |
+| 6 | G06 | **Can everyone use the enlarged images?** Browser checks exercise focus and zoom. | Read one tutorial with a screen reader and 200% browser zoom. Check captions, table headers, search, dialog dismissal and return to the original step. | Record specific browser and assistive technology, resolve blockers, then repeat the task. |
+
+## Keep the list useful
+
+Use a stable ID for each issue. Add the affected page and a concrete observation or label it as a question. Move completed IDs to a dated [review entry](REVIEW_LOG.md) with evidence and the reason for closing them. Re-rank the remaining items after each pass. Avoid adding a screenshot simply to fill a gap in coverage.

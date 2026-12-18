@@ -5,7 +5,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tools } from "../scripts/agent-schemas.mjs";
 const root = dirname(fileURLToPath(import.meta.url));
-const pages = JSON.parse(await readFile(resolve(root, "content.json"), "utf8"));
+import { createHash } from "node:crypto";
+import { pages, shots } from "./pages.mjs";
 const read = (f) => readFile(resolve(root, f), "utf8");
 const routes = JSON.parse(await read("routes.json"));
 test("stable public routes are unique, intentional and fully generated", async () => {
@@ -62,7 +63,7 @@ test("Pagefind builds real index fragments, metadata and browser assets", async 
   const entry = JSON.parse(await read("dist/pagefind/pagefind-entry.json"));
   assert.ok(entry.languages["en-au"]);
 });
-test("critical topics, commands, format units and deferred boundaries are documented", () => {
+test("critical topics, commands, format units and limitations are documented", () => {
   const by = (id) => pages.find((p) => p.id === id).body;
   const topics = {
     "tool-wheel": [
@@ -147,7 +148,7 @@ test("critical topics, commands, format units and deferred boundaries are docume
       "Allow editing",
       "get_capabilities",
     ],
-    faq: ["Personal Shapes", "Use as Stamp", "Phase 9", "sparse-SDF", "Quest hardware"],
+    faq: ["Personal Shapes", "Use as Stamp", "My Shapes", "sparse clay", "24 modelling slots", "Quest"],
   };
   for (const [id, words] of Object.entries(topics))
     for (const word of words) assert.ok(by(id).includes(word), `${id} missing ${word}`);
@@ -172,6 +173,8 @@ test("holder proposal and documented tool arguments validate against CURRENT exe
   }
 });
 test("documentation source facts still match app bindings and limits", async () => {
+  assert.match(await read("../src/clay-volume.ts"), /DEFAULT_CLAY_BACKEND: ClayBackend = "sparse"/);
+  assert.match(await read("../src/personal-shape-ui.ts"), /open.textContent = "My Shapes"/);
   const toolSource = await read("../src/editor-tool-state.ts");
   assert.ok(
     toolSource.includes(
@@ -190,20 +193,70 @@ test("documentation source facts still match app bindings and limits", async () 
   assert.ok((await read("../src/export-dialog.ts")).includes("Actual size (1:1)"));
 });
 
-test('real screenshot assets have consistent pixels, captions and capture provenance', async () => {
-  const manifest = JSON.parse(await read('screenshots/manifest.json'));
-  assert.ok(manifest.length >= 12);
-  const names = new Set(manifest.map(x=>x.name));
-  for (const name of ['workspace','clay-before','clay-after','primitives','layers','booleans','arrays','precision','enclosures','assemblies','library','export']) assert.ok(names.has(name));
-  for (const item of manifest) {
-    const png = await readFile(resolve(root,'screenshots',item.name+'.png'));
-    assert.equal(png.subarray(1,4).toString(),'PNG');
-    assert.equal(png.readUInt32BE(16),1600);
-    assert.equal(png.readUInt32BE(20),1000);
-    assert.ok(item.caption && item.captured && item.url.startsWith('http://127.0.0.1:'));
+test("the four projects can be started from home and each has a result and checkpoints", () => {
+  const tutorials = pages.filter(p => p.tutorial);
+  const home = pages.find(p => p.id === "index");
+  const index = pages.find(p => p.id === "all-guides");
+  assert.deepEqual(tutorials.map(p => p.id), ["quick-start", "holder", "enclosure-tutorial", "labelled-enclosure"]);
+  for (const p of pages) {
+    if (p !== index) assert.ok(index.body.includes('href="' + p.id + '.html"'), p.id);
+    assert.doesNotMatch(p.body, /data-shot=|data-tutorials|16 sculpt\/source layers|Phase 9|Inspection light shadows toggle/);
   }
-  for (const page of pages) for(const match of page.body.matchAll(/<img [^>]+>/g)) {
-    assert.match(match[0],/alt="[^"]+"/);
-    assert.match(match[0],/width="1600" height="1000"/);
+  for (const p of tutorials) {
+    assert.ok(home.body.includes('href="' + p.id + '.html"'));
+    assert.ok(p.body.includes('src="screenshots/' + p.image + '.png"'));
+    assert.equal(shots.find(s => s.name === p.image).kind, "model");
+    for (const marker of ["New Project", "Download .form", 'class="checkpoint"', 'class="screenshot controls"'])
+      assert.ok(p.body.includes(marker), p.id + " missing " + marker);
   }
+  assert.equal(tutorials[0].body.match(/<h2>\d+\. /g).length, 8);
+  assert.match(tutorials[1].body, /110 × 27 × 50 mm/);
+  assert.match(tutorials[2].body, /Marked printable parts/);
+  assert.match(tutorials[2].body, /1\.19 mm/);
+  assert.match(tutorials[3].body, /Middle · 384 MiB/);
+  assert.match(tutorials[3].body, /30 × 17 × 26\.9 mm/);
+});
+
+test("screenshots match the local capture record and have meaningful captions", async () => {
+  const names = new Set(shots.map(s => s.name));
+  assert.equal(shots.length, names.size);
+  assert.deepEqual(new Set((await readdir(resolve(root, "screenshots"))).filter(f => f.endsWith(".png"))),
+    new Set(shots.map(s => s.name + ".png")));
+  const used = new Set(), hashes = new Set();
+  for (const s of shots) {
+    const png = await readFile(resolve(root, "screenshots", s.name + ".png"));
+    hashes.add(createHash("sha256").update(png).digest("hex"));
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png.readUInt32BE(16), s.width);
+    assert.equal(png.readUInt32BE(20), s.height);
+    assert.equal(s.scale, 2);
+    assert.equal(s.width, s.clip.width * s.scale);
+    assert.equal(s.height, s.clip.height * s.scale);
+    assert.ok(s.caption.trim() && s.build && Number.isFinite(Date.parse(s.captured)), s.name);
+    assert.match(s.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.ok(["model", "controls", "overview"].includes(s.kind));
+    assert.ok(s.clip.x >= 0 && s.clip.y >= 0);
+    assert.ok(s.clip.x + s.clip.width <= s.viewport.width && s.clip.y + s.clip.height <= s.viewport.height);
+    if (s.kind === "controls") assert.ok(s.clip.width <= s.viewport.width / 2, s.name + " needs a closer crop");
+    if (s.kind === "overview") assert.equal(s.name, "workspace");
+  }
+  assert.equal(hashes.size, shots.length, "duplicate screenshot");
+  for (const p of pages) {
+    for (const [tag] of p.body.matchAll(/<img [^>]+>/g)) {
+      const name = tag.match(/src="screenshots\/([\w-]+)\.png"/)?.[1];
+      const shot = shots.find(s => s.name === name);
+      assert.ok(shot, p.id + " " + tag);
+      assert.ok(tag.includes('width="' + shot.width + '" height="' + shot.height + '"'));
+      if (p.id === "index") assert.match(tag, /alt=""/); // The card link supplies its text.
+      else {
+        assert.match(tag, /alt="[^"]+"/);
+        used.add(name);
+      }
+    }
+    for (const [html] of p.body.matchAll(/<figure class="screenshot [\s\S]*?<\/figure>/g)) {
+      assert.match(html, /data-zoom/);
+      assert.ok(html.match(/<figcaption>([\s\S]+?)<\/figcaption>/)?.[1].trim());
+    }
+  }
+  assert.deepEqual(used, names);
 });
