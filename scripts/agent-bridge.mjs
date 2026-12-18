@@ -123,9 +123,22 @@ export async function startAgentBridge({
         }
       }
       let body = "";
+      // Authenticated editor results can include the full before/after recipe receipt.
+      // Keep caller-supplied requests at 64 KiB and bound the separate result channel.
+      const resultUpload =
+        browser && req.url === "/result" && pending?.delivered && !hasImage(pending.job.name);
+      const limit = resultUpload ? 524288 : 65536;
       for await (const chunk of req) {
         body += chunk;
-        if (Buffer.byteLength(body) > 65536) return send(413, fail("Request exceeds 64 KiB."));
+        if (Buffer.byteLength(body) > limit)
+          return send(
+            413,
+            fail(
+              resultUpload
+                ? "Editor result exceeds 512 KiB; request a summary receipt."
+                : "Request exceeds 64 KiB.",
+            ),
+          );
       }
       const data = JSON.parse(body);
       if (browser) {
@@ -212,6 +225,33 @@ export async function startAgentBridge({
           return send(200, {});
         }
         return send(409, fail("Request expired or unsupported."));
+      }
+      if (req.url === "/status") {
+        checkHeartbeat();
+        const state = approved
+          ? editing
+            ? "editing"
+            : "read_only"
+          : owner
+            ? "reconnecting"
+            : "approval_required";
+        return send(200, {
+          ok: true,
+          value: {
+            state,
+            sessionId,
+            buildVersion,
+            busy: !!pending,
+            nextAction:
+              state === "editing"
+                ? "Read scene_summary and edit directly or use an optional review proposal."
+                : state === "read_only"
+                  ? "Inspect the scene. Enable Allow editing only for changes."
+                  : state === "reconnecting"
+                    ? "Wait for the same approved editor to reconnect."
+                    : "Approve connection in the active editor.",
+          },
+        });
       }
       if (req.url === "/disconnect") {
         revoke("MCP process disconnected.");

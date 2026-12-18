@@ -10,8 +10,8 @@ patterns and named frames; see [feature tools and limits](PHASE_7_2_FEATURES.md)
 Restart the development agent server and reconnect the stdio adapter after upgrading. Approve the current tab and refresh the client's tool list. The server supplies startup instructions, tool descriptions and a machine-readable `get_capabilities.featureAvailability.enclosurePreview` entry. Confirm both new tools are listed and `scene_summary` returns `enclosurePreview`. Older running sessions can have stale schemas.
 
 1. Call `scene_summary`. If `enclosurePreview.processing` is true, wait for `busy` to clear. If `enclosurePreview.pending` is true, keep the desktop draft intact. Ask the user to apply or dismiss it before changing the model. Independent captures use committed geometry. With editing permission, `set_enclosure_preview_mode` takes `expectedRevision` and `mode` to change the current desktop preview without applying anything.
-2. For a new housing, resize, opening or post change, use `propose_enclosure`. Wait for the proposal to reach `awaiting approval`. Call `capture_enclosure_preview` with `expectedRevision`, `proposalId` and `mode`. Show the returned PNG to the user. The latest requested proposal image also appears in the approval panel. The image does not grant approval. A cancelled, expired or superseded proposal cannot be reused.
-3. Apply only after separate browser approval. Use the returned inspection results and `inspect_enclosure`. Capture again with the **new** revision and both `baseId` and `lidId` instead of `proposalId`. This committed capture is available read-only. Use `inspect_parts` and export checks for fit.
+2. With editing enabled, use `create_enclosure` with `parameters` and optional `features` for direct atomic creation. For an independent preview, call `capture_enclosure_preview` with `expectedRevision`, `parameters`, `features` and `mode`; it does not stage a proposal. For existing housings use `update_enclosure`, `set_enclosure_feature` or `remove_enclosure_feature`, optionally with `dryRun:true`.
+3. If the user requests review before applying or checks **Review before applying** in Local agent access, use `propose_enclosure`. Wait for `awaiting approval`, then capture the proposal by `proposalId`. The exact staged proposal requires separate browser approval and `apply_approved_proposal`. After either workflow, use `inspect_enclosure` and capture at the **new** revision with `baseId` and `lidId`. Committed capture is available read-only. Use `inspect_parts` for fit and `start_diagnostics_job` for mesh topology.
 4. Use `solid` for sampled geometry including sculpt detail, `xray` for translucent construction primitives and `technical` for edges and overall base dimensions in millimetres. The latter two show source shapes including cutting volumes, omit sculpt fields and do not represent the final surface. The renderer isolates the enclosure from unrelated scene objects. Image sizes are 256–512 px per side. Proposal captures support create, update, feature-set and feature-remove. For sculpt regions or component proposals inspect the proposal metadata and capture the committed pair after approval.
 
 ## Start and connect
@@ -101,7 +101,11 @@ and `structuredContent`: `{ok:true, revision, value}` or
 | `move_object` | `{id, unit, translation:[x,y,z], mode?:"by" or "set"}`; default adds a world-axis offset |
 | `rotate_object` | `{id, rotationDegrees:[x,y,z], mode?:"by" or "set"}`; default composes world XYZ rotation about object origin |
 | `scale_object` | `{id, scale:[x,y,z]}`; absolute world scale, preserving position/orientation |
-| `create_enclosure` | `{parameters, dryRun?:boolean}`; existing Phase 7.1 recipe |
+| `get_connection_status` | `{}`; bridge/grant state and next action, even before editor approval |
+| `create_enclosure` | `{parameters, features?, dryRun?, transactionId?, waitForApply?}`; shell and up to ten feature definitions, one Undo |
+| `get_transaction` | `{transactionId}`; running or retained result in the current editor/project |
+| `save_current_project` | `{name?}`; save current project in its bound Library record, optionally naming it |
+| `export_current_project` | `{}`; request a native `.form` browser download |
 | `preview_changes` | `{steps:[{command, as?:alias}]}`; isolated Phase 7.0 dry-run |
 | `apply_changes` | `{steps:[{command, as?:alias}]}`; one logical Undo transaction |
 | `undo` | no additional fields; undoes the editor's last action, including user actions |
@@ -181,8 +185,7 @@ world transforms, Boolean modifiers, linear/radial arrays, hierarchy and parts.
 Use `as` aliases for created IDs and `$alias` references for dependent commands.
 `propose_changes` stages this same supported command batch for separate approval
 in the active browser. Proposal application cannot approve itself and produces
-one Undo entry. `propose_enclosure` is a separate standalone recipe, not a nested
-batch operation.
+one Undo entry. Enclosure recipes execute directly through their standalone tools; `propose_enclosure` is available for optional exact-plan review. The internal expanded enclosure plan has a separate 256-command cap while generic caller batches remain capped at 64; the same actual layer, mesh, memory and feature limits still apply.
 
 ## Boundaries and errors
 
@@ -193,13 +196,12 @@ batch operation.
   directory in a mode-0600 session file.
 - Browser approval and write grants live in memory. No credentials, permissions or
   agent-specific data go into native projects, recovery metadata or production assets.
-- 64 KiB request bodies; 64-command batches; one in-flight request; 10-second browser
+- 64 KiB caller request bodies; separate 512 KiB authenticated non-image result uploads for active delivered requests; 64-command caller batches; one in-flight request; 10-second browser
   operation deadline, 12-second bridge timeout, 15-second MCP HTTP timeout. Editor
   heartbeat expires after 2.5 seconds; 250 ms polling (subject to browser scheduling).
   Background-tab throttling may disconnect. Keep the approved editor visible.
 - An interrupted request is never replayed. The browser aborts running work on
-  transport failure or local revocation. Inspect the scene revision before retrying
-  an interrupted edit. A brief heartbeat interruption can reuse the same approved
+  transport failure or local revocation. Query `get_transaction` for an interrupted write with a transaction ID, or `get_proposal` for an interrupted reviewed change. Retained results include the commit revision, stable changes and part IDs. For creation with a transaction ID, `waitForApply:false` supports asynchronous application, with `cancel_transaction` and polling. A brief heartbeat interruption can reuse the same approved
   browser, project and bridge session for up to 30 seconds after heartbeat expiry.
 - `permission_denied` / read-only: approve the tab and enable editing. `busy`: finish
   an existing stroke, modal, transform, project operation or transaction. `revision_conflict`:
@@ -329,8 +331,7 @@ an isolated preview plus proposal ID. `get_proposal`, `cancel_proposal`, and
 approve; no MCP tool can approve or edit retained commands. Editing means cancel
 and submit a revised plan, with a new preview and consent. Approval expires after
 two minutes and never overrides stale revision/editor identity or write permission.
-Recipes are supported through separately approved standalone `propose_enclosure`; connectors remain excluded from proposals. Ordinary immediate write tools
-retain their existing contracts.
+All ordinary immediate write tools operate with editing permission. Optional standalone `propose_enclosure` reviews require exact browser approval. Connectors remain standalone direct transactions.
 
 
 Desktop access now starts behind a small sparkle button in the lower-left corner.

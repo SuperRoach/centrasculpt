@@ -8,6 +8,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { chromium } from "@playwright/test";
 
+import { pi5Features, pi5Parameters } from "./fixtures/pi5-enclosure.mjs";
+
+const pi5 = process.argv.includes("--pi5");
 const sparsePersistence = process.argv.includes("--sparse-bake");
 async function loadSparseBakeFixture(page) {
   await import("./compile-core.mjs");
@@ -245,6 +248,70 @@ smoke: try {
   await page.getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true }).check();
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   await page.getByText("Connected · editing allowed", { exact: true }).waitFor();
+  if (pi5) {
+    const state = await call("get_connection_status");
+    assert.equal(state.value.state, "editing");
+    const revision = (await call("scene_summary")).revision;
+    const request = {
+      expectedRevision: revision,
+      parameters: pi5Parameters,
+      features: pi5Features,
+      transactionId: "pi5-browser",
+      waitForApply: false,
+    };
+    await page.getByRole("checkbox", { name: "Review before applying", exact: true }).check();
+    assert.equal((await call("create_enclosure", request)).error.code, "review_required");
+    await page.getByRole("checkbox", { name: "Review before applying", exact: true }).uncheck();
+    const started = await call("create_enclosure", request);
+    assert(started.ok, JSON.stringify(started));
+    let receipt, lastState;
+    const expires = Date.now() + 125000;
+    while (Date.now() < expires) {
+      receipt = await call("get_transaction", { transactionId: request.transactionId });
+      const state = receipt.value?.status ?? receipt.error?.message;
+      if (state !== lastState) console.log(`Pi 5 transaction: ${state}`);
+      lastState = state;
+      if (receipt.value?.status && receipt.value.status !== "applying") break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.equal(receipt.value.status, "committed", JSON.stringify(receipt));
+    const result = receipt.value.result;
+    assert.equal(result.value.changes.created.length, 20);
+    assert.deepEqual(await call("create_enclosure", request), result);
+    const { base: baseId, lid: lidId } = result.value.partIds;
+    assert.equal((await call("inspect_enclosure", { baseId, lidId })).value.features.length, 8);
+    const fit = await call("inspect_parts", {
+      expectedRevision: result.revision,
+      partA: baseId,
+      partB: lidId,
+    });
+    assert.equal(fit.value.fitAccuracy, "analytic_recipe", JSON.stringify(fit));
+    const capture = await client.callTool({
+      name: "capture_enclosure_preview",
+      arguments: { expectedRevision: result.revision, baseId, lidId, mode: "xray" },
+    });
+    assert(!capture.isError, JSON.stringify(capture.structuredContent));
+    const png = capture.content.find((item) => item.type === "image");
+    assert(png);
+    await writeFile(`${output}/pi5-enclosure.png`, Buffer.from(png.data, "base64"));
+    const saved = await call("save_current_project", {
+      expectedRevision: result.revision,
+      name: "Pi 5 enclosure",
+    });
+    assert(saved.ok, JSON.stringify(saved));
+    const download = page.waitForEvent("download");
+    const exported = await call("export_current_project", { expectedRevision: result.revision });
+    assert(exported.ok, JSON.stringify(exported));
+    await (await download).saveAs(`${output}/pi5-enclosure.form`);
+    assert((await call("undo", { expectedRevision: result.revision })).ok);
+    const after = await call("scene_summary");
+    assert.equal(after.value.objects, before.value.objects);
+    assert.deepEqual(pageErrors, []);
+    console.log(
+      "PASS: Pi 5 direct MCP enclosure, 20 sources, fit, PNG, save, native download, idempotent retry and one Undo",
+    );
+    break smoke;
+  }
   if (sparsePersistence) {
     await page.locator('#local-agent-panel[data-state="editing"]').waitFor({ state: "attached" });
     const objects = await call("list_objects");
@@ -621,7 +688,7 @@ smoke: try {
   );
   assert.equal(
     (await call("apply_approved_proposal", { proposalId: replacement.value.id })).ok,
-    false,
+    true,
   );
   assert(batch.ok, JSON.stringify(batch));
   assert.equal(

@@ -224,7 +224,7 @@ export function componentMounting(
   boreDiameterMm: number,
 ): MountingDefinition {
   if (
-    !["pi4", "zero2", "pcb"].includes(record.preset) ||
+    !["pi4", "pi5", "zero2", "pcb"].includes(record.preset) ||
     componentHoles(record).length === 0 ||
     host.id !== record.hostId ||
     host.assemblyPart?.enclosure?.role !== "base" ||

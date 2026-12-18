@@ -206,6 +206,59 @@ test("post links survive resize, manual diameter changes, reversible refit, nati
   assert.match(linkedFeatureWarnings(layers, host()).join(), /missing/);
 });
 
+test("direct Pi 5 post creation and refit respect review mode, permissions and Undo", async (t) => {
+  const { layers, api, opts } = setup(t);
+  const { base, lid } = (await api.enclosure.create(p, opts())).value.partIds;
+  const pi = record("pi5", { hostId: base, gapMm: 5.5 });
+  layers.replaceComponentReferences([pi]);
+  let editing = false,
+    review = false;
+  const run = agentExecutor(
+    layers,
+    () => editing,
+    () => false,
+    () => {},
+    undefined,
+    undefined,
+    () => review,
+  );
+  const apply = (recipe, dryRun = false) => {
+    const call = validateCall({
+      name: "apply_component_feature",
+      args: {
+        ...opts(),
+        recipe: { baseId: base, lidId: lid, componentId: pi.id, ...recipe },
+        dryRun,
+      },
+    });
+    return run(
+      { ...call, id: "posts", deadline: Date.now() + 30000 },
+      new AbortController().signal,
+    );
+  };
+  const create = { type: "component-mounting", outerDiameterMm: 6, boreDiameterMm: 2 };
+  const count = layers.undoCount;
+  assert.equal((await apply(create)).error.code, "permission_denied");
+  editing = true;
+  review = true;
+  assert.equal((await apply(create)).error.code, "review_required");
+  assert.ok((await apply(create, true)).ok);
+  assert.equal(layers.undoCount, count);
+  assert.equal(inspectComponents(layers).mountings.length, 0);
+  review = false;
+  assert.ok((await apply(create)).ok);
+  assert.equal(layers.undoCount, count + 1);
+  const posts = () => inspectComponents(layers).mountings[0];
+  assert.equal(posts().definition.association.componentId, pi.id);
+  layers.replaceComponentReferences([{ ...pi, gapMm: 6 }]);
+  assert.equal(posts().stale, true);
+  const { attachmentId } = posts();
+  assert.ok((await apply({ type: "component-update", attachmentId })).ok);
+  assert.equal(posts().stale, false);
+  layers.undo();
+  assert.equal(posts().stale, true);
+});
+
 test("linked posts and adaptive sculpt detail round-trip together in v28", async (t) => {
   const { layers, api, opts } = setup(t);
   const { base, lid } = (await api.enclosure.create(p, opts())).value.partIds;

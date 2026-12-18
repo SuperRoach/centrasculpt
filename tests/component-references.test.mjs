@@ -42,7 +42,20 @@ const ok = (result) => {
 const rounded = (vector) => vector.toArray().map((n) => Number(n.toFixed(4)));
 
 test("component metadata bounds count, dimensions, transforms and user hole geometry", () => {
-  assert.equal(Object.keys(COMPONENT_PRESETS).length, 5);
+  assert.equal(Object.keys(COMPONENT_PRESETS).length, 6);
+  const pi5 = COMPONENT_PRESETS.pi5;
+  assert.deepEqual(pi5.dimensions, [85, 1.6, 56]);
+  assert.deepEqual(
+    pi5.holes.map(({ x, z }) => [x, z]),
+    [
+      [-39, -24.5],
+      [-39, 24.5],
+      [19, -24.5],
+      [19, 24.5],
+    ],
+  );
+  assert(pi5.holes.every((h) => h.diameter === 2.7));
+  assert.deepEqual(validateComponents([record({ preset: "pi5" })])[0].preset, "pi5");
   assert.throws(() => validateComponents(Array(COMPONENT_LIMIT + 1).fill(null)), /At most/);
   assert.throws(() => validateComponents([record(), record()]), /Invalid/);
   assert.throws(() => validateComponents([record({ preset: "constructor" })]), /Invalid/);

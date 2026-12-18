@@ -250,6 +250,8 @@ export const tools = {
       .object({
         ...revision,
         proposalId: id.optional(),
+        parameters: parameters.optional(),
+        features: z.array(featureDefinition).max(10).optional(),
         baseId: id.optional(),
         lidId: id.optional(),
         mode: enclosureMode.default("solid"),
@@ -261,7 +263,7 @@ export const tools = {
       })
       .strict(),
     description:
-      "Capture a revision-checked enclosure PNG. Supply either baseId and lidId for committed parts, or proposalId from propose_enclosure for a pending create, update, feature-set or feature-remove. Use xray for construction shapes, technical for base dimensions in mm, solid for sampled geometry. Does not apply, approve or replace desktop work. Check fit separately.",
+      "Capture a revision-checked enclosure PNG. Supply baseId and lidId for committed parts, parameters and optional features for an independent creation preview (requires editing), or proposalId for a pending review. Use xray for construction shapes, technical for base dimensions in mm, solid for sampled geometry. Does not apply, approve or replace desktop work. Check fit separately.",
   },
   set_enclosure_preview_mode: {
     schema: z.object({ ...revision, mode: enclosureMode }).strict(),
@@ -327,6 +329,11 @@ export const tools = {
     description:
       "Evaluate the printable mesh independently of the viewport at an exact revision. Viewpoints: front, back, left/left-side, right/right-side, top, isometric or underside; left-side and right-side are aliases for left and right. Direction is up from the build plate (upright [0,1,0]); sectionNormal defaults to the build direction; sectionOffsetMM is the signed world distance along the normalized section normal. Returns counts, area, measured bounds, section data and a PNG with red overhangs and a blue section. The angle is measured from vertical; faces lying flat on the lowest plane are excluded.",
   },
+  get_connection_status: {
+    schema: z.strictObject({}),
+    description:
+      "Check local bridge state without editor approval, plus adapter tool inventory and recovery instructions.",
+  },
   scene_summary: {
     schema: z.object({}).strict(),
     description:
@@ -358,9 +365,22 @@ export const tools = {
       "Set exact world position (explicit mm/cm/in), XYZ rotation (radians) and scale. For multi-object work put object.transform commands in one apply_changes/proposal. Uniform scale changes only; use scale_primitive for supported source-dimension scaling.",
   },
   create_enclosure: {
-    schema: z.object({ ...revision, parameters, dryRun: z.boolean().optional() }).strict(),
+    schema: z
+      .object({
+        ...revision,
+        parameters,
+        features: z.array(featureDefinition).max(10).optional(),
+        dryRun: z.boolean().optional(),
+        transactionId: transactionId.optional(),
+        waitForApply: z.boolean().optional(),
+      })
+      .strict()
+      .refine(
+        (a) => a.waitForApply !== false || !!a.transactionId,
+        "Asynchronous creation requires transactionId",
+      ),
     description:
-      "Create the Phase 7.1 friction-fit enclosure recipe, or dry-run its source caches. Requires editing permission.",
+      "Create a complete enclosure with up to ten cutout/mounting definitions in one atomic Undo. Editing permission and an exact revision suffice. Optional dryRun checks source caches. Supply transactionId for retry recovery and waitForApply:false for larger recipes or dry runs; poll get_transaction. Use a fresh ID for subsequent commit. For optional human review use propose_enclosure instead.",
   },
   move_object: {
     schema: z
@@ -405,7 +425,12 @@ export const tools = {
   get_transaction: {
     schema: z.object({ transactionId }).strict(),
     description:
-      "Look up an apply_changes receipt after reconnecting. The last 32 commits are retained in the same editor tab, including across bridge restarts. Unknown means no retained receipt; inspect the scene before retrying.",
+      "Look up a transactionId from apply_changes or create_enclosure in the same editor/project instance. Poll applying for command progress until previewed (dry run), committed, failed or cancelled; the result includes revision and IDs. A retry with the original inputs returns its retained result.",
+  },
+  cancel_transaction: {
+    schema: z.object({ transactionId }).strict(),
+    description:
+      "Request cancellation of a running asynchronous enclosure transaction. Poll get_transaction for its terminal result.",
   },
   apply_changes: {
     schema: z
@@ -413,6 +438,16 @@ export const tools = {
       .strict(),
     description:
       "Apply 1–64 ordered commands atomically as one Undo transaction. Give creation steps `as` aliases and refer to earlier results as `$alias`; create/update primitives, set exact transforms, name and colour layers, add Boolean unions and configure arrays in the same batch. Supply a unique transactionId for retry recovery. Set measureBounds to an object ID or alias to return evaluated final mesh bounds in world mm; failure to measure rolls back the batch. Requires browser editing permission and current revision. For separate human review use propose_changes, then wait for browser approval and call apply_approved_proposal.",
+  },
+  save_current_project: {
+    schema: z.strictObject({ ...revision, name: z.string().trim().min(1).max(80).optional() }),
+    description:
+      "Save the current approved editor/project in its browser-local Project Library. Optional name renames this current save. Does not select or overwrite other library entries by name. Requires editing permission and exact revision; returns saved entry ID, library revision and bytes.",
+  },
+  export_current_project: {
+    schema: z.strictObject(revision),
+    description:
+      "Prepare the current approved scene as a native .form and request a browser download, without changing Library records. Requires editing access and exact revision; returns filename, bytes and download-request status.",
   },
   undo: {
     schema: z.object(revision).strict(),
@@ -464,13 +499,14 @@ tools.create_connector = {
 tools.inspect_parts = {
   schema: z.object({ ...revision, partA: id, partB: id }).strict(),
   description:
-    "Read-only sampled fit inspection; requires an exact revision, not editing permission. Physical fit unknown.",
+    "Quick read-only fit inspection at an exact revision. Matching friction-fit recipes use analytic nominal clearance and intended seating contact; other geometry uses sampled fit. Use start_diagnostics_job for mesh topology. Physical fit unknown.",
 };
 const diagnosticScope = {
   id,
   otherId: id.optional(),
   clearanceMM: number.nonnegative().max(1000).optional(),
   coarse: z.boolean().optional(),
+  fitOnly: z.boolean().optional(),
 };
 tools.get_geometry_diagnostics = {
   schema: z.strictObject(diagnosticScope),
@@ -533,7 +569,7 @@ tools.propose_enclosure = {
                     operation: z.enum(["union", "difference"]),
                     sizeMm: number.min(1).max(200),
                     resolution: z.union([z.literal(64), z.literal(128), z.literal(192)]),
-                    offsetMm: z.tuple([number, number]).optional(),
+                    offsetMm: z.array(number).length(2).optional(),
                   })
                   .strict(),
               )
@@ -565,7 +601,7 @@ tools.propose_enclosure = {
     })
     .strict(),
   description:
-    "Stage one standalone enclosure recipe. Before approval call capture_enclosure_preview with proposalId and expectedRevision for create/update/feature-set/feature-remove. After applying, inspect_enclosure and capture again with baseId and lidId. For paired sculpt grips use sculpt-regions with the base hostId, -X and +X faces, sizeMm cube edge and optional offsets from face centre along the remaining local axes in XYZ order, in physical mm. Creates empty sparse layers before recipe cuts. Inspect sculptRegion via list_objects. A new enclosure may include up to ten cutout and mounting definitions in the same atomic proposal. Set waitForPreview:false to return while the browser shows Previewing…, then poll get_proposal until it reaches awaiting approval or rejected/error. Separate browser approval required; it cannot nest in apply_changes/propose_changes or combine with connector commands.",
+    "Optional review workflow: stage one standalone enclosure recipe. For direct creation use create_enclosure; for direct updates/features use update_enclosure, set_enclosure_feature or remove_enclosure_feature. Before approval call capture_enclosure_preview with proposalId and expectedRevision for create/update/feature-set/feature-remove. After applying, inspect_enclosure and capture again with baseId and lidId. For paired sculpt grips use sculpt-regions with the base hostId, -X and +X faces, sizeMm cube edge and optional offsets from face centre along the remaining local axes in XYZ order, in physical mm. Creates empty sparse layers before recipe cuts. Inspect sculptRegion via list_objects. A new enclosure may include up to ten cutout and mounting definitions in the same atomic proposal. Set waitForPreview:false to return while the browser shows Previewing…, then poll get_proposal until it reaches awaiting approval or rejected/error. Separate browser approval required; it cannot nest in apply_changes/propose_changes or combine with connector commands.",
 };
 const componentLength = number.min(0).max(1000);
 const componentCoordinate = number.min(-1000).max(1000);
@@ -592,19 +628,15 @@ tools.inspect_components = {
 };
 const envelopePlacement = {
   name: z.string().trim().min(1).max(64),
-  centerMm: z.tuple([componentCoordinate, componentCoordinate, componentCoordinate]),
-  rotation: z.tuple([
-    number.min(-360).max(360),
-    number.min(-360).max(360),
-    number.min(-360).max(360),
-  ]),
+  centerMm: z.array(componentCoordinate).length(3),
+  rotation: z.array(number.min(-360).max(360)).length(3),
   heightMm: number.min(0.1).max(1000),
 };
 const boardDimension = number.min(0.1).max(1000);
 const componentConfiguration = {
   envelopeStyle: z.enum(["shaded", "wireframe"]).optional(),
   envelopeOpacity: number.min(0.05).max(1).optional(),
-  dimensions: z.tuple([boardDimension, boardDimension, boardDimension]).optional(),
+  dimensions: z.array(boardDimension).length(3).optional(),
   holes: z
     .array(
       z.strictObject({ x: componentCoordinate, z: componentCoordinate, diameter: boardDimension }),
@@ -648,7 +680,7 @@ tools.edit_component = {
     edit: z.discriminatedUnion("type", [
       z.strictObject({
         type: z.literal("insert"),
-        preset: z.enum(["pcb", "pi4", "zero2", "devkit", "tactile"]),
+        preset: z.enum(["pcb", "pi4", "pi5", "zero2", "devkit", "tactile"]),
         ...componentConfiguration,
       }),
       z.strictObject({
@@ -727,6 +759,24 @@ tools.propose_component_feature = {
     "Preview mounting posts, a measured wall opening with optional printable button parts, or a component-update refit of linked posts or an opening by attachmentId. Nominal connector fields may be omitted when supplied by the preset. Enter measured Y and any missing dimensions. Apply through the existing browser-approved proposal workflow.",
 };
 
+tools.apply_component_feature = {
+  schema: z.strictObject({
+    ...revision,
+    recipe: tools.propose_component_feature.schema.shape.recipe,
+    dryRun: z.boolean().optional(),
+  }),
+  description:
+    "Generate or update a component mounting pattern or measured opening directly as one Undo. Requires editing permission; optional dryRun. For a separate review use propose_component_feature.",
+};
+tools.create_sculpt_regions = {
+  schema: z.strictObject({
+    ...revision,
+    recipe: tools.propose_enclosure.schema.shape.recipe.options[0],
+    dryRun: z.boolean().optional(),
+  }),
+  description:
+    "Create bounded empty sculpt detail layers before recipe cuts in one Undo, or validate with dryRun. For review use propose_enclosure with sculpt-regions.",
+};
 for (const name of ["get_proposal", "cancel_proposal", "apply_approved_proposal"])
   tools[name] = {
     schema: z
@@ -740,7 +790,7 @@ for (const name of ["get_proposal", "cancel_proposal", "apply_approved_proposal"
       name === "apply_approved_proposal"
         ? "Commit the exact browser-approved proposal once as one Undo transaction. Set waitForApply:false to return while the browser shows Applying…, then poll get_proposal for applied or rejected/error. This tool cannot approve. Stale, changed or expired plans reject; inspect scene state before making a new proposal."
         : name === "get_proposal"
-          ? "Inspect the current memory-only proposal. Set summaryOnly:true while polling a long preview/apply to return just state, title, revision, expiry and any error."
+          ? "Inspect a proposal by ID within the current editor/project, including retained terminal results after newer proposals. Set summaryOnly:true while polling for state, revision, changed IDs, part IDs and errors."
           : "Cancel the current memory-only proposal.",
   };
 
@@ -821,7 +871,12 @@ export const capabilityRegistry = {
     pending: "scene_summary.enclosurePreview",
     proposalTypes: ["create", "update", "feature-set", "feature-remove"],
     afterApply: ["inspect_enclosure", "capture_enclosure_preview", "inspect_parts"],
-    requiresApprovalToApply: true,
+    directCreate: "create_enclosure",
+    maxFeatures: 10,
+    expandedCommandLimit: 256,
+    directPreview: "capture_enclosure_preview (parameters and optional features)",
+    requiresApprovalToApply: false,
+    proposalRequiresApproval: true,
   },
   scenePreview: {
     scopes: ["whole-visible-scene", "object-hierarchy", "printable-part"],
@@ -846,7 +901,7 @@ export const capabilityRegistry = {
   printInspection: { tool: "inspect_print_mesh", evaluated: true, uprightDirection: [0, 1, 0] },
   transactionReceipts: {
     lookup: "get_transaction",
-    capacity: 32,
+    capacity: "session lifetime",
     lifetime: "same editor tab and project instance",
   },
   exactPrimitiveTransforms: true,
@@ -860,11 +915,13 @@ export const capabilityRegistry = {
     suggestHousing: "suggest_enclosure",
     edit: "edit_component",
     proposeFeature: "propose_component_feature",
-    requiresBrowserApprovalForGeneratedFeatures: true,
+    applyFeature: "apply_component_feature",
+    requiresBrowserApprovalForGeneratedFeatures: false,
     placementRotationUnit: "degrees",
   },
   proposal: {
     available: true,
+    optionalReview: true,
     requiresSeparateBrowserApproval: true,
     maxAgeSeconds: 120,
     standaloneRecipesAndConnectors: false,
@@ -884,6 +941,7 @@ export const isWrite = (name) =>
     "capture_enclosure_preview",
     "get_proposal",
     "get_transaction",
+    "cancel_transaction",
     "inspect_components",
     "suggest_enclosure",
     "cancel_proposal",
@@ -893,6 +951,7 @@ export const isWrite = (name) =>
     "capture_scene_preview",
     "inspect_print_mesh",
     "scene_summary",
+    "get_connection_status",
     "list_objects",
     "get_object",
     "get_capabilities",

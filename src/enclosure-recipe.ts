@@ -331,6 +331,8 @@ export class EnclosureRecipes {
     if (!Number.isFinite(mm) || mm <= 0)
       throw new Error("Set a positive physical scale in Precision before previewing.");
     const free = capacity.layerLimit - capacity.layers;
+    if (features.length > 10)
+      throw new Error("An enclosure supports at most ten feature definitions.");
     const plan = parameters ? enclosurePlan(parameters) : undefined;
     const required = plan
       ? Object.keys(plan.sources).length +
@@ -482,6 +484,106 @@ export class EnclosureRecipes {
       accuracy: "analytical_intent_not_mesh_validation" as const,
     };
   }
+  /** Verify the actual source graph before using exact nominal friction-fit dimensions. */
+  nominalFit(first: string, second: string) {
+    try {
+      const stack = this.layers.project.layerStack;
+      const baseId = stack.get(first).assemblyPart?.enclosure?.role === "base" ? first : second;
+      const lidId = baseId === first ? second : first;
+      const inspected = this.inspect(baseId, lidId);
+      const { parameters, ids, features } = inspected;
+      if (parameters.lid.type !== "friction-fit") return null;
+      const base = stack.get(baseId),
+        lid = stack.get(lidId);
+      if (
+        !base.visible ||
+        !lid.visible ||
+        base.operation !== "union" ||
+        lid.operation !== "union" ||
+        base.transform.scale.some((s) => Math.abs(s - 1) > 1e-8)
+      )
+        return null;
+      const mm = this.layers.display.precision.millimetresPerUnit;
+      const inverse = transformMatrix(base.transform).invert();
+      const near = (a: number, b: number) => Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(b));
+      const expected = new Map<
+        string,
+        { source: PrimitiveSource; positionMm: Vec3; rotation: Vec3 }
+      >();
+      for (const [role, def] of Object.entries(inspected.sources)) {
+        if (!def) continue;
+        expected.set(ids[role as keyof typeof ids]!, {
+          source: def.source,
+          positionMm: [("x" in def ? def.x : 0) ?? 0, def.y, ("z" in def ? def.z : 0) ?? 0],
+          rotation: [0, 0, 0],
+        });
+      }
+      const modifiers = new Map<string, { sourceId: string; operation: string }[]>();
+      const add = (id: string, sourceId: string, operation: string) => {
+        const list = modifiers.get(id) ?? [];
+        list.push({ sourceId, operation });
+        modifiers.set(id, list);
+      };
+      add(baseId, ids.cavity, "difference");
+      add(lidId, ids.lip, "union");
+      add(ids.lip, ids.lipCavity, "difference");
+      for (const feature of features) {
+        for (const [index, def] of featurePlan(parameters, feature.definition).entries()) {
+          const id = feature.sourceIds[index];
+          expected.set(id, def);
+          add(def.target === "base" ? baseId : feature.sourceIds[def.target], id, def.operation);
+        }
+      }
+      const members = [...partMembers(stack, baseId), ...partMembers(stack, lidId)];
+      if (members.length !== expected.size || members.some((id) => !expected.has(id))) return null;
+      for (const [id, def] of expected) {
+        const node = stack.get(id),
+          actual = this.api.objectMetadata(id).primitive;
+        if (
+          !actual ||
+          Object.keys(actual).length !== Object.keys(def.source).length ||
+          !Object.entries(def.source).every(([key, value]) => {
+            const found = (actual as Record<string, unknown>)[key];
+            return typeof value === "number" && typeof found === "number"
+              ? near(found, value)
+              : value === found;
+          })
+        )
+          return null;
+        const relative = inverse.clone().multiply(transformMatrix(node.transform));
+        const planned = transformMatrix({
+          position: def.positionMm.map((v) => v / mm) as Vec3,
+          rotation: def.rotation,
+          scale: [1, 1, 1],
+        });
+        if (!relative.elements.every((v, i) => near(v, planned.elements[i]))) return null;
+        const actualOps = node.booleanModifiers ?? [];
+        const wanted = modifiers.get(id) ?? [];
+        if (
+          actualOps.length !== wanted.length ||
+          actualOps.some(
+            (op, index) =>
+              !op.enabled ||
+              op.sourceId !== wanted[index].sourceId ||
+              op.operation !== wanted[index].operation,
+          )
+        )
+          return null;
+      }
+      return {
+        units: "mm" as const,
+        nominalClearanceMM: parameters.lid.clearanceMm,
+        radialClearanceMM: parameters.lid.clearanceMm,
+        intentionalContact: "lid underside seats on the base rim (zero axial gap)",
+        designInterference: false,
+        physicalFit: "unknown" as const,
+        accuracy: "matching_analytic_recipe" as const,
+        usableHeightUnderLipMm: inspected.usableHeightUnderLipMm,
+      };
+    } catch {
+      return null;
+    }
+  }
   /** Sparse sections of the actual evaluated SDF. Does not certify the full surface. */
   samples(baseId: string, lidId: string) {
     const inspected = this.inspect(baseId, lidId),
@@ -579,7 +681,9 @@ export class EnclosureRecipes {
     definitions: FeatureDefinition[],
     options: BatchOptions,
   ) {
-    return this.apply(parameters, options, undefined, { definitions });
+    return definitions.length
+      ? this.apply(parameters, options, undefined, { definitions })
+      : this.create(parameters, options);
   }
   async update(
     baseId: string,
@@ -729,6 +833,7 @@ export class EnclosureRecipes {
   ) {
     const recipeStarted = performance.now();
     try {
+      if (!existing) this.preflight(parameters, edit?.definitions);
       const plan = enclosurePlan(parameters),
         p = plan.parameters,
         steps: ModellingStep[] = [];
@@ -794,7 +899,7 @@ export class EnclosureRecipes {
             },
           });
       }
-      if (!edit && refs.railSlot && !old?.ids.railSlot)
+      if ((!old || !edit) && refs.railSlot && !old?.ids.railSlot)
         steps.push({
           command: {
             type: "boolean.create",
@@ -1054,7 +1159,7 @@ export class EnclosureRecipes {
           steps.push({
             command: { type: "part.assign", objectId: refs[source], partId: refs[part] },
           });
-      if (!edit && refs.railSlot && !old?.ids.railSlot)
+      if ((!old || !edit) && refs.railSlot && !old?.ids.railSlot)
         steps.push({
           command: { type: "part.assign", objectId: refs.railSlot, partId: refs.base },
         });
@@ -1135,7 +1240,7 @@ export class EnclosureRecipes {
       // Keep part and modifier references when the recipe changes a source profile.
       const replaceableIds = [old?.ids.lid, old?.ids.railSlot];
       if (index >= 0 && edit?.definition?.kind === "cutout") replaceableIds.push(edit.attachmentId);
-      const result = await this.api.batch(
+      const result = await this.api.batchEnclosureRecipe(
         steps,
         options,
         replaceableIds.filter((id): id is string => id !== undefined),

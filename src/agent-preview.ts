@@ -88,6 +88,7 @@ export async function captureScenePreview(
     spacing?: number;
     ids: string[];
     proposalId?: string;
+    draft?: boolean;
   },
 ) {
   const layers = editor(),
@@ -458,7 +459,8 @@ export async function captureScenePreview(
                 : composite
                   ? "evaluated-live-display"
                   : "committed-source-surfaces",
-          renderState: enclosure?.proposalId || draft || coarse ? "draft" : "current",
+          renderState:
+            enclosure?.draft || enclosure?.proposalId || draft || coarse ? "draft" : "current",
           scope: enclosure
             ? "enclosure-pair"
             : partId !== undefined

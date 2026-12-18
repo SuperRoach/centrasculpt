@@ -78,7 +78,7 @@ export type AgentProposal = {
 export async function executeProposal(
   layers: IndependentLayers,
   api: ModellingAPI,
-  proposal: AgentProposal,
+  proposal: Pick<AgentProposal, "recipe" | "steps">,
   options: BatchOptions,
 ) {
   const recipe = proposal.recipe;
@@ -177,10 +177,39 @@ export class AgentProposals {
   current?: AgentProposal;
   owner?: IndependentLayers;
   controller?: AbortController;
-  constructor(readonly notify: () => void = () => {}) {}
-  invalidate() {
-    this.controller?.abort();
-    if (this.current && this.current.state !== "applied") this.current.state = "rejected/error";
+  private records = new WeakMap<IndependentLayers, Map<string, AgentProposal>>();
+  retain(owner: IndependentLayers, proposal: AgentProposal) {
+    let records = this.records.get(owner);
+    if (!records) {
+      records = new Map();
+      this.records.set(owner, records);
+    }
+    records.set(proposal.id, proposal);
+  }
+  lookup(owner: IndependentLayers, id: string) {
+    return this.records.get(owner)?.get(id);
+  }
+  constructor(private readonly onChange: () => void = () => {}) {}
+  notify() {
+    try {
+      this.onChange();
+    } catch {
+      /* Proposal presentation is best effort; the receipt is authoritative. */
+    }
+  }
+  invalidate(message = "Proposal cancelled or invalidated.") {
+    this.controller?.abort(message);
+    const p = this.current;
+    if (p && !["applied", "rejected/error"].includes(p.state)) {
+      if (p.state !== "applying") {
+        p.state = "rejected/error";
+        p.result = {
+          ok: false,
+          revision: p.expectedRevision,
+          error: { code: "cancelled", message },
+        };
+      }
+    }
     this.notify();
   }
   approve(editor: IndependentLayers, revision: string) {
@@ -207,12 +236,19 @@ export function agentExecutor(
   changed: () => void,
   proposals = new AgentProposals(),
   feedback?: (entry: AgentActivity, editor: IndependentLayers) => void,
+  reviewRequired: () => boolean = () => false,
 ) {
   // Owned by the browser executor, so revoking or restarting the bridge cannot erase a commit.
-  const receipts = new WeakMap<
-    IndependentLayers,
-    Map<string, { request: string; result: unknown }>
-  >();
+  type Receipt = {
+    request: string;
+    status: "applying" | "previewed" | "committed" | "failed" | "cancelled";
+    revision: string;
+    result?: unknown;
+    controller?: AbortController;
+    progress?: { completed: number; total: number };
+  };
+  const receipts = new WeakMap<IndependentLayers, Map<string, Receipt>>();
+  const pendingTransactions = new Set<AbortController>();
   const diagnostics = new Map<
     string,
     {
@@ -272,27 +308,45 @@ export function agentExecutor(
       receipts.set(layers, ledger);
     }
     const transactionId = a.transactionId as string | undefined;
-    if (job.name === "get_transaction") {
+    if (job.name === "get_transaction" || job.name === "cancel_transaction") {
       const receipt = transactionId === undefined ? undefined : ledger.get(transactionId);
+      if (job.name === "cancel_transaction")
+        receipt?.controller?.abort("Transaction cancelled by request.");
       return {
         ok: true,
         revision: api.revision,
         value: receipt
-          ? { status: "committed", transactionId, result: receipt.result }
+          ? {
+              status: receipt.status,
+              transactionId,
+              revision: receipt.revision,
+              progress: receipt.progress,
+              result: receipt.result,
+            }
           : { status: "unknown", transactionId },
       };
     }
-    const request =
-      job.name === "apply_changes" && transactionId !== undefined ? JSON.stringify(a) : "";
-    if (job.name === "apply_changes" && transactionId !== undefined) {
+    const track =
+      ["apply_changes", "create_enclosure"].includes(job.name) && transactionId !== undefined;
+    const { waitForApply: _wait, ...requestArgs } = a;
+    const request = track ? JSON.stringify({ name: job.name, args: requestArgs }) : "";
+    if (track) {
+      if (!canEdit()) return error("permission_denied", "Enable editing in Local agent access.");
       const receipt = ledger.get(transactionId);
-      if (receipt)
-        return receipt.request === request
-          ? receipt.result
-          : error("invalid_input", "Transaction ID already belongs to a different request.");
+      if (receipt) {
+        if (receipt.request !== request)
+          return error("invalid_input", "Transaction ID already belongs to a different request.");
+        return (
+          receipt.result ?? {
+            ok: true,
+            revision: receipt.revision,
+            value: { status: receipt.status, transactionId },
+          }
+        );
+      }
     }
     if (
-      !["get_proposal", "cancel_proposal"].includes(job.name) &&
+      !["get_proposal", "cancel_proposal", "apply_approved_proposal"].includes(job.name) &&
       (blocked() || layers.modellingBusy || !layers.recoveryReady)
     )
       return error("busy", "Finish the current editor operation first.");
@@ -306,7 +360,10 @@ export function agentExecutor(
         "apply_approved_proposal",
       ].includes(job.name)
     ) {
-      const p = proposals.current;
+      const p =
+        typeof a.proposalId === "string"
+          ? proposals.lookup(layers, a.proposalId)
+          : proposals.current;
       if (
         job.name === "propose_changes" ||
         job.name === "propose_enclosure" ||
@@ -357,6 +414,7 @@ export function agentExecutor(
         };
         proposals.current = proposal;
         proposals.owner = layers;
+        proposals.retain(layers, proposal);
         const controller = new AbortController();
         proposals.controller = controller;
         proposals.notify();
@@ -404,7 +462,8 @@ export function agentExecutor(
         }
         return finishPreview(await preview);
       }
-      if (!p || p.id !== a.proposalId) return error("not_found", "Unknown proposal.");
+      if (!p || p.id !== a.proposalId)
+        return error("not_found", "Unknown proposal in this editor/project.");
       const proposalValue = () => {
         if (a.summaryOnly !== true) return structuredClone(p);
         const failedPreview = p.preview && !p.preview.ok ? p.preview.error : undefined;
@@ -430,12 +489,15 @@ export function agentExecutor(
           expectedRevision: p.expectedRevision,
           ...(p.preflight ? { preflight: p.preflight } : {}),
           expiresAt: p.expiresAt,
+          resultRevision:
+            (p.result as { revision?: string } | undefined)?.revision ?? p.preview?.revision,
           ...(p.state === "applied" && appliedResult?.ok
             ? {
                 result: {
                   ok: true,
                   revision: appliedResult.revision,
                   value: {
+                    changes: appliedResult.value.changes,
                     ...(p.recipe?.type === "sculpt-regions"
                       ? { regionIds: appliedResult.value.changes?.created }
                       : {}),
@@ -453,15 +515,18 @@ export function agentExecutor(
         };
       };
       if (job.name === "cancel_proposal") {
-        proposals.invalidate();
+        if (p === proposals.current && proposals.owner === layers) proposals.invalidate();
         return { ok: true, revision: api.revision, value: structuredClone(p) };
       }
       if (
         job.name === "get_proposal" &&
-        ["applying", "applied"].includes(p.state) &&
-        proposals.owner === layers
+        ["applying", "applied", "rejected/error"].includes(p.state)
       )
         return { ok: true, revision: api.revision, value: proposalValue() };
+      if (job.name === "apply_approved_proposal" && ["applying", "applied"].includes(p.state)) {
+        if (!canEdit()) return error("permission_denied", "Editing permission was revoked.");
+        return p.result ?? { ok: true, revision: api.revision, value: proposalValue() };
+      }
       if (
         proposals.owner !== layers ||
         p.expectedRevision !== api.revision ||
@@ -476,7 +541,9 @@ export function agentExecutor(
       if (job.name === "get_proposal")
         return { ok: true, revision: api.revision, value: proposalValue() };
       if (!canEdit()) return error("permission_denied", "Editing permission was revoked.");
-      if (p.state !== "approved")
+      if (blocked() || layers.modellingBusy || !layers.recoveryReady)
+        return error("busy", "Finish the current editor operation first.");
+      if (p !== proposals.current || p.state !== "approved")
         return error("permission_denied", "Explicit browser proposal approval required.");
       p.state = "applying";
       proposals.notify();
@@ -510,9 +577,30 @@ export function agentExecutor(
         p.state = result.ok ? "applied" : "rejected/error";
         if (proposals.current === p) proposals.notify();
         if (result.ok) notifyChanged();
+        if (
+          a.waitForApply === false &&
+          feedback &&
+          (typeof editor === "function" ? editor() : editor) === layers
+        ) {
+          try {
+            feedback(
+              describeAgentResult(
+                job.name,
+                p.title,
+                p.before,
+                result.ok ? agentObjects(layers) : p.before,
+                api.revision,
+                result,
+              ),
+              layers,
+            );
+          } catch {
+            /* Presentation is best effort. */
+          }
+        }
         return result;
       };
-      if (job.name === "apply_approved_proposal" && a.waitForApply === false) {
+      if (a.waitForApply === false) {
         void apply.then(finishApply).catch((e) =>
           finishApply({
             ok: false,
@@ -555,6 +643,11 @@ export function agentExecutor(
         value: inspectComponents(layers, a.componentId as string | undefined),
       };
     if (job.name === "edit_component" || job.name === "redo") {
+      if (job.name === "edit_component" && reviewRequired())
+        return error(
+          "review_required",
+          "Review before applying is enabled. This component reference edit requires direct mode.",
+        );
       if (!canEdit()) return error("permission_denied", "Enable editing first.");
       if (a.expectedRevision !== api.revision) return error("revision_conflict", "Scene changed.");
       try {
@@ -568,7 +661,19 @@ export function agentExecutor(
         return error("invalid_input", e instanceof Error ? e.message : String(e));
       }
     }
-    if (job.name === "scene_summary") return api.query({ type: "scene.summary" });
+    if (job.name === "scene_summary") {
+      const summary = api.query({ type: "scene.summary" });
+      return summary.ok
+        ? {
+            ...summary,
+            value: {
+              ...summary.value,
+              editingAllowed: canEdit(),
+              reviewRequired: reviewRequired(),
+            },
+          }
+        : summary;
+    }
     if (job.name === "list_objects") return api.query({ type: "object.list" });
     if (job.name === "get_object") return api.query({ type: "object.get", id: a.id as string });
     const queries: Record<string, ModellingQuery["type"]> = {
@@ -666,6 +771,7 @@ export function agentExecutor(
           id: a.partA as string,
           otherId: a.partB as string,
           clearanceMM: Math.max(first.value.clearanceMM, second.value.clearanceMM),
+          fitOnly: true,
         },
         signal,
       );
@@ -675,7 +781,15 @@ export function agentExecutor(
         ok: true,
         revision: api.revision,
         value: {
+          editingAllowed: canEdit(),
+          reviewRequired: reviewRequired(),
+          workflow: {
+            default: "direct",
+            review: "optional proposal, exact browser approval required",
+            atomicEnclosure: "create_enclosure",
+          },
           sculptRegions: {
+            direct: "create_sculpt_regions",
             proposal: "propose_enclosure",
             type: "sculpt-regions",
             inspect: "list_objects",
@@ -706,6 +820,7 @@ export function agentExecutor(
             arrayInstances: ARRAY_MAX_INSTANCES,
             batchCommands: 64,
             requestBytes: 65536,
+            resultBytes: 524288,
             trackedMemoryBytes: 256 * 1024 ** 2,
             dryRunSourceBytes: 128 * 1024 ** 2,
             maxResolution: 192,
@@ -735,7 +850,7 @@ export function agentExecutor(
             "Dry-runs validate source caches only.",
             "STL topology requires a printable part and describes the sampled mesh; clearance is approximate, physical fit unknown.",
             "Resource estimates exclude some JS/GPU/process peaks. Resource budgets can limit the number of layers.",
-            "Attachments are standalone recipe transactions; no remote access or project saves.",
+            "Attachments are standalone recipe transactions. Project operations are scoped to the current project.",
           ],
         },
       };
@@ -758,10 +873,48 @@ export function agentExecutor(
       }
     }
     if (!canEdit()) return error("permission_denied", "Enable editing in Local agent access.");
+    if (
+      reviewRequired() &&
+      !["undo", "preview_changes", "dry_run_changes"].includes(job.name) &&
+      a.dryRun !== true &&
+      !(job.name === "edit_enclosure_opening" && a.dryRun !== false)
+    )
+      return error(
+        "review_required",
+        "Review before applying is enabled. Stage a supported proposal, or use direct mode for operations without a proposal.",
+      );
     const options = { expectedRevision: a.expectedRevision as string, signal };
     if (options.expectedRevision !== api.revision)
       return error("revision_conflict", "Scene changed; inspect again before editing.");
     let result: unknown;
+    const receipt: Receipt | undefined = track
+      ? { request, status: "applying", revision: api.revision }
+      : undefined;
+    if (receipt && transactionId) ledger.set(transactionId, receipt);
+    const finishTransaction = (value: unknown) => {
+      if (!receipt || !transactionId) return value;
+      const outcome = value as {
+        ok: boolean;
+        revision: string;
+        value?: object;
+        error?: { code: string };
+      };
+      const completed = outcome.ok
+        ? { ...outcome, value: { ...outcome.value, transactionId } }
+        : outcome;
+      receipt.status = outcome.ok
+        ? a.dryRun === true
+          ? "previewed"
+          : "committed"
+        : outcome.error?.code === "cancelled"
+          ? "cancelled"
+          : "failed";
+      receipt.revision = outcome.revision;
+      receipt.result = completed;
+      if (receipt.controller) pendingTransactions.delete(receipt.controller);
+      receipt.controller = undefined;
+      return completed;
+    };
     switch (job.name) {
       case "scale_primitive": {
         const object = api.query({ type: "object.get", id: a.id as string });
@@ -847,12 +1000,6 @@ export function agentExecutor(
           measureBounds: a.measureBounds as string | undefined,
         });
         result = batchResult;
-        if (job.name === "apply_changes" && transactionId !== undefined && batchResult.ok) {
-          result = { ...batchResult, value: { ...batchResult.value, transactionId } };
-          ledger.set(transactionId, { request, result });
-          const oldest = ledger.keys().next().value;
-          if (ledger.size > 32 && oldest !== undefined) ledger.delete(oldest);
-        }
         break;
       }
       case "edit_enclosure_opening": {
@@ -898,12 +1045,74 @@ export function agentExecutor(
           options,
         );
         break;
-      case "create_enclosure":
-        result = await api.enclosure.create(a.parameters as EnclosureParameters, {
+      case "apply_component_feature":
+      case "create_sculpt_regions":
+        result = await executeProposal(
+          layers,
+          api,
+          { recipe: a.recipe as AgentProposal["recipe"], steps: [] },
+          { ...options, dryRun: a.dryRun === true, preserveSelection: true },
+        );
+        break;
+      case "create_enclosure": {
+        const parameters = a.parameters as EnclosureParameters;
+        const features = (a.features ?? []) as FeatureDefinition[];
+        const asynchronous = a.waitForApply === false;
+        if (asynchronous && !receipt)
+          return error("invalid_input", "Asynchronous creation requires a transactionId.");
+        const controller = asynchronous ? new AbortController() : undefined;
+        if (controller && receipt) {
+          receipt.controller = controller;
+          pendingTransactions.add(controller);
+        }
+        const recipeOptions = {
           ...options,
           dryRun: a.dryRun === true,
-        });
+          coalesceSourceMeshYields: true,
+          onProgress: (completed: number, total: number) => {
+            if (receipt) receipt.progress = { completed, total };
+          },
+          signal: controller
+            ? AbortSignal.any([controller.signal, AbortSignal.timeout(120000)])
+            : signal,
+        };
+        const before = asynchronous && feedback && a.dryRun !== true ? agentObjects(layers) : [];
+        const apply = features.length
+          ? api.enclosure.createWithFeatures(parameters, features, recipeOptions)
+          : api.enclosure.create(parameters, recipeOptions);
+        if (asynchronous) {
+          void apply
+            .then((outcome) => {
+              finishTransaction(outcome);
+              if (outcome.ok && a.dryRun !== true) notifyChanged();
+              if (
+                a.dryRun !== true &&
+                feedback &&
+                (typeof editor === "function" ? editor() : editor) === layers
+              ) {
+                try {
+                  feedback(
+                    describeAgentResult(
+                      job.name,
+                      parameters.name,
+                      before,
+                      outcome.ok ? agentObjects(layers) : before,
+                      api.revision,
+                      outcome,
+                    ),
+                    layers,
+                  );
+                } catch {
+                  /* Presentation is best effort. */
+                }
+              }
+            })
+            .catch((e) => finishTransaction(error("operation_failed", String(e))));
+          return { ok: true, revision: api.revision, value: { transactionId, status: "applying" } };
+        }
+        result = await apply;
         break;
+      }
       case "create_primitive":
       case "update_primitive":
       case "transform_object": {
@@ -961,11 +1170,12 @@ export function agentExecutor(
       a.dryRun !== true
     )
       notifyChanged();
-    return result;
+    return finishTransaction(result);
   };
   const run = async (job: AgentJob, signal: AbortSignal): Promise<unknown> => {
     const owner = typeof editor === "function" ? editor() : editor;
-    if (!feedback || !agentTransaction(job.name, job.args)) return execute(job, signal);
+    if (!feedback || !agentTransaction(job.name, job.args) || job.args.waitForApply === false)
+      return execute(job, signal);
     const revision = new ModellingAPI(owner).revision;
     let before: ReturnType<typeof agentObjects> = [],
       captured = false;
@@ -1019,6 +1229,10 @@ export function agentExecutor(
     return result;
   };
   return Object.assign(run, {
+    cancelTransactions() {
+      for (const controller of pendingTransactions)
+        controller.abort("Agent editing access revoked or disconnected.");
+    },
     clearDiagnostics() {
       for (const item of diagnostics.values()) item.controller.abort("Agent disconnected.");
       diagnostics.clear();

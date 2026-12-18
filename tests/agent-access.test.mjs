@@ -8,6 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { startAgentBridge } from "../scripts/agent-bridge.mjs";
 import { capabilityRegistry, tools, validateCall } from "../scripts/agent-schemas.mjs";
 import { publishSession, readSession } from "../scripts/agent-session.mjs";
+import { pi5Features, pi5Parameters } from "../scripts/fixtures/pi5-enclosure.mjs";
 import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
 import { AgentProposals, agentExecutor } from "../work/test-build/agent-access.mjs";
 import {
@@ -361,6 +362,21 @@ test("loopback bridge rejects disabled, authentication, origin, malformed, read-
       ).status,
       403,
     );
+    const largeRequest = post(bridge, "/call", call);
+    const largeJob = await pollJob(bridge);
+    const largeResult = { ok: true, value: "r".repeat(100000) };
+    assert.equal(
+      (
+        await post(
+          bridge,
+          "/result",
+          { client: "editor", id: largeJob.id, result: largeResult },
+          true,
+        )
+      ).status,
+      200,
+    );
+    assert.deepEqual(await (await largeRequest).json(), largeResult);
     const pending = post(bridge, "/call", call);
     await pollJob(bridge);
     assert.equal((await post(bridge, "/call", call)).status, 409);
@@ -625,7 +641,9 @@ test("expanded schemas and executor preserve editable stacks, arrays, hierarchy 
 test("proposals stage without native/history changes, require browser consent, apply once and undo once", async () => {
   const { layers, api } = createHeadlessEditor();
   let editing = true;
-  const proposals = new AgentProposals();
+  const proposals = new AgentProposals(() => {
+    throw new Error("Proposal UI unavailable");
+  });
   const run = agentExecutor(
     layers,
     () => editing,
@@ -679,7 +697,21 @@ test("proposals stage without native/history changes, require browser consent, a
     assert.equal(layers.undoCount, history + 1);
     assert.equal(layers.project.activeLayerId, selected);
     assert.equal((await call("get_proposal", { proposalId })).value.state, "applied");
-    assert.equal((await call("apply_approved_proposal", { proposalId })).ok, false);
+    assert.deepEqual(await call("apply_approved_proposal", { proposalId }), applied);
+    const subsequent = await call("propose_changes", {
+      expectedRevision: api.revision,
+      title: "Second plan",
+      description: "A new optional review",
+      steps: [{ command: create }],
+    });
+    assert(subsequent.ok, JSON.stringify(subsequent));
+    proposals.invalidate();
+    proposals.current = undefined;
+    proposals.owner = undefined;
+    const recovered = await call("get_proposal", { proposalId, summaryOnly: true });
+    assert.equal(recovered.value.state, "applied");
+    assert.equal(recovered.value.result.revision, applied.revision);
+    assert.deepEqual(recovered.value.result.value.changes, applied.value.changes);
     layers.undo();
     assert.deepEqual(saveSculptProject(layers.project), before);
   } finally {
@@ -741,7 +773,7 @@ test("proposals reject cancellation, stale revision, expiry, editor replacement 
     assert.equal(proposals.approve(current, second.api.revision), false);
     assert.equal(
       (await run(job("get_proposal", { proposalId: staged.value.id }), signal())).error.code,
-      "revision_conflict",
+      "not_found",
     );
     assert.throws(() =>
       validateCall({
@@ -1421,4 +1453,98 @@ test("enclosure preflight refuses stale and over-capacity plans before staging, 
   assert.ok(!proposals.current);
   assert.equal(history, layers.undoCount);
   assert.deepEqual(saveSculptProject(layers.project), before);
+});
+
+test("editing permission directly creates the complete Pi 5 recipe with recoverable IDs and one Undo", async () => {
+  const { layers, api } = createHeadlessEditor();
+  let editing = false,
+    review = false;
+  const proposals = new AgentProposals();
+  const run = agentExecutor(
+    layers,
+    () => editing,
+    () => false,
+    () => {},
+    proposals,
+    undefined,
+    () => review,
+  );
+  const call = (name, args = {}) => run(job(name, validateCall({ name, args }).args), signal());
+  const args = {
+    expectedRevision: api.revision,
+    parameters: pi5Parameters,
+    features: pi5Features,
+    transactionId: "pi5-direct",
+    waitForApply: false,
+  };
+  const before = saveSculptProject(layers.project),
+    undo = layers.undoCount;
+  try {
+    assert.equal((await call("create_enclosure", args)).error.code, "permission_denied");
+    editing = true;
+    assert.equal(
+      (await call("create_enclosure", { ...args, expectedRevision: "stale" })).error.code,
+      "revision_conflict",
+    );
+    assert.equal(api.enclosure.preflight(pi5Parameters, pi5Features).required, 20);
+    review = true;
+    assert.equal((await call("create_enclosure", args)).error.code, "review_required");
+    review = false;
+    const previewArgs = { ...args, dryRun: true, transactionId: "pi5-preview" };
+    assert((await call("create_enclosure", previewArgs)).ok);
+    let preview;
+    for (let i = 0; i < 1200; i++) {
+      preview = (await call("get_transaction", { transactionId: previewArgs.transactionId })).value;
+      if (preview.status !== "applying") break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(preview.status, "previewed", JSON.stringify(preview));
+    assert.equal(preview.result.value.changes.created.length, 20);
+    assert.deepEqual(saveSculptProject(layers.project), before);
+    assert.equal(layers.undoCount, undo);
+    const start = await call("create_enclosure", args);
+    assert(start.ok, JSON.stringify(start));
+    assert.equal(start.value.status, "applying");
+    let status;
+    for (let i = 0; i < 1200; i++) {
+      status = (await call("get_transaction", { transactionId: args.transactionId })).value;
+      if (status.status !== "applying") break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(status.status, "committed", JSON.stringify(status));
+    const result = status.result;
+    assert.equal(result.value.changes.created.length, 20);
+    assert(result.value.results.length > 64);
+    assert.deepEqual(status.progress, {
+      completed: result.value.results.length,
+      total: result.value.results.length,
+    });
+    assert.equal(layers.undoCount, undo + 1);
+    assert.equal(proposals.current, undefined);
+    assert.deepEqual(await call("create_enclosure", args), result);
+    assert.equal(layers.undoCount, undo + 1);
+    const { base, lid } = result.value.partIds;
+    const inspected = await call("inspect_enclosure", { baseId: base, lidId: lid });
+    assert(inspected.ok, JSON.stringify(inspected));
+    assert.equal(inspected.value.features.length, 8);
+    assert.equal(inspected.value.mountingClearances[0].wallClearancesMM.length, 4);
+    const fit = await call("inspect_parts", {
+      expectedRevision: result.revision,
+      partA: base,
+      partB: lid,
+    });
+    assert.equal(fit.value.fitAccuracy, "analytic_recipe", JSON.stringify(fit));
+    assert.equal(fit.value.fit.nominalClearanceMM, 0.35);
+    assert.equal(fit.value.fit.physicalFit, "unknown");
+    const restored = openSculptProject(saveSculptProject(layers.project));
+    assert.equal(restored.layerStack.get(base).assemblyPart.enclosure.features.length, 8);
+    assert.equal((await call("undo", { expectedRevision: api.revision })).ok, true);
+    assert.deepEqual(saveSculptProject(layers.project), before);
+    assert.equal(
+      (await call("get_transaction", { transactionId: args.transactionId })).value.status,
+      "committed",
+    );
+  } finally {
+    layers.dispose();
+  }
 });

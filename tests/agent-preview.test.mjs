@@ -698,6 +698,12 @@ test("enclosure capture supports read-only committed pairs and isolated proposal
       () => edit,
     );
   const before = saveSculptProject(layers.project);
+  assert(!(await capture({ parameters: DEFAULT_ENCLOSURE })).ok);
+  const direct = await capture({ parameters: DEFAULT_ENCLOSURE }, true);
+  assert(direct.ok, JSON.stringify(direct.error));
+  assert.equal(direct.value.renderState, "draft");
+  assert.equal(proposals.current, undefined);
+  assert.deepEqual(saveSculptProject(layers.project), before);
   const staged = await run(
     {
       ...job({

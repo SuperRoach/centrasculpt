@@ -2,7 +2,9 @@ import { Group, type WebGLRenderer } from "three";
 import { type AgentJob, type AgentProposals, executeProposal } from "./agent-access";
 import { captureScenePreview } from "./agent-preview";
 import { partMembers } from "./assembly";
+import type { FeatureDefinition } from "./enclosure-features";
 import { disposeGhost, ghost, SolidPreview, styleGhost } from "./enclosure-preview";
+import type { EnclosureParameters } from "./enclosure-recipe";
 import type { IndependentLayers } from "./independent-layers";
 import { ModellingAPI } from "./modelling-api";
 import { primitiveGeometry } from "./parametric-primitive";
@@ -20,11 +22,13 @@ export async function captureEnclosure(
   const layers = editor(),
     api = new ModellingAPI(layers, editing),
     revision = api.revision;
-  const { mode, proposalId, baseId, lidId, ...args } = job.args as {
+  const { mode, proposalId, baseId, lidId, parameters, features, ...args } = job.args as {
     mode: keyof typeof previewModes;
     proposalId?: string;
     baseId?: string;
     lidId?: string;
+    parameters?: EnclosureParameters;
+    features?: FeatureDefinition[];
     expectedRevision: string;
   };
   const fail = (code: string, message: string) => ({
@@ -38,7 +42,7 @@ export async function captureEnclosure(
     return fail("busy", "Finish the current operation first.");
   const proposal = proposals.current;
   const valid = () =>
-    !proposalId ||
+    (!proposalId && (!parameters || editing())) ||
     !!(
       proposal &&
       proposal === proposals.current &&
@@ -59,7 +63,27 @@ export async function captureEnclosure(
   let stack = layers.project.layerStack,
     staging = 0;
   let ids: string[];
-  if (proposalId) {
+  if (features && !parameters) return fail("invalid_input", "Features require parameters.");
+  if (parameters && (proposalId || baseId || lidId))
+    return fail("invalid_input", "Choose one preview source.");
+  if (parameters) {
+    if (!editing())
+      return fail("permission_denied", "Enable editing before previewing a new recipe.");
+    const result = await api.enclosure.createWithFeatures(parameters, features ?? [], {
+      expectedRevision: revision,
+      dryRun: true,
+      coalesceSourceMeshYields: true,
+      signal,
+      inspectDraft: (s, b) => {
+        stack = s;
+        staging = b;
+      },
+    });
+    if (!result.ok) return result;
+    if (!current() || stack === layers.project.layerStack)
+      return fail("revision_conflict", "Preview superseded.");
+    ids = [result.value.partIds.base, result.value.partIds.lid];
+  } else if (proposalId) {
     if (baseId || lidId)
       return fail("invalid_input", "Use proposalId alone or baseId and lidId together.");
     if (!valid() || !proposal)
@@ -86,7 +110,10 @@ export async function captureEnclosure(
     ids = [pair.base, pair.lid];
   } else {
     if (!baseId || !lidId)
-      return fail("invalid_input", "Provide both baseId and lidId or one proposalId.");
+      return fail(
+        "invalid_input",
+        "Provide both baseId and lidId, parameters for a dry-run creation, or one proposalId.",
+      );
     api.enclosure.inspect(baseId, lidId);
     ids = [baseId, lidId];
   }
@@ -130,6 +157,7 @@ export async function captureEnclosure(
       spacing,
       ids,
       proposalId,
+      draft: !!parameters || !!proposalId,
     });
   } finally {
     solid.dispose();

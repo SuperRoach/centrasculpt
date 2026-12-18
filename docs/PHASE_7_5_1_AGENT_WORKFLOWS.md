@@ -2,10 +2,7 @@
 
 ## Start with live discovery
 
-1. Call `scene_summary` and retain its exact `revision`. If unavailable, open the
-   printed `127.0.0.1` editor, run `npm run dev:agent`, reconnect/restart the MCP
-   process and approve the current session. Restarting rotates the session. After
-   a code/schema update, refresh the client's MCP tools or restart its connection.
+1. Call `get_connection_status` for bridge state and next action. Start `npm run dev:agent` if disconnected. Reapprove only when the current session requires it. Call `scene_summary` and retain its exact `revision`. After a code/schema update, refresh the client's MCP tools or restart its connection.
 2. Read `get_capabilities`; compare its adapter `version`, `buildVersion` and
    non-secret `sessionId` with the MCP server info. Compare its `tools` list with
    the actual `tools/list`. A changed build/session or missing tool means the
@@ -22,10 +19,7 @@
    `propose_changes`. It previews source caches and stages without changing the
    scene or history. Wait for the person to inspect and approve that exact plan in
    the active browser. Only then call `apply_approved_proposal`; it cannot approve
-   its own proposal. Application is one Undo entry. Standalone enclosure recipes
-   use `propose_enclosure` and cannot be mixed into a command batch with connector
-   commands. Do not automatically resubmit or retry an uncertain write: call
-   `scene_summary` and inspect IDs/history first.
+   its own proposal. Application is one Undo entry. For ordinary direct modelling, use `create_enclosure` with optional `features`, `update_enclosure`, and individual feature tools. A complete shell and mounting/opening recipe is one transaction. Use `get_transaction` or `get_proposal` to recover the retained terminal outcome before retrying.
 6. After commit, inspect stable output IDs, transforms and Boolean/array graphs;
    query bounds/diagnostics as appropriate, then capture scoped `front` and
    `isometric` views at the same revision. `capture_scene_preview` is read-only.
@@ -118,3 +112,35 @@ Final full checks 1,667/1,667 and focused agent 19/19 passed. Evidence:
 `/tmp/centra-handoff-final-check.log`, `/tmp/centra-handoff-lan-focused.log`,
 `/tmp/centra-handoff-agent-browser.log`. Client-specific cached tools and Quest
 acceptance remain separate. No original user project/recovery data was used.
+
+
+## Direct Pi 5 enclosure example
+
+The executable [Pi 5 recipe fixture](../scripts/fixtures/pi5-enclosure.mjs) uses a
+90 × 61 × 28 mm cavity, 2.4 mm floor/walls/lid, 3 mm corner radius, 3 mm lip,
+0.35 mm radial clearance, four bored 5.4 mm posts and seven openings. It is one
+atomic creation with 20 modelling sources, even though its expanded recipe has
+more than 64 internal commands. Port openings are illustrative test placements.
+The `pi5` component preset includes dimensions and nominal mounting data from the
+[manufacturer drawing](https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf).
+The drawing dimensions USB stack centres, Ethernet centre along the board edge, and USB-C/HDMI centres along the long edge. The preset exposes these partial fields and leaves unknown connector dimensions blank. Board thickness is illustrative. Measure connector envelopes and cable clearance on the physical board.
+
+- Approve the connection, enable editing, and read `scene_summary`.
+- Call `create_enclosure` with `expectedRevision`, the fixture's `parameters` and
+  `features`, a unique `transactionId` and `waitForApply:false`. Poll
+  `get_transaction` until terminal. For a long dry run use `dryRun:true` and a separate transaction ID; its receipt becomes `previewed` with provisional IDs. Repeat the original commit request with the same ID
+  to recover its result. A committed receipt includes the new revision, part IDs
+  and all changed source IDs; it does not recreate the enclosure.
+- Use `capture_enclosure_preview` with returned base/lid IDs and revision. Call
+  `inspect_parts` for a quick fit check. Exact matching friction-fit recipes use
+  nominal radial clearance and intended rim seating; actual altered geometry uses
+  sampled fit. Neither certifies physical printing. For full mesh topology start
+  a diagnostic job and poll its progress; export and fit sampling spacings are
+  reported independently.
+- Call `save_current_project` with that revision and the requested name, then
+  `export_current_project` to request a native browser download if desired. No
+  arbitrary path or target Library ID is accepted.
+- For a separate review, use `propose_enclosure` with the same recipe instead of
+  direct creation. A pending proposal only applies after exact browser approval.
+
+The isolated browser smoke is `AGENT_SMOKE_HOST=127.0.0.1 npm run test:agent:browser -- --pi5`.

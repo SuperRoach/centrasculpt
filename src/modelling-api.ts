@@ -173,6 +173,8 @@ export type BatchOptions = {
   preserveSelection?: boolean;
   coalesceSourceMeshYields?: boolean;
   measureBounds?: string;
+  /** Optional progress for a long-running admitted modelling transaction. */
+  onProgress?: (completed: number, total: number) => void;
   /** Internal presentation hook. Only called on an isolated, validated dry run. */
   inspectDraft?: (stack: LayerStack, bytes: number) => void;
 };
@@ -397,6 +399,7 @@ export class ModellingAPI {
               previewCap: preview.qualityCap,
             },
             projectId: this.layers.project.id,
+            projectName: this.layers.project.name,
             objects:
               this.layers.project.layerStack.layers.length +
               this.layers.project.layerStack.hierarchy.groups.length,
@@ -427,6 +430,33 @@ export class ModellingAPI {
   async batch(
     steps: readonly ModellingStep[],
     options: BatchOptions,
+  ): Promise<ModellingResult<BatchReport>> {
+    return this.runBatch(steps, options, 64);
+  }
+  /** Only authoritative recipes expand to this larger internal plan. */
+  async batchEnclosureRecipe(
+    steps: readonly ModellingStep[],
+    options: BatchOptions,
+    replaceEnclosureSourceIds: readonly string[] = [],
+  ): Promise<ModellingResult<BatchReport>> {
+    let occupied = layerCapacity(this.layers.project.layerStack.layers).layers;
+    for (const { command } of steps) {
+      if (command.type === "primitive.create") occupied++;
+      if (command.type === "object.delete") occupied--;
+      if (occupied > MAX_PROJECT_LAYERS)
+        return this.error(
+          new CommandError(
+            "invalid_input",
+            `Expanded enclosure plan needs ${occupied} modelling slots, but the project supports ${MAX_PROJECT_LAYERS} independent layers. Remove unused layers or simplify features.`,
+          ),
+        );
+    }
+    return this.runBatch(steps, options, 256, replaceEnclosureSourceIds);
+  }
+  private async runBatch(
+    steps: readonly ModellingStep[],
+    options: BatchOptions,
+    maxCommands: number,
     replaceEnclosureSourceIds: readonly string[] = [],
   ): Promise<ModellingResult<BatchReport>> {
     const profile = agentPerformanceEnabled();
@@ -441,8 +471,11 @@ export class ModellingAPI {
       if (options.expectedRevision !== this.revision)
         this.fail("revision_conflict", "Scene changed; query again before editing.");
       if (options.signal?.aborted) this.fail("cancelled", "Operation cancelled.");
-      if (!Array.isArray(steps) || !steps.length || steps.length > 64)
-        this.fail("invalid_input", "A batch requires 1–64 commands.");
+      if (!Array.isArray(steps) || !steps.length || steps.length > maxCommands)
+        this.fail(
+          "invalid_input",
+          `The plan has ${steps.length} commands; this operation allows 1–${maxCommands}. Simplify the plan.`,
+        );
       const encoded = JSON.stringify(steps, (_key, value) => {
         if (typeof value === "number" && !Number.isFinite(value))
           this.fail("invalid_input", "Numbers must be finite.");
@@ -560,6 +593,7 @@ export class ModellingAPI {
           return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, k)]));
         return value;
       };
+      options.onProgress?.(0, input.length);
       for (const step of input) {
         if (options.signal?.aborted) this.fail("cancelled", "Operation cancelled.");
         const command = resolve(step.command) as ModellingCommand;
@@ -579,6 +613,7 @@ export class ModellingAPI {
           this.fail("revision_conflict", "Physical calibration changed during the batch.");
         results.push({ id: result.value.id });
         if (step.as) aliases[step.as] = result.value.id;
+        options.onProgress?.(results.length, input.length);
       }
       let evaluatedBounds: BatchReport["evaluatedBounds"];
       if (options.measureBounds !== undefined && !options.dryRun) {
@@ -646,7 +681,7 @@ export class ModellingAPI {
             deleted: [...beforeObjects.keys()].filter((id) => !objects.some((o) => o.id === id)),
           },
           limits: {
-            commands: 64,
+            commands: maxCommands,
             layers: MAX_PROJECT_LAYERS,
             detailLayers: MAX_DETAIL_LAYERS,
             memoryBytes: 256 * 1024 ** 2,
@@ -691,6 +726,7 @@ export class ModellingAPI {
       clearanceMM?: number;
       expectedRevision?: string;
       coarse?: boolean;
+      fitOnly?: boolean;
     },
     signal?: AbortSignal,
     progress?: (value: ExportProgress) => void,
@@ -711,35 +747,41 @@ export class ModellingAPI {
       this.node(request.id);
       if (request.otherId) this.node(request.otherId);
       const revision = this.revision;
-      if (request.otherId) progress?.({ stage: "Inspecting sampled fit", completed: 0, total: 1 });
-      const fit = request.otherId
-        ? await inspectLayers(
-            this.layers,
-            request.id,
-            request.otherId,
-            request.clearanceMM ?? 0,
-            signal,
-            progress,
-          )
+      const nominalFit = request.otherId
+        ? this.enclosure.nominalFit(request.id, request.otherId)
         : null;
-      const layer = this.layers.project.layerStack.layers.find((l) => l.id === request.id);
-      const report = layer?.assemblyPart
-        ? (
-            await exportPartSTL(
+      if (request.otherId && !nominalFit)
+        progress?.({ stage: "Inspecting sampled fit", completed: 0, total: 1 });
+      const fit =
+        request.otherId && !nominalFit
+          ? await inspectLayers(
               this.layers,
               request.id,
+              request.otherId,
+              request.clearanceMM ?? 0,
               signal,
-              "fast",
-              undefined,
-              undefined,
-              192,
-              {
-                diagnostics: { coarse: request.coarse },
-                progress,
-              },
+              progress,
             )
-          ).report
-        : null;
+          : null;
+      const layer = this.layers.project.layerStack.layers.find((l) => l.id === request.id);
+      const report =
+        layer?.assemblyPart && !request.fitOnly
+          ? (
+              await exportPartSTL(
+                this.layers,
+                request.id,
+                signal,
+                "fast",
+                undefined,
+                undefined,
+                192,
+                {
+                  diagnostics: { coarse: request.coarse },
+                  progress,
+                },
+              )
+            ).report
+          : null;
       const requestedClearanceMM =
         request.clearanceMM ?? layer?.assemblyPart?.enclosure?.parameters.lid.clearanceMm;
       const samplingSpacingMM = report?.effectiveResolutionMM ?? fit?.effectiveResolutionMM;
@@ -749,12 +791,22 @@ export class ModellingAPI {
         ok: true as const,
         revision,
         value: {
-          fit,
+          fit: nominalFit ?? fit,
           print: report,
           sampling: {
             mode: request.coarse ? "coarse" : "full",
             spacingMM: samplingSpacingMM ?? null,
+            fitSpacingMM: fit?.effectiveResolutionMM ?? null,
+            exportSpacingMM: report?.effectiveResolutionMM ?? null,
             requestedClearanceMM: requestedClearanceMM ?? null,
+            clearanceBelowFitSpacing:
+              fit && requestedClearanceMM !== undefined
+                ? requestedClearanceMM < fit.effectiveResolutionMM
+                : null,
+            clearanceBelowExportSpacing:
+              report?.effectiveResolutionMM !== undefined && requestedClearanceMM !== undefined
+                ? requestedClearanceMM < report.effectiveResolutionMM
+                : null,
             clearanceBelowSpacing:
               requestedClearanceMM === undefined || samplingSpacingMM === undefined
                 ? null
@@ -762,10 +814,19 @@ export class ModellingAPI {
                   (fit !== null && requestedClearanceMM < fit.effectiveResolutionMM),
           },
           topologyAccuracy: report ? "exact_on_exported_mesh" : "unsupported",
-          fitAccuracy: fit ? "sampled_approximation" : "not_evaluated",
+          fitAccuracy: nominalFit
+            ? "analytic_recipe"
+            : fit
+              ? "sampled_approximation"
+              : "not_evaluated",
           limitations: [
             "STL topology requires a printable part; mark the desired root with part.define.",
             "Topology is checked on the sampled export mesh, not the analytic solid. Physical printability/fit is not guaranteed.",
+            ...(nominalFit
+              ? [
+                  "Nominal friction-fit geometry matches the recipe. The rim is intended seating contact. Material, printer tolerances and actual printed fit are unknown.",
+                ]
+              : []),
           ],
         },
       };

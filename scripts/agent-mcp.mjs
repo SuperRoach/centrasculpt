@@ -30,7 +30,7 @@ const server = new McpServer(
   { name: "centra-sculpt-local", version: buildVersion },
   {
     instructions:
-      "Start with get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. For enclosure changes use propose_enclosure, then capture_enclosure_preview with the proposalId and expectedRevision to show a solid, xray or technical PNG before separate browser approval. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
+      "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId and get_transaction for recovery. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
   },
 );
 for (const [name, tool] of Object.entries(tools)) {
@@ -43,7 +43,7 @@ for (const [name, tool] of Object.entries(tools)) {
       let result;
       try {
         const response = await post(
-          "/call",
+          name === "get_connection_status" ? "/status" : "/call",
           { name, args },
           AbortSignal.any([extra.signal, AbortSignal.timeout(15000)]),
         );
@@ -68,7 +68,7 @@ for (const [name, tool] of Object.entries(tools)) {
             reader.releaseLock();
           }
         } else result = await response.json();
-        if (name === "get_capabilities" && result.ok) {
+        if (["get_capabilities", "get_connection_status"].includes(name) && result.ok) {
           const session = await readSession(sessionPath);
           Object.assign(result.value, {
             tools: Object.keys(tools),
@@ -80,7 +80,7 @@ for (const [name, tool] of Object.entries(tools)) {
               buildVersion: session.buildVersion ?? buildVersion,
               sessionId: session.sessionId ?? "unknown",
               reconnect:
-                "After a server restart, reconnect/restart this MCP process and approve the new session in the active editor. Refresh the MCP tool list if schema changes are absent.",
+                "The adapter reads the active session on every call. A new dev:agent session requires browser approval; a temporary interruption in the same session can reconnect. If the client omits a tool listed here, refresh its MCP tools; restart the adapter when updating its code.",
             },
           });
         }
@@ -90,8 +90,15 @@ for (const [name, tool] of Object.entries(tools)) {
           error: {
             code: "disconnected",
             message:
-              "Local bridge unavailable or request interrupted. Start/restart dev:agent, refresh or reconnect this MCP server, then approve the current session in the active editor. If apply_changes used a transactionId, call get_transaction with that ID. Otherwise inspect the scene before retrying: a response may have been lost after the editor committed the transaction.",
+              "Local bridge unavailable or request interrupted. Check get_connection_status, start dev:agent if missing, and retry after the editor reconnects. Approve only if a new session requires it. For a transactionId use get_transaction; for a proposalId use get_proposal. Inspect the scene if no receipt exists.",
           },
+        };
+      }
+      if (name === "get_connection_status" && !result.ok) {
+        result.value = {
+          state: "disconnected",
+          tools: Object.keys(tools),
+          nextAction: "Start dev:agent at the matching editor origin and retry.",
         };
       }
       const image = result.image;

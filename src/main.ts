@@ -3803,6 +3803,10 @@ if (__AGENT_ENABLED__) {
       },
       {
         renderer,
+        persist: (action, name, signal) =>
+          action === "save_current_project"
+            ? projectBrowser.saveCurrentForAgent(name, signal)
+            : projectBrowser.exportCurrentForAgent(signal),
         enclosure: precision!.primitives.enclosure,
         scene,
         camera,

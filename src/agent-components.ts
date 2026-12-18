@@ -11,6 +11,7 @@ import {
   type ComponentReference,
   componentHoles,
   functionalFeatures,
+  presetFor,
   validateComponents,
 } from "./component-references";
 import {
@@ -60,13 +61,22 @@ export function inspectComponents(editor: IndependentLayers, componentId?: strin
   const components = editor.display.components;
   const stack = editor.project.layerStack;
   return {
-    presets: Object.entries(COMPONENT_PRESETS).map(([preset, { name, dimensions, holes }]) => ({
-      preset,
-      name,
-      dimensions,
-      holes,
-      features: functionalFeatures(preset as ComponentPreset),
-    })),
+    presets: Object.keys(COMPONENT_PRESETS).map((preset) => {
+      const { name, dimensions, holes, drawing, revision, verified, unspecified } = presetFor(
+        preset as ComponentPreset,
+      );
+      return {
+        preset,
+        name,
+        dimensions,
+        holes,
+        drawing,
+        revision,
+        verified,
+        unspecified,
+        features: functionalFeatures(preset as ComponentPreset),
+      };
+    }),
     references: components
       .filter(({ id }) => !componentId || id === componentId)
       .map((record) => {

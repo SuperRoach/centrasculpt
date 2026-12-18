@@ -393,8 +393,11 @@ export async function agentParity({
     );
     report.preview = capture.value;
     await refused(proposal.id);
-    await apply(proposal);
-    await refused(proposal.id);
+    const committed = await apply(proposal);
+    const revision = (await scene()).revision;
+    const retry = ok(await call("apply_approved_proposal", { proposalId: proposal.id }));
+    assert.equal(retry.revision, committed.revision);
+    assert.equal((await scene()).revision, revision, "A retry must not apply the proposal twice");
     revised = await checkpoint("revised");
     stable(initial, revised);
     await history("undo");

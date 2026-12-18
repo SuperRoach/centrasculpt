@@ -29,6 +29,11 @@ export function mountAgentAccess(
     installFeedbackRenderer?: (render: () => boolean) => void;
     camera?: import("three").PerspectiveCamera;
     blocked: () => boolean;
+    persist?: (
+      name: "save_current_project" | "export_current_project",
+      projectName: string | undefined,
+      signal: AbortSignal,
+    ) => Promise<object>;
   },
 ) {
   let browserToken: string | undefined;
@@ -43,9 +48,10 @@ export function mountAgentAccess(
     <button class="agent-access-dismiss" type="button" aria-label="Dismiss agent access">×</button>
     <button class="agent-access-connect" type="button">Approve connection</button>
     <label class="agent-access-permission">
-      <span><strong>Allow editing (includes Undo)</strong><small>Create and change objects in this scene.</small></span>
+      <span><strong>Allow editing (includes Undo)</strong><small>Direct modelling and saving in this scene. Request a proposal for review before applying.</small></span>
       <input type="checkbox" disabled><span class="agent-access-switch" aria-hidden="true"></span>
     </label>
+    <label class="agent-access-remember agent-access-review"><input type="checkbox" disabled aria-label="Review before applying">Review before applying</label>
     <label class="agent-access-remember"><input type="checkbox" aria-label="Remember editing choice on this browser">Remember editing choice on this browser</label>
     <p class="agent-access-help"></p>
     <button class="agent-access-revoke" type="button" hidden>Revoke access</button>`;
@@ -56,7 +62,10 @@ export function mountAgentAccess(
   // Keep the accessible name concise; supporting copy is a description.
   edit.setAttribute("aria-label", "Allow editing (includes Undo)");
   const revoke = panel.querySelector<HTMLButtonElement>(".agent-access-revoke")!;
-  const remember = panel.querySelector<HTMLInputElement>(".agent-access-remember input")!;
+  const remember = panel.querySelector<HTMLInputElement>(
+    '[aria-label="Remember editing choice on this browser"]',
+  )!;
+  const review = panel.querySelector<HTMLInputElement>(".agent-access-review input")!;
   let storage: Storage | undefined;
   try {
     storage = window.localStorage;
@@ -330,7 +339,7 @@ export function mountAgentAccess(
     if (!approved || !edit.checked || blocked()) return;
     proposals.approve(editor(), new ModellingAPI(editor(), () => false).revision);
   };
-  rejectPlan.onclick = () => proposals.invalidate();
+  rejectPlan.onclick = () => proposals.invalidate("User rejected this proposal.");
   const execute = agentExecutor(
     editor,
     () => approved && edit.checked,
@@ -346,7 +355,17 @@ export function mountAgentAccess(
         if (!feedbackFrame) feedbackFrame = requestAnimationFrame(animateFeedback);
       }
     },
+    () => review.checked,
   );
+  review.onchange = () => {
+    if (review.checked) {
+      execute.cancelTransactions();
+      running?.abort();
+    }
+    help.textContent = review.checked
+      ? "Stage modelling changes for exact review and approval. Uncheck to resume direct editing."
+      : "Direct edits join your Undo history. Optional review proposals require separate approval.";
+  };
   const post = async (path: string, data: object = {}) => {
     const response = await fetch(`/__centra_agent${path}`, {
       method: "POST",
@@ -363,8 +382,11 @@ export function mountAgentAccess(
     return response.json();
   };
   const reset = (message: string, keepDiagnostics = false) => {
-    if (!keepDiagnostics) execute.clearDiagnostics();
-    proposals.invalidate();
+    if (!keepDiagnostics) {
+      execute.clearDiagnostics();
+      execute.cancelTransactions();
+    }
+    proposals.invalidate(message);
     proposals.current = undefined;
     proposals.owner = undefined;
     proposals.notify();
@@ -375,6 +397,8 @@ export function mountAgentAccess(
     approved = false;
     edit.checked = false;
     edit.disabled = true;
+    review.disabled = true;
+    if (!keepDiagnostics) review.checked = false;
     running?.abort();
     setStatus(message);
     connect.disabled = false;
@@ -400,12 +424,13 @@ export function mountAgentAccess(
     discoveryDelay = 1000;
     nextDiscovery = 0;
     edit.disabled = false;
+    review.disabled = !editing;
     connect.disabled = true;
     connect.hidden = true;
     revoke.hidden = false;
     panel.dataset.state = editing ? "editing" : "connected";
     help.textContent = editing
-      ? "Agent edits join your Undo history. Plans still need separate approval."
+      ? "Direct edits join your Undo history. Optional review proposals require separate approval."
       : "Agents can inspect your scene. Editing is off.";
     setStatus(editing ? "Connected · editing allowed" : "Connected · read-only");
   };
@@ -477,8 +502,10 @@ export function mountAgentAccess(
     }
   };
   edit.onchange = async () => {
+    review.disabled = !edit.checked;
     if (remember.checked) rememberChoice();
-    proposals.invalidate();
+    proposals.invalidate("Editing permission changed.");
+    execute.cancelTransactions();
     running?.abort();
     try {
       const state = await post("/permission", {
@@ -493,7 +520,9 @@ export function mountAgentAccess(
         launcher.setAttribute("aria-expanded", "false");
       }
       help.textContent = edit.checked
-        ? "Agent edits join your Undo history. Manual files stay under your control."
+        ? review.checked
+          ? "Stage modelling changes for exact review and approval."
+          : "Direct edits join your Undo history. Optional review proposals require separate approval."
         : "Agents can inspect your scene. Editing is off.";
     } catch {
       connectionLost({ status: 403 });
@@ -570,7 +599,9 @@ export function mountAgentAccess(
         (["awaiting approval", "approved"].includes(proposal.state) &&
           proposal.expectedRevision !== new ModellingAPI(editor(), () => false).revision))
     )
-      proposals.invalidate();
+      proposals.invalidate(
+        Date.now() >= proposal.expiresAt ? "Proposal expired." : "Editor or revision changed.",
+      );
     try {
       const grant = approvedProject;
       const state = await post("/poll", { ready: !running, projectId: grant?.id });
@@ -622,6 +653,31 @@ export function mountAgentAccess(
               "busy",
               "Desktop enclosure draft active. Ask the user to apply or cancel it first.",
             );
+          if (job.name === "save_current_project" || job.name === "export_current_project") {
+            if (!edit.checked) return fail("permission_denied", "Enable editing first.");
+            const owner = editor(),
+              revision = owner.modellingRevision;
+            if (revision !== job.args.expectedRevision)
+              return fail("revision_conflict", "Refresh scene_summary before saving.");
+            if (blocked() || owner.modellingBusy || !owner.recoveryReady)
+              return fail("busy", "Finish the current edit first.");
+            if (!viewport?.persist)
+              return fail("unsupported", "Project persistence is unavailable.");
+            const value = await viewport.persist(
+              job.name,
+              job.args.name as string | undefined,
+              controller.signal,
+            );
+            return {
+              ok: true,
+              revision,
+              value: {
+                ...value,
+                projectId: owner.project.id,
+                current: editor() === owner && owner.modellingRevision === revision,
+              },
+            };
+          }
           if (
             !["capture_scene_preview", "capture_enclosure_preview", "inspect_print_mesh"].includes(
               job.name,
@@ -718,7 +774,12 @@ export function mountAgentAccess(
           .then(async (result) => {
             const finished = profile ? performance.now() : 0;
             if (profile) recordAgentPerformance(`agent.job.${job.name}`, finished - started);
-            await post("/result", { id: job.id, result });
+            try {
+              await post("/result", { id: job.id, result });
+            } catch (error) {
+              // The bridge may have timed out or the caller may have cancelled. The editor remains approved.
+              if (![409, 413].includes((error as { status?: number }).status ?? 0)) throw error;
+            }
             if (profile)
               recordAgentPerformance("agent.result-upload", performance.now() - finished);
           })

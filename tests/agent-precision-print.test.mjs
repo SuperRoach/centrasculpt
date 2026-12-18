@@ -95,7 +95,7 @@ test("a coloured, named and joined batch measures its final mesh and records a r
     assert.equal(broken.ok, false);
     assert.equal(
       (await call("get_transaction", { transactionId: "failed" })).value.status,
-      "unknown",
+      "failed",
     );
     assert.equal(api.objectMetadata(aliases.base).colour, "#ff9900");
     assert.equal(layers.undoCount, initial + 1);

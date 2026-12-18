@@ -86,6 +86,23 @@ export const COMPONENT_PRESETS = {
     unspecified:
       "PCB thickness, housing envelopes, cable clearance and tolerances are illustrative",
   },
+  pi5: {
+    name: "Raspberry Pi 5",
+    dimensions: [85, 1.6, 56],
+    colour: pcb,
+    holes: fourHoles(-39, 19, 24.5),
+    cornerRadius: 3,
+    housings: [],
+    manufacturer: "Raspberry Pi",
+    drawing:
+      "https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf",
+    checked: "2026-12-19",
+    revision: "RP-008347-DS-1",
+    verified:
+      "Nominal PCB outline, mounting centres and 2.7 mm hole diameter; dimensioned port positions",
+    unspecified:
+      "PCB thickness is illustrative; connector bodies, heights, cable envelopes and tolerances must be measured on the board",
+  },
   zero2: {
     name: "Raspberry Pi Zero 2 W",
     dimensions: [65, 1.6, 30],
@@ -293,8 +310,8 @@ export type ConnectorMeasurements = {
   sourceUrl: string;
   heightSourceUrl?: string;
   verification: "manufacturer-nominal";
-  centre: [number, undefined, number];
-  width: number;
+  centre: [number | undefined, undefined, number | undefined];
+  width?: number;
   height?: number;
 };
 
@@ -351,6 +368,20 @@ export function functionalFeatures(preset: ComponentPreset): FunctionalFeature[]
       },
     };
   }
+  function pi5Position(item: FunctionalFeature, x?: number, z?: number): FunctionalFeature {
+    const board = COMPONENT_PRESETS.pi5;
+    return {
+      ...item,
+      confidence: "manufacturer-partial",
+      measurements: {
+        model: board.name,
+        revision: board.revision,
+        sourceUrl: board.drawing,
+        verification: "manufacturer-nominal",
+        centre: [x, undefined, z],
+      },
+    };
+  }
   switch (preset) {
     case "pi4":
       return [
@@ -359,6 +390,16 @@ export function functionalFeatures(preset: ComponentPreset): FunctionalFeature[]
         measured(feature("hdmi0", "Pi 4 micro HDMI 0", "hdmi", [0, 0, 1]), -16.5, 29.43, 7.2, 3),
         measured(feature("hdmi1", "Pi 4 micro HDMI 1", "hdmi", [0, 0, 1]), -3, 29.43, 7.2, 3),
         measured(feature("power", "Pi 4 USB-C power", "power", [0, 0, 1]), -31.3, 29.25, 8.65, 3.2),
+      ];
+    case "pi5":
+      return [
+        pi5Position(feature("usb2", "Pi 5 USB 2 stack", "usb", [1, 0, 0]), 45.5, -19),
+        pi5Position(feature("usb3", "Pi 5 USB 3 stack", "usb", [1, 0, 0]), 45.5, -1.1),
+        pi5Position(feature("ethernet", "Pi 5 Ethernet", "port", [1, 0, 0]), undefined, 17.8),
+        pi5Position(feature("power", "Pi 5 USB-C power", "power", [0, 0, 1]), -31.3),
+        pi5Position(feature("hdmi0", "Pi 5 micro HDMI 0", "hdmi", [0, 0, 1]), -16.7),
+        pi5Position(feature("hdmi1", "Pi 5 micro HDMI 1", "hdmi", [0, 0, 1]), -3.3),
+        feature("microsd", "Pi 5 microSD", "port", [-1, 0, 0]),
       ];
     case "devkit":
       return [

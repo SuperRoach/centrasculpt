@@ -77,9 +77,9 @@ For clients using an `mcpServers` configuration:
 
 Replace the example path with your checkout location, then refresh or restart the client's MCP connection. Use an absolute path to Node too if your desktop client cannot find it.
 
-Try asking: “Inspect the current scene and report object dimensions,” or “Propose a small enclosure with a lid, and wait for me to approve the plan in the editor.” Available operations are bounded by the exposed tools; MCP does not expose every manual sculpting gesture.
+Try asking “Create a small enclosure with a lid, mounting posts and cable openings, then save the project.” Once editing is enabled, an agent can create the complete enclosure and features directly in one Undo action. It can optionally dry-run or capture a preview first. Use a transaction ID for a recoverable result.
 
-For reviewed changes, the assistant stages a proposal, you select **Approve this exact plan** in the browser, and the assistant applies that proposal. Connection approval and editing permission are separate from proposal approval. Direct editing tools also exist when editing is enabled.
+For review before applying, ask the assistant to stage a proposal or enable **Review before applying** in Local agent access. You select **Approve this exact plan** in the browser, then the assistant applies it. A staged proposal always needs that separate approval. Use `get_connection_status` to check the current grant and tool inventory.
 
 Only one browser tab owns the bridge at a time. **Revoke access** disconnects access; disabling **Allow editing** removes write permission. Keep session credentials private and keep the bridge local.
 

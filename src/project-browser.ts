@@ -78,24 +78,28 @@ export class ProjectBrowser {
     }
   }
   lastSave?: { prepareMs: number; storeMs: number; thumbnailMs?: number; bytes: number };
-  private async save(asNew = false) {
+  private async save(asNew = false, requestedName?: string, requestSignal?: AbortSignal) {
     this.saving = true;
     try {
       this.port.changed();
-      await this.saveEntry(asNew);
+      await this.saveEntry(asNew, requestedName, requestSignal);
     } finally {
       this.saving = false;
       this.port.changed();
     }
   }
-  private async saveEntry(asNew: boolean) {
+  private async saveEntry(asNew: boolean, requestedName?: string, requestSignal?: AbortSignal) {
     const started = performance.now();
     if (!this.port.ready()) throw new Error("Finish the current edit before saving.");
-    const signal = this.port.saveSignal?.(),
-      key = this.port.key(),
-      name = libraryName(asNew ? this.draft : this.name),
+    const portSignal = this.port.saveSignal?.();
+    const signal =
+      portSignal && requestSignal
+        ? AbortSignal.any([portSignal, requestSignal])
+        : (portSignal ?? requestSignal);
+    const key = this.port.key(),
+      name = libraryName(requestedName ?? (asNew ? this.draft : this.name)),
       data = renameNative(await this.port.encode(), name, asNew);
-    if (this.port.key() !== key || !this.port.ready())
+    if (signal?.aborted || this.port.key() !== key || !this.port.ready())
       throw new Error("Save cancelled: current work changed. Previous save kept.");
     const record = describeNative(data, name);
     const legacy = Boolean(this.current && !isCanonicalProjectVersion(this.current.version));
@@ -129,6 +133,35 @@ export class ProjectBrowser {
         ? `Saved as a v${record.version} Library entry. The legacy entry remains available.`
         : "Saved in this browser. Download a portable backup from project details.";
     await this.refresh();
+  }
+  /** Save only the active scene and its bound Library record, regardless of selection. */
+  async saveCurrentForAgent(name: string | undefined, signal: AbortSignal) {
+    if (this.busy || !this.port.ready() || signal.aborted)
+      throw new Error("Finish the current operation before saving.");
+    await this.run(() => this.save(false, name, signal));
+    if (this.error || !this.current) throw new Error(this.status);
+    return {
+      id: this.current.id,
+      name: this.current.name,
+      libraryRevision: this.current.revision,
+      bytes: this.current.bytes,
+    };
+  }
+  async exportCurrentForAgent(signal: AbortSignal) {
+    if (this.busy || !this.port.ready() || signal.aborted)
+      throw new Error("Finish the current operation before exporting.");
+    const name = this.name,
+      key = this.port.key();
+    let bytes = 0;
+    await this.run(async () => {
+      const data = renameNative(await this.port.encode(), name);
+      if (signal.aborted || this.port.key() !== key || !this.port.ready())
+        throw new Error("Export cancelled: current work changed.");
+      bytes = data.byteLength;
+      await this.port.handoff("export", data, name);
+    });
+    if (this.error) throw new Error(this.status);
+    return { filename: `${name}.form`, bytes, status: "download_requested" };
   }
   private async updateThumbnail(saved: ProjectRecord, key: string) {
     try {

@@ -888,3 +888,33 @@ test("Library progress covers the write and only successful save and adoption no
     s.close();
   }
 });
+
+test("agent save and native export are restricted to the current scene, independent of Library selection", async () => {
+  const f = fixture();
+  try {
+    const unrelated = await put(f.s, "Pi 5 enclosure");
+    const old = await f.s.read(unrelated.id);
+    f.b.selected = unrelated.id;
+    const signal = new AbortController().signal;
+    const saved = await f.b.saveCurrentForAgent("Pi 5 enclosure", signal);
+    assert.notEqual(saved.id, unrelated.id);
+    assert.equal(saved.name, unrelated.name);
+    assert.deepEqual(await f.s.read(unrelated.id), old);
+    f.edit();
+    const next = await f.b.saveCurrentForAgent("Renamed Pi 5", signal);
+    assert.equal(next.id, saved.id);
+    assert.equal(next.libraryRevision, saved.libraryRevision + 1);
+    const out = await f.b.exportCurrentForAgent(signal);
+    assert.equal(out.filename, "Renamed Pi 5.form");
+    assert.equal(out.status, "download_requested");
+    assert.equal(openSculptProject(f.downloads[0][1]).name, "Renamed Pi 5");
+    assert.equal((await f.s.read(saved.id)).record.revision, next.libraryRevision);
+    const abort = new AbortController();
+    abort.abort();
+    await assert.rejects(f.b.saveCurrentForAgent("Cancelled", abort.signal));
+    assert.equal((await f.s.read(saved.id)).record.name, "Renamed Pi 5");
+    assert.deepEqual(await f.s.read(unrelated.id), old);
+  } finally {
+    f.s.close();
+  }
+});

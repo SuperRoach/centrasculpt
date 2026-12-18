@@ -386,7 +386,7 @@ try {
     viewport: { width: 1500, height: 1000 },
     // The comparison exercises the recipe and native downloads. Keep the
     // software-rendered canvas small on shared test machines.
-    deviceScaleFactor: desktopParity || mcpParity ? 0.5 : 1,
+    deviceScaleFactor: modelOnly || desktopParity || mcpParity ? 0.5 : 1,
   });
   if (desktopParity || mcpParity) page.setDefaultTimeout(180000);
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -476,7 +476,14 @@ try {
       assert(inventory.tools.includes("propose_component_feature"));
       await writeFile(join(output, "capabilities.json"), JSON.stringify(inventory, null, 2));
       const inspection = await inspect();
-      assert.equal(inspection.value.presets.length, 5);
+      assert.deepEqual(inspection.value.presets.map(({ preset }) => preset).sort(), [
+        "devkit",
+        "pcb",
+        "pi4",
+        "pi5",
+        "tactile",
+        "zero2",
+      ]);
       assert.equal(
         (await change({ type: "insert", preset: "pi4" }, inspection.revision)).ok,
         false,

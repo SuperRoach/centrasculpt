@@ -494,9 +494,9 @@ export function componentUI(
     connectorDrawing.hidden = !preset;
     if (preset) {
       connectorDrawing.href = preset.sourceUrl;
-      centre[0].value = String(preset.centre[0]);
-      centre[2].value = String(preset.centre[2]);
-      width.value = String(preset.width);
+      centre[0].value = preset.centre[0] === undefined ? "" : String(preset.centre[0]);
+      centre[2].value = preset.centre[2] === undefined ? "" : String(preset.centre[2]);
+      width.value = preset.width === undefined ? "" : String(preset.width);
       height.value = preset.height === undefined ? "" : String(preset.height);
     }
     fit.textContent = preset
@@ -894,7 +894,7 @@ export function componentUI(
     snap.disabled = !snapHost();
     move.disabled = rotate.disabled =
       !record.visible || (!!record.hostId && !available.some(({ id }) => id === record.hostId));
-    mounting.hidden = !["pi4", "pcb", "zero2"].includes(record.preset);
+    mounting.hidden = !["pi4", "pi5", "pcb", "zero2"].includes(record.preset);
     if (borePreset !== record.preset) {
       borePreset = record.preset;
       bore.value = record.preset === "pi4" ? "2" : "";

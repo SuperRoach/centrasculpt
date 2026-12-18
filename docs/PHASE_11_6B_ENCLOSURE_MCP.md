@@ -26,7 +26,9 @@ Use a fresh development server and refresh the client's tool list. Approve the e
 
 `suggest_enclosure` is read-only. Pass the current `expectedRevision`, complete draft `parameters`, selected `componentIds`, `marginMm`, optional `baseId` and optional `keep` array of inside field names. Omit the base for unhosted references. Review both `current` and `suggested` bounds and issues, fixed gap warnings and committed link warnings. The result's `parameters` are suitable for a separate create or update proposal.
 
-Enable editing before staging. Use `propose_enclosure`, inspect the preview and preflight, then call `capture_enclosure_preview` for the housing before browser approval. Use `propose_component_feature` with `component-update` and the first source ID as `attachmentId` for an existing linked pattern or opening. `inspect_components` lists `mountings` and `openings` with stale and deleted-reference flags. Each plan requires its own approval. Apply once with `apply_approved_proposal`. Re-read the scene after changes and reconnect with fresh approval after native open. Use `inspect_parts` or the diagnostics job path for samples.
+Enable **Allow editing** for direct changes. Use `create_enclosure` or `update_enclosure` for the housing and `apply_component_feature` for posts or openings. To refit an existing link, use `component-update` with the `attachmentId` returned by `inspect_components`. Its `mountings` and `openings` lists include stale and deleted-reference flags.
+
+For separate review, use `propose_enclosure` or `propose_component_feature`. Turning on **Review before applying** blocks direct changes to these features. Inspect the preview and preflight, then use `capture_enclosure_preview` for the housing. Each proposal requires its own browser approval. Apply once with `apply_approved_proposal`. Re-read the scene after changes and reconnect with fresh approval after native open. Use `inspect_parts` or the diagnostics job path for samples.
 
 ## Integration
 
@@ -51,7 +53,9 @@ CENTRA_COMPONENT_MCP_PORT=5413 node scripts/component-mcp-smoke.mjs --desktop-pa
 CENTRA_COMPONENT_MCP_PORT=5416 node scripts/component-mcp-smoke.mjs --mcp-parity
 ```
 
-## Local verification
+## Original Phase 11.6b verification before integration
+
+These measurements describe the original checkout. The integrated editor uses v28 for linked posts and can return the original receipt when a client retries an applied proposal. The parity test now checks that the retry leaves the scene revision unchanged and one Undo restores the initial model. See the [integration results](DEVELOPMENT_STATUS.md) for the combined checks.
 
 This is a deliberately crowded regression model. The isolated component harness built a fresh electronics project in nine scenarios and 132 tool calls. The parity harness added two opposing 12 mm difference regions, each with an 11-sample stroke at 128³. Both runs imported the same `populated.form`. The production run used desktop controls. The second used stdio proposals, explicit browser approvals, a separate profile and its own loopback discovery file. Neither used a live project, a live agent session or a headset.
 

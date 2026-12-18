@@ -1,3 +1,10 @@
+### Enclosure sizing and local agent editing — Phase 11.6b · 19 December 2026
+
+- Size an enclosure from selected components and keep any inside dimensions you set. Preview updated mounting posts and openings when a board moves.
+- Raspberry Pi 5 is available as a component reference. Check connector sizes and clearances against your board before printing.
+- After you approve a local agent connection and allow editing, changes go into Undo history. Turn on **Review before applying** to require approval of proposed changes.
+- Projects with linked mounting posts need an editor that supports version 28. Existing projects without links keep their previous file format.
+
 ### Larger clay sculptures
 
 - Sculpting now uses indexed geometry, compact Move and faster Clay expansion by default. To turn one off, add `?indexedLiveMesh=0`, `?compactMove=0` or `?fastGrowth=0` to the editor URL. XR batching remains opt-in with `?batchChunks=1`.
