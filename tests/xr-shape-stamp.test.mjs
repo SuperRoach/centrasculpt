@@ -1057,7 +1057,11 @@ test("continuous sample overflow cancels safely without allocating an unbounded 
     f.dispose();
   }
 });
-test("128³ continuous Add uses packed history, preserving exact redo under the existing memory budget", () => {
+test("128³ continuous Add uses packed history, preserving exact redo under the existing memory budget", (t) => {
+  // Advance the clock on each read so the 4 ms stamp loop still yields
+  // without making the number of updates depend on runner speed.
+  let now = 0;
+  t.mock.method(performance, "now", () => (now += 0.125));
   const f = fixture(128);
   try {
     f.tools.stampAttachment.mode = "continuous";

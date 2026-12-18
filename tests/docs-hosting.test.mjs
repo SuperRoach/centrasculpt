@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { test } from "node:test";
 import { docsMiddleware } from "../scripts/docs-vite.mjs";
+
+test("built editor and paging pages reference existing bundles at the configured Pages path", async () => {
+  const base = process.env.CENTRA_PAGES_BASE;
+  for (const page of ["index.html", "paging.html"]) {
+    const html = await readFile(`dist/${page}`, "utf8");
+    const script = html.match(/<script\b[^>]*\bsrc="([^"]+)"/)?.[1];
+    assert.ok(script, `No entry script in ${page}`);
+    if (base) assert.ok(script.startsWith(`${base}assets/`), `${page} references ${script}`);
+    await access(`dist/assets/${basename(script)}`);
+  }
+});
 
 // Run after npm run build, as in npm run check: verify the actual deployable output.
 test("the app build includes the complete guide and generated search, without QA endpoints", async () => {

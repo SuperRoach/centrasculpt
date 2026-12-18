@@ -93,7 +93,7 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
   let step = evaluate.next();
   while (!step.done) step = evaluate.next();
   const template = step.value;
-  // Each stored sphere contributes 74,424 triangles. The next one crosses 1.5 million.
+  // Each field contributes 74,424 triangles. Omitting even one lets the next sphere fit.
   const sources = Array.from({ length: 20 }, (_, order) => {
     const cache = new SDFVolume(template.resolution, template.extent, false);
     cache.values.set(template.values);
@@ -101,7 +101,9 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
       order,
       name: "Post " + (order + 1),
       visible: order === 0,
-      primitive,
+      // Keep a visible and a hidden primitive. The other copies need only the
+      // same voxels, so save and reopen avoid validating 18 identical ellipsoids.
+      primitive: order < 2 ? primitive : undefined,
     });
   });
   const project = new SculptProject(new LayerStack(sources), structuredClone(settings));
@@ -110,7 +112,11 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
     editor.renameNode(sources[0].id, "Rename kept in Redo");
     editor.undo();
     const before = saveSculptProject(project);
-    assert.equal(openSculptProject(before).layerStack.layers.length, sources.length);
+    const reopened = openSculptProject(before).layerStack.layers;
+    assert.equal(reopened.length, sources.length);
+    assert.equal(reopened[1].visible, false);
+    assert.deepEqual(reopened[1].primitive, primitive);
+    assert.deepEqual(reopened[1].volume.values, template.values);
     const api = new ModellingAPI(editor);
     const revision = api.revision;
     const sizeMM = primitive.diameter * editor.display.precision.millimetresPerUnit;

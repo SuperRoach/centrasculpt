@@ -7,6 +7,7 @@ import { lanHostnames } from "./scripts/hostnames.mjs";
 export default defineConfig(async ({ command }) => {
   const agent = command === "serve" && process.env.CENTRA_AGENT === "1";
   return {
+    base: command === "build" ? process.env.CENTRA_PAGES_BASE : undefined,
     plugins: [
       docsPlugin(),
       ...(agent ? [(await import("./scripts/agent-vite.mjs")).agentPlugin()] : []),

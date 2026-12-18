@@ -2,6 +2,10 @@
 
 `npm run test:full` (also `npm test`) runs every test file. Core TypeScript is transpiled to ignored `work/test-build/` modules; a content cache now rebuilds only changed modules. Cache keys include compiler version/options/source and verify output hashes, so missing or corrupted output is rebuilt. Transpilation does not replace type checking: use `npm run check` for format, lint, strict TypeScript, production build and the complete suite.
 
+The Pages workflow sets `CENTRA_PAGES_BASE` for `npm run check`. The build runs the strict TypeScript check once, then Vite produces the site at that path. Tests run against the same `dist/` that the workflow uploads. To reproduce a project Pages build locally, use `CENTRA_PAGES_BASE=/centrasculpt/ npm run check`.
+
+The full suite runs on one runner with four test files at a time. The large staged Boolean export suite uses the `large-` filename prefix so it starts earlier in alphabetical order and can overlap shorter files. `npm test -- staged-boolean-export` still selects it.
+
 For short feedback loops:
 
 ```sh

@@ -47,7 +47,7 @@ during export is retained and makes that export stale.
 
 ## Verification
 
-`tests/staged-boolean-export.test.mjs` covers stage coverage/work ceilings, unchanged
+`tests/large-staged-boolean-export.test.mjs` covers stage coverage/work ceilings, unchanged
 192³ layout for twelve sources, identical ordered subtract/intersect scalar fields
 and mesh buffers against the ordinary path, actual two-stage STL preparation and
 encoding, native-byte/history preservation, cancellation, stale source edits and
