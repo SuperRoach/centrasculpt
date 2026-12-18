@@ -9,6 +9,7 @@ import {
   EXPORT_PRESETS,
   ExportWork,
 } from "./export-mesh";
+import type { RefinementOptions, RefinementStats } from "./export-refinement";
 import type { IndependentLayers } from "./independent-layers";
 import type { SculptProject } from "./layers";
 
@@ -49,6 +50,7 @@ export async function prepareBooleanExport(
   optimisedChunks = true,
   ready = () => layers.recoveryReady,
   targetExportStep?: number,
+  { refineEdges, refineSlots, refineSlotFaces }: RefinementOptions = {},
 ) {
   if (!Number.isFinite(memoryLimit) || memoryLimit <= 0 || memoryLimit > EXPORT_MEMORY_MAX)
     throw new Error(`Invalid export memory budget; maximum is ${EXPORT_MEMORY_MAX_MIB} MiB.`);
@@ -57,10 +59,27 @@ export async function prepareBooleanExport(
     current = () => ready() && layers.sourceRevision === revision,
     work = new ExportWork(signal, current, progress),
     material = new MeshBasicMaterial(),
+    refinement: RefinementStats | undefined =
+      refineEdges || refineSlots
+        ? {
+            samples: 0,
+            improved: 0,
+            ...(refineSlots && {
+              slots: {
+                patches: [],
+                cells: 0,
+                skipped: 0,
+                ...(refineSlotFaces && { refineFaces: true }),
+              },
+            }),
+          }
+        : undefined,
     composite = new BooleanComposite(project, material, resolution, material, current, {
       analyticPrimitives: true,
       stagedEvaluation: true,
       targetExportStep,
+      refinement,
+      refineEdges,
       samplingProgress: (completed, total, stage, stages) => {
         work.check();
         work.progress({
@@ -154,6 +173,7 @@ export async function prepareBooleanExport(
       profile: {
         evaluation,
         evaluationWallMs,
+        ...(refinement && { refinement }),
         derivedBytes,
         extractionMs,
         precompactionMs: performance.now() - precompactionStart,

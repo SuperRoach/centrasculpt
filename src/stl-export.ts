@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import type { AccuracyReport } from "./export-accuracy";
 import type { CurvedReductionOptions, CurvedReductionReport } from "./export-decimation";
 import { validateCurvedReduction } from "./export-decimation";
 import {
@@ -8,6 +9,7 @@ import {
   exportAdmission,
   optimiseExportMesh,
 } from "./export-mesh";
+import type { RefinementStats } from "./export-refinement";
 import type { GlbExportResult } from "./glb-export";
 import { transformMatrix, validateTransform } from "./transform";
 export type PrintReport = {
@@ -27,6 +29,8 @@ export type PrintReport = {
   /** Whole planar-region reconstruction phase only; excludes SDF sampling/local cleanup. */
   planarPatchDeviationMM?: number;
   effectiveResolutionMM?: number;
+  accuracy?: AccuracyReport;
+  refinement?: RefinementStats;
   curvedReduction?: CurvedReductionReport;
 };
 /** Resolve exact collinear bridge faces after Float32 unit conversion.

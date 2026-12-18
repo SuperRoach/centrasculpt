@@ -130,7 +130,7 @@ export function exportAdmission(
   const estimatedBytes = corners * EXPORT_PRESETS[quality].bytesPerCorner + sources.length * 4096;
   if (corners / 3 > EXPORT_PRESETS[quality].maxTriangles)
     throw new ExportAdmissionBudgetError(
-      `Too many triangles for ${quality} export (${corners / 3}; limit ${EXPORT_PRESETS[quality].maxTriangles}). Choose Fast or export fewer layers. Your model is unchanged.`,
+      `Too many triangles for ${quality} export (${corners / 3}, limit ${EXPORT_PRESETS[quality].maxTriangles}). ${quality === "fast" ? "Reduce export resolution or export fewer layers." : "Choose Fast or export fewer layers."} Your model is unchanged.`,
     );
   if (estimatedBytes > maxBytes)
     throw new ExportAdmissionBudgetError(

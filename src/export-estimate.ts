@@ -9,7 +9,7 @@ export function exportCountEstimate(triangles: number, quality: ExportQuality, e
       lower: 0,
       upper: 1_000_000,
       exact: false,
-      text: "Evaluated count unknown until preparation (up to 1,000,000 intermediate triangles; final STL ceiling 600,000).",
+      text: "Evaluated count unknown until preparation. Final limits are 1,000,000 triangles for Fast GLB and 600,000 for STL. Quality and memory may lower these limits.",
     };
   return {
     lower: quality === "fast" ? triangles : 0,

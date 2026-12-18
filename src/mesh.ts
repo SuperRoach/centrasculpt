@@ -3,7 +3,7 @@ import { assertExactLatticeGrowth } from "./dense-growth";
 import { liveMeshWorker } from "./live-mesh-client";
 import { type LiveMeshRegion, meshSampleReader, snapshotMeshChunk } from "./live-mesh-snapshot";
 import type { LocalClayMesh } from "./local-clay-mesh";
-import { extractRegion } from "./mesh-extraction";
+import { type EdgeRefiner, extractRegion, type LocalCells } from "./mesh-extraction";
 import type { Bounds } from "./sdf";
 import { type Point3, SDFVolume } from "./sdf";
 import { SparseSDFVolume, sparsePageCoordinates, sparsePageId } from "./sparse-sdf";
@@ -81,6 +81,8 @@ type ChunkLayout = {
 };
 export class IncrementalMesher {
   localClay?: LocalClayMesh;
+  exportRefiner?: EdgeRefiner;
+  exportSlots?: LocalCells;
   private chunks: MeshChunk[] = [];
   private dirty = new Map<number, number>();
   private liveSelection?: Set<number>;
@@ -715,6 +717,9 @@ export class IncrementalMesher {
                   this.indexed && this.chunkSize === 16,
                   undefined,
                   this.contiguousCells,
+                  undefined,
+                  this.exportRefiner,
+                  this.exportSlots,
                 ));
       chunk.mixedSigns = region?.mixedSigns ?? !!previous;
       let geometry: BufferGeometry;

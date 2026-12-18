@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Euler, Ray, Vector3 } from "three";
@@ -137,12 +138,41 @@ for (const [index, slug] of ["button-plunger", "button-retainer"].entries()) {
     index === 0 ? "union" : "difference",
   );
 }
+// An upright stepped pin and three through sockets. Separate filenames keep
+// the gap identifiable without embossed text changing the sampled geometry.
+const gaugesStart = steps.length;
+const pin = 6;
+const gap = parameters.lid.clearanceMm;
+const delta = Math.min(gap / 2, 0.1);
+const gauges = [gap - delta, gap, gap + delta].map((clearance, index) => ({
+  slug: `ring-${index + 1}-${clearance.toFixed(3)}mm`,
+  clearance,
+}));
+addPart(
+  "gauge-pin",
+  [-27, 0, -25],
+  { kind: "cylinder", diameter: pin, height: 8 },
+  { kind: "box", width: 12, depth: 12, height: 2, cornerRadius: 2 },
+  -3,
+  "union",
+);
+for (const [i, { slug, clearance }] of gauges.entries())
+  addPart(
+    slug,
+    [-9 + 18 * i, 0, -25],
+    { kind: "box", width: 12, depth: 12, height: 4, cornerRadius: 2 },
+    { kind: "cylinder", diameter: pin + 2 * clearance, height: 6 },
+    0,
+    "difference",
+  );
 steps.push({ command: { type: "object.delete", id: seed } });
-const result = await api.batch(steps, {
-  expectedRevision: api.revision,
-  coalesceSourceMeshYields: true,
-});
-assert(result.ok, JSON.stringify(result));
+for (const commands of [steps.slice(0, gaugesStart), steps.slice(gaugesStart)]) {
+  const result = await api.batch(commands, {
+    expectedRevision: api.revision,
+    coalesceSourceMeshYields: true,
+  });
+  assert(result.ok, JSON.stringify(result));
+}
 const stack = layers.project.layerStack;
 const reports = [];
 function crossings(positions, origin, axis) {
@@ -263,8 +293,34 @@ try {
         Math.abs(socketFloorMm[1] - socketFloorMm[0] - 1) <= report.effectiveResolutionMM + 0.02,
       );
     }
+    const gauge = gauges.find((g) => g.slug === slug);
+    const shaft = slug === "gauge-pin";
+    const diameterMM =
+      gauge || shaft
+        ? [0, 1].map((axis) => {
+            const hits = crossings(
+              positions,
+              axis === 0 ? [-20, 0, shaft ? 5 : 2] : [0, -20, shaft ? 5 : 2],
+              axis,
+            );
+            assert.equal(hits.length, shaft ? 2 : 4, slug);
+            return shaft ? hits[1] - hits[0] : hits[2] - hits[1];
+          })
+        : undefined;
+    const radialMM =
+      gauge &&
+      diameterMM.map((d, i) => (d - reports.find((r) => r.slug === "gauge-pin").diameterMM[i]) / 2);
+    if (gauge)
+      assert(
+        radialMM.every((r) => r > 0 && Math.abs(r - gauge.clearance) < 0.025),
+        slug,
+      );
     reports.push({
       slug,
+      sha256: createHash("sha256").update(buffer).digest("hex"),
+      diameterMM,
+      radialMM,
+      nominalRadialMM: gauge?.clearance,
       ...report,
       dimensions,
       apertureMm,
@@ -283,6 +339,24 @@ try {
   await writeFile(
     join(directory, "PRINT-CHECKLIST.md"),
     `# Electronics fit coupons
+
+## Pin and ring trial
+
+Print two sets at 100% in mm with the supplied Z-up orientation. Keep rings in filename order and mark them before removing them from the plate. Record printer, material and lot, nozzle, layer height, wall count, temperatures, XY or hole compensation, orientation and slicer version. Leave compensation fixed across the set.
+
+| File stem | Nominal radial mm | Digital radial X / Y mm | Printed bore X / Y | Printed pin X / Y | Printed radial X / Y | Slide, bind or play |
+| --- | ---: | --- | --- | --- | --- | --- |
+${reports
+  .filter((r) => r.radialMM)
+  .map(
+    (r) =>
+      `| ${r.slug} | ${r.nominalRadialMM.toFixed(3)} | ${r.radialMM.map((v) => v.toFixed(3)).join(" / ")} | | | | |`,
+  )
+  .join("\n")}
+
+Let pieces cool. Zero the calipers and note their resolution. Measure the 6 mm pin 5 mm above the bed and each bore at mid-height along X and Y three times. Record ranges and compute (bore − pin) / 2 separately for each axis. Check both entry faces for first-layer flare. Slide each ring over the pin without forcing it and repeat after rotating 90°. Keep the digital check separate from the observations. This short vertical gauge cannot predict a long rail, horizontal opening or full lid. Repeat the chosen fit in the production orientation and test the actual mating parts.
+
+## Connector and button trial
 
 Print each coupon STL at 100% using millimetres. The three wall coupons reproduce the openings and ${wall} mm wall thickness from the electronics enclosure fixture. The fixture uses explicit example measurements for missing hardware dimensions. Measure your own hardware before using these dimensions in an enclosure.
 
