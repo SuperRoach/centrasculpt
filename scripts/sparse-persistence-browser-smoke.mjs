@@ -10,6 +10,7 @@ import { openSculptProject, saveSculptProject } from "../work/test-build/project
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
+const workingAreaWarning = process.env.WORKING_AREA_WARNING === "1";
 const source = new IndependentLayers(
   createBaseProject(new SparseSDFVolume(65, 0.032), {
     mode: "add",
@@ -22,7 +23,7 @@ const source = new IndependentLayers(
 let data, expected;
 try {
   source.project.name = "Signed sparse fixture";
-  for (const x of [-0.45, 0.45]) {
+  for (const x of workingAreaWarning ? [-0.5, 0.5] : [-0.45, 0.45]) {
     source.beginStroke();
     source.applyStrokeLocal({ x, y: 0, z: 0 }, 0.006, "add", 0.8, 1 / 60, 0.6, true);
     source.finishStroke();
@@ -63,6 +64,8 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   const background = process.env.BACKGROUND_LIVE_MESH === "1";
   const query = new URLSearchParams();
+  if (process.env.RESUMABLE_LIVE_MESH === "1") query.set("resumableLiveMesh", "1");
+  if (process.env.FOCUS_RELEASED_BRUSH === "1") query.set("focusReleasedBrush", "1");
   if (process.env.INDEXED_LIVE_MESH === "1") query.set("indexedLiveMesh", "1");
   if (process.env.CONTIGUOUS_MESH_CELLS === "1") query.set("contiguousMeshCells", "1");
   if (background) {
@@ -200,6 +203,14 @@ try {
     .locator("#rebuild-info")
     .filter({ hasText: `Sparse · ${expected.allocatedPages} pages` })
     .waitFor();
+  if (workingAreaWarning) {
+    const warning = page.locator("#working-area-warning");
+    await warning
+      .filter({ hasText: /Sparse axis limit approaching.*Place detail sphere/ })
+      .waitFor();
+    assert(await warning.isVisible());
+    console.log("PASS: visible early axis-capacity warning");
+  }
   console.log("PASS: production Library import and sparse worker reopen");
 
   const verifyDownload = async () => {
@@ -219,6 +230,7 @@ try {
   assert.equal(await page.locator("#new-layer-contents").inputValue(), "empty");
   await page.locator("#new-layer").click();
   await page.locator("#rebuild-info").filter({ hasText: "Sparse · 0 pages" }).waitFor();
+  if (workingAreaWarning) await page.locator("#working-area-warning").waitFor({ state: "hidden" });
   await menuAction("Save in Browser");
   await message.filter({ hasText: "Saved in this browser." }).waitFor();
   await page.locator("#recovery-available").waitFor({ timeout: 25000 });

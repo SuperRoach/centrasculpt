@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 
-const port = 5296,
+const port = Number(process.env.ENCLOSURE_SMOKE_PORT ?? 5296),
   origin = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, [
   "node_modules/vite/bin/vite.js",
@@ -33,7 +33,7 @@ try {
     errors.push(e.message);
     console.error(e);
   });
-  page.setDefaultTimeout(30000);
+  page.setDefaultTimeout(Number(process.env.ENCLOSURE_SMOKE_TIMEOUT_MS ?? 30000));
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await page.locator("#sculpt-layout").waitFor();
   await page.click("#build-layout");
@@ -83,8 +83,10 @@ try {
   await snap("technical");
   await panel.getByText("Solid", { exact: true }).click();
   await dimensions.first().waitFor({ state: "hidden" });
+  const createStarted = performance.now();
   await create.click();
   await status.filter({ hasText: "Enclosure updated" }).waitFor();
+  console.log("Enclosure evaluated view after create (ms)", performance.now() - createStarted);
   await width.fill("44");
   await solid();
   await snap("update");

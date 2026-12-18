@@ -401,10 +401,24 @@ const snapRaycaster = new THREE.Raycaster(),
   snapRay = new THREE.Ray();
 const message = (error: unknown) => (error instanceof Error ? error.message : "Unknown error.");
 let lastSparseStats = -Infinity;
+let lastSparseLayer: string | undefined;
 function syncSparseStats() {
   const sparse = layers.sparseDiagnostics();
-  if (!sparse) return;
+  if (!sparse) {
+    ui.workingArea("");
+    return;
+  }
   lastSparseStats = performance.now();
+  lastSparseLayer = layers.active.layer.id;
+  ui.workingArea(
+    sparse.capacityWarning
+      ? `${sparse.capacityWarning}. ${
+          sparse.capacityWarning === "Project memory limit approaching"
+            ? sparse.capacityAdvice
+            : "Use Place detail sphere in Sculpt if a layer slot and memory are available."
+        }`
+      : "",
+  );
   ui.performance(
     `Sparse · ${sparse.pages} pages · Δ ${sparse.spacing.toPrecision(3)} model units · ${(sparse.trackedBytes / 1024 ** 2).toFixed(1)} MiB tracked · queue ${sparse.pending} / ${sparse.oldestMs.toFixed(0)} ms · brush ${sparse.brushMs.toFixed(1)} ms · mesh ${sparse.meshMs.toFixed(1)} ms`,
   );
@@ -416,6 +430,7 @@ function syncStats() {
     0,
   );
   if (booleanPreview) {
+    ui.workingArea("");
     const s = layers.composite.stats;
     ui.meshInfo(s?.triangles ?? 0, s?.resolution ?? 0, true);
     ui.performance(
@@ -430,9 +445,11 @@ function syncStats() {
       volumeLabel(volume) + (volume instanceof SparseSDFVolume ? " · Sparse" : ""),
     );
     if (volume instanceof SparseSDFVolume) {
-      if (performance.now() - lastSparseStats >= 200) syncSparseStats();
+      if (lastSparseLayer !== runtime.layer.id || performance.now() - lastSparseStats >= 200)
+        syncSparseStats();
     } else {
       lastSparseStats = -Infinity;
+      ui.workingArea("");
       ui.performance(
         `BRUSH ${runtime.brushMs.toFixed(1)} ms (AVG ${(runtime.brushTotal / Math.max(1, runtime.brushFrames)).toFixed(1)}) · MESH ${runtime.lastMeshMs.toFixed(1)} ms · ${runtime.lastChanged}/${runtime.totalChunks} CHUNKS`,
       );

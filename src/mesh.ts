@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from "three";
 import { assertExactLatticeGrowth } from "./dense-growth";
 import { liveMeshWorker } from "./live-mesh-client";
-import { type LiveMeshRegion, snapshotMeshChunk } from "./live-mesh-snapshot";
+import { type LiveMeshRegion, meshSampleReader, snapshotMeshChunk } from "./live-mesh-snapshot";
 import { extractRegion } from "./mesh-extraction";
 import type { Bounds } from "./sdf";
 import { type Point3, SDFVolume } from "./sdf";
@@ -83,9 +83,22 @@ export class IncrementalMesher {
   private dirty = new Map<number, number>();
   private liveSelection?: Set<number>;
   private supersededOldest?: number;
+  private partial?: {
+    id: number;
+    z: number;
+    read: ReturnType<typeof meshSampleReader>;
+    positions: number[];
+    normals: number[];
+    mixedSigns: boolean;
+  };
 
   get liveMeshBytes(): number {
-    return liveMeshWorker.bytesFor(this);
+    return (
+      liveMeshWorker.bytesFor(this) +
+      (this.partial
+        ? 21 ** 3 * 4 + (this.partial.positions.length + this.partial.normals.length) * 8
+        : 0)
+    );
   }
   private readonly halo?: Float32Array;
   private undoRestore?: { chunks: ReadonlyMap<number, BufferGeometry>; bytes: number };
@@ -218,6 +231,7 @@ export class IncrementalMesher {
   }
   private enqueue(id: number): void {
     this.rejectLiveChunk(id);
+    if (this.partial?.id === id) this.rejectPartial();
     const sparse = this.layout.sparse;
     if (this.dirty.has(id)) return;
     if (sparse && !sparse.has(id)) {
@@ -236,7 +250,18 @@ export class IncrementalMesher {
       this.supersededOldest = id;
   }
 
+  private rejectPartial(): void {
+    if (this.partial?.id === this.dirty.keys().next().value)
+      this.supersededOldest = this.partial?.id;
+    this.partial = undefined;
+  }
+
   private rejectLiveSamples({ min, max }: Bounds): void {
+    if (this.partial) {
+      const { bounds } = this.chunkAt(this.partial.id)!;
+      if (bounds.min.every((v, a) => v <= max[a] + 2 && bounds.max[a] >= min[a] - 2))
+        this.rejectPartial();
+    }
     if (!this.liveSelection?.size) return;
     for (const id of this.liveSelection) {
       const { bounds } = this.chunkAt(id)!;
@@ -356,6 +381,7 @@ export class IncrementalMesher {
       used = true;
       this.editRevision++;
       this.liveSelection?.clear();
+      this.partial = undefined;
       this.volume = next;
       this.layout = layout;
       this.chunks = layout.chunks;
@@ -373,6 +399,7 @@ export class IncrementalMesher {
     this.editRevision++;
     if (bounds === null) return;
     if (bounds) this.rejectLiveSamples(bounds);
+    else this.partial = undefined;
     this.clearUndoRestore();
     if (this.volume instanceof SparseSDFVolume) {
       // Existing output may need clearing. Newly occupied blocks come from resident
@@ -433,7 +460,7 @@ export class IncrementalMesher {
         y = Math.floor(index / nx) % ny,
         z = Math.floor(index / (nx * ny)),
         c = this.chunkSize;
-      if (this.liveSelection?.size) {
+      if (this.liveSelection?.size || this.partial) {
         const point: Point = [x, y, z];
         this.rejectLiveSamples({ min: point, max: point });
       }
@@ -568,12 +595,23 @@ export class IncrementalMesher {
     focus?: readonly Point3[],
     predictCost = false,
     prepared?: Map<number, LiveMeshRegion>,
+    resumable = false,
   ): { updates: ChunkUpdate[]; stats: RebuildStats; triangles: number } | null {
     if (!(maxChunks > 0) || !(maxMilliseconds >= 0))
       throw new Error("Invalid meshing batch budget.");
     if (this.disposed) throw new Error("Mesher is disposed.");
     if (!this.dirty.size) return null;
     cached ??= this.undoRestore?.chunks;
+    const sliced =
+      resumable &&
+      !cached &&
+      !prepared &&
+      !this.indexed &&
+      !this.contiguousCells &&
+      this.volume instanceof SparseSDFVolume &&
+      this.chunkSize === 16 &&
+      Number.isFinite(maxMilliseconds);
+    if (!sliced) this.partial = undefined;
     this.editRevision++;
     const start = performance.now(),
       updates: ChunkUpdate[] = [],
@@ -592,18 +630,64 @@ export class IncrementalMesher {
         chunkStart - start + (this.chunkCosts.get(chunk) ?? 0.75) > maxMilliseconds
       )
         break;
-      const region = prepared
-        ? prepared.get(id)
-        : previous || (cached && !this.halo)
-          ? undefined
-          : extractRegion(
-              this.volume,
-              chunk.bounds,
-              this.halo,
-              this.indexed && this.chunkSize === 16,
-              undefined,
-              this.contiguousCells,
-            );
+      // Retain at most one unfinished chunk. A new higher-priority chunk
+      // can replace it; once aged, the existing FIFO priority takes over.
+      let completed: ReturnType<typeof extractRegion> | undefined;
+      if (
+        sliced &&
+        this.volume instanceof SparseSDFVolume &&
+        !(id === this.supersededOldest && performance.now() - this.dirty.get(id)! >= 50)
+      ) {
+        if (this.partial?.id !== id) {
+          const { halo, samples } = snapshotMeshChunk(this.volume, id, chunk.bounds);
+          this.partial = {
+            id,
+            z: chunk.bounds.min[2],
+            read: meshSampleReader(halo, samples),
+            positions: [],
+            normals: [],
+            mixedSigns: false,
+          };
+        }
+        const partial = this.partial;
+        // Preserve Z/Y/X cell order exactly. Each slab reads the same
+        // immutable normal halo as a full chunk.
+        do {
+          const { min, max } = chunk.bounds;
+          const slab = extractRegion(
+            this.volume,
+            {
+              min: [min[0], min[1], partial.z],
+              max: [max[0], max[1], partial.z + 1],
+            },
+            undefined,
+            false,
+            partial.read,
+          );
+          for (const value of slab.positions) partial.positions.push(value);
+          for (const value of slab.normals) partial.normals.push(value);
+          partial.mixedSigns ||= slab.mixedSigns;
+          partial.z++;
+        } while (partial.z < chunk.bounds.max[2] && performance.now() - start < maxMilliseconds);
+        if (partial.z < chunk.bounds.max[2]) break;
+        completed = partial;
+        this.partial = undefined;
+      }
+      if (!completed && this.partial?.id === id) this.partial = undefined;
+      const region =
+        completed ??
+        (prepared
+          ? prepared.get(id)
+          : previous || (cached && !this.halo)
+            ? undefined
+            : extractRegion(
+                this.volume,
+                chunk.bounds,
+                this.halo,
+                this.indexed && this.chunkSize === 16,
+                undefined,
+                this.contiguousCells,
+              ));
       chunk.mixedSigns = region?.mixedSigns ?? !!previous;
       let geometry: BufferGeometry;
       if (previous) {
@@ -777,6 +861,7 @@ export class IncrementalMesher {
     liveMeshWorker.discard(this);
     if (this.disposed) return;
     this.disposed = true;
+    this.partial = undefined;
     this.clearUndoRestore();
     for (const [, c] of this.chunkEntries())
       if (c.geometry && !this.borrowed.has(c.geometry)) c.geometry.dispose();

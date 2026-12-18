@@ -209,7 +209,7 @@ test("actual High STL and GLB retain bounds, winding and holes of the planar-pat
     0,
   );
 });
-test("paint and incompatible-normal regions are kept; cancelled and stale patch work refuses", async () => {
+test("paint and incompatible-normal regions are kept; cancelled and stale patch work refuses", async (t) => {
   const source = fixture(),
     painted = {
       ...source,
@@ -249,13 +249,15 @@ test("paint and incompatible-normal regions are kept; cancelled and stale patch 
     simplifyPlanarPatches(grid, normals, tri, new ExportWork(abort.signal)),
     /cancelled/,
   );
+  let now = performance.now();
+  t.mock.method(performance, "now", () => now);
   const active = new AbortController(),
     work = new ExportWork(
       active.signal,
       () => true,
       () => active.abort(),
     );
-  await new Promise((r) => setTimeout(r, 5));
+  now += 6;
   await assert.rejects(simplifyPlanarPatches(grid, normals, tri, work), /cancelled/);
 });
 

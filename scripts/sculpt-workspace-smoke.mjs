@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 
-const port = 5217,
+const port = Number(process.env.STUDIO_SMOKE_PORT ?? 5217),
   origin = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, [
   "node_modules/vite/bin/vite.js",
@@ -14,6 +14,10 @@ const server = spawn(process.execPath, [
   String(port),
   "--strictPort",
 ]);
+const query = new URLSearchParams();
+if (process.env.RESUMABLE_LIVE_MESH === "1") query.set("resumableLiveMesh", "1");
+if (process.env.FOCUS_RELEASED_BRUSH === "1") query.set("focusReleasedBrush", "1");
+const studioURL = query.size ? `${origin}/?${query}` : origin;
 let browser;
 try {
   await mkdir("work/phase-11-6", { recursive: true });
@@ -34,7 +38,7 @@ try {
     console.error(e);
   });
   page.setDefaultTimeout(10000);
-  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  await page.goto(studioURL, { waitUntil: "domcontentloaded" });
   await page.locator("#sculpt-layout").waitFor();
   await page.screenshot({ path: "work/phase-11-6/starter.png" });
   const canvas = page.locator("#viewport > canvas").first();
@@ -123,7 +127,7 @@ try {
   // Use a fresh context so the earlier Undo and save have no guide progress.
   const guide = await browser.newPage({ viewport: { width: 1366, height: 850 } });
   guide.on("pageerror", (error) => errors.push(error.message));
-  await guide.goto(origin, { waitUntil: "domcontentloaded" });
+  await guide.goto(studioURL, { waitUntil: "domcontentloaded" });
   await guide.locator("#sculpt-layout").waitFor();
   for (const [brush, next] of [
     ["add", "Choose Subtract"],

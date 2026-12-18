@@ -51,10 +51,18 @@ Enter Studio in the headset, leave controllers idle and keep the headset on unti
 
 ## 11.3 · Sparse stroke responsiveness and working area
 
-- [ ] Reproduce the mixed tails in the Phase 11 report. Compact p99 reached 34.67 and 42.48 ms against 30.39 ms. Repeat alternating baseline and candidate builds at idle. Isolate page sharing, extraction scratch reuse, history accounting and diagnostic cost independently. The five-stroke islands traces are too short for reliable tail estimates.
-- [ ] Profile near-brush versus distant dirty chunks. Prototype interruptible extraction within a single expensive chunk, resuming from a stable cell boundary. Keep a work budget tied to actual frame time. Prefer currently touched surfaces, bound starvation and invalidate stale generations after Undo, replacement or another stroke.
-- [ ] Evaluate scheduling distant work separately. Keep the current pickable mesh until a complete current replacement is ready. Coalesce redundant requests and bound queue age, scratch buffers, transfers and history memory. Test fast crossing of signed page seams, cancelled growth, Cut, Move, mask, paint and overlapping edits.
-- [ ] Measure remaining working area at fixed spacing. Explain which limit is near and offer smaller detail layers or an explicit alternative before refusal. Test long branches, islands, negative coordinates, transformed groups and growth beyond legacy cube bounds.
+[Phase 11.3 implementation, paired measurements and remaining verification](PHASE_11_3_SPARSE_RESPONSIVENESS.md)
+
+- [x] Capture the dirty working-tree baseline and repeat three alternating 1 mm native traces. The original compact p99 reproduced at 30.77 ms. The slab experiment reduced remesh slice tails while the 1 m tube completion tail regressed. All 30 paired outputs matched.
+- [x] Prototype resumable foreground extraction at a stable Z-cell slab boundary, keeping the complete pickable mesh installed. Preserve brush focus, aged FIFO priority and the synchronous fallback for repeatedly superseded head work. Keep the experiment session-only.
+- [x] Verify ordered positions and normals, signed growth, archive round trips, cancelled overlapping edits, mask, paint and Undo/Redo in isolated fixtures. Add early axis, page and memory capacity diagnostics while preserving local spacing.
+- [x] Isolate earlier page sharing, scratch reuse, history enumeration and diagnostic sampling in two matched pairs each. Compare first-release brush focus separately from resumable extraction. Record near/distant publication, queue age, throughput and memory.
+- [x] Replay overlapping compact strokes in two alternating browser comparisons. Final-brush focus improved near-publication coverage with mixed frame tails; slabs increased queue age. Every queue drained and the final triangle counts matched.
+- [ ] Repeat near/distant and sustained continuous-input scheduling on representative desktop rendering and physical Quest. Validate backlog bounds in longer sessions.
+- [x] Verify transformed group growth and Undo, and add persistent desktop capacity feedback with the existing detail action. Add an idle XR shortcut card warning.
+- [x] Complete focused, quick and final isolated full check (1,917 tests), production Studio/persistence/CSG/Move/Cut All/enclosure smoke tests, and isolated nine-scenario MCP verification.
+- [ ] Evaluate early capacity messaging and local detail placement with new desktop and physical Quest users.
+- [ ] Run the physical Quest paired 90 Hz protocol with secure preview, actual tracking and both controller roles before considering scheduler promotion.
 
 **Exit evidence** Preserve samples, triangle order, normals, topology, archive round trips, cancellation and one-stroke Undo. Report dropped frames and queue age as well as throughput. Keep experiments switchable until the desktop and Quest results agree.
 

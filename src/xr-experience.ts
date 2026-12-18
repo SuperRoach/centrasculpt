@@ -82,6 +82,9 @@ export class XRExperience {
     compositeMeshes: 0,
   };
   private lastPerformance = -Infinity;
+  private lastWorkingAreaCheck = -Infinity;
+  private workingAreaWarning = "";
+  private workingAreaAdvice = "";
   private turntableProject: unknown;
   readonly button: HTMLButtonElement;
   private readonly reason: HTMLElement;
@@ -321,6 +324,8 @@ export class XRExperience {
         this.performancePanel.start();
         hooks.layers?.().metrics.setEnabled(this.performancePanel.enabled);
         this.lastPerformance = -Infinity;
+        this.lastWorkingAreaCheck = -Infinity;
+        this.workingAreaWarning = this.workingAreaAdvice = "";
         this.stats.reset();
         this.framesWithPose = 0;
       },
@@ -514,6 +519,26 @@ export class XRExperience {
           : this.sizing?.feedback || this.alternate?.feedback || this.interaction?.feedback;
     if (this.controllers.grab?.active) headsetGuide.mark("inspect");
     if (this.sizing?.changing) headsetGuide.mark("size");
+    if (
+      !this.interaction?.active &&
+      ["clay", "smooth"].includes(this.hooks.tools?.active ?? "") &&
+      this.session.session?.visibilityState === "visible" &&
+      time - this.lastWorkingAreaCheck >= 1000
+    ) {
+      this.lastWorkingAreaCheck = time;
+      const editor = this.hooks.layers?.();
+      if (!editor?.drawing) {
+        const sparse = editor?.sparseDiagnostics();
+        this.workingAreaWarning = sparse?.capacityWarning ?? "";
+        this.workingAreaAdvice = sparse?.capacityAdvice ?? "";
+      }
+    }
+    const showWorkingArea =
+      !feedback &&
+      !this.selection?.feedback &&
+      !this.controllers.grab?.active &&
+      !!this.workingAreaWarning &&
+      ["clay", "smooth"].includes(this.hooks.tools?.active ?? "");
     const hint =
       this.diagnostics.hints.mode === "hidden" ||
       !["clay", "smooth"].includes(this.hooks.tools?.active ?? "")
@@ -531,16 +556,20 @@ export class XRExperience {
       !this.menus,
       feedback
         ? `Tool: ${this.hooks.tools?.active === "clay" ? `Clay ${this.hooks.tools.port.settings().mode === "subtract" ? "SUBTRACT" : "ADD"}${this.alternate?.active ? " (alternate)" : ""}` : (this.hooks.tools?.active ?? "clay")} · ${feedback}`
-        : hint,
-      this.selection?.feedback
-        ? this.controllers.layerGrab?.active
-          ? "Release Tool grip to commit · Undo available"
-          : this.controllers.grab?.active
-            ? "Workspace navigation · project unchanged"
-            : "Trigger selects · Tool grip moves/rotates"
-        : this.move?.liveSizing === "move-falloff"
-          ? "Tool stick · Up softer / Down firmer"
-          : "Tool stick · Up grows / Down shrinks",
+        : showWorkingArea
+          ? this.workingAreaWarning
+          : hint,
+      showWorkingArea
+        ? this.workingAreaAdvice
+        : this.selection?.feedback
+          ? this.controllers.layerGrab?.active
+            ? "Release Tool grip to commit · Undo available"
+            : this.controllers.grab?.active
+              ? "Workspace navigation · project unchanged"
+              : "Trigger selects · Tool grip moves/rotates"
+          : this.move?.liveSizing === "move-falloff"
+            ? "Tool stick · Up softer / Down firmer"
+            : "Tool stick · Up grows / Down shrinks",
     );
     if (this.session.session?.visibilityState === "visible") this.stats.frame(time);
     else this.stats.pause();

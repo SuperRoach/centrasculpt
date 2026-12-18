@@ -31,7 +31,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin);
+  const query = new URLSearchParams();
+  if (process.env.RESUMABLE_LIVE_MESH === "1") query.set("resumableLiveMesh", "1");
+  if (process.env.FOCUS_RELEASED_BRUSH === "1") query.set("focusReleasedBrush", "1");
+  await page.goto(query.size ? `${origin}/?${query}` : origin);
   assert.equal(await page.locator("#new-layer-contents").inputValue(), "empty");
   await page.locator("#new-layer").click();
   await page.click("#toggle-mesh-details");

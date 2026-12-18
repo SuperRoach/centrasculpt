@@ -527,6 +527,9 @@ export class SparseSDFVolume extends LatticeVolume {
   get fieldRevision(): number {
     return this.writeRevision;
   }
+  get pageLimit(): number {
+    return this.maxPages;
+  }
   get allocatedPages(): number {
     return this.pages.size + this.nonresident.size;
   }

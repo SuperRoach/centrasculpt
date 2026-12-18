@@ -135,6 +135,12 @@ export class LayerRuntime {
   triangles = 0;
   lastMeshMs = 0;
   brushMeshFocus?: readonly Point3[];
+  readonly focusReleasedBrush =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).get("focusReleasedBrush") === "1";
+  private readonly resumableLiveMesh =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).get("resumableLiveMesh") === "1";
   private readonly backgroundLiveMesh =
     typeof location !== "undefined" &&
     new URLSearchParams(location.search).get("backgroundLiveMesh") === "1";
@@ -213,6 +219,8 @@ export class LayerRuntime {
             cached,
             this.brushMeshFocus,
             predictCost,
+            undefined,
+            live && this.resumableLiveMesh,
           );
     if (!update) return false;
     const publicationStart = performance.now();
@@ -1047,11 +1055,54 @@ export class IndependentLayers {
       volume = runtime.volume;
     if (!(volume instanceof SparseSDFVolume)) return undefined;
     const queue = this.sparseQueue();
+    const trackedBytes = this.memoryEstimate(true);
+    const axisLimit = Math.min(
+      this.growthLimits.maxAxisSamples ?? MAX_SPARSE_AXIS,
+      MAX_SPARSE_AXIS,
+    );
+    const remainingAxisSamples = Math.max(0, axisLimit - Math.max(...volume.dimensions));
+    const remainingPages = volume.pageLimit - volume.allocatedPages;
+    const remainingNegativeSamples = MAX_SPARSE_AXIS + Math.min(...volume.latticeMin);
+    const logicalLimit = this.growthLimits.maxSamples;
+    const remainingLogicalSamples =
+      logicalLimit === undefined
+        ? undefined
+        : Math.max(0, logicalLimit - volume.dimensions.reduce((count, size) => count * size, 1));
+    const remainingBytes = Math.max(
+      0,
+      this.sparseMemoryLimit - trackedBytes - this.composite.trackedBytes,
+    );
+    const capacityWarning =
+      remainingBytes <= this.sparseMemoryLimit * 0.15
+        ? "Project memory limit approaching"
+        : remainingAxisSamples <= axisLimit * 0.15 ||
+            remainingNegativeSamples <= MAX_SPARSE_AXIS * 0.15
+          ? "Sparse axis limit approaching"
+          : logicalLimit !== undefined &&
+              remainingLogicalSamples !== undefined &&
+              remainingLogicalSamples <= logicalLimit * 0.15
+            ? "Logical sample limit approaching"
+            : remainingPages <= volume.pageLimit * 0.15
+              ? "Resident page limit approaching"
+              : undefined;
+    const capacityAdvice =
+      capacityWarning === "Project memory limit approaching"
+        ? "Save a copy and reopen to release session Undo history."
+        : capacityWarning
+          ? "Use a separate clay layer for local detail if capacity allows."
+          : undefined;
     return {
       backend: "sparse" as const,
       pages: volume.allocatedPages,
       spacing: volume.step,
-      trackedBytes: this.memoryEstimate(true),
+      trackedBytes,
+      remainingAxisSamples,
+      remainingPages,
+      remainingBytes,
+      remainingNegativeSamples,
+      remainingLogicalSamples,
+      capacityWarning,
+      capacityAdvice,
       pending: queue.pending,
       oldestMs: queue.oldest === Infinity ? 0 : performance.now() - queue.oldest,
       brushMs: runtime.brushMs,
@@ -1965,6 +2016,7 @@ export class IndependentLayers {
       this.cancelStroke();
       throw error;
     }
+    const releaseFocus = runtime.focusReleasedBrush ? runtime.brushMeshFocus : undefined;
     runtime.brushMeshFocus = undefined;
     this.strokeLayer = null;
     this.resetStrokePath();
@@ -1973,7 +2025,14 @@ export class IndependentLayers {
     this.undoMesh = undefined;
     if (committed) this.recordCommit(runtime.layer.id);
     const overhead = this.metrics.enabled ? performance.now() - started : 0;
-    runtime.rebuildLive();
+    // Keep the final brush address for the first release slice only.
+    // The aged FIFO rule still takes priority, then released work drains normally.
+    runtime.brushMeshFocus = releaseFocus;
+    try {
+      runtime.rebuildLive();
+    } finally {
+      runtime.brushMeshFocus = undefined;
+    }
     const entry = this.past.at(-1);
     if (
       committed &&

@@ -3,7 +3,13 @@ import test from "node:test";
 import { applyTestConcurrency } from "../scripts/test-config.mjs";
 
 test("test runner defaults to bounded concurrency four", () => {
-  assert.deepEqual(applyTestConcurrency([], undefined), ["--test-concurrency=4"]);
+  const configured = process.env.TEST_CONCURRENCY;
+  delete process.env.TEST_CONCURRENCY;
+  try {
+    assert.deepEqual(applyTestConcurrency([], undefined), ["--test-concurrency=4"]);
+  } finally {
+    if (configured !== undefined) process.env.TEST_CONCURRENCY = configured;
+  }
 });
 
 test("test runner accepts a positive concurrency override", () => {

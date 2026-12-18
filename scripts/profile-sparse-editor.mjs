@@ -14,8 +14,8 @@ const workloads = [
   { kind: "compact", resolution: 129, extent: 0.064, strokes: strokeTrace() },
   ...metre.cases.map(({ kind, strokes }) => ({
     kind,
-    resolution: 192,
-    extent: 0.54,
+    resolution: process.env.SPARSE_ONLY === "1" ? 65 : 192,
+    extent: process.env.SPARSE_ONLY === "1" ? 0.032 : 0.54,
     strokes: strokes.map((stroke) => ({ ...stroke, radius: 6 })),
   })),
 ];
@@ -31,6 +31,7 @@ const sources = new Map(
 );
 
 const server = await createServer({
+  cacheDir: "work/profile-sparse-editor/vite-cache",
   server: { host: "127.0.0.1", port: 0 },
   plugins: [
     {
@@ -80,32 +81,87 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
   });
-  for (const workload of workloads) {
-    for (const sparse of [false, true]) {
+  for (const workload of workloads.filter(
+    ({ kind }) => !process.env.PROFILE_KINDS || process.env.PROFILE_KINDS.split(",").includes(kind),
+  )) {
+    for (const sparse of process.env.SPARSE_ONLY === "1" ? [true] : [false, true]) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`http://127.0.0.1:${port}`);
+      const query = new URLSearchParams();
+      if (process.env.RESUMABLE_LIVE_MESH === "1") query.set("resumableLiveMesh", "1");
+      if (process.env.FOCUS_RELEASED_BRUSH === "1") query.set("focusReleasedBrush", "1");
+      await page.goto(`http://127.0.0.1:${port}/?${query}`);
       await page.waitForFunction(() => !!window.installSparseReplay);
       const result = await page.evaluate(
-        async ({ sparse, resolution, extent, strokes }) => {
+        async ({ sparse, resolution, extent, strokes, continuous }) => {
           window.installSparseReplay({ sparse, resolution, extent });
           await new Promise((resolve) => setTimeout(resolve, 600));
           window.centraPerformance.start(sparse ? "sparse" : "dense");
           const frames = [],
-            actions = [];
+            actions = [],
+            queueSamples = [];
           const point = ([x, y, z]) => ({ x: x / 1000, y: y / 1000, z: z / 1000 });
           const geometry = await new Promise((resolve, reject) => {
             let previous,
               released,
+              revision,
+              target,
+              nearPublished = false,
+              distantPublished = false,
+              observedSurface,
               index = 0;
             window.sparseReplayFrame = (layers, now) => {
               try {
+                if (!observedSurface) {
+                  const runtime = layers.active;
+                  observedSurface = runtime.surface;
+                  const original = observedSurface.update.bind(observedSurface);
+                  observedSurface.update = (updates) => {
+                    original(updates);
+                    if (!target) return;
+                    for (const { bounds, geometry } of updates) {
+                      if (!geometry.getAttribute("position").count) continue;
+                      const near = bounds.min.every(
+                        (value, axis) =>
+                          runtime.volume.coordinate(value, axis) <=
+                            target.end[axis] + target.radius &&
+                          runtime.volume.coordinate(bounds.max[axis], axis) >=
+                            target.end[axis] - target.radius,
+                      );
+                      if (near) nearPublished = true;
+                      else distantPublished = true;
+                    }
+                  };
+                }
                 if (previous !== undefined) frames.push(now - previous);
                 previous = now;
+                const queuedAtFrame = layers.active.mesher.oldestPendingAt;
+                queueSamples.push({
+                  pending: layers.pendingChunks,
+                  ageMs: queuedAtFrame === undefined ? 0 : performance.now() - queuedAtFrame,
+                });
                 if (released !== undefined) {
-                  if (layers.pendingChunks) return;
-                  actions.at(-1).drainMs = now - released;
+                  const action = actions.at(-1);
+                  if (nearPublished) action.firstNearFrameMs ??= now - released;
+                  if (distantPublished) action.firstDistantFrameMs ??= now - released;
+                  if (
+                    action.firstPublishedFrameMs === undefined &&
+                    layers.active.surface.revision !== revision
+                  )
+                    action.firstPublishedFrameMs = now - released;
+                  const queuedAt = layers.active.mesher.oldestPendingAt;
+                  if (queuedAt !== undefined)
+                    action.maxQueueAgeMs = Math.max(
+                      action.maxQueueAgeMs,
+                      performance.now() - queuedAt,
+                    );
+                  if (layers.pendingChunks) {
+                    if (!continuous || index >= strokes.length) return;
+                    action.overlapped = true;
+                  } else {
+                    action.drainMs = now - released;
+                  }
                   released = undefined;
                 }
                 if (index > strokes.length + 1) {
@@ -118,6 +174,9 @@ try {
                   return;
                 }
                 const start = performance.now();
+                revision = layers.active.surface.revision;
+                target = undefined;
+                nearPublished = distantPublished = false;
                 let mode;
                 if (index === strokes.length) {
                   mode = "undo";
@@ -128,6 +187,10 @@ try {
                 } else {
                   const stroke = strokes[index];
                   mode = stroke.mode;
+                  target = {
+                    end: stroke.b.map((value) => value / 1000),
+                    radius: stroke.radius / 1000,
+                  };
                   const construct = mode === "construct";
                   layers.beginStroke();
                   for (const end of [stroke.a, stroke.b])
@@ -143,7 +206,19 @@ try {
                   layers.finishStroke();
                 }
                 const pending = layers.pendingChunks;
-                actions.push({ mode, cpuMs: performance.now() - start, pending, drainMs: 0 });
+                actions.push({
+                  mode,
+                  cpuMs: performance.now() - start,
+                  pending,
+                  drainMs: 0,
+                  maxQueueAgeMs: 0,
+                });
+                if (!pending && layers.active.surface.revision !== revision) {
+                  const action = actions.at(-1);
+                  action.firstPublishedFrameMs = 0;
+                  if (nearPublished) action.firstNearFrameMs = 0;
+                  if (distantPublished) action.firstDistantFrameMs = 0;
+                }
                 if (pending) released = now;
                 index++;
               } catch (error) {
@@ -156,9 +231,9 @@ try {
           window.centraPerformance.stop();
           await new Promise((resolve) => setTimeout(resolve, 220));
           const details = document.querySelector("#rebuild-info").textContent;
-          return { frames, actions, geometry: { ...geometry, details }, capture };
+          return { frames, actions, queueSamples, geometry: { ...geometry, details }, capture };
         },
-        { ...workload, sparse },
+        { ...workload, sparse, continuous: process.env.CONTINUOUS_REPLAY === "1" },
       );
       assert.deepEqual(errors, []);
       if (sparse && !baseline)
@@ -172,7 +247,8 @@ try {
       );
       await page.close();
     }
-    assert.equal(results.at(-1).geometry.triangles, results.at(-2).geometry.triangles);
+    if (process.env.SPARSE_ONLY !== "1")
+      assert.equal(results.at(-1).geometry.triangles, results.at(-2).geometry.triangles);
   }
   await writeFile(outputPath, JSON.stringify(results, null, 2));
 } finally {
