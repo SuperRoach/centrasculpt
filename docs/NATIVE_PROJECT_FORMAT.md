@@ -96,7 +96,9 @@ interoperability with older builds or an untested platform is required.
 - The existing 182,517,776-byte archive limit, 24-layer limit,
   192 initial-resolution limit and 14,155,776 aggregate sample limit still
   apply. The sample limit covers stored and regenerated fields together.
-- Analytic reconstruction is bounded to `20 × 63³ = 5,000,940` samples.
+- Analytic reconstruction allows one full 63³ cache for each of the 24
+  modelling layers (`24 × 63³ = 6,001,128` samples). Older builds with the
+  previous 5,000,940-sample budget may refuse larger designs.
   Native saves, recovery and reopening share a 1,500,000-triangle limit
   across voxel-backed surfaces, including hidden operands. Older builds
   can reject files above 1,000,000 triangles. The file layout is unchanged.

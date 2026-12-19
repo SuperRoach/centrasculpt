@@ -26,7 +26,6 @@ export const isCanonicalProjectVersion = (version: number) =>
   version === PROJECT_VERSION ||
   version === SPARSE_PROJECT_VERSION;
 export const ANALYTIC_ENCODING = "primitive-sdf-v1";
-export const MAX_ANALYTIC_SAMPLES = 20 * 63 ** 3;
 export const MAX_NATIVE_DECODE_BYTES = 256 * 1024 ** 2;
 export const MAX_METADATA_BYTES = 65_536;
 // Include per-page overhead before allocating dense fields or restoring sparse channels.
@@ -36,6 +35,8 @@ export const SPARSE_PAGE_BYTES = 4 * SPARSE_PAGE_SAMPLES + 64;
 export const MAX_PROJECT_RESOLUTION = MAX_RESOLUTION;
 export { MAX_PROJECT_TRIANGLES } from "./triangle-limits";
 export const MAX_PROJECT_LAYERS = 24;
+// Each modelling layer may have a full 63³ analytic cache; detail layers are sparse.
+export const MAX_ANALYTIC_SAMPLES = MAX_PROJECT_LAYERS * 63 ** 3;
 export const MAX_DETAIL_LAYERS = 8;
 export function layerCapacity(records: readonly { detail?: unknown }[]) {
   const detailLayers = records.filter((l) => l.detail).length;

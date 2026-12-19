@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { RecoveryBrowserWorker } from "../scripts/fixtures/node-recovery-worker.mjs";
+import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
 import { importNative, renameNative } from "../work/test-build/library-codec.mjs";
 import { evaluatePrimitive } from "../work/test-build/parametric-primitive.mjs";
 import {
   ANALYTIC_PROJECT_VERSION,
   assertProjectTriangleBudget,
+  MAX_PROJECT_LAYERS,
   MAX_PROJECT_TRIANGLES,
   openSculptProject,
   saveSculptProject,
 } from "../work/test-build/project.mjs";
+import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { sculptMask } from "../work/test-build/sculpt-mask.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
@@ -232,10 +236,10 @@ test("a v9 STL reference survives legacy open and mixed analytic migration", () 
   assert.deepEqual(compacted.displayPreferences, reopened.displayPreferences);
 });
 
-test("native accounting keeps the voxel triangle cap and admits twenty exact 63Â³ rebuilds", () => {
+test("native save, reopen and recovery support every modelling layer at full analytic resolution", async () => {
   const primitive = { kind: "cylinder", height: 0.06, diameter: 0.06 };
   const template = sourceVolume(primitive, 63);
-  const layers = Array.from({ length: 20 }, (_, order) => {
+  const layers = Array.from({ length: MAX_PROJECT_LAYERS }, (_, order) => {
     const volume = new SDFVolume(63, template.extent, false);
     volume.values.set(template.values);
     return new SdfLayer(volume, { primitive, order, name: "Post " + order });
@@ -247,10 +251,23 @@ test("native accounting keeps the voxel triangle cap and admits twenty exact 63Â
   const data = saveSculptProject(project);
   const { meta, payload } = header(data);
   assert.equal(payload.byteLength, 0);
-  assert(meta.layers.every((layer) => layer.grid.initialResolution === 63));
+  assert.equal(meta.layers.length, 24);
+  assert(
+    meta.layers.every(
+      (layer) =>
+        layer.grid.initialResolution === 63 && layer.source?.encoding === "primitive-sdf-v1",
+    ),
+  );
   const restored = openSculptProject(data);
-  for (const layer of restored.layerStack.layers)
-    assert.deepEqual(layer.volume.values, template.values);
+  compare(project, restored);
+  const extra = new SdfLayer(sourceVolume(primitive, 63), { primitive, order: MAX_PROJECT_LAYERS });
+  assert.throws(
+    () =>
+      saveSculptProject(
+        new SculptProject(new LayerStack([...restored.layerStack.layers, extra]), settings),
+      ),
+    /24 independent layers/,
+  );
   assert.throws(
     () =>
       openSculptProject(
@@ -260,6 +277,26 @@ test("native accounting keeps the voxel triangle cap and admits twenty exact 63Â
       ),
     /layer count/,
   );
+  const priorWorker = globalThis.Worker;
+  const editor = new IndependentLayers(project);
+  globalThis.Worker = RecoveryBrowserWorker;
+  try {
+    const checkpoint = await encodeRecovery(
+      editor,
+      settings,
+      undefined,
+      undefined,
+      new AbortController().signal,
+      () => true,
+    );
+    assert.deepEqual(checkpoint.data, data);
+    assert.equal(editor.backgroundBytes, 0);
+    assert.equal(RecoveryBrowserWorker.active, 0);
+    compare(project, openSculptProject(checkpoint.data));
+  } finally {
+    editor.dispose();
+    globalThis.Worker = priorWorker;
+  }
 });
 
 test("native save and reopen admit exactly 1.5 million triangles including hidden layers", () => {
