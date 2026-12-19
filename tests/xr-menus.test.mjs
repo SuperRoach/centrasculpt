@@ -5,7 +5,11 @@ import { EditorToolState, VR_WHEEL_TOOLS } from "../work/test-build/editor-tool-
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { InputOwnership } from "../work/test-build/interaction.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_LAYERS,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { ProjectBrowser } from "../work/test-build/project-browser.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { ShapePreviewModel } from "../work/test-build/shape-preview.mjs";
@@ -922,13 +926,13 @@ test("VR new-layer action is guarded during edits, at layer capacity, and report
     assert.match(f.model.feedback, /voxel budget/);
     assert.equal(f.layers.project.layerStack.layers.length, 1);
     f.layers.create = create;
-    while (f.layers.project.layerStack.layers.length < 24) f.tools.createLayer();
+    while (f.layers.project.layerStack.layers.length < MAX_PROJECT_LAYERS) f.tools.createLayer();
     const content = f.model.content(),
       button = content.buttons.find((b) => b.id === "new-layer");
     assert(button.disabled);
     assert.match(button.detail, /Maximum/);
     f.model.activate("new-layer");
-    assert.equal(f.layers.project.layerStack.layers.length, 24);
+    assert.equal(f.layers.project.layerStack.layers.length, MAX_PROJECT_LAYERS);
     for (const b of content.buttons) {
       assert(b.rect.y + b.rect.height <= (b.glyph ? MENU_SIZE : 1091));
       assert.equal(f.model.hit(...buttonPoint(f.model, b.id)), b.id);

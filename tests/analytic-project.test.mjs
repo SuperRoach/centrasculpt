@@ -251,7 +251,7 @@ test("native save, reopen and recovery support every modelling layer at full ana
   const data = saveSculptProject(project);
   const { meta, payload } = header(data);
   assert.equal(payload.byteLength, 0);
-  assert.equal(meta.layers.length, 24);
+  assert.equal(meta.layers.length, 25);
   assert(
     meta.layers.every(
       (layer) =>
@@ -266,13 +266,13 @@ test("native save, reopen and recovery support every modelling layer at full ana
       saveSculptProject(
         new SculptProject(new LayerStack([...restored.layerStack.layers, extra]), settings),
       ),
-    /24 independent layers/,
+    /25 independent layers/,
   );
   assert.throws(
     () =>
       openSculptProject(
         mutate(data, (m) => {
-          while (m.layers.length <= 24) m.layers.push(m.layers[0]);
+          while (m.layers.length <= MAX_PROJECT_LAYERS) m.layers.push(m.layers[0]);
         }),
       ),
     /layer count/,

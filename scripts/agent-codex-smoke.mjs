@@ -168,7 +168,9 @@ try {
   assert.equal(status.value.adapter.schemaFingerprint, schemaFingerprint);
   const caps = await call("get_capabilities");
   assert.deepEqual(caps.value.tools.sort(), expected);
+  assert.equal(caps.value.limits.layers, 25);
   const initial = await call("scene_summary");
+  assert.equal(initial.value.capacity.layerLimit, 25);
   const proposal = await call("propose_enclosure", {
     expectedRevision: initial.revision,
     title: "Codex discovery regression",

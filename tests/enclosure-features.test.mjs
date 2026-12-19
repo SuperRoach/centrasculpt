@@ -14,7 +14,11 @@ import {
 import { DEFAULT_ENCLOSURE } from "../work/test-build/enclosure-recipe.mjs";
 import { renameNative } from "../work/test-build/library-codec.mjs";
 import { primitiveDistance } from "../work/test-build/parametric-primitive.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_LAYERS,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { transformMatrix } from "../work/test-build/transform.mjs";
 
 const ok = (r) => {
@@ -162,11 +166,11 @@ test("four explicit posts retain centres and through bores after floor resize; c
     }
     ok(await api.enclosure.setFeature(base, lid, cut(WALL_ANCHORS[0]), options(api)));
     ok(await api.enclosure.setFeature(base, lid, cut(WALL_ANCHORS[2]), options(api)));
-    while (l.project.layerStack.layers.length < 24) l.create(64);
+    while (l.project.layerStack.layers.length < MAX_PROJECT_LAYERS) l.create(64);
     const full = bytes(l);
     const overflow = await api.enclosure.setFeature(base, lid, cut(WALL_ANCHORS[1]), options(api));
     assert.equal(overflow.ok, false);
-    assert.match(overflow.error.message, /24 independent layers/);
+    assert.match(overflow.error.message, /25 independent layers/);
     assert.deepEqual(bytes(l), full);
   } finally {
     l.dispose();

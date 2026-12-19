@@ -21,7 +21,7 @@ memory limits when reading detail in v28.
 
 ## Version 26 enclosure detail
 
-Version 26 allows up to 24 modelling layers plus eight attached sparse
+Version 26 allows up to 25 modelling layers plus eight attached sparse
 regions per project. Each record counts once even when hidden. Readers
 check both counts before allocating fields and validate host links before
 publication. Versions 1–25 retain their original limits. All layers share
@@ -93,12 +93,12 @@ interoperability with older builds or an untested platform is required.
 
 ### Resource admission and publication
 
-- The existing 182,517,776-byte archive limit, 24-layer limit,
+- The existing 182,517,776-byte archive limit, 25-layer limit,
   192 initial-resolution limit and 14,155,776 aggregate sample limit still
   apply. The sample limit covers stored and regenerated fields together.
-- Analytic reconstruction allows one full 63³ cache for each of the 24
-  modelling layers (`24 × 63³ = 6,001,128` samples). Older builds with the
-  previous 5,000,940-sample budget may refuse larger designs.
+- Analytic reconstruction allows one full 63³ cache for each of the 25
+  modelling layers (`25 × 63³ = 6,251,175` samples). Older builds with the
+  previous layer or analytic reconstruction limits may refuse larger designs.
   Native saves, recovery and reopening share a 1,500,000-triangle limit
   across voxel-backed surfaces, including hidden operands. Older builds
   can reject files above 1,000,000 triangles. The file layout is unchanged.

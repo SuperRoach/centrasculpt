@@ -9,7 +9,12 @@ import { prepareComposite } from "../work/test-build/compositor.mjs";
 import { planInspection } from "../work/test-build/detail-inspection.mjs";
 import { DEFAULT_ENCLOSURE } from "../work/test-build/enclosure-recipe.mjs";
 import { renameNative } from "../work/test-build/library-codec.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_DETAIL_LAYERS,
+  MAX_PROJECT_LAYERS,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { TransformPreview } from "../work/test-build/transform-preview.mjs";
 
@@ -221,10 +226,10 @@ const usb = {
   heightMm: 3,
   insetMm: 0,
 };
-test("grips preserve the last fit slot and all 24 modelling layers plus eight regions round-trip", async (t) => {
+test("grips preserve the last fit slot and all 25 modelling layers plus eight regions round-trip", async (t) => {
   const { layers, api, base, lid, stack, add } = await fixture(t);
   const options = () => ({ expectedRevision: api.revision });
-  while (stack.layers.length < 23) layers.create(64, true, "sparse");
+  while (stack.layers.length < MAX_PROJECT_LAYERS - 1) layers.create(64, true, "sparse");
   const first = add().ids;
   layers.select(base);
   const cutter = ok(await api.enclosure.setFeature(base, lid, usb, options())).features[0]
@@ -232,17 +237,17 @@ test("grips preserve the last fit slot and all 24 modelling layers plus eight re
   ok(await api.enclosure.setFeature(base, lid, { ...usb, uMm: 5 }, options(), cutter));
   layers.undo();
   layers.undo();
-  assert.equal(stack.layers.length, 25);
+  assert.equal(stack.layers.length, MAX_PROJECT_LAYERS + 1);
   layers.undo(true);
   layers.undo(true);
-  assert.throws(() => layers.create(64, true), /24 independent layers/);
+  assert.throws(() => layers.create(64, true), /25 independent layers/);
   layers.setFlag(first[0], "visible", false);
   add();
   add();
   add();
-  assert.equal(stack.layers.length, 32);
+  assert.equal(stack.layers.length, MAX_PROJECT_LAYERS + MAX_DETAIL_LAYERS);
   layers.undo();
-  assert.equal(stack.layers.length, 30);
+  assert.equal(stack.layers.length, MAX_PROJECT_LAYERS + MAX_DETAIL_LAYERS - 2);
   layers.undo(true);
   const history = layers.undoCount;
   assert.throws(() => add({ dryRun: true }), /8 sculpt regions/);
@@ -251,10 +256,10 @@ test("grips preserve the last fit slot and all 24 modelling layers plus eight re
   assert.equal(layers.undoCount, history);
   const data = saveSculptProject(layers.project);
   const copy = openSculptProject(data);
-  assert.equal(copy.layerStack.layers.length, 32);
+  assert.equal(copy.layerStack.layers.length, MAX_PROJECT_LAYERS + MAX_DETAIL_LAYERS);
   assert.deepEqual(saveSculptProject(copy), data);
   layers.deleteObject(first[1]);
-  assert.equal(stack.layers.length, 31);
+  assert.equal(stack.layers.length, MAX_PROJECT_LAYERS + MAX_DETAIL_LAYERS - 1);
   layers.undo();
   assert.equal(stack.get(first[1]).detail.hostId, base);
   const view = new DataView(data);
@@ -262,7 +267,7 @@ test("grips preserve the last fit slot and all 24 modelling layers plus eight re
   const text = new TextDecoder().decode(json);
   assert.ok(text.includes('"detail":'));
   json.set(new TextEncoder().encode(text.replace('"detail":', '"ignore":')));
-  assert.throws(() => openSculptProject(data), /24 independent layers/);
+  assert.throws(() => openSculptProject(data), /25 independent layers/);
 });
 
 test("detail strokes supersede dirty previews without dropping edits or restarting the whole grid", async (t) => {

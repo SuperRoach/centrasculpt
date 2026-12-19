@@ -34,7 +34,7 @@ export const SPARSE_PAGE_BYTES = 4 * SPARSE_PAGE_SAMPLES + 64;
 
 export const MAX_PROJECT_RESOLUTION = MAX_RESOLUTION;
 export { MAX_PROJECT_TRIANGLES } from "./triangle-limits";
-export const MAX_PROJECT_LAYERS = 24;
+export const MAX_PROJECT_LAYERS = 25;
 // Each modelling layer may have a full 63³ analytic cache; detail layers are sparse.
 export const MAX_ANALYTIC_SAMPLES = MAX_PROJECT_LAYERS * 63 ** 3;
 export const MAX_DETAIL_LAYERS = 8;

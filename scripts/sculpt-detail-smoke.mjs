@@ -3,7 +3,11 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { DEFAULT_ENCLOSURE } from "../work/test-build/enclosure-recipe.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_LAYERS,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { createHeadlessEditor } from "./headless-enclosure.mjs";
 
 const port = 5295,
@@ -42,7 +46,8 @@ try {
   const { layers, api } = createHeadlessEditor();
   const result = await api.enclosure.create(DEFAULT_ENCLOSURE, { expectedRevision: api.revision });
   assert.ok(result.ok);
-  while (layers.project.layerStack.layers.length < 23) layers.create(64, true, "sparse");
+  while (layers.project.layerStack.layers.length < MAX_PROJECT_LAYERS - 1)
+    layers.create(64, true, "sparse");
   layers.select(result.value.partIds.base);
   layers.project.settings.camera = { position: [0, 0, 1.2], target: [0, 0, 0] };
   const data = Buffer.from(saveSculptProject(layers.project));
@@ -59,7 +64,7 @@ try {
   await page.click("#preview-region");
   assert.match(
     await page.textContent("#sculpt-regions p"),
-    /1\/8 regions after creation · 1\/24 modelling slots free/,
+    /1\/8 regions after creation · 1\/25 modelling slots free/,
   );
   await page.click("#cancel-region");
   await page.click("#preview-region");

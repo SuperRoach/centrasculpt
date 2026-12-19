@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHeadlessEditor, enclosureSteps } from "../scripts/headless-enclosure.mjs";
 import { ModellingAPI } from "../work/test-build/modelling-api.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_LAYERS,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { sculptMask } from "../work/test-build/sculpt-mask.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 
@@ -259,10 +263,10 @@ test("invalid commands, aliases, units, policy and limits fail without edits", a
     );
     const full = await batch(
       api,
-      Array.from({ length: 24 }, () => ({ command: create })),
+      Array.from({ length: MAX_PROJECT_LAYERS }, () => ({ command: create })),
     );
     assert(!full.ok);
-    assert.match(full.error.message, /24 independent layers/);
+    assert.match(full.error.message, /25 independent layers/);
     assert.deepEqual(snapshot(l), before);
   } finally {
     l.dispose();

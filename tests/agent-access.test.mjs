@@ -28,12 +28,15 @@ const create = { type: "primitive.create", unit: "mm", source };
 const job = (name, args = {}) => ({ name, args, id: "test", deadline: Date.now() + 10000 });
 const signal = () => new AbortController().signal;
 
-test("24 layers round-trip natively and the twenty-fifth is refused without history changes", async () => {
+test("25 layers round-trip natively and the twenty-sixth is refused without history changes", async () => {
   const { layers, api } = createHeadlessEditor();
   try {
-    assert.equal(MAX_PROJECT_LAYERS, 24);
-    while (layers.project.layerStack.layers.length < 23) layers.create(64);
+    assert.equal(MAX_PROJECT_LAYERS, 25);
+    while (layers.project.layerStack.layers.length < MAX_PROJECT_LAYERS - 1) layers.create(64);
     assert((await api.execute(create, { expectedRevision: api.revision })).ok);
+    const capacity = api.query({ type: "scene.summary" }).value.capacity;
+    assert.equal(capacity.layers, 25);
+    assert.equal(capacity.layerLimit, 25);
     const native = saveSculptProject(layers.project);
     const opened = openSculptProject(native);
     assert.deepEqual(
@@ -41,12 +44,12 @@ test("24 layers round-trip natively and the twenty-fifth is refused without hist
       layers.project.layerStack.layers.map((l) => l.id),
     );
     const history = layers.undoCount;
-    assert.throws(() => layers.create(64), /24 independent layers/);
+    assert.throws(() => layers.create(64), /25 independent layers/);
     assert.equal(layers.undoCount, history);
     layers.undo();
-    assert.equal(layers.project.layerStack.layers.length, 23);
+    assert.equal(layers.project.layerStack.layers.length, MAX_PROJECT_LAYERS - 1);
     layers.undo(true);
-    assert.equal(layers.project.layerStack.layers.length, 24);
+    assert.equal(layers.project.layerStack.layers.length, MAX_PROJECT_LAYERS);
   } finally {
     layers.dispose();
   }
@@ -949,7 +952,7 @@ test("standalone enclosure proposals stage and apply the retained recipe in one 
     );
     assert(stage.ok, JSON.stringify(stage));
     assert.equal(stage.value.preflight.required, 5);
-    assert.equal(stage.value.preflight.free, 23);
+    assert.equal(stage.value.preflight.free, MAX_PROJECT_LAYERS - 1);
     assert.equal(stage.value.preflight.revision, api.revision);
     assert.equal(stage.value.preflight.reconstruction.previewCap, 192);
     assert.equal(stage.value.preview.value.changes.created.length, 5);
@@ -1508,7 +1511,8 @@ test("enclosure preflight refuses stale and over-capacity plans before staging, 
       signal(),
     );
   const stale = api.revision;
-  while (layers.project.layerStack.layers.length < 20) layers.create(64, true, "sparse");
+  while (layers.project.layerStack.layers.length < MAX_PROJECT_LAYERS - 4)
+    layers.create(64, true, "sparse");
   const before = saveSculptProject(layers.project),
     history = layers.undoCount;
   assert.match((await propose(stale)).error.message, /scene_summary/);

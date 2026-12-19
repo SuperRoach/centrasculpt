@@ -818,7 +818,7 @@ try {
 
     await scenario("Two bounded grip regions require approval and undo together", async () => {
       const before = (await scene()).value.capacity;
-      assert.equal(before.layerLimit, 24);
+      assert.equal(before.layerLimit, 25);
       assert.equal(before.detailLayerLimit, 8);
       const hostId = report.geometry[0].definition.association.partId;
       const recipe = {
