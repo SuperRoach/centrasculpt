@@ -683,7 +683,7 @@ export function componentUI(
     if (key === layerKey) return;
     layerKey = key;
     group.hidden = entries.length === 0;
-    const focused = (document.activeElement as HTMLElement | null)?.dataset.componentId;
+    const focused = (rows.ownerDocument.activeElement as HTMLElement | null)?.dataset.componentId;
     rows.replaceChildren(
       ...entries.map(([id, label, visible]) => {
         const row = document.createElement("div");

@@ -1,0 +1,312 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+import { chromium } from "@playwright/test";
+import { preview } from "vite";
+import { createBaseProject } from "../work/test-build/layers.mjs";
+import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import { SDFVolume } from "../work/test-build/sdf.mjs";
+
+const base = process.env.CENTRA_PAGES_BASE || "/";
+const outDir = process.env.PWA_OUT_DIR || "dist";
+const manifest = JSON.parse(await readFile(outDir + "/manifest.webmanifest", "utf8"));
+assert.deepEqual(manifest.file_handlers[0].accept, { "application/x-centra-sculpt": [".form"] });
+assert.deepEqual(
+  manifest.file_handlers.map((handler) => handler.action),
+  ["./?open=form", "./?open=stl", "./?open=cshapes"],
+);
+assert.deepEqual(
+  manifest.shortcuts.map((item) => item.url),
+  ["./?action=new", "./?action=recent", "./?action=handoff", "./?action=library"],
+);
+const server = await preview({
+  base,
+  build: { outDir },
+  preview: { host: "127.0.0.1", port: 5296, strictPort: true },
+});
+const origin = "http://127.0.0.1:5296" + base;
+const output = "work/pwa";
+const project = createBaseProject(new SDFVolume(32), {
+  mode: "add",
+  radius: 0.2,
+  strength: 0.7,
+  hardness: 0.3,
+  camera: { position: [2, 2, 3], target: [0, 0, 0] },
+});
+project.name = "First";
+const data = Buffer.from(saveSculptProject(project)).toString("base64");
+let browser;
+try {
+  await mkdir(output, { recursive: true });
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  });
+  const context = await browser.newContext({ viewport: { width: 1366, height: 850 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => {
+    console.error(e);
+    errors.push(e.message);
+  });
+  page.setDefaultTimeout(20000);
+  // The test uses real Chromium writable streams in an isolated private
+  // filesystem. Only picker dialogs and the OS launch event are substituted.
+  await page.addInitScript(() => {
+    const file = async (name) =>
+      (await navigator.storage.getDirectory()).getFileHandle(name, { create: true });
+    window.showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle("Grip", { create: true });
+    window.showOpenFilePicker = async () => [await file("First.form")];
+    window.showSaveFilePicker = async (options) => {
+      if (options.suggestedName !== "First.form") throw Error("Wrong suggested name");
+      return file("Copy.form");
+    };
+    if (location.search === "?open=form")
+      Object.defineProperty(window, "launchQueue", {
+        value: {
+          setConsumer(callback) {
+            void file("First.form").then((handle) => callback({ files: [handle] }));
+          },
+        },
+      });
+  });
+  const menu = async (action) => {
+    await page.click("#project-menu-toggle");
+    await page.locator('[data-project-menu="' + action + '"]').click();
+  };
+  const message = async (value) =>
+    page.locator("#project-message").filter({ hasText: value }).waitFor({ state: "attached" });
+  const opened = async (name) =>
+    page.waitForFunction((n) => document.title === n + " — Centra Sculpt", name);
+  const bytes = async (name) =>
+    page.evaluate(async (n) => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle(n);
+      return btoa(
+        Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()), (c) =>
+          String.fromCharCode(c),
+        ).join(""),
+      );
+    }, name);
+  const drop = async (name, payload) =>
+    page.evaluate(
+      ({ name, payload }) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([Uint8Array.from(atob(payload), (x) => x.charCodeAt(0))], name),
+        );
+        for (const event of ["dragover", "drop"]) {
+          if (
+            document.body.dispatchEvent(
+              new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+            )
+          )
+            throw Error("Default file navigation was not prevented.");
+        }
+      },
+      { name, payload },
+    );
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#project-menu-toggle");
+  const cdp = await context.newCDPSession(page);
+  const info = await cdp.send("Page.getAppManifest");
+  assert.deepEqual(
+    info.errors.filter((e) => e.critical),
+    [],
+  );
+  assert.equal(info.url, origin + "manifest.webmanifest");
+  await page.waitForFunction(
+    () => document.querySelector("#offline-status")?.textContent === "Ready offline",
+  );
+  const installability = await cdp.send("Page.getInstallabilityErrors");
+  assert.deepEqual(installability.installabilityErrors, []);
+  const cache = await page.evaluate(async (encoded) => {
+    const dir = await navigator.storage.getDirectory();
+    const handle = await dir.getFileHandle("First.form", { create: true });
+    const stream = await handle.createWritable();
+    await stream.write(Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0)));
+    await stream.close();
+    const key = (await caches.keys()).find((key) => key.startsWith("centra-sculpt:"));
+    return (await (await caches.open(key)).keys()).map((r) => r.url);
+  }, data);
+  assert(cache.every((url) => url.startsWith(origin) && !url.endsWith(".form")));
+  for (const file of [
+    "assets/library-worker-",
+    "assets/export-worker-",
+    "assets/recovery-worker-",
+    "clay-audio/foam.wav",
+    "read-the-docs/index.html",
+    "icons/form-256.png",
+  ])
+    assert(
+      cache.some((url) => url.startsWith(origin + file)),
+      file,
+    );
+  console.log("Cached", cache.length, "assets under", base);
+  await page.click("#project-menu-toggle");
+  await page.locator("#project-menu").screenshot({ path: output + "/menu.png" });
+  await page.evaluate(() => {
+    const prompt = new Event("beforeinstallprompt", { cancelable: true });
+    prompt.prompt = async () => ({ outcome: "accepted" });
+    window.dispatchEvent(prompt);
+  });
+  await page.click("#install-app");
+  assert(await page.locator("#install-app").isHidden());
+  await menu("open-file");
+  await opened("First.form");
+  await page.waitForSelector("#header-save[data-state=saved]");
+  await page.keyboard.press("Control+Shift+s");
+  await opened("Copy.form");
+  await message("Saved to Copy.form");
+  const copy = await bytes("Copy.form");
+  assert.equal(await bytes("First.form"), data);
+  await page.locator("#viewport > canvas").first().click();
+  await page.waitForSelector("#header-save[data-state=unsaved]");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await drop("Other.form", data);
+  assert.match(await page.title(), /^Copy\.form/);
+  await page.keyboard.press("Control+s");
+  await page.waitForSelector("#header-save[data-state=saved]");
+  const edited = await bytes("Copy.form");
+  assert.notEqual(edited, copy);
+  assert.equal(await bytes("First.form"), data);
+  const reopened = openSculptProject(Uint8Array.from(Buffer.from(edited, "base64")).buffer);
+  assert.equal(reopened.name, "First");
+  await drop("broken.form", "YWJj");
+  await message("Open failed");
+  assert.match(await page.title(), /^Copy\.form/);
+  await drop("Drop.form", data);
+  await opened("Drop.form");
+  await drop("other.txt", data);
+  await message("ending in .form");
+  assert.match(await page.title(), /^Drop\.form/);
+  console.log("Save As, stroke, Save, cancelled replacement and drag/drop passed");
+  await context.setOffline(true);
+  const launch = await page.goto(origin + "?open=form", { waitUntil: "domcontentloaded" });
+  assert(launch.fromServiceWorker());
+  await opened("First.form");
+  await page.waitForSelector("#header-save[data-state=saved]");
+  await page.locator("#viewport > canvas").first().click();
+  await page.waitForSelector("#header-save[data-state=unsaved]");
+  await page.keyboard.press("Meta+s");
+  await message("Saved to First.form");
+  assert.notEqual(await bytes("First.form"), data);
+  await menu("save-project");
+  await message("Saved in this browser");
+  const help = await context.newPage();
+  const docs = await help.goto(origin + "read-the-docs/", { waitUntil: "domcontentloaded" });
+  assert(docs.fromServiceWorker());
+  assert((await help.title()).includes("Centra"));
+  const folderFiles = async (path = "") =>
+    page.evaluate(async (path) => {
+      const root = await window.showDirectoryPicker();
+      const dir = path ? await root.getDirectoryHandle(path) : root;
+      const names = [];
+      for await (const name of dir.keys()) names.push(name);
+      return names.sort();
+    }, path);
+  const folderBytes = async (path) =>
+    page.evaluate(async (path) => {
+      let dir = await window.showDirectoryPicker();
+      const parts = path.split("/");
+      const name = parts.pop();
+      for (const part of parts) dir = await dir.getDirectoryHandle(part);
+      const file = await (await dir.getFileHandle(name)).getFile();
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.readAsDataURL(file);
+      });
+    }, path);
+  await menu("workspace");
+  await page.fill("#folder-name", "Prototype");
+  await page.click("#save-folder");
+  await opened("Prototype.form");
+  const firstRevision = await folderBytes("Prototype.form");
+  const mesh = Buffer.from(
+    "solid face\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid face",
+  ).toString("base64");
+  await drop("Guide.stl", mesh);
+  await message("Reference added");
+  await page.waitForSelector("#header-save[data-state=unsaved]");
+  await page.keyboard.press("Control+s");
+  await page.waitForSelector("#header-save[data-state=saved]");
+  const latest = await folderBytes("Prototype.form");
+  assert.notEqual(latest, firstRevision);
+  assert.equal(await folderBytes("Versions/Prototype-v0001.form"), firstRevision);
+  await page.click("#open-export");
+  await page.locator("#export-advanced").evaluate((el) => {
+    el.open = true;
+  });
+  await page.selectOption("#export-format", "stl");
+  await page.click("#export");
+  await page.click(".save-export-folder");
+  await page.locator("#export-result").filter({ hasText: "Grip/Exports" }).waitFor();
+  const exports = await folderFiles("Exports");
+  assert.equal(exports.length, 2);
+  assert(exports.some((name) => name.endsWith(".stl")));
+  assert(exports.some((name) => name.endsWith("-print-report.json")));
+  await page.click("#close-export");
+  const shortcut = await page.goto(origin + "?action=recent", { waitUntil: "domcontentloaded" });
+  assert(shortcut.fromServiceWorker());
+  const recent = page.locator("#recent-files button").filter({ hasText: "Grip / Prototype.form" });
+  await recent.click();
+  await opened("Prototype.form");
+  await menu("workspace");
+  await page.click("#copy-assets");
+  await page.locator("#workspace-status").filter({ hasText: "Preview saved." }).waitFor();
+  assert.equal(await folderBytes("References/Guide.stl"), mesh);
+  assert.equal((await folderFiles("Previews")).length, 1);
+  await page.click("#show-versions");
+  await page.locator("#folder-files button").waitFor();
+  await page.locator("#project-workspace").screenshot({ path: output + "/folders.png" });
+  await page.click("#folder-files button");
+  await message("Version opened");
+  assert.equal(await page.title(), "Centra Sculpt");
+  assert.equal(await folderBytes("Prototype.form"), latest);
+  await menu("workspace");
+  await page.click("#clear-recent");
+  await page.waitForSelector("#clear-recent", { state: "hidden" });
+  await page.click("#open-folder");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.click("#folder-files button");
+  await opened("Prototype.form");
+  await drop("Bad.cshapes", "YWJj");
+  await page.locator("dialog[aria-label='Personal Shapes']").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await folderBytes("Prototype.form"), latest);
+  console.log(
+    "Offline project folders, STL import, export report, versions, shortcut, recents and shape backup preview passed",
+  );
+  await page.evaluate(() => {
+    window.showSaveFilePicker = undefined;
+    window.showOpenFilePicker = undefined;
+  });
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), menu("open-file")]);
+  await chooser.setFiles({
+    name: "Read-only.form",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(data, "base64"),
+  });
+  await opened("Read-only.form");
+  await page.keyboard.press("Control+Shift+s");
+  await page.fill("#file-copy input", "Backup");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click('#file-copy [value="save"]'),
+  ]);
+  assert.equal(download.suggestedFilename(), "Backup.form");
+  const backup = await readFile(await download.path());
+  assert.equal(openSculptProject(Uint8Array.from(backup).buffer).name, "First");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click("#project-menu-toggle");
+  const bounds = await page.locator("#project-menu").boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  await page.locator("#project-menu").screenshot({ path: output + "/menu-mobile.png" });
+  assert.deepEqual(errors, []);
+  console.log(
+    "Offline cold navigation, launch handler, edit, direct save, Library and Help passed",
+  );
+} finally {
+  await browser?.close();
+  await server.close();
+}

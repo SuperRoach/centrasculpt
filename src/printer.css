@@ -1,0 +1,47 @@
+#printer-panel {
+  width:min(470px,calc(100vw - 30px));
+  max-width:470px;
+  max-height:calc(100dvh - 32px);
+  padding:clamp(16px,4vw,24px);
+  border-radius:16px;
+  color:#243f37;
+  background:#f7f8f2;
+}
+#printer-panel h2 { margin:0; letter-spacing:-.5px; }
+#printer-panel p { margin:8px 0 14px; line-height:1.5; color:#485f55; }
+#printer-panel label { margin:12px 0; color:inherit; font-size:12px; letter-spacing:0; }
+#printer-panel label span { font-weight:400; color:#50655c; margin-left:4px; }
+#printer-panel :is(select,input:not([type=checkbox])) {
+  display:block;
+  width:100%;
+  min-height:40px;
+  padding:9px;
+  border:1px solid #bcc9bc;
+  border-radius:7px;
+  margin:5px 0 0;
+  color:inherit;
+  background:white;
+  font:400 14px 'DM Sans',sans-serif;
+}
+#printer-panel .printer-http[hidden] { display:none; }
+#printer-panel .printer-http { color:#804619; line-height:1.5; }
+#printer-panel .printer-http input { width:auto; margin:0 8px 0 0; vertical-align:middle; }
+#printer-panel input[type=file]::file-selector-button {
+  border:0;
+  margin-right:10px;
+  padding:3px 7px;
+  color:#254b43;
+  background:#e5eee6;
+  font:inherit;
+  cursor:pointer;
+  border-radius:4px;
+}
+#printer-panel button { min-height:42px; padding:10px 14px; }
+#printer-panel .printer-check { display:flex; gap:14px; align-items:center; padding-bottom:14px; border-bottom:1px solid #d3dcd2; }
+#printer-panel output { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
+#printer-panel .dialog-actions { margin-top:16px; }
+#printer-panel #printer-upload { background:#254b43; color:#fff; border-color:#254b43; }
+#printer-panel #printer-upload:enabled:hover { background:#346458; }
+#printer-panel #printer-feedback { overflow-wrap:anywhere; }
+#printer-panel #printer-feedback:empty { display:none; }
+#printer-panel #printer-feedback.error { color:#983820; }

@@ -74,7 +74,7 @@ export class AssemblyControls {
   private entry = "";
   private resultRevision = "";
   exportOptions?: PartExportOptions;
-  onExport?: (result: Awaited<ReturnType<typeof exportPartSTL>>) => void;
+  onExport?: (result: Awaited<ReturnType<typeof exportPartSTL>>, partId: string) => void;
   constructor(
     readonly layers: () => IndependentLayers,
     private readonly changed: () => void = () => {},
@@ -674,7 +674,7 @@ export class AssemblyControls {
               new ExportWork(exportSignal, () => job === this.job && l === this.layers()).check();
               if (result.report.blocking.length)
                 throw new Error(`STL blocked: ${result.report.blocking.join(" ")}`);
-              onExport(result);
+              onExport(result, id);
             }
           },
           (message) => {

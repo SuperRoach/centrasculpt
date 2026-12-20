@@ -44,7 +44,31 @@ export type LayerAction =
   | "operation";
 export function createUI() {
   document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
-    <header><button type="button" id="project-menu-toggle" class="brand" popovertarget="project-menu" aria-label="Centra Sculpt project menu"><span class="brand-mark" aria-hidden="true"><span class="brand-idle">◎</span><span class="brand-activity"><span class="brand-pulse">◎</span></span></span><span>Centra <em>Sculpt</em></span></button><div id="project-menu" popover><button type="button" data-project-menu="new-project">New Project</button><button type="button" data-project-menu="save-project">Save in Browser</button><button type="button" data-project-menu="download-current">Download .form</button><button type="button" data-project-menu="library">Open from Library</button><button type="button" data-project-menu="open-project">Import .form</button><button id="replay-guide" type="button">Replay sculpting tips</button><a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About</button></div><dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><svg class="about-logo" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="14"/></svg><h2 id="about-title">Centra Sculpt</h2><p id="about-version"></p><p>2026<br>Made by Brett James</p><div class="dialog-actions"><button>Close</button></div></form></dialog><span class="subtitle">A SPACE TO SHAPE</span><div id="xr-entry-slot"></div><a id="workspace-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Sculpting help in a new tab">Help</a><button type="button" id="header-save" data-state="unsaved" aria-label="Save in browser — Unsaved changes" title="Unsaved changes · Click to save in this browser · Hold to download .form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg><span class="save-state-dot" aria-hidden="true"></span></button><span id="header-save-status" class="sr-only" role="status"></span></header>
+    <header><button type="button" id="project-menu-toggle" class="brand" popovertarget="project-menu" aria-label="Centra Sculpt project menu"><span class="brand-mark" aria-hidden="true"><span class="brand-idle">◎</span><span class="brand-activity"><span class="brand-pulse">◎</span></span></span><span>Centra <em>Sculpt</em></span></button><div id="project-menu" popover>
+    <span id="project-file-name"></span>
+    <button type="button" data-project-menu="new-project">New Project</button>
+    <button type="button" data-project-menu="open-file" title="Open a file directly or drop it onto the editor">Open .form…</button>
+    <button type="button" data-project-menu="workspace">Project folders &amp; recent files…</button>
+    <button type="button" data-project-menu="save-file">Save to File</button>
+    <button type="button" data-project-menu="save-file-as">Save As…<kbd aria-hidden="true">${navigator.platform.includes("Mac") ? "⇧⌘S" : "Ctrl+Shift+S"}</kbd></button>
+    <button type="button" data-project-menu="save-project">Save in Browser</button><button type="button" data-project-menu="download-current">Download .form</button><button type="button" data-project-menu="library">Open from Library</button><button type="button" data-project-menu="open-project">Import .form</button>
+    <button type="button" data-project-menu="quest-handoff">Quest handoff…</button>
+    <button type="button" data-project-menu="windows">Detach panels…</button>
+    <button type="button" data-project-menu="printer">Printer…</button>
+    <button type="button" id="install-app" hidden>Install Centra Sculpt</button>
+    <span id="offline-status" role="status"></span>
+    <button id="replay-guide" type="button">Replay sculpting tips</button><a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About</button></div><dialog id="file-copy" aria-labelledby="copy-title"><form method="dialog">
+    <h2 id="copy-title">Save a .form copy</h2>
+    <p>This browser can download a copy. It can’t update the original file in place.</p>
+    <label>File name<input type="text" required maxlength="80" autofocus autocomplete="off" /></label>
+    <div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button value="save">Download copy</button></div>
+    </form></dialog><dialog id="install-guide" aria-labelledby="install-title"><form method="dialog">
+    <img src="${import.meta.env.BASE_URL}icons/centra.svg" alt=""/>
+    <h2 id="install-title">Install Centra Sculpt</h2>
+    <p>In Chrome or Edge, use the install icon in the address bar or choose Install from the browser menu. If you already installed Centra, open it from your apps.</p>
+    <p>In Safari, choose Share → Add to Dock or Add to Home Screen. File associations depend on browser support.</p>
+    <p>Wait for <strong>Ready offline</strong> in the project menu before disconnecting.</p>
+    <button autofocus>Close</button></form></dialog><dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><svg class="about-logo" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="14"/></svg><h2 id="about-title">Centra Sculpt</h2><p id="about-version"></p><p>2026<br>Made by Brett James</p><div class="dialog-actions"><button>Close</button></div></form></dialog><span class="subtitle">A SPACE TO SHAPE</span><div id="xr-entry-slot"></div><a id="workspace-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Sculpting help in a new tab">Help</a><button type="button" id="header-save" data-state="unsaved" aria-label="Save in browser — Unsaved changes" title="Unsaved changes · Click to save in this browser · Hold to download .form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg><span class="save-state-dot" aria-hidden="true"></span></button><span id="header-save-status" class="sr-only" role="status"></span></header>
     <main><aside><h1>Make room<br>for an idea.</h1>
     <div id="recovery-slot"></div><div id="shape-library-slot"></div>
     <details id="sculpt-brush" open><summary>Sculpt Brush</summary><section class="sculpt-brush-body"><div class="modes"><button id="add" title="Add clay to the surface." class="active" aria-pressed="true"><b>＋</b> Add</button><button id="subtract" title="Remove clay from the surface." aria-pressed="false"><b>−</b> Subtract</button><button id="smooth" title="Soften bumps and blend the surface." aria-pressed="false"><b>≈</b> Smooth</button><button id="flatten" title="Level the surface toward a plane.">Flatten</button><button id="inflate" title="Expand the surface along its normals.">Inflate</button><button id="scrape" title="Scrape away raised areas.">Scrape</button><button id="pinch" title="Pull nearby clay into a sharper ridge.">Pinch</button><button id="crease" title="Carve a narrow crease into the surface.">Crease</button><button id="paint" title="Paint colour onto clay without changing its shape.">Paint Colour</button><button id="paint-erase" title="Erase painted colour.">Erase Colour</button><button id="mask" title="Protect painted areas from sculpting.">Mask Paint</button><button id="mask-erase" title="Remove protection from masked areas.">Mask Erase</button></div>
@@ -54,7 +78,7 @@ export function createUI() {
     <div class="range-label strength-label"><label for="hardness">BRUSH HARDNESS</label><output id="hardness-value">0%</output></div><input id="hardness" type="range" min="0" max="1" step="0.01" value="0"/><div class="range-ends"><span>Soft clay</span><span>Sharp edge · Smooth unchanged</span></div>
     <label for="resolution" class="strength-label">VOXEL RESOLUTION</label><div class="resolution-controls"><select id="resolution"><option value="64">Quick · 64³</option><option value="128">Balanced · 128³</option><option value="192">Fine · 192³</option></select><button id="apply-resolution">Resample</button></div><p id="detail-spacing"></p><button hidden type="button" id="inspect-region">Inspect local Boolean</button><button type="button" id="place-detail" aria-pressed="false">Place detail sphere</button><button type="button" id="refine-copy">Refine a copy · 2× detail</button><button type="button" id="cancel-refine" hidden>Cancel refinement</button><p class="resolution-note">Higher resolution allows finer detail. Resampling clears sculpt undo for this layer.</p></section></details>
     <div id="sidebar-tools"></div>
-    <details class="instructions"><summary>CONTROLS & SHORTCUTS</summary><p><kbd>I</kbd> Cycle Normal / Matte / Glossy</p><p><kbd>G</kbd> Move stamp preview / finish moving</p><p><kbd>T</kbd> Rotate stamp ghost / finish rotation</p><p><kbd>W</kbd> Activate layer move</p><p><kbd>E</kbd> Activate layer rotation (or constrain X while moving)</p><p><kbd>E</kbd> / <kbd>D</kbd> / <kbd>C</kbd> Hold during layer move to constrain X / Y / Z</p><p><kbd>R</kbd> / <kbd>F</kbd> / <kbd>V</kbd> Hold during layer rotation to constrain X / Y / Z</p><p><kbd>B</kbd> Return to brush (hides shape ghost)</p><p><kbd>Drag</kbd> Sculpt the surface or move / rotate the layer</p><p><kbd>Right drag</kbd> Orbit the camera</p><p><kbd>Scroll</kbd> Zoom in / out</p><p><kbd>Shift + right drag</kbd> Pan the view</p><p><kbd>Middle drag</kbd> Pan the view</p><p><kbd>.</kbd> Frame selected layer or group</p><p><kbd>Delete / Backspace</kbd> Delete selected layer (undoable)</p><p><kbd>Cmd/Ctrl + Z</kbd> Undo</p><p><kbd>+ Shift</kbd> Redo</p></details>
+    <details class="instructions"><summary>CONTROLS & SHORTCUTS</summary><p><kbd>Ctrl/⌘ S</kbd> Save the open file or save in this browser</p><p><kbd>Ctrl/⌘ Shift S</kbd> Save As</p><p>Drop a .form file to open it.</p><p><kbd>I</kbd> Cycle Normal / Matte / Glossy</p><p><kbd>G</kbd> Move stamp preview / finish moving</p><p><kbd>T</kbd> Rotate stamp ghost / finish rotation</p><p><kbd>W</kbd> Activate layer move</p><p><kbd>E</kbd> Activate layer rotation (or constrain X while moving)</p><p><kbd>E</kbd> / <kbd>D</kbd> / <kbd>C</kbd> Hold during layer move to constrain X / Y / Z</p><p><kbd>R</kbd> / <kbd>F</kbd> / <kbd>V</kbd> Hold during layer rotation to constrain X / Y / Z</p><p><kbd>B</kbd> Return to brush (hides shape ghost)</p><p><kbd>Drag</kbd> Sculpt the surface or move / rotate the layer</p><p><kbd>Right drag</kbd> Orbit the camera</p><p><kbd>Scroll</kbd> Zoom in / out</p><p><kbd>Shift + right drag</kbd> Pan the view</p><p><kbd>Middle drag</kbd> Pan the view</p><p><kbd>.</kbd> Frame selected layer or group</p><p><kbd>Delete / Backspace</kbd> Delete selected layer (undoable)</p><p><kbd>Cmd/Ctrl + Z</kbd> Undo</p><p><kbd>+ Shift</kbd> Redo</p></details>
     <details class="xr-tips" id="sculpt-sounds"><summary>Sculpt sounds</summary>
     <label><input type="checkbox" id="sound-enabled" checked> Enable sculpt sounds</label>
     <div class="range-label"><label for="sound-volume">VOLUME</label><output id="sound-level">35%</output></div>
@@ -67,7 +91,7 @@ export function createUI() {
     <div id="xr-tips-slot"></div>
     <div class="actions"><div class="history-buttons"><button id="undo" disabled title="Undo (Cmd/Ctrl+Z)">↶ Undo</button><button id="redo" disabled title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button></div><p id="history-info">0 undo · 0 redo</p>
     <div class="project-buttons"><button id="new-project">New Project…</button><button id="save-project" title="Save the current project to this browser’s Project Library">Save in Browser</button><button id="open-project" title="Open a native .form project file">Import Project</button></div><input id="project-file" type="file" accept=".form" hidden/><p id="project-message" role="status"></p>
-    <label for="export-format">EXPORT FORMAT</label><select id="export-format"><option value="stl">STL (.stl) · 3D printing</option><option value="glb">GLB (.glb) · 3D mesh and colour</option></select><label for="export-quality">EXPORT QUALITY</label><select id="export-quality"><option value="fast">Fast · existing triangles</option><option value="standard">Standard · welded and cleaned</option><option value="high">High · planar optimisation</option></select><label for="export-resolution">BOOLEAN EXPORT RESOLUTION</label><select id="export-resolution"><option value="192">Default · up to 192³</option><option value="256">Extra detail · up to 256³</option></select><label for="export-memory">EXPORT MEMORY</label><select id="export-memory">${EXPORT_MEMORY_BUDGETS_MIB.map((mib) => `<option value="${mib}">${mib === 256 ? "Low" : mib === 384 ? "Middle" : "High"} · ${mib} MiB</option>`).join("")}</select><p id="export-estimate" role="status"></p><button id="cancel-export" hidden>Cancel export</button><button id="export-selected">Export current layer</button>
+    <label for="export-format">EXPORT FORMAT</label><select id="export-format"><option value="stl">STL (.stl) · 3D printing</option><option value="3mf">3MF (.3mf) · Print plate</option><option value="glb">GLB (.glb) · 3D mesh and colour</option></select><label for="export-quality">EXPORT QUALITY</label><select id="export-quality"><option value="fast">Fast · existing triangles</option><option value="standard">Standard · welded and cleaned</option><option value="high">High · planar optimisation</option></select><label for="export-resolution">BOOLEAN EXPORT RESOLUTION</label><select id="export-resolution"><option value="192">Default · up to 192³</option><option value="256">Extra detail · up to 256³</option></select><label for="export-memory">EXPORT MEMORY</label><select id="export-memory">${EXPORT_MEMORY_BUDGETS_MIB.map((mib) => `<option value="${mib}">${mib === 256 ? "Low" : mib === 384 ? "Middle" : "High"} · ${mib} MiB</option>`).join("")}</select><p id="export-estimate" role="status"></p><button id="cancel-export" hidden>Cancel export</button><button id="export-selected">Export current layer</button>
     <button id="export">Export all layers</button><button id="export-boolean">Export unified boolean</button><button id="reset">↺ &nbsp; Reset sphere</button><p>All layers exports visible sculpt layers as separate parts. Hidden layers and references are excluded. Unified boolean exports the composed result.</p></div><div id="xr-diagnostics-slot"></div></aside>
     <div id="viewport"><button type="button" id="cycle-render-style" class="render-style-toggle" aria-label="Cycle rendering style" title="Cycle Normal, Matte and Glossy (I)"><span id="cycle-render-style-icon" aria-hidden="true">${renderStyleIcons.normal}</span><span id="cycle-render-style-name">Normal</span></button><button type="button" id="cycle-camera-view" class="viewport-label" title="Cycle Perspective, Top, Side and Bottom views" aria-label="Camera view: Perspective. Switch to Top"><span class="dot" aria-hidden="true"></span> <span id="camera-view-label">Perspective</span></button><button type="button" id="frame-selected" class="frame-selected" title="Center and fit the selected layer or group (.) · Right drag to orbit · Shift + right drag to pan" aria-keyshortcuts="." aria-label="Frame selected layer or group">Frame selected <kbd>.</kbd></button><div id="status" role="status">Ready to sculpt</div><div id="viewport-toast" class="viewport-toast" role="status" aria-live="polite" hidden></div><div class="bottom-label"><span id="triangle-count"></span><span id="working-area-warning" role="status" hidden></span><div id="mesh-details" hidden><span id="mesh-info"></span><span id="rebuild-info">Measuring mesh…</span></div><button type="button" id="toggle-mesh-details" aria-controls="mesh-details" aria-expanded="false" aria-label="Show mesh details" title="Show mesh details"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div><aside class="layers-panel"><h2>Layers</h2>
     <label id="surface-view-label">SURFACE VIEW</label><div id="composition-mode" class="surface-view-toggle" role="group" aria-labelledby="surface-view-label"><button type="button" data-surface-view="separate" aria-pressed="true" title="Show separate layers">Layers</button><button type="button" data-surface-view="boolean" aria-pressed="false" title="Show Boolean preview. Desktop editing adapts detail to frame rate, then refines after release.">Boolean</button></div><p id="composite-info" class="layers-hint composite-activity" role="status" aria-busy="false" data-busy="false" hidden><span class="composite-activity-logo" aria-hidden="true">${activityLogo}</span><span class="composite-activity-text"></span></p><label id="render-style-label">RENDERING STYLE</label><div id="render-style" class="render-style-options" role="group" aria-labelledby="render-style-label" aria-describedby="render-style-help"><button type="button" data-render-style="normal" aria-label="Normal · Clay" aria-pressed="true" title="Normal · Clay">${renderStyleIcons.normal}</button><button type="button" data-render-style="matte" aria-label="Matte · Soft reflections" aria-pressed="false" title="Matte · Soft reflections">${renderStyleIcons.matte}</button><button type="button" data-render-style="glossy" aria-label="Glossy · Surface inspection" aria-pressed="false" title="Glossy · Surface inspection">${renderStyleIcons.glossy}</button></div><span id="render-style-help" class="sr-only">Lighting style changes the viewport only; painted colours are exported. Press I to cycle.</span><label id="viewport-mode-label">LAYER DISPLAY COLOURS</label><div id="viewport-mode" class="viewport-mode-toggle" role="group" aria-labelledby="viewport-mode-label"><button type="button" data-viewport-mode="clay" aria-pressed="false" title="Use a single clay colour">Clay</button><button type="button" data-viewport-mode="layer-colours" aria-pressed="true" title="Colour each layer">Layer Colours</button></div>
@@ -171,18 +195,20 @@ export function createUI() {
       (document.getElementById("hardness-value")!.textContent =
         `${Math.round(Number(hardness.value) * 100)}%`),
   );
+  // Keep controls scoped to their panel when it moves to a second window.
+  const panel = document.querySelector<HTMLElement>("main > .layers-panel")!;
   let transformAction: (action: TransformUIAction) => void = () => {};
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]"))
+  for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-tool]"))
     button.addEventListener("click", () =>
       transformAction({ type: "mode", mode: button.dataset.tool as EditorMode }),
     );
-  document.getElementById("transform-space")!.addEventListener("change", (event) =>
+  panel.querySelector<HTMLElement>("#transform-space")!.addEventListener("change", (event) =>
     transformAction({
       type: "space",
       space: (event.target as HTMLSelectElement).value as TransformSpace,
     }),
   );
-  for (const input of document.querySelectorAll<HTMLInputElement>("[data-transform-field]")) {
+  for (const input of panel.querySelectorAll<HTMLInputElement>("[data-transform-field]")) {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
@@ -197,11 +223,11 @@ export function createUI() {
       }),
     );
   }
-  document
-    .getElementById("reset-transform")!
+  panel
+    .querySelector<HTMLElement>("#reset-transform")!
     .addEventListener("click", () => transformAction({ type: "reset" }));
   let layerAction: (action: LayerAction, id: string, value?: string) => void = () => {};
-  const list = document.getElementById("layer-list")!;
+  const list = panel.querySelector<HTMLElement>("#layer-list")!;
   list.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button[data-action]"),
       row = button?.closest<HTMLElement>("[data-layer-id]");
@@ -219,15 +245,15 @@ export function createUI() {
     if (row && input.dataset.action === "colour")
       layerAction("colour", row.dataset.layerId!, input.value);
   });
-  document.getElementById("new-layer")!.addEventListener("click", () => {
-    const contents = document.querySelector<HTMLSelectElement>("#new-layer-contents")!.value;
+  panel.querySelector<HTMLElement>("#new-layer")!.addEventListener("click", () => {
+    const contents = panel.querySelector<HTMLSelectElement>("#new-layer-contents")!.value;
     layerAction(
       "new",
       contents,
-      document.querySelector<HTMLSelectElement>("#new-layer-resolution")!.value,
+      panel.querySelector<HTMLSelectElement>("#new-layer-resolution")!.value,
     );
   });
-  document.getElementById("viewport-mode")!.addEventListener("click", (event) => {
+  panel.querySelector<HTMLElement>("#viewport-mode")!.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-viewport-mode]");
     if (button) layerAction("mode", "", button.dataset.viewportMode!);
   });
@@ -271,13 +297,13 @@ export function createUI() {
       millimetresPerUnit = 1,
       faceResize = false,
     ) {
-      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
+      for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
         button.setAttribute("aria-pressed", String(button.dataset.tool === mode));
         button.classList.toggle("active", button.dataset.tool === mode);
         button.disabled = busy;
       }
-      document.querySelector<HTMLSelectElement>("#transform-space")!.value = space;
-      for (const input of document.querySelectorAll<HTMLInputElement>("[data-transform-field]")) {
+      panel.querySelector<HTMLSelectElement>("#transform-space")!.value = space;
+      for (const input of panel.querySelectorAll<HTMLInputElement>("[data-transform-field]")) {
         const field = input.dataset.transformField as TransformField;
         const value =
           field === "scale"
@@ -291,9 +317,9 @@ export function createUI() {
         input.disabled = !editable || busy;
         input.dataset.editable = String(editable);
       }
-      document.querySelector<HTMLButtonElement>("#reset-transform")!.disabled = !editable || busy;
-      document.getElementById("reset-transform")!.dataset.editable = String(editable);
-      document.getElementById("transform-note")!.textContent = !editable
+      panel.querySelector<HTMLButtonElement>("#reset-transform")!.disabled = !editable || busy;
+      panel.querySelector<HTMLElement>("#reset-transform")!.dataset.editable = String(editable);
+      panel.querySelector<HTMLElement>("#transform-note")!.textContent = !editable
         ? "Show and unlock the active layer to edit it."
         : !hasUniformScale(transform)
           ? "Legacy non-uniform scale preserved. Enter a uniform scale before sculpting or using Scale."
@@ -311,8 +337,8 @@ export function createUI() {
       layerAction = callback;
     },
     surfaceView(view: SurfaceView, triangles?: number) {
-      document.getElementById("composite-info")!.hidden = view !== "boolean";
-      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-surface-view]")) {
+      panel.querySelector<HTMLElement>("#composite-info")!.hidden = view !== "boolean";
+      for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-surface-view]")) {
         button.setAttribute("aria-pressed", String(button.dataset.surfaceView === view));
         if (button.dataset.surfaceView === "boolean")
           button.title = `Show Boolean preview${triangles === undefined ? "" : ` · ${triangles.toLocaleString()} triangles`}`;
@@ -402,11 +428,11 @@ export function createUI() {
       );
     },
     bakeBusy(busy: boolean) {
-      document.getElementById("bake-running")!.hidden = !busy;
-      document.querySelector<HTMLButtonElement>("#cancel-bake")!.disabled = false;
+      panel.querySelector<HTMLElement>("#bake-running")!.hidden = !busy;
+      panel.querySelector<HTMLButtonElement>("#cancel-bake")!.disabled = false;
     },
     bakeProgress(progress: BakeProgress) {
-      document.getElementById("bake-progress")!.textContent =
+      panel.querySelector<HTMLElement>("#bake-progress")!.textContent =
         `${progress.stage === "sampling" ? "Sampling SDF" : "Generating chunks"}: ${progress.completed}/${progress.total}`;
     },
     get modalOpen() {
@@ -414,21 +440,19 @@ export function createUI() {
     },
     compositeBusy(busy: boolean) {
       activity("boolean", busy);
-      const host = document.getElementById("composite-info")!;
+      const host = panel.querySelector<HTMLElement>("#composite-info")!;
       const value = String(busy);
       if (host.dataset.busy === value) return;
       host.dataset.busy = value;
       host.setAttribute("aria-busy", value);
     },
     compositeInfo(text: string, detail = text) {
-      const label = document.querySelector<HTMLElement>(
-        "#composite-info .composite-activity-text",
-      )!;
+      const label = panel.querySelector<HTMLElement>("#composite-info .composite-activity-text")!;
       if (label.textContent !== text) label.textContent = text;
       label.title = detail;
     },
     renderStyle(style: RenderStyle) {
-      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-render-style]"))
+      for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-render-style]"))
         button.setAttribute("aria-pressed", String(button.dataset.renderStyle === style));
       document.getElementById("cycle-render-style-icon")!.innerHTML = renderStyleIcons[style];
       const button = document.getElementById("cycle-render-style")!;
@@ -447,7 +471,7 @@ export function createUI() {
       }[style];
     },
     viewportMode(mode: ViewportMode) {
-      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-viewport-mode]"))
+      for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-viewport-mode]"))
         button.setAttribute("aria-pressed", String(button.dataset.viewportMode === mode));
     },
     layerName(layer: SdfLayer) {
@@ -557,7 +581,7 @@ export function createUI() {
         row.append(tools);
         list.append(row);
       }
-      const create = document.querySelector<HTMLButtonElement>("#new-layer")!;
+      const create = panel.querySelector<HTMLButtonElement>("#new-layer")!;
       create.disabled = layerCapacity(layers).layers >= MAX_PROJECT_LAYERS;
       create.dataset.unavailable = String(create.disabled);
     },
@@ -644,9 +668,9 @@ export function createUI() {
         "#export-report-download,#print-panel button,#print-panel input",
       ))
         control.disabled = busy;
-      for (const control of document.querySelectorAll<
+      for (const control of panel.querySelectorAll<
         HTMLInputElement | HTMLButtonElement | HTMLSelectElement
-      >(".layers-panel button,.layers-panel input,.layers-panel select"))
+      >("button,input,select"))
         control.disabled =
           busy ||
           control.dataset.unavailable === "true" ||

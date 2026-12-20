@@ -905,9 +905,8 @@ export class DesktopLayerPalette {
     ]);
     if (key === this.key) return;
     this.key = key;
-    const focused = this.host.contains(document.activeElement)
-        ? (document.activeElement as HTMLElement)
-        : null,
+    const doc = this.host.ownerDocument,
+      focused = this.host.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null,
       focusedId = focused?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId,
       focusKey = focused?.dataset.layerFocus;
     this.host.replaceChildren();
@@ -1310,7 +1309,7 @@ export class DesktopLayerPalette {
         later.setAttribute("aria-label", "Evaluate " + n.name + " later");
       }
     }
-    if (focusedId && document.activeElement === document.body) {
+    if (focusedId && doc.activeElement === doc.body) {
       const row = Array.from(this.host.querySelectorAll<HTMLElement>("[data-node-id]")).find(
         (element) => element.dataset.nodeId === focusedId,
       );

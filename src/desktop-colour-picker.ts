@@ -152,17 +152,11 @@ export function installDesktopColourPicker(): void {
     quick.append(button);
   }
   dialog.querySelector<HTMLButtonElement>(".cancel-colour")!.onclick = () => dialog.close("cancel");
-  document.addEventListener(
+  document.querySelector(".layers-panel")!.addEventListener(
     "click",
     (event) => {
       const input = event.target;
-      if (
-        !(input instanceof HTMLInputElement) ||
-        input.type !== "color" ||
-        !input.closest(".layers-panel") ||
-        input.disabled
-      )
-        return;
+      if (!(input instanceof HTMLInputElement) || input.type !== "color" || input.disabled) return;
       event.preventDefault();
       if (dialog.open) return;
       target = input;

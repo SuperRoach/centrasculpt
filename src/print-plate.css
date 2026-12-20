@@ -1,0 +1,20 @@
+#export-dialog #print-plate { margin-top:12px; padding:16px; background:#fff; border:1px solid #cdd9d0; border-radius:12px; }
+#export-dialog #print-plate [hidden], #export-dialog #export-scopes button[hidden] { display:none }
+#export-dialog .plate-bed { display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px }
+#export-dialog .plate-bed label { font-size:12px;letter-spacing:0;margin:0; }
+#export-dialog .plate-bed input {margin-top:4px;box-sizing:border-box}
+#export-dialog #print-plate figure {margin:10px 0;padding:10px;background:#f5f8f3;border-radius:9px}
+#export-dialog #print-plate canvas { display:block; width:auto;height:auto;max-width:100%;max-height:265px; margin:0 auto; border:1px solid #b7cdbf }
+#export-dialog #print-plate figcaption {display:flex;gap:6px;justify-content:center;align-items:center;margin-top:10px;color:#435748;font-size:11px}
+#export-dialog #print-plate i {flex:none;width:11px;height:11px;border-radius:2px;background:#255c4f}
+#export-dialog #print-plate i+i { background:#9fc3b4;margin-left:6px }
+#export-dialog .plate-part {padding:10px 0;border-top:1px solid #dae2d8}
+#export-dialog .plate-part label {display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
+#export-dialog .plate-part select { max-width:240px; min-height:36px; padding-block:5px }
+#export-dialog .plate-part span {font-size:12px; color:#355a49}
+#export-dialog .plate-part details { margin:6px 0 0 }
+#export-dialog .plate-part pre { max-height:12rem; overflow:auto;white-space:pre-wrap }
+#export-dialog #print-plate .error {color:#9a4b20}
+#export-dialog .plate-actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center }
+#export-dialog .plate-actions button {border:1px solid #ccd5ca}
+#export-dialog #plate-download { min-height:40px; padding:8px 14px }

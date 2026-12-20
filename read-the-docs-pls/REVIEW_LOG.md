@@ -2,6 +2,18 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+## 20 December 2026 · Multi-part print plates
+
+Documented 3MF export, face selection, plate size and slicer review. An offline Chromium test kept the source project byte-identical while exporting and changing the lid pose. Bambu Studio's command-line import and STL export retained both objects, the gap and bed contact with automatic arranging and orientation disabled. The fixture carried dimensional warnings. No physical print was tested.
+
+## 20 December 2026 · PWA project folders and devices
+
+Added folder saves, independent version copies, recent files, browser storage controls, detachable panels, Quest handoff and upload of sliced files. Chromium verified version retention and an offline reopen with browser-private file handles, live detached controls and a two-way WebRTC transfer. Printer responses were simulated. A physical headset, second display and printer remain unverified.
+
+## 20 December 2026 · Desktop files and offline use
+
+Updated the project guide with installation, file associations, drag and drop, Save to File, Save As, browser saves and offline access. Verified the subdirectory production build with Chromium, browser-private file handles and simulated picker and launch events. The offline run reopened the editor, saved a stroke and loaded Help. System installation and Finder or Explorer associations still need manual verification.
+
 ## 20 December 2026 · Surface overlays and STL conversion
 
 Updated Layers, Enclosures, References and Export with the surface picker, reversible brush effects, conversion settings and printable output. Aligned the project capacity text with the 25 modelling slots and eight sculpt regions. The desktop browser smoke imports and converts a box, places a recess and reopens the downloaded project. Controller input was simulated. Physical headset use and printed fit remain unverified.

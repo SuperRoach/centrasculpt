@@ -66,6 +66,7 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
   const sculpt = panel.querySelector<HTMLButtonElement>("#sculpt-layout")!;
   const build = panel.querySelector<HTMLButtonElement>("#build-layout")!;
   const layers = panel.querySelector<HTMLButtonElement>("#toggle-layers")!;
+  const layerPanel = document.querySelector<HTMLElement>(".layers-panel")!;
   function showLayers(open: boolean) {
     layers.setAttribute("aria-expanded", String(open));
     document.body.classList.toggle("canvas-wide", !open);
@@ -78,11 +79,15 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
       showLayers(!compact.matches);
   });
   layers.onclick = () => {
+    if (layerPanel.ownerDocument !== document) {
+      layerPanel.ownerDocument.defaultView?.focus();
+      return;
+    }
     autoLayers = false;
     const open = layers.getAttribute("aria-expanded") !== "true";
     showLayers(open);
     if (open && window.matchMedia("(max-width: 760px)").matches)
-      document.querySelector<HTMLElement>(".layers-panel")!.scrollIntoView({ block: "start" });
+      layerPanel.scrollIntoView({ block: "start" });
   };
   panel.querySelector<HTMLButtonElement>("#flip-view")!.onclick = flip;
   panel.querySelector<HTMLButtonElement>("#frame-all")!.onclick = frameAll;
