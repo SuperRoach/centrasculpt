@@ -1,5 +1,5 @@
 import { DoubleSide, MeshStandardMaterial } from "three";
-import { partSources } from "./assembly";
+import { overlaySources, partSources } from "./assembly";
 import { BooleanComposite, type CompositeLayout, previewSourceWork } from "./compositor";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, SculptProject } from "./layers";
@@ -14,7 +14,9 @@ export function planInspection(editor: IndependentLayers) {
     !editor.project.layerStack.get(selected.detail.hostId).visible
   )
     throw new Error("Show the selected region and its part first.");
-  const sources = partSources(editor.project.layerStack, selected.detail.hostId);
+  const stack = editor.project.layerStack;
+  const host = stack.get(selected.detail.hostId);
+  const sources = host.assemblyPart ? partSources(stack, host.id) : overlaySources(stack, host.id);
   const bounds = selected.volume.worldBounds(selected.transform);
   const width = Math.max(...bounds.max.map((v, i) => v - bounds.min[i]));
   const desiredStep = selected.volume.step * uniformScale(selected.transform);

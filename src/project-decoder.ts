@@ -37,6 +37,7 @@ import {
   SPARSE_PAGE_BYTES,
   SPARSE_PAGE_SAMPLES,
   SPARSE_PROJECT_VERSION,
+  SURFACE_PROJECT_VERSION,
   validateSettings,
 } from "./project-format";
 import { openLegacyProject, validateLegacyLayerVersion } from "./project-legacy";
@@ -66,8 +67,8 @@ export function openSculptProject(
     const legacy = openLegacyProject(buffer);
     return createBaseProject(legacy.volume, legacy.settings, true);
   }
-  if (version < 3 || version > MOUNTING_PROJECT_VERSION)
-    throw new Error("Unsupported project version. This app supports versions 1–28.");
+  if (version < 3 || version > SURFACE_PROJECT_VERSION)
+    throw new Error("Unsupported project version. This app supports versions 1–29.");
   const length = view.getUint32(12, true);
   if (length < 2 || length > MAX_METADATA_BYTES || 16 + length > buffer.byteLength)
     throw new Error("Invalid project metadata length.");
@@ -106,6 +107,8 @@ export function openSculptProject(
       )
     )
       throw new Error("Linked mounting posts require project version 28.");
+    if (layer.detail?.normal && version < SURFACE_PROJECT_VERSION)
+      throw new Error("Surface overlays require project version 29.");
     if (layer.detail && version < DETAIL_PROJECT_VERSION)
       throw new Error("Detail requires project version 26.");
     if (version < PROJECT_VERSION) validateLegacyLayerVersion(layer, version);

@@ -8,7 +8,7 @@ import { type TubeSource, validateTube } from "./procedural-tube";
 import type { ProjectSettings } from "./project";
 import type { ToolPreferences } from "./tool-preferences";
 import type { VolumeTransform } from "./transform";
-import { identityTransform, validateTransform } from "./transform";
+import { identityTransform, type Vec3, validateTransform, validateVector } from "./transform";
 import type { VolumeStore } from "./volume-store";
 export type LayerOperation = "union" | "difference" | "intersect";
 export type AssemblyPart = { clearanceMM: number; enclosure?: EnclosureIntent };
@@ -24,11 +24,15 @@ export function validateAssemblyPart(v: unknown): AssemblyPart {
 }
 export const detailFaces = ["-X", "+X", "-Y", "+Y", "-Z", "+Z"] as const;
 export type DetailFace = (typeof detailFaces)[number];
-export type DetailLink = { hostId: string; face: DetailFace };
+export type DetailLink = { hostId: string; face: DetailFace; normal?: Vec3 };
 function validateDetail(value: unknown): DetailLink {
   const link = value as DetailLink;
   if (!detailFaces.includes(link?.face)) throw new Error("Invalid detail face.");
-  return { hostId: validateId(link.hostId), face: link.face };
+  const normal =
+    link.normal === undefined ? undefined : validateVector(link.normal, "surface normal");
+  if (normal && Math.abs(Math.hypot(...normal) - 1) > 1e-5)
+    throw new Error("Invalid detail surface normal.");
+  return { hostId: validateId(link.hostId), face: link.face, ...(normal && { normal }) };
 }
 export type LayerMetadata = {
   detail?: DetailLink;

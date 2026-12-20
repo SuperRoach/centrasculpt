@@ -128,7 +128,8 @@ function protectedDetailSampler(
     host = context.host;
   const pose = host.transform,
     inverse = transformMatrix(pose).invert().elements;
-  const intent = host.assemblyPart!.enclosure!;
+  const intent = host.assemblyPart?.enclosure;
+  if (!intent) return sample;
   const height = primitiveDimensions(host.primitive!)[1],
     scale = uniformScale(pose);
   const base = intent.role === "base";

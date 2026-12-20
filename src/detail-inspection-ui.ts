@@ -65,11 +65,13 @@ export function inspectRegion(editor: IndependentLayers, active: () => boolean) 
       const camera = new PerspectiveCamera(42, 1, r / 100, r * 50);
       const layer = editor.active.layer,
         face = layer.detail!.face;
-      const direction = new Vector3()
-        .setComponent("XYZ".indexOf(face[1]), face[0] === "+" ? 1 : -1)
-        .transformDirection(
-          transformMatrix(editor.project.layerStack.get(layer.detail!.hostId).transform),
-        );
+      const direction = (
+        layer.detail!.normal
+          ? new Vector3(...layer.detail!.normal)
+          : new Vector3().setComponent("XYZ".indexOf(face[1]), face[0] === "+" ? 1 : -1)
+      ).transformDirection(
+        transformMatrix(editor.project.layerStack.get(layer.detail!.hostId).transform),
+      );
       camera.position.copy(c.group.position).addScaledVector(direction, 3.6 * r);
       const light = new DirectionalLight(0xffffff, 2.3);
       light.position.set(2, 3, 4);

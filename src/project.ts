@@ -18,5 +18,6 @@ export {
   type ProjectSettings,
   type SculptSettings,
   SPARSE_PROJECT_VERSION,
+  SURFACE_PROJECT_VERSION,
 } from "./project-format";
 export { assertProjectTriangleBudget } from "./project-validation";

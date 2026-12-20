@@ -8,7 +8,12 @@ import {
   withExportMemory,
 } from "./assembly-tools";
 import { assemblyUI } from "./assembly-ui";
-import { exportNeedsEvaluation, exportResolution, prepareBooleanExport } from "./boolean-export";
+import {
+  exportNeedsEvaluation,
+  exportResolution,
+  prepareBooleanExport,
+  selectedOverlayProject,
+} from "./boolean-export";
 import { installSound, land, quietClay, spray } from "./clay-audio";
 import { clayCreationOptions, newClayVolume } from "./clay-volume";
 import { ComponentTransformTool } from "./component-transform";
@@ -2571,18 +2576,23 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
         let prepared: Awaited<ReturnType<typeof prepareBooleanExport>> | undefined;
         try {
           let sources: ExportSource[];
+          const selected =
+            scope === "selected" && stlMM !== undefined
+              ? selectedOverlayProject(layers.project)
+              : undefined;
           if (
+            !selected &&
             scope === "selected" &&
             layers.project.layerStack.layers.some(
               (l) => l.booleanModifiers?.length || l.array?.enabled,
             )
           )
             throw new Error("Choose visible Boolean result export for scenes with live modifiers.");
-          if (exportNeedsEvaluation(layers.project, scope, stlMM !== undefined)) {
+          if (selected || exportNeedsEvaluation(layers.project, scope, stlMM !== undefined)) {
             exportMessage("Preparing a memory-bounded Boolean export…");
             prepared = await prepareBooleanExport(
               layers,
-              layers.project,
+              selected ?? layers.project,
               signal,
               stlMM !== undefined,
               (p) => {
