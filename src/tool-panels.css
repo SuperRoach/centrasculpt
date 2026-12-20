@@ -60,7 +60,7 @@
   color: #487362;
 }
 .tool-label { min-width: 0; overflow-wrap: anywhere; }
-.tool-label small:not([hidden]) { display: block; margin-top: 2px; color: #5e746b; font-size: 11px; font-weight: 400; }
+.tool-label small:not([hidden]) { display: block; margin-top: 2px; color: #53695f; font-size: 11px; font-weight: 400; }
 #app .tool-panel[open] > summary .tool-symbol { color: white; background: #2d564c; }
 #app aside details:not(.tool-panel) > summary {
   min-height: 34px;
@@ -131,8 +131,8 @@
 #app .workspace-tabs { gap: 2px; }
 .actions .project-buttons { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
 .actions .project-buttons button { margin: 0; min-height: 36px; }
-.actions #open-export { background: #2d564c; color: white; border-color: #2d564c; }
-.actions #open-export:hover { background: #25443e; }
+button.primary-action { background: #2d564c; color: white; border-color: #2d564c; }
+button.primary-action:hover { background: #25443e; }
 #app main > aside:not(.layers-panel) .actions { padding-top: 6px; }
 #app #history-info { margin: 0 0 8px; }
 #app #history-info:empty { display: none; }

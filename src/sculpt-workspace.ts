@@ -1,7 +1,6 @@
 import { desktopGuide, headsetGuide, type sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { mountToolPanels } from "./tool-panels";
-
-type Workspace = "sculpt" | "build" | "studio";
+import { createWorkspaceTabs, type Workspace } from "./workspace-tabs";
 
 export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) {
   const sidebar = document.querySelector<HTMLElement>("main > aside")!;
@@ -9,12 +8,10 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   mountToolPanels(sidebar);
   const panel = document.createElement("div");
   panel.className = "workspace-panel";
-  panel.innerHTML = `<div class="workspace-tabs" role="group" aria-label="Workspace">
-    <button type="button" id="sculpt-layout" aria-controls="sculpt-tools">Sculpt</button>
-    <button type="button" id="build-layout" aria-controls="sidebar-tools">Build</button>
-    <button type="button" id="studio-layout" aria-controls="studio-tools">Settings</button>
-  </div>
-  <div class="first-strokes" hidden><div><strong></strong><span></span><button type="button" aria-label="Dismiss sculpting tips">×</button></div><p role="status"></p><button type="button" id="guide-sphere" hidden>New project with a sphere…</button></div>`;
+  const { element, buttons, select, toolsFor } = createWorkspaceTabs();
+  const { sculpt, build, studio } = buttons;
+  panel.innerHTML = `<div class="first-strokes" hidden><div><strong></strong><span></span><button type="button" aria-label="Dismiss sculpting tips">×</button></div><p role="status"></p><button type="button" id="guide-sphere" hidden>New project with a sphere…</button></div>`;
+  panel.prepend(element);
   sidebar.querySelector("h1")!.replaceWith(panel);
   const tips = panel.querySelector<HTMLElement>(".first-strokes")!;
   let target: ReturnType<typeof sculptTarget> = "clay";
@@ -72,16 +69,6 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
     desktopGuide.reset(true);
     sculpt.focus();
   };
-  const sculpt = panel.querySelector<HTMLButtonElement>("#sculpt-layout")!;
-  const build = panel.querySelector<HTMLButtonElement>("#build-layout")!;
-  const studio = panel.querySelector<HTMLButtonElement>("#studio-layout")!;
-  const tabs = { sculpt, build, studio };
-  function controls(button: HTMLButtonElement) {
-    const id = button.getAttribute("aria-controls");
-    const stack = id && document.getElementById(id);
-    if (!stack) throw new Error(`Missing tool group for ${button.id}`);
-    return stack;
-  }
   let current: Workspace = "sculpt";
   const layers = document.querySelector<HTMLButtonElement>("#toggle-layers")!;
   const closeLayers = document.getElementById("close-layers")!;
@@ -146,7 +133,7 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
     if (next === current) return;
     // A hidden preview can still claim the pointer. Close its disclosure so
     // the tool's normal toggle handler can release the viewport.
-    const leaving = controls(tabs[current]);
+    const leaving = toolsFor(current);
     const restoreFocus = leaving.contains(document.activeElement);
     for (const tool of leaving.querySelectorAll<HTMLDetailsElement>(
       ".primitive-panel, .enclosure-panel, #component-panel, #shape-library, #sculpt-regions, .lighting-panel",
@@ -155,14 +142,11 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
     current = next;
     layout();
     onSwitch();
-    if (restoreFocus) tabs[current].focus({ preventScroll: true });
+    if (restoreFocus) buttons[current].focus({ preventScroll: true });
   }
   function layout() {
     sidebar.scrollTop = 0;
-    for (const [name, button] of Object.entries(tabs)) {
-      button.setAttribute("aria-pressed", String(name === current));
-      controls(button).hidden = name !== current;
-    }
+    select(current);
     panel.classList.toggle("show-guide", current === "sculpt");
     layoutLayers();
     if (current === "sculpt") brush.open = true;

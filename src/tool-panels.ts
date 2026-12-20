@@ -26,32 +26,42 @@ const icons = {
   headset: "M5 6h14q3 0 3 4v5q0 3-3 3h-3c-2 0-2-3-4-3s-2 3-4 3H5q-3 0-3-3v-5q0-4 3-4ZM7 11h1m8 0h1",
 };
 
+/** Apply once, after the native summary and its plain-text title exist. */
+export function decorateToolPanel(
+  panel: HTMLDetailsElement,
+  icon: keyof typeof icons,
+  hint?: string,
+) {
+  const summary = panel.querySelector(":scope > summary");
+  const title = summary?.firstChild;
+  if (!summary || !title) throw new Error(`Missing tool heading: ${panel.id || icon}`);
+  panel.classList.add("tool-panel");
+  const label = document.createElement("span");
+  label.className = "tool-label";
+  const name = document.createElement("span");
+  name.append(title);
+  label.append(name);
+  if (hint) {
+    const description = document.createElement("small");
+    description.textContent = hint;
+    description.id = `hint-${panel.id || icon}`;
+    summary.setAttribute("aria-describedby", description.id);
+    description.setAttribute("aria-hidden", "true");
+    label.append(description);
+  }
+  summary.prepend(label);
+  summary.insertAdjacentHTML(
+    "afterbegin",
+    `<svg class="tool-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[icon]}"/></svg>`,
+  );
+  return panel;
+}
+
 export function mountToolPanels(sidebar: HTMLElement) {
   function decorate(selector: string, icon: keyof typeof icons, hint?: string) {
     const panel = sidebar.querySelector<HTMLDetailsElement>(selector);
-    const summary = panel?.querySelector(":scope > summary");
-    const title = summary?.firstChild;
-    if (!panel || !summary || !title) throw new Error(`Missing tool heading: ${selector}`);
-    panel.classList.add("tool-panel");
-    const label = document.createElement("span");
-    label.className = "tool-label";
-    const name = document.createElement("span");
-    name.append(title);
-    label.append(name);
-    if (hint) {
-      const description = document.createElement("small");
-      description.textContent = hint;
-      description.id = `hint-${icon}`;
-      summary.setAttribute("aria-describedby", description.id);
-      description.setAttribute("aria-hidden", "true");
-      label.append(description);
-    }
-    summary.prepend(label);
-    summary.insertAdjacentHTML(
-      "afterbegin",
-      `<svg class="tool-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[icon]}"/></svg>`,
-    );
-    return panel;
+    if (!panel) throw new Error(`Missing tool panel: ${selector}`);
+    return decorateToolPanel(panel, icon, hint);
   }
   const brush = decorate("#sculpt-brush", "brush");
   brush.querySelector(".tool-label")!.append(brush.querySelector("#brush-readout")!);

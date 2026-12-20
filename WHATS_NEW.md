@@ -5,7 +5,7 @@
 - Undo and Redo sit beside the logo on wide screens and beside the workspace tabs on small screens.
 - Sculpt shows brush size in millimetres and strength. Open Tool settings for exact diameter and hardness. Collapse Sculpt Brush to see the current settings at a glance.
 - The brush pauses when you open Build or Settings. Return to Sculpt to resume with the same brush.
-- Build opens each tool directly. Find 3D Components alongside References.
+- Build opens each tool directly. Find 3D Components alongside References. Tool hints have more contrast when a panel is open.
 - Open Settings for the background, lighting, sound, shortcuts and headset controls. Use the arrow on the right of any tool row to expand or collapse it.
 
 ### Enclosure sizing and local agent editing — Phase 11.6b · 19 December 2026

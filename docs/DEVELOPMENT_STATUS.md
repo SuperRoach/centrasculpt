@@ -23,7 +23,16 @@ Redo move from the header to the workspace tabs on narrow screens.
 [Flip view](../src/desktop-navigation.ts) preserves camera height around
 the current target and swaps Top and Bottom for vertical views.
 
+The [Centra Desktop UI Standard](DESKTOP_UI.md) describes where new controls
+belong. Its [interactive reference](desktop-ui.html) runs under Vite at
+`/docs/desktop-ui.html`. It is separate from the production editor and guide.
+
 ### 2. Architectural decisions
+
+The reference and editor share [workspace navigation](../src/workspace-tabs.ts),
+tool headings, toolbar icons, menu behaviour, Layers, history and the primary
+action style. The reference loads its copyable examples from the Markdown
+standard and keeps its sample state on the page.
 
 Each group mounts once. Switching groups hides the others and closes panels
 that control previews. The [shared headers](../src/tool-panels.ts) use native
@@ -46,6 +55,10 @@ with no skips. The production Chromium workspace, text, component and sparse
 stamp walkthroughs passed. The guide passed nine tests and its browser checks
 across 29 routes. The starter tutorial and its screenshots were updated.
 
+`npm run test:ui` exercised all six reference examples and their copy buttons
+at 1366 and 320 px. The test substitutes an in-memory clipboard. Automated
+accessibility checks covered 1366, 800, 390 and 320 px with panels open.
+
 ### 4. Benchmarks and regressions
 
 The starter walkthrough completed eight tips and reopened all 262,144 samples
@@ -67,7 +80,7 @@ verified a subsequent clay stroke with background meshing enabled.
 
 ### 5. Known limitations and blockers
 
-Biome reported 894 warnings and Vite flagged large bundles. Automated axe
+Biome reported 862 warnings and Vite flagged large bundles. Automated axe
 checks found no violations in the workspace controls, camera menus, Layers
 toggle and visible tool groups. First-time users, screen readers and physical Quest devices were not
 tested.

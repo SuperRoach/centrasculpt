@@ -114,6 +114,8 @@ The browser build is written to `dist/` and can be served by a static web host. 
 
 ## Useful development commands
 
+For new editor controls, see the [Centra Desktop UI Standard](docs/DESKTOP_UI.md) and its [interactive examples](docs/desktop-ui.html).
+
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the browser editor |

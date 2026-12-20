@@ -15,34 +15,36 @@ const icons = {
   check: "m5 12 4 4L19 6",
   close: "M6 6l12 12M6 18 18 6",
 };
-function icon(name: keyof typeof icons) {
+export function viewIcon(name: keyof typeof icons) {
   return `<svg class="view-icon ${name}" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 }
 
 export const historyControls = `
   <div class="workspace-history" role="group" aria-label="Edit history">
-    <button type="button" id="undo" disabled aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" data-hint="Undo · Cmd/Ctrl+Z">${icon("undo")}<span>Undo</span></button>
-    <button type="button" id="redo" disabled aria-label="Redo" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z" data-hint="Redo · Cmd/Ctrl+Shift+Z">${icon("redo")}<span>Redo</span></button>
+    <button type="button" id="undo" disabled aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" data-hint="Undo · Cmd/Ctrl+Z">${viewIcon("undo")}<span>Undo</span></button>
+    <button type="button" id="redo" disabled aria-label="Redo" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z" data-hint="Redo · Cmd/Ctrl+Shift+Z">${viewIcon("redo")}<span>Redo</span></button>
   </div>`;
 
-export const layerControls = `
+export const layersToggle = `
   <div class="layers-dock">
     <button type="button" id="toggle-layers" aria-label="Layers" aria-expanded="true" aria-controls="layers-panel">
-      ${icon("layers")}<span>Layers</span>${icon("right")}
+      ${viewIcon("layers")}<span>Layers</span>${viewIcon("right")}
     </button>
-  </div>
+  </div>`;
+
+export const layerControls = `${layersToggle}
   <aside class="layers-panel" id="layers-panel" aria-label="Layers">
-    <h2>Layers<button type="button" id="close-layers" aria-label="Close Layers">${icon("close")}</button></h2>`;
+    <h2>Layers<button type="button" id="close-layers" aria-label="Close Layers">${viewIcon("close")}</button></h2>`;
 
 export const cameraControls = `
   <div class="camera-bar" role="group" aria-label="Camera controls">
     <button type="button" id="camera-options" aria-expanded="false" aria-controls="view-options" aria-label="View angle and shading">
-      ${icon("view")}${icon("down")}
+      ${viewIcon("view")}${viewIcon("down")}
     </button>
     <div id="view-options" class="view-popup" hidden>
       <div class="view-heading" id="angle-heading">Camera angle</div>
       <div role="group" aria-labelledby="angle-heading">
-        ${CAMERA_VIEWS.map((view) => `<button type="button" data-angle="${view}">${view}${icon("check")}</button>`).join("")}
+        ${CAMERA_VIEWS.map((view) => `<button type="button" data-angle="${view}">${view}${viewIcon("check")}</button>`).join("")}
       </div>
       <div class="view-heading" id="shading-heading">Shading</div>
       <div class="shading-options" role="group" aria-labelledby="shading-heading" aria-describedby="render-style-help">
@@ -50,18 +52,18 @@ export const cameraControls = `
       </div>
     </div>
     <span class="camera-divider"></span>
-    <button type="button" id="frame-all" aria-label="Fit all" data-hint="Fit all">${icon("fit")}</button>
-    <button type="button" id="fit-options" aria-label="Framing options" data-hint="Framing options" aria-controls="framing-options" aria-expanded="false">${icon("down")}</button>
+    <button type="button" id="frame-all" aria-label="Fit all" data-hint="Fit all">${viewIcon("fit")}</button>
+    <button type="button" id="fit-options" aria-label="Framing options" data-hint="Framing options" aria-controls="framing-options" aria-expanded="false">${viewIcon("down")}</button>
     <div id="framing-options" class="view-popup" role="group" aria-label="Framing options" hidden>
-      <button type="button" id="fit-all-option">${icon("fit")}Fit all</button>
-      <button type="button" id="frame-selected" aria-keyshortcuts=".">${icon("selected")}Fit selected<kbd aria-hidden="true">.</kbd></button>
+      <button type="button" id="fit-all-option">${viewIcon("fit")}Fit all</button>
+      <button type="button" id="frame-selected" aria-keyshortcuts=".">${viewIcon("selected")}Fit selected<kbd aria-hidden="true">.</kbd></button>
     </div>
     <span class="camera-divider"></span>
-    <button type="button" id="flip-view" aria-label="Flip view">${icon("flip")}</button>
+    <button type="button" id="flip-view" aria-label="Flip view">${viewIcon("flip")}</button>
   </div>`;
 
 // These are disclosures with ordinary buttons. Tab still follows document order.
-function bindDisclosure(trigger: HTMLButtonElement) {
+export function bindDisclosure(trigger: HTMLButtonElement) {
   const popup = document.getElementById(trigger.getAttribute("aria-controls")!)!;
   function close(restoreFocus: boolean) {
     if (popup.hidden) return;

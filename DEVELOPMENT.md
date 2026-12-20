@@ -1,5 +1,9 @@
 # Development workflow
 
+## Desktop UI
+
+Use the [Centra Desktop UI Standard](docs/DESKTOP_UI.md) for placement, navigation, tool headings, icon buttons and menus. Run `npm run dev` and open `/docs/desktop-ui.html` to try the controls and copy examples. Run `npm run test:ui` to check the examples in Chromium.
+
 ## Agent validation commands
 
 - `npm run test:quick` runs a small smoke set; it is feedback, not a substitute for the full suite.
