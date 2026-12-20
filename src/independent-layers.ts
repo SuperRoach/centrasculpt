@@ -86,7 +86,7 @@ import {
 import { applyRenderStyle } from "./render-style";
 import { refineSparse, resampleVolume } from "./resolution";
 import { sparseBrushLayout, workingArea } from "./sculpt-capacity";
-import { type DetailRegion, planRegion } from "./sculpt-detail";
+import { type DetailRegion, planRegion, resizedOverlay, type SurfaceRegion } from "./sculpt-detail";
 import {
   copySculptMask,
   growMaskSnapshot,
@@ -393,6 +393,7 @@ type CutEntry = {
 };
 type CutBatchEntry = { kind: "cut-batch"; layerId: string; entries: CutEntry[] };
 type SourceState = {
+  overlayPositions?: { id: string; position: Vec3 }[];
   source: TubeSource | PrimitiveSource;
   volume: VolumeStore;
   primitiveOriginal?: PrimitiveSource;
@@ -2761,6 +2762,8 @@ export class IndependentLayers {
           state.source.kind === "tube" ? undefined : state.source,
         );
       if (state.localPose) layer.localTransform = copyTransform(state.localPose);
+      for (const { id, position } of state.overlayPositions ?? [])
+        this.project.layerStack.get(id).localTransform.position = [...position];
       layer.volume = state.volume;
       layer.procedural = state.source.kind === "tube" ? validateTube(state.source) : undefined;
       layer.primitive = state.source.kind !== "tube" ? validatePrimitive(state.source) : undefined;
@@ -3079,7 +3082,7 @@ export class IndependentLayers {
   }
   sculptRegions(
     hostId: string,
-    regions: DetailRegion[],
+    regions: (DetailRegion | SurfaceRegion)[],
     options: {
       expectedRevision: string;
       dryRun?: boolean;
@@ -3128,7 +3131,7 @@ export class IndependentLayers {
         layer.operation = r.operation;
         layer.transform = r.world;
         stack.hierarchy.reparent(layer.id, hostId);
-        layer.detail = { hostId, face: r.face };
+        layer.detail = { hostId, face: r.face, ...(r.normal && { normal: r.normal }) };
         validateAssembly(stack);
         const entry = this.past.at(-1);
         if (entry?.kind === "bake") entry.after = this.bakeState();
@@ -3881,7 +3884,7 @@ export class IndependentLayers {
   /** Undoable leaf deletion using the same retained-runtime hierarchy history as groups. */
   private checkDetailHost(id: string) {
     if (this.project.layerStack.layers.some((l) => l.detail?.hostId === id))
-      throw new Error("Delete the attached sculpt regions before removing their enclosure part.");
+      throw new Error("Delete the attached sculpt regions before removing their parent object.");
   }
   deleteObject(id: string): void {
     this.checkDetailHost(id);
@@ -4977,6 +4980,19 @@ export class IndependentLayers {
       if (source.kind === "tube" ? !old.layer.procedural : !old.layer.primitive)
         throw new Error("Select a matching parametric source.");
     }
+    const overlays =
+      old && old.layer.primitive && source.kind !== "tube"
+        ? this.project.layerStack.layers
+            .filter((l) => l.detail?.normal && l.detail.hostId === old.layer.id)
+            .map((l) => {
+              if (l.locked) throw new Error("Unlock attached sculpt overlays before resizing.");
+              return {
+                layer: l,
+                before: l.localTransform.position,
+                after: resizedOverlay(l, old.layer.primitive!, source),
+              };
+            })
+        : [];
     const activeId = this.project.activeLayerId,
       metadata = old ? JSON.stringify(old.layer.metadata()) : "",
       before = this.bakeState();
@@ -5152,12 +5168,14 @@ export class IndependentLayers {
             : validateTube(old.layer.procedural),
           volume: old.volume,
           primitiveOriginal: old.layer.primitiveOriginal,
+          overlayPositions: overlays.map((o) => ({ id: o.layer.id, position: o.before })),
           ...(localPose ? { localPose: copyTransform(old.layer.localTransform) } : {}),
         };
         this.group.remove(old.surface.group);
         this.runtimes.delete(id!);
         // Retain stable layer identity used by selection and transform tools.
         if (localPose) old.layer.localTransform = localPose;
+        for (const o of overlays) o.layer.localTransform.position = [...o.after];
         old.layer.volume = volume;
         old.layer.procedural = source.kind === "tube" ? source : undefined;
         old.layer.primitive = source.kind !== "tube" ? source : undefined;
@@ -5174,6 +5192,7 @@ export class IndependentLayers {
             source,
             volume,
             primitiveOriginal: layer.primitiveOriginal,
+            overlayPositions: overlays.map((o) => ({ id: o.layer.id, position: o.after })),
             ...(localPose ? { localPose } : {}),
           },
         });

@@ -21,8 +21,10 @@ export function validateAssembly(stack: LayerStack): void {
     if (l.detail) {
       const host = stack.get(l.detail.hostId);
       if (
-        !host.assemblyPart?.enclosure ||
-        !host.primitive ||
+        host.detail ||
+        host.adaptive ||
+        (!l.detail.normal && !host.assemblyPart?.enclosure) ||
+        (host.assemblyPart?.enclosure && !host.primitive) ||
         stack.hierarchy.parent(l.id) !== host.id ||
         l.assemblyPart ||
         l.primitive ||
@@ -37,7 +39,7 @@ export function validateAssembly(stack: LayerStack): void {
         stack.layers.some((other) => other.booleanModifiers?.some((m) => m.sourceId === l.id))
       )
         throw new Error(
-          "Keep sculpt detail as independent sparse clay under its original enclosure part.",
+          "Keep sculpt detail as independent sparse clay under its original parent object.",
         );
     }
     const parent = stack.hierarchy.parent(l.id);
@@ -58,6 +60,10 @@ export function partMembers(stack: LayerStack, id: string): string[] {
 /** Borrow immutable authoritative fields; flatten parent poses and include private CSG dependencies. */
 export function partSources(stack: LayerStack, id: string): SdfLayer[] {
   return sourcesForMembers(stack, partMembers(stack, id));
+}
+/** Only the selected host and its consumed operands, excluding unrelated hierarchy children. */
+export function overlaySources(stack: LayerStack, hostId: string) {
+  return sourcesForMembers(stack, [hostId]);
 }
 /** Read-only object inspection also works before printable parts are defined. */
 export function layerSources(stack: LayerStack, id: string): SdfLayer[] {

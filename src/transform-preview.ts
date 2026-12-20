@@ -25,7 +25,7 @@ export class TransformPreview {
       this.separate = false;
     }
     const live = layers.project.layerStack.layers.some(
-      (l) => l.booleanModifiers?.length || l.array?.enabled,
+      (l) => l.booleanModifiers?.length || l.array?.enabled || l.detail,
     );
     if (layers.viewMode !== "boolean") this.separate = false;
     else if (

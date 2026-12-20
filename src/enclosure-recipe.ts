@@ -1262,7 +1262,8 @@ export class EnclosureRecipes {
       if (old && resize) {
         const previous = enclosurePlan(old.parameters);
         for (const layer of this.layers.project.layerStack.layers) {
-          if (!layer.detail) continue;
+          // Picked surface anchors already follow primitive regeneration in local space.
+          if (!layer.detail || layer.detail.normal) continue;
           const role =
             layer.detail.hostId === old.ids.base
               ? "base"

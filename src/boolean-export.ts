@@ -1,4 +1,5 @@
 import { MeshBasicMaterial } from "three";
+import { overlaySources } from "./assembly";
 import { BooleanComposite } from "./compositor";
 import { ExportBudget } from "./export-budget";
 import type { ExportProgress } from "./export-mesh";
@@ -10,7 +11,15 @@ import {
 } from "./export-mesh";
 import type { RefinementOptions, RefinementStats } from "./export-refinement";
 import type { IndependentLayers } from "./independent-layers";
-import type { SculptProject } from "./layers";
+import { LayerStack, SculptProject } from "./layers";
+
+/** Selecting a mark for printing means its parent with all visible overlays. */
+export function selectedOverlayProject(project: SculptProject) {
+  const stack = project.layerStack;
+  const id = stack.active.detail?.hostId ?? stack.active.id;
+  if (!stack.layers.some((l) => l.detail?.hostId === id && l.visible)) return;
+  return new SculptProject(new LayerStack(overlaySources(stack, id), id), project.settings);
+}
 
 export type ExportResolution = 192 | 256;
 export function exportResolution(value: number): ExportResolution {
@@ -44,7 +53,7 @@ export function exportNeedsEvaluation(
     (stl &&
       scope === "visible" &&
       project.layerStack.compositionLayers.some(
-        (layer) => layer.visible && layer.operation !== "union",
+        (layer) => layer.visible && (layer.detail || layer.operation !== "union"),
       ))
   );
 }
