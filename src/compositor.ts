@@ -547,11 +547,18 @@ export function compositeLayout(
     max = [-Infinity, -Infinity, -Infinity];
   let desiredStep = Infinity;
   for (const layer of visible) {
+    // Leave preview grids stable across strokes. At print time, empty
+    // margins of a large overlay need not cost the part any resolution.
     const scale = uniformScale(layer.transform),
       baseBounds =
         (live || primitiveLayout) && layer.primitive
           ? primitiveWorldBounds(layer.primitive, layer.transform)
-          : layer.volume.worldBounds(layer.transform);
+          : exportLayout &&
+              layer.detailContext &&
+              !layer.array?.enabled &&
+              layer.volume instanceof SparseSDFVolume
+            ? layer.volume.worldBounds(layer.transform, layer.volume.occupiedBounds())
+            : layer.volume.worldBounds(layer.transform);
     let bounds = baseBounds;
     const instanceScales = layer.array?.enabled ? arrayInstanceScales(layer.array) : [1],
       largestInstance = Math.max(...instanceScales),

@@ -406,6 +406,7 @@ export class AdaptiveDetail {
       layer.procedural ||
       layer.assemblyPart ||
       layer.detail ||
+      editor.project.layerStack.layers.some((l) => l.detail?.hostId === layer.id) ||
       layer.array ||
       layer.operation !== "union" ||
       layer.booleanModifiers?.length ||

@@ -56,8 +56,8 @@ const blocked = {
   hidden: ["Hidden. Show this layer and its parents in Layers.", "Layers · show layer and parents"],
   locked: ["Locked. Select unlocked clay in Layers.", "Layers · select unlocked clay"],
   analytic: [
-    "Parametric source. Select clay in Layers to keep the recipe.",
-    "Parametric · select clay in Layers",
+    "Choose Sculpt overlay to draw on this object, or select clay in Layers.",
+    "Layers → object options → Sculpt overlay",
   ],
   scale: [
     "Uneven scale. Select uniformly scaled clay in Layers.",

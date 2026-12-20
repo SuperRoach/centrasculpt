@@ -4,6 +4,7 @@ import type { IndependentLayers } from "./independent-layers";
 import type { EditorMode } from "./interaction";
 import { deleteTubePoint, insertTubePoint, validateTube } from "./procedural-tube";
 import type { SculptSettings } from "./project";
+import type { OverlaySettings } from "./sculpt-detail";
 import { PAINT_SWATCHES } from "./sculpt-paint";
 import type { ShapePreviewModel } from "./shape-preview";
 import { shapeDimensionsForKind } from "./shape-preview";
@@ -394,6 +395,7 @@ export class EditorToolState {
     return (
       !!this.previewOwner ||
       this.port.busy() ||
+      l.modellingBusy ||
       l.drawing ||
       l.transforming ||
       l.previewing ||
@@ -461,7 +463,15 @@ export class EditorToolState {
     else this.port.setSettings({ ...settings, radius });
     return true;
   }
+  overlayPick?: { hostId: string; expectedRevision: string; settings: OverlaySettings };
+  armOverlay(hostId: string, settings: OverlaySettings) {
+    this.selectLayer(hostId);
+    this.select("clay");
+    this.path.placement = "surface";
+    this.overlayPick = { hostId, expectedRevision: this.port.layers().modellingRevision, settings };
+  }
   select(tool: EditorTool): void {
+    this.overlayPick = undefined;
     const cancelled = !!this.previewOwner;
     this.previewOwner?.cancel();
     const l = this.port.layers(),
@@ -580,6 +590,7 @@ export class EditorToolState {
   }
   selectLayer(id: string): void {
     this.assertIdle();
+    this.overlayPick = undefined;
     this.port.layers().select(id);
     this.port.shape.sync(this.port.layers().project.layerStack);
     this.port.changed();

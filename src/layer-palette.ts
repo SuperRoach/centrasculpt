@@ -21,8 +21,18 @@ export class LayerPaletteModel {
   private resample: { id: string; from: number; to: number } | null = null;
   page = 0;
   context: string | null = null;
-  view: "list" | "node" | "parents" | "rename" | "delete" | "boolean" | "resolution" | "live" =
-    "list";
+  private overlaySize = 12;
+  private overlayGrid: 64 | 128 | 192 = 128;
+  view:
+    | "list"
+    | "overlay"
+    | "node"
+    | "parents"
+    | "rename"
+    | "delete"
+    | "boolean"
+    | "resolution"
+    | "live" = "list";
   private liveSource = 0;
   private liveModifier = 0;
   name = "";
@@ -396,6 +406,58 @@ export class LayerPaletteModel {
         footer: this.feedback || "Other layers and transforms are kept",
       };
     }
+    if (this.view === "overlay" && this.context) {
+      const n = h.get(this.context);
+      nav();
+      add(
+        "hier:overlay-size",
+        "Edge · " + this.overlaySize + " mm",
+        40,
+        244,
+        524,
+        120,
+        busy,
+        "Cycle 12, 24, 48 and 96 mm",
+      );
+      add(
+        "hier:overlay-grid",
+        "Samples · " + this.overlayGrid + "³",
+        588,
+        244,
+        524,
+        120,
+        busy,
+        (this.overlaySize / (this.overlayGrid - 1)).toPrecision(3) + " mm per voxel",
+      );
+      add(
+        "hier:place:union",
+        "Raise clay",
+        40,
+        412,
+        1072,
+        136,
+        busy || !n.editable,
+        "Add builds up the surface",
+      );
+      add(
+        "hier:place:difference",
+        "Carve recess",
+        40,
+        572,
+        1072,
+        136,
+        busy || !n.editable,
+        "Add cuts into the surface",
+      );
+      add("hier:cancel-overlay", "Cancel placement", 40, 820, 1072, 110, false);
+      return {
+        title: "SCULPT OVERLAY",
+        subtitle: n.name,
+        buttons,
+        labels,
+        footer: this.feedback || "Choose an effect, release menu and point at the surface",
+      };
+    }
     if (this.view === "node" && this.context) {
       const n = h.get(this.context),
         group = n instanceof LayerGroup,
@@ -408,11 +470,21 @@ export class LayerPaletteModel {
         40,
         244,
         524,
-        240,
+        group ? 240 : 110,
         busy || !n.editable,
         "Move · Rotate · Scale",
       );
       if (!group) {
+        add(
+          "hier:overlay",
+          "Sculpt overlay",
+          40,
+          374,
+          524,
+          110,
+          busy || !n.editable || !!n.adaptive,
+          n.detail ? "Add another on parent" : "Raise or carve at a surface point",
+        );
         const resolution = n.volume.resolution,
           steps = [64, 128, 192],
           up = steps.find((v) => v > resolution),
@@ -624,7 +696,26 @@ export class LayerPaletteModel {
     else if (action === "key-clear") this.name = "";
     else if (this.context) {
       const n = h.get(this.context);
-      if (action === "live") {
+      if (action === "overlay" && !(n instanceof LayerGroup)) {
+        this.context = n.detail?.hostId ?? n.id;
+        this.view = "overlay";
+        this.feedback = "";
+      } else if (action === "overlay-size")
+        this.overlaySize = this.overlaySize === 96 ? 12 : this.overlaySize * 2;
+      else if (action === "overlay-grid")
+        this.overlayGrid = this.overlayGrid === 128 ? 192 : this.overlayGrid === 192 ? 64 : 128;
+      else if (action === "cancel-overlay") {
+        this.tools.overlayPick = undefined;
+        this.view = "node";
+        this.feedback = "";
+      } else if (action === "place" && (value === "union" || value === "difference")) {
+        this.tools.armOverlay(n.id, {
+          operation: value,
+          sizeMm: this.overlaySize,
+          resolution: this.overlayGrid,
+        });
+        this.feedback = "Release menu · aim and press trigger to place";
+      } else if (action === "live") {
         this.view = "live";
         this.liveSource = 0;
         this.liveModifier = 0;

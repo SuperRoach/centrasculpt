@@ -124,6 +124,7 @@ main{min-height:0}@media(max-width:760px){#viewport{height:max(60dvh,400px)}body
 .reference-card-header { display:flex; min-width:0; }
 .precision-settings .reference-select { margin:0; width:100%; padding:0; border:0; background:none; text-align:left; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
 .precision-settings .reference-meta { margin:4px 0 10px; font-size:11px; color:#586456; }
+.precision-settings button[hidden] {display:none}
 .reference-actions, .reference-edit-toolbar { display:flex; gap:5px; flex-wrap:wrap; margin:8px 0; }
 .precision-settings .reference-card button { margin-left:0; }
 .reference-edit-toolbar button { flex:1; padding:7px 5px; }
@@ -792,6 +793,9 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 #sculpt-regions {font-size:12px;margin:10px 0;padding:10px;border:1px solid #afc2ab;border-radius:7px}
 #sculpt-regions summary {cursor:pointer;font-weight:600}
 #sculpt-regions div {display:flex;gap:6px}
+#sculpt-regions [hidden] {display:none}
+#sculpt-regions button {padding:9px 12px; border-radius:7px; margin:3px 5px 0 0}
+#preview-region,#apply-region {background:#244f43;color:white}
 #sculpt-regions label {display:block;flex:1;min-width:0;margin-top:8px}
 #sculpt-regions p {font-size:11px;line-height:1.5}
 .detail-inspection { width:min(520px,90vw); max-height:92vh; border:0; border-radius:16px; color:#233933; background:#f7faf7; padding:20px }

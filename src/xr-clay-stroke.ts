@@ -19,6 +19,7 @@ import {
   toolAllowsLiveBrushSizing,
 } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
+import { pickOverlay } from "./sculpt-detail";
 import { reflectPoint } from "./sdf";
 import { sdfSurfaceHit } from "./sdf-surface-hit";
 import { SparseSDFVolume } from "./sparse-sdf";
@@ -221,7 +222,8 @@ export class XRClayStroke implements XRStrokeInteraction {
     this.lastFrame = time;
     const mode = this.tools.active,
       layers = this.layers(),
-      placement = mode === "paint" ? "surface" : this.tools.path.placement,
+      pick = this.tools.overlayPick,
+      placement = mode === "paint" || pick ? "surface" : this.tools.path.placement,
       canGrow = this.tools.port.settings().mode === "add" && !layers.active.layer.detail;
     if (placement === "free" && gripPose) pose = gripPose;
     const valid =
@@ -242,7 +244,9 @@ export class XRClayStroke implements XRStrokeInteraction {
       pose &&
       pose.elements.every(Number.isFinite) &&
       Math.abs(pose.determinant()) > 1e-10 &&
-      (layers.viewMode === "separate" || (!!layers.active.layer.detail && mode !== "paint")) &&
+      (pick ||
+        layers.viewMode === "separate" ||
+        (!!layers.active.layer.detail && mode !== "paint")) &&
       layers.project.layerStack.layers.some((l) => l.id === layers.project.activeLayerId) &&
       layers.active.layer.editable;
     if (
@@ -308,6 +312,57 @@ export class XRClayStroke implements XRStrokeInteraction {
       this.direction.set(0, 0, -1).transformDirection(pose!);
       this.raycaster.ray.direction.copy(this.direction);
       this.raycaster.far = 3;
+      if (pick) {
+        this.placementNote = "";
+        this.mirrorCursor.hide();
+        if (mode !== "clay" || pick.hostId !== runtime.layer.id || layers.selectedGroupId) {
+          this.tools.overlayPick = undefined;
+          this.cancel();
+          return;
+        }
+        const trigger = tool!.buttons.trigger;
+        const place = this.armed && trigger.pressed && trigger.justPressed;
+        this.armed = !trigger.pressed;
+        try {
+          const region = pickOverlay(runtime.surface.group, this.raycaster, pick.settings);
+          const edge = region.sizeMm / layers.display.precision.millimetresPerUnit;
+          this.cursor.show(
+            runtime.surface.group,
+            this.local.fromArray(region.point),
+            edge / 10 / uniformScale(runtime.layer.transform),
+            false,
+            true,
+            region.operation === "difference",
+          );
+          this.message =
+            "Trigger to place " + region.sizeMm + " mm overlay on " + runtime.layer.name;
+          if (place) {
+            layers.sculptRegions(pick.hostId, [region], {
+              expectedRevision: pick.expectedRevision,
+            });
+            this.tools.overlayPick = undefined;
+            this.cursor.hide();
+            this.tools.port.shape.sync(layers.project.layerStack);
+            this.tools.port.changed();
+            this.tools.port.setSettings({
+              ...this.tools.port.settings(),
+              mode: "add",
+              radius: Math.min(0.5, edge / 10),
+            });
+            this.tools.port.changed();
+            this.message =
+              region.operation === "difference"
+                ? "Add carves · Subtract erases"
+                : "Add raises clay · Subtract erases";
+          }
+        } catch (e) {
+          this.cursor.hide();
+          this.message = e instanceof Error ? e.message : String(e);
+          if (place && layers.modellingRevision !== pick.expectedRevision)
+            this.tools.overlayPick = undefined;
+        }
+        return;
+      }
       this.inverse.copy(runtime.surface.group.matrixWorld).invert();
       const canPauseForNavigation =
         mode === "clay" && this.active && (supportWorkspaceGrab || this.pausedForNavigation);
@@ -345,7 +400,9 @@ export class XRClayStroke implements XRStrokeInteraction {
         this.hits.length = 0;
         this.raycaster.intersectObject(
           runtime.layer.detail
-            ? layers.viewMode === "boolean" && layers.composite.group.visible
+            ? layers.viewMode === "boolean" &&
+              layers.composite.group.visible &&
+              layers.composite.stats
               ? layers.composite.group
               : layers.runtime(runtime.layer.detail.hostId).surface.group
             : runtime.surface.group,
