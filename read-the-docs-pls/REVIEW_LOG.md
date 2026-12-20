@@ -2,6 +2,10 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+## 20 December 2026 · Fluid Interface · G02
+
+Updated Find your way on desktop and captured the workspace from build `editor-D65oLwTf`. In Chromium, clicking Add’s caption opened the brush list. Selecting Subtract updated the sidebar and the readout. The keyboard changed brush size from the readout and Escape returned focus. Touch checks used emulation. The new-reader check remains open.
+
 ## 20 December 2026 · Multi-part print plates
 
 Documented 3MF export, face selection, plate size and slicer review. An offline Chromium test kept the source project byte-identical while exporting and changing the lid pose. Bambu Studio's command-line import and STL export retained both objects, the gap and bed contact with automatic arranging and orientation disabled. The fixture carried dimensional warnings. No physical print was tested.

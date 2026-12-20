@@ -1,8 +1,12 @@
 import { CAMERA_VIEWS, type CameraView } from "./desktop-navigation";
+import { setFluidCaption } from "./fluid-interface";
 import { RENDER_STYLES } from "./render-style";
 
 const icons = {
   view: "M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10",
+  top: "M4 9h16v12H4zM6 5h12M12 1v4",
+  side: "M3 4h12v16H3zM19 6v12M19 12h4",
+  bottom: "M4 3h16v12H4zM6 19h12M12 19v4",
   fit: "M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4M8 8h8v8H8z",
   selected:
     "M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4M8 12a4 4 0 1 1 8 0 4 4 0 1 1-8 0",
@@ -19,6 +23,13 @@ export function viewIcon(name: keyof typeof icons) {
   return `<svg class="view-icon ${name}" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 }
 
+const angleIcons = {
+  Perspective: "view",
+  Top: "top",
+  Side: "side",
+  Bottom: "bottom",
+} as const;
+
 export const historyControls = `
   <div class="workspace-history" role="group" aria-label="Edit history">
     <button type="button" id="undo" disabled aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" data-hint="Undo · Cmd/Ctrl+Z">${viewIcon("undo")}<span>Undo</span></button>
@@ -27,8 +38,9 @@ export const historyControls = `
 
 export const layersToggle = `
   <div class="layers-dock">
-    <button type="button" id="toggle-layers" aria-label="Layers" aria-expanded="true" aria-controls="layers-panel">
-      ${viewIcon("layers")}<span>Layers</span>${viewIcon("right")}
+    <button type="button" id="toggle-layers" class="fluid-control" aria-label="Layers" aria-expanded="true" aria-controls="layers-panel">
+      <span class="fluid-symbol">${viewIcon("layers")}</span>
+      <span class="fluid-caption">Layers${viewIcon("right")}</span>
     </button>
   </div>`;
 
@@ -38,27 +50,30 @@ export const layerControls = `${layersToggle}
 
 export const cameraControls = `
   <div class="camera-bar" role="group" aria-label="Camera controls">
-    <button type="button" id="camera-options" aria-expanded="false" aria-controls="view-options" aria-label="View angle and shading">
-      ${viewIcon("view")}${viewIcon("down")}
-    </button>
-    <div id="view-options" class="view-popup" hidden>
-      <div class="view-heading" id="angle-heading">Camera angle</div>
-      <div role="group" aria-labelledby="angle-heading">
-        ${CAMERA_VIEWS.map((view) => `<button type="button" data-angle="${view}">${view}${viewIcon("check")}</button>`).join("")}
-      </div>
-      <div class="view-heading" id="shading-heading">Shading</div>
-      <div class="shading-options" role="group" aria-labelledby="shading-heading" aria-describedby="render-style-help">
-        ${RENDER_STYLES.map((style) => `<button type="button" data-render-style="${style}">${style[0].toUpperCase() + style.slice(1)}</button>`).join("")}
+    <div class="view-cluster">
+      <button type="button" id="camera-options" class="fluid-control" aria-expanded="false" aria-controls="view-options" aria-label="View angle and shading">
+        <span class="fluid-symbol">${viewIcon("view")}${viewIcon("down")}</span>
+        <span class="fluid-caption"><span class="fluid-text"></span>${viewIcon("down")}</span>
+      </button>
+      <div id="view-options" class="view-popup" hidden>
+        <div class="view-heading" id="angle-heading">Camera angle</div>
+        <div class="angle-options" role="group" aria-labelledby="angle-heading">
+          ${CAMERA_VIEWS.map((view) => `<button type="button" data-angle="${view}">${viewIcon(angleIcons[view])}${view}${viewIcon("check")}</button>`).join("")}
+        </div>
+        <div class="view-heading" id="shading-heading">Shading</div>
+        <div class="shading-options" role="group" aria-labelledby="shading-heading" aria-describedby="render-style-help">
+          ${RENDER_STYLES.map((style) => `<button type="button" data-render-style="${style}">${style[0].toUpperCase() + style.slice(1)}</button>`).join("")}
+        </div>
       </div>
     </div>
-    <span class="camera-divider"></span>
-    <button type="button" id="frame-all" aria-label="Fit all" data-hint="Fit all">${viewIcon("fit")}</button>
-    <button type="button" id="fit-options" aria-label="Framing options" data-hint="Framing options" aria-controls="framing-options" aria-expanded="false">${viewIcon("down")}</button>
-    <div id="framing-options" class="view-popup" role="group" aria-label="Framing options" hidden>
-      <button type="button" id="fit-all-option">${viewIcon("fit")}Fit all</button>
-      <button type="button" id="frame-selected" aria-keyshortcuts=".">${viewIcon("selected")}Fit selected<kbd aria-hidden="true">.</kbd></button>
+    <div class="view-cluster fit-cluster">
+      <button type="button" id="frame-all" aria-label="Fit all" data-hint="Fit all">${viewIcon("fit")}</button>
+      <button type="button" id="fit-options" aria-label="Framing options" data-hint="Framing options" aria-controls="framing-options" aria-expanded="false">${viewIcon("down")}</button>
+      <div id="framing-options" class="view-popup" role="group" aria-label="Framing options" hidden>
+        <button type="button" id="fit-all-option">${viewIcon("fit")}Fit all</button>
+        <button type="button" id="frame-selected" aria-keyshortcuts=".">${viewIcon("selected")}Fit selected<kbd aria-hidden="true">.</kbd></button>
+      </div>
     </div>
-    <span class="camera-divider"></span>
     <button type="button" id="flip-view" aria-label="Flip view">${viewIcon("flip")}</button>
   </div>`;
 
@@ -126,6 +141,7 @@ export function mountCameraBar(actions: {
   flip: () => void;
 }) {
   const menu = document.querySelector<HTMLButtonElement>("#camera-options")!;
+  const caption = menu.querySelector<HTMLElement>(".fluid-caption")!;
   const flip = document.querySelector<HTMLButtonElement>("#flip-view")!;
   bindDisclosure(menu);
   bindDisclosure(document.querySelector<HTMLButtonElement>("#fit-options")!);
@@ -137,6 +153,7 @@ export function mountCameraBar(actions: {
   for (const button of angles)
     button.onclick = () => actions.chooseView(button.dataset.angle as CameraView);
   return (view: CameraView, flipped: boolean) => {
+    setFluidCaption(caption, view);
     menu.setAttribute("aria-label", `View angle and shading. Current view ${view}`);
     menu.dataset.hint = `${view} · View and shading`;
     for (const button of angles)

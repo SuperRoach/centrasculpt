@@ -47,6 +47,7 @@ import { createExportFeedback } from "./export-feedback";
 import { exportFilename } from "./export-filename";
 import { ExportWork } from "./export-mesh";
 import { exportFailure, exportInterruption } from "./export-outcome";
+import { setFluidCaption } from "./fluid-interface";
 import { renameNative } from "./library-codec";
 import { questCapture } from "./performance-capture";
 import { installPersonalShapes } from "./personal-shape-ui";
@@ -946,8 +947,7 @@ function syncViewportTools(): void {
     lidAction.querySelector<SVGPathElement>(".lid-eye-slash")!.style.display = lid?.visible
       ? "none"
       : "";
-    if (lidAction.nextElementSibling!.textContent !== label)
-      lidAction.nextElementSibling!.textContent = label;
+    setFluidCaption(lidAction.querySelector<HTMLElement>(".wheel-caption")!, label);
   }
   const mode = primitivePreview?.active ? primitivePreview.mode : input.mode;
   const paused = workspace !== undefined && !workspace.sculpting;
@@ -963,7 +963,9 @@ function syncViewportTools(): void {
           ? "smooth"
           : ui.mode === "paint" || ui.mode === "paint-erase"
             ? "paint"
-            : "brush",
+            : ui.mode === "add" || ui.mode === "subtract"
+              ? ui.mode
+              : "brush",
     mode,
     layers.active.layer.editable,
     loadingProject || ui.modalOpen || xrBlocked(),
@@ -1053,7 +1055,7 @@ const lidWheel = document.createElement("div");
 lidWheel.className = "tool-wheel lid-visibility-action";
 lidWheel.hidden = true;
 lidWheel.innerHTML =
-  '<button type="button" class="wheel-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="lid-eye-slash" d="M3 3l18 18"/></svg></button><span class="wheel-caption"></span>';
+  '<button type="button" class="wheel-toggle fluid-control"><span class="fluid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="lid-eye-slash" d="M3 3l18 18"/></svg></span><span class="fluid-caption wheel-caption"><span class="fluid-text"></span></span></button>';
 lidAction = lidWheel.querySelector("button")!;
 lidAction.onclick = async () => {
   const lid = selectedEnclosureLid();
