@@ -8,6 +8,7 @@ import {
   mountCameraBar,
   viewIcon,
 } from "../src/view-controls";
+import { createViewportTools } from "../src/viewport-tools";
 import { createWorkspaceTabs } from "../src/workspace-tabs";
 
 const find = (selector) => document.querySelector(selector);
@@ -58,6 +59,42 @@ for (const button of shading) {
 }
 shading[0].click();
 
+let tool = "add";
+let mode = "sculpt";
+const brushSettings = { colour: "#e34b45", radius: 0.22, strength: 0.35 };
+const tools = createViewportTools(
+  find("#viewport"),
+  (next) => {
+    tool = next;
+    mode = "sculpt";
+    updateTool();
+  },
+  (next) => {
+    mode = next;
+    updateTool();
+  },
+  {
+    colour: (colour) => {
+      brushSettings.colour = colour;
+      updateTool();
+    },
+    brush: (field, value) => {
+      brushSettings[field] = value;
+      updateTool();
+    },
+  },
+);
+function updateTool() {
+  tools.sync(tool, mode, true, false, {
+    ...brushSettings,
+    brush: tool[0].toUpperCase() + tool.slice(1),
+    size: `${Math.round(brushSettings.radius * 2 * 100)} mm`,
+    layer: "Base",
+    paused: false,
+  });
+}
+updateTool();
+
 find("#layers-example").innerHTML = layersToggle;
 const toggle = find("#toggle-layers");
 const close = find("#close-layers");
@@ -101,7 +138,7 @@ for (const section of standard.split(/^### /m).slice(1)) {
 const sources = {
   navigation: "src/workspace-tabs.ts",
   panels: "src/tool-panels.ts",
-  menus: "src/view-controls.ts",
+  menus: "src/fluid-interface.ts · src/viewport-tools.ts · src/view-controls.ts",
   layers: "src/sculpt-workspace.ts",
   history: "src/view-controls.ts",
   actions: "src/tool-panels.css",

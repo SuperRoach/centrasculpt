@@ -7,6 +7,94 @@ import "./compile-core.mjs";
 
 const { MAX_PROJECT_LAYERS, openSculptProject } = await import("../work/test-build/project.mjs");
 
+// The user hits the surface of the parent button, even with pointer-transparent artwork.
+async function centre(locator) {
+  const box = await locator.boundingBox();
+  assert(box?.width && box.height, "Expected a visible target");
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+async function checkFluidControls(page) {
+  const toggles = page.locator("[data-wheel] .wheel-toggle");
+  assert.equal(await toggles.count(), 2);
+  let right = 0;
+  for (const toggle of await toggles.all()) {
+    const bounds = await toggle.boundingBox();
+    assert(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= right);
+    right = bounds.x + bounds.width;
+    assert(
+      await toggle.evaluate((button) => {
+        const symbol = button.querySelector(".fluid-symbol").getBoundingClientRect();
+        const caption = button.querySelector(".wheel-caption").getBoundingClientRect();
+        const x = symbol.x + symbol.width / 2;
+        const ys = [
+          symbol.y + symbol.height / 2,
+          (symbol.bottom + caption.top) / 2,
+          caption.y + caption.height / 2,
+        ];
+        return (
+          caption.height > 0 && ys.every((y) => button.contains(document.elementFromPoint(x, y)))
+        );
+      }),
+      "Icon, join and caption must hit the same button",
+    );
+  }
+  const camera = await page.locator(".camera-bar").boundingBox();
+  const layers = await page.locator("#toggle-layers").boundingBox();
+  assert(camera.x + camera.width <= layers.x, "Camera bar overlaps Layers");
+}
+
+async function checkCaptionMotion(page, reducedMotion) {
+  await page.evaluate(async (reduced) => {
+    await document.fonts.ready;
+    // Seek and finish the width effect within one task so frame rate cannot affect the test.
+    function choose(trigger, option, interrupt = false) {
+      const button = document.querySelector(trigger);
+      const caption = button.querySelector(".fluid-caption");
+      const width = () => caption.getBoundingClientRect().width;
+      const before = width();
+      button.click();
+      document.querySelector(option).click();
+      const motion = caption
+        .getAnimations()
+        .find((a) => a.effect.getKeyframes().some((frame) => "width" in frame));
+      let middle;
+      if (motion) {
+        if (Math.abs(width() - before) > 1) throw new Error(`${option} jumped at selection`);
+        motion.currentTime = motion.effect.getTiming().duration / 3;
+        middle = width();
+        if (interrupt) return;
+        motion.finish();
+      }
+      const after = width();
+      const natural = caption.cloneNode(true);
+      natural.style.cssText = "position:absolute;width:max-content;visibility:hidden";
+      button.append(natural);
+      const expected = natural.getBoundingClientRect().width;
+      natural.remove();
+      if (before === after || Math.abs(after - expected) > 1)
+        throw new Error(
+          `${option} did not settle at its natural width (${before} → ${after}, expected ${expected})`,
+        );
+      if (
+        reduced ? motion : !(middle > Math.min(before, after) && middle < Math.max(before, after))
+      )
+        throw new Error(
+          `${option} width motion (reduced=${reduced}): ${before} → ${middle} → ${after}`,
+        );
+    }
+    choose("#camera-options", '[data-angle="Top"]');
+    choose("#camera-options", '[data-angle="Perspective"]');
+    if (!reduced) {
+      // Reverse direction while the label is still shrinking.
+      choose("#camera-options", '[data-angle="Top"]', true);
+      choose("#camera-options", '[data-angle="Perspective"]');
+    }
+    choose('[data-wheel="workspace"] .wheel-toggle', '[data-wheel-option="subtract"]');
+    choose('[data-wheel="workspace"] .wheel-toggle', '[data-wheel-option="add"]');
+  }, reducedMotion);
+}
+
 const port = Number(process.env.STUDIO_SMOKE_PORT ?? 5217),
   origin = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, [
@@ -60,7 +148,34 @@ try {
   ];
   assert.deepEqual(await visibleTools(), sculptTools);
   assert.equal(await page.locator("header .workspace-history #undo").count(), 1);
+  await checkFluidControls(page);
+  await checkCaptionMotion(page, false);
+  const caption = page.locator('[data-wheel="workspace"] .wheel-toggle .wheel-caption');
+  assert.equal(await caption.textContent(), "Add");
+  await page.mouse.click(...(await centre(caption)));
+  assert(await page.locator("#workspace-wheel-menu .wheel-option:focus").count());
+  await page.keyboard.press("Escape");
+  assert(await page.locator("#workspace-wheel-menu").isHidden());
+  assert(await page.locator('[data-wheel="workspace"] .wheel-toggle:focus').count());
+  await page.keyboard.press("Enter");
+  await page.click('[data-wheel-option="subtract"]');
+  assert.equal(await page.getAttribute("#subtract", "aria-pressed"), "true");
+  assert.equal(await caption.textContent(), "Subtract");
+  await page.click("#active-tool");
+  assert(await page.locator("#viewport-brush-settings .tool-radius:focus").count());
+  assert(await page.locator("#viewport-brush-settings .paint-picker-label").isHidden());
+  await page.keyboard.press("Escape");
+  assert(await page.locator("#active-tool:focus").count());
+  await page.click('[data-wheel="workspace"] .wheel-toggle');
+  await page.click('[data-wheel-option="add"]');
+  assert.equal(await page.getAttribute("#add", "aria-pressed"), "true");
   const cameraMenu = page.locator("#camera-options");
+  const cameraCaption = cameraMenu.locator(".fluid-caption");
+  assert.equal((await cameraCaption.textContent()).trim(), "Perspective");
+  await page.mouse.click(...(await centre(cameraCaption)));
+  assert(await page.locator("#view-options").isVisible());
+  await page.keyboard.press("Escape");
+  assert(await page.locator("#camera-options:focus").count());
   const flip = page.locator("#flip-view");
   await cameraMenu.press("Enter");
   await page.keyboard.press("ArrowDown");
@@ -69,6 +184,7 @@ try {
   assert(await page.locator("#camera-options:focus").count());
   await flip.click();
   assert.match(await cameraMenu.getAttribute("aria-label"), /Bottom$/);
+  assert.equal((await cameraCaption.textContent()).trim(), "Bottom");
   assert.equal(await flip.getAttribute("aria-label"), "Flip back");
   await flip.click();
   assert.match(await cameraMenu.getAttribute("aria-label"), /Top$/);
@@ -136,6 +252,8 @@ try {
   await page.click("#toggle-layers");
   assert.equal((await canvas.boundingBox()).width, box.width);
   await page.click("#subtract");
+  assert.equal(await caption.textContent(), "Subtract");
+  await checkFluidControls(page);
   await page.click("#sculpt-brush > summary");
   await page.locator("#brush-readout").filter({ hasText: "Subtract · 44 mm · 35%" }).waitFor();
   const currentTip = await tips.textContent();
@@ -286,6 +404,15 @@ try {
   touch.on("pageerror", (e) => errors.push(e.message));
   await touch.goto(studioURL);
   await touch.locator("#frame-all").waitFor();
+  const layerCaption = touch.locator('[data-wheel="layer"] .wheel-toggle .wheel-caption');
+  await touch.touchscreen.tap(...(await centre(layerCaption)));
+  assert(await touch.locator("#layer-wheel-menu").isVisible());
+  await touch.keyboard.press("Escape");
+  assert(await touch.locator('[data-wheel="layer"] .wheel-toggle:focus').count());
+  await touch.tap("#camera-options");
+  assert(await touch.locator("#view-options").isVisible());
+  await touch.keyboard.press("Escape");
+  assert.equal(await touch.textContent("#history-info"), "0 undo · 0 redo");
   const surface = touch.locator("#viewport > canvas").first();
   const area = await surface.boundingBox();
   await touch.touchscreen.tap(area.x + area.width / 2, area.y + area.height / 2);
@@ -331,6 +458,7 @@ try {
       () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
     );
     const bounds = await surface.boundingBox();
+    await checkFluidControls(touch);
     const tools = await touch.locator(".viewport-tools").boundingBox();
     const stats = await touch.locator(".bottom-label").boundingBox();
     const save = await touch.locator("#header-save").boundingBox();
@@ -369,6 +497,7 @@ try {
     }
     await touch.screenshot({ path: `work/phase-11-1/touch-${width}.png` });
   }
+  await checkCaptionMotion(touch, true);
   if (!(await touch.locator(".layers-panel").isVisible())) await touch.click("#toggle-layers");
   for (const [control, message] of [
     [".layer-visibility", "Hidden"],

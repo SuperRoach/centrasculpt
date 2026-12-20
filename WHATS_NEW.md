@@ -1,5 +1,6 @@
 ### Desktop tool menus — Phase 11.1 · 20 December 2026
 
+- The Fluid Interface joins canvas icons to their labels. Click either part to choose a brush, move a layer or change the view. Open the brush readout at the lower right to adjust size and strength.
 - The starter sphere has more space. Open Layers with the stacked icon at the top right of the canvas. Your choice in Sculpt is separate from Build.
 - Use the cube at the top left for view angles and shading. Fit all has an arrow for Fit selected. Flip view turns around the sculpture at the same height, or switches between Top and Bottom.
 - Undo and Redo sit beside the logo on wide screens and beside the workspace tabs on small screens.

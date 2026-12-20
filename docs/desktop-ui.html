@@ -6,6 +6,7 @@
   <title>Centra Desktop UI Standard</title>
   <link rel="stylesheet" href="../src/style.css">
   <link rel="stylesheet" href="../src/tool-panels.css">
+  <link rel="stylesheet" href="../src/fluid-interface.css">
   <link rel="stylesheet" href="../src/view-controls.css">
   <link rel="stylesheet" href="./desktop-ui.css">
 </head>
@@ -30,7 +31,7 @@
       <a href="#layout">Workspace map</a>
       <a href="#navigation">Navigation</a>
       <a href="#panels">Tool panels</a>
-      <a href="#menus">View menus</a>
+      <a href="#menus">Fluid Interface</a>
       <a href="#layers">Layers</a>
       <a href="#history">History</a>
       <a href="#actions">Actions</a>
@@ -48,7 +49,7 @@
             <dt>Header</dt><dd>Project menu, history, Help and Save.</dd>
             <dt>Left sidebar</dt><dd>One workspace at a time. Each tool has one home.</dd>
             <dt>Canvas</dt><dd>View controls at the top left. Layers at the top right.</dd>
-            <dt>Lower corners</dt><dd>Mesh details on the left. Active tool on the right.</dd>
+            <dt>Lower corners</dt><dd>Brush, layer transforms and mesh details on the left. Active tool on the right.</dd>
           </dl>
         </div>
       </div>
@@ -79,18 +80,21 @@
         </div>
       </article>
       <article id="menus">
-        <div class="note"><h3>View menus</h3><p>Use a compact icon for a frequent canvas command. An arrow reveals choices. Fit all has both a direct action and a menu.</p>
-          <p>Try the cube with Enter, the arrow keys and Escape. Flip view changes to Flip back.</p>
-          <code>bindDisclosure()</code></div>
-        <div class="sample view-sample">
+        <div class="note"><h3>Fluid Interface</h3>
+          <p><strong>One action, one button.</strong> Try the Add icon, the curved join or the caption. All three open the same menu. Fit all and its arrow stay separate because they do different things.</p>
+          <p><strong>Fit the shape to the words.</strong> Switch from Add to Subtract and watch the lower-right readout change too. On a wide canvas, try Top and Perspective. The capsule resizes over 240 ms while the type stays the same size.</p>
+          <p><strong>Keep the target steady.</strong> Open Layer · Move with Enter, use the arrow keys and press Escape to return focus. With reduced motion, labels update instantly.</p>
+          <code>createViewportTools()</code> <code>setFluidCaption()</code></div>
+        <div id="viewport" class="sample view-sample">
           <div id="camera-example"></div>
           <div class="example-clay" aria-hidden="true"></div>
           <span class="sr-only" id="render-style-help">Shading affects the viewport.</span>
           <output id="view-state" aria-live="polite"></output>
+          <button type="button" id="active-tool" disabled><strong></strong><span></span></button>
         </div>
       </article>
       <article id="layers">
-        <div class="note"><h3>Layers</h3><p>Place the toggle at the edge where the panel opens. On wide screens the icon becomes the panel heading. On small screens give the panel a close button.</p>
+        <div class="note"><h3>Layers</h3><p>Place the toggle at the edge where the panel opens. On wide screens its joined label becomes the panel heading. On small screens keep the icon and provide a close button.</p>
           <code>layersToggle</code></div>
         <div class="sample view-sample">
           <div id="layers-example"></div>
@@ -127,6 +131,8 @@
           <li>Give each tool one home. Keep shortcuts connected to it.</li>
           <li>Check narrow and wide layouts with Layers open and closed.</li>
           <li>Test the keyboard, visible focus, touch targets and accessible names.</li>
+          <li>Check that the icon, join and caption activate the same button.</li>
+          <li>Switch between the shortest and longest labels mid-transition. Check for jumps, clipping and overlap. Repeat with reduced motion.</li>
           <li>Switch workspaces with a preview active. Confirm it releases the canvas.</li>
         </ul>
         <p>Contributor guide <code>docs/DESKTOP_UI.md</code></p>
