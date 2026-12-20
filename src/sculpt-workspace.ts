@@ -71,11 +71,17 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   };
   let current: Workspace = "sculpt";
   const layers = document.querySelector<HTMLButtonElement>("#toggle-layers")!;
+  const layerPanel = document.querySelector<HTMLElement>("main > .layers-panel")!;
   const closeLayers = document.getElementById("close-layers")!;
   const mobile = window.matchMedia("(max-width: 760px)");
   function showLayers(open: boolean) {
+    const detached = layerPanel.ownerDocument !== document;
+    if (detached) open = false;
+    layers.setAttribute("aria-label", detached ? "Show Layers window" : "Layers");
+    if (detached) layers.removeAttribute("aria-controls");
+    else layers.setAttribute("aria-controls", layerPanel.id);
     layers.setAttribute("aria-expanded", String(open));
-    layers.dataset.hint = open ? "Hide Layers" : "Show Layers";
+    layers.dataset.hint = detached ? "Show Layers window" : open ? "Hide Layers" : "Show Layers";
     document.body.classList.toggle("canvas-wide", !open);
   }
   const compact = window.matchMedia("(max-width: 1080px)");
@@ -97,6 +103,10 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   }
   compact.addEventListener("change", layoutLayers);
   function toggleLayers() {
+    if (layerPanel.ownerDocument !== document) {
+      layerPanel.ownerDocument.defaultView?.focus();
+      return;
+    }
     const open = layers.getAttribute("aria-expanded") !== "true";
     layerChoice[current === "build" ? "build" : "canvas"] = open;
     showLayers(open);
@@ -178,6 +188,7 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   }
   return {
     show,
+    layoutLayers,
     updateGuide,
     finishStarter,
     get sculpting() {

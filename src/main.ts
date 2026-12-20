@@ -19,6 +19,7 @@ import { clayCreationOptions, newClayVolume } from "./clay-volume";
 import { ComponentTransformTool } from "./component-transform";
 import { componentUI } from "./component-ui";
 import { ComponentView } from "./component-view";
+import { desktopFiles } from "./desktop-files";
 import {
   type CameraView,
   flipDesktopView,
@@ -27,6 +28,7 @@ import {
 } from "./desktop-navigation";
 import { DesktopPreviewPerformance } from "./desktop-preview-performance";
 import { bindDesktopSavePress } from "./desktop-save-press";
+import { detachableWindows } from "./detachable-windows";
 import { inspectRegion } from "./detail-inspection-ui";
 import { EnclosureControls } from "./enclosure-controls";
 import { enclosureUI } from "./enclosure-ui";
@@ -45,6 +47,7 @@ import { createExportFeedback } from "./export-feedback";
 import { exportFilename } from "./export-filename";
 import { ExportWork } from "./export-mesh";
 import { exportFailure, exportInterruption } from "./export-outcome";
+import { renameNative } from "./library-codec";
 import { questCapture } from "./performance-capture";
 import { installPersonalShapes } from "./personal-shape-ui";
 import { personalStampSource } from "./personal-stamp";
@@ -53,7 +56,11 @@ import { PrecisionTools, selectionDimensions } from "./precision-tools";
 import { precisionUI } from "./precision-ui";
 import { PrimitiveDraftPreview } from "./primitive-preview";
 import { primitiveUI } from "./primitive-ui";
+import { printerPanel } from "./printer";
+import { suggestedProjectName } from "./project-files";
 import { renderProjectLibrary } from "./project-library-ui";
+import { folderExport } from "./project-workspace";
+import { questHandoff } from "./quest-handoff";
 import { TransformPreview } from "./transform-preview";
 import { mountCameraBar } from "./view-controls";
 import { mountWhatsNew } from "./whats-new";
@@ -75,7 +82,7 @@ import { EditorToolState } from "./editor-tool-state";
 import { ExportBudget, type ExportMemoryChoice } from "./export-budget";
 import { exportGlbAsync } from "./export-client";
 import type { ExportQuality, ExportSource } from "./export-mesh";
-import { exportMemoryBudget } from "./export-mesh";
+import { EXPORT_MEMORY_MAX, exportMemoryBudget } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
 import type { EditorMode } from "./interaction";
 import { handleLayerDeleteShortcut, InputOwnership } from "./interaction";
@@ -87,6 +94,7 @@ import { prepareLibrary } from "./library-worker-client";
 import { LightRig } from "./light-rig";
 import { lightingUI } from "./lighting-ui";
 import { ModellingAPI, type ModellingCommand } from "./modelling-api";
+import { mountPrintPlate, type PlateEntry, plateEntry } from "./print-plate-ui";
 import { cameraForProjectSave, MAX_PROJECT_BYTES, type ProjectSettings } from "./project";
 import { ProjectBrowser } from "./project-browser";
 import { ProjectLibrary } from "./project-library";
@@ -95,6 +103,7 @@ import { openMeshPlan, rebuildProjectMeshes, stagingView } from "./project-stagi
 import { captureProjectThumbnail } from "./project-thumbnail";
 import { hydrateProject } from "./project-transfer";
 import { leaveForProject } from "./project-workflow";
+import { mountInstall } from "./pwa";
 import { RecoveryController } from "./recovery";
 import { encodeRecovery, evictEncodedRecords } from "./recovery-client";
 import { IndexedRecoveryStore } from "./recovery-store";
@@ -162,6 +171,7 @@ if (
 }
 let editorTools: EditorToolState | undefined;
 const ui = createUI();
+const disposeInstall = mountInstall();
 for (const panel of document.querySelectorAll<HTMLElement>("main > aside")) {
   panel.addEventListener(
     "scroll",
@@ -1347,17 +1357,14 @@ window.addEventListener("keydown", (event) => {
     stampAbort.abort();
     return;
   }
-  if (ui.modalOpen || xrBlocked()) return;
-  if (
-    (event.ctrlKey || event.metaKey) &&
-    !event.altKey &&
-    !event.repeat &&
-    event.key.toLowerCase() === "s"
-  ) {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
-    document.getElementById("save-project")!.click();
+    if (event.repeat || ui.modalOpen || xrBlocked()) return;
+    if (event.shiftKey) void files.save(true);
+    else saveActive();
     return;
   }
+  if (ui.modalOpen || xrBlocked()) return;
   if (event.key === "Escape" && componentsUI?.cancelWallPick()) {
     event.preventDefault();
     return;
@@ -1758,7 +1765,8 @@ document.getElementById("composition-mode")!.addEventListener("click", (event) =
       : "Updating preview…",
   );
 });
-document.getElementById("composite-quality")!.addEventListener("change", (event) => {
+const compositeQuality = document.querySelector<HTMLSelectElement>("#composite-quality")!;
+compositeQuality.addEventListener("change", (event) => {
   if (xrBlocked()) return;
   layers.composite.setQuality(Number((event.target as HTMLSelectElement).value));
   updateSpacing();
@@ -1947,7 +1955,7 @@ function updateSpacing() {
       : `${layer.detail ? (layer.operation === "difference" ? "Add carves · Subtract erases the recess. " : "Add raises clay. ") : ""}Radius ${(ui.radius * mm).toPrecision(3)} mm · ${(spacing * mm).toPrecision(3)} mm per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${warning}${expanded ? " · Expanded layer" : ""}${2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ui.radius < 0.12 ? " · Fine radius for this session" : ""}`;
   if (!button.hidden) {
     const samples = volume.dimensions.reduce((n, d) => n * (2 * d - 1), 1);
-    const cap = document.querySelector<HTMLSelectElement>("#composite-quality")!.value;
+    const cap = compositeQuality.value;
     output.textContent += ` · Refined step ${(spacing / 2).toPrecision(3)} world units (${((spacing * mm) / 2).toPrecision(3)} mm) · ${((samples * 4) / 2 ** 20).toFixed(1)} MiB field at full occupancy before page overhead, paint and mesh · Preview cap ${cap}³. Original hidden, Undo restores it.`;
   }
 }
@@ -2167,7 +2175,7 @@ document.getElementById("cut-apply")!.addEventListener("click", (event) => {
 });
 const disposeSavePress = bindDesktopSavePress(
   document.querySelector<HTMLButtonElement>("#header-save")!,
-  () => document.getElementById("save-project")!.click(),
+  saveActive,
   downloadCurrentProject,
 );
 document.getElementById("new-project")!.addEventListener("click", () => {
@@ -2227,6 +2235,7 @@ async function openProjectFile(
     !replacementConfirmed &&
     !libraryOpen &&
     projectBrowser.dirty &&
+    !projectBrowser.port.pristine?.() &&
     !window.confirm("Replace unsaved work? Cancel and Save first to keep your edits.")
   )
     return false;
@@ -2359,9 +2368,7 @@ async function openProjectFile(
       recovery?.cancelJob();
     };
     shapeGhost.reset();
-    layers.composite.setQuality(
-      Number(document.querySelector<HTMLSelectElement>("#composite-quality")!.value),
-    );
+    layers.composite.setQuality(Number(compositeQuality.value));
     xrExperience!.rig.sculptureRoot.add(layers.group, layers.composite.group);
     syncView();
     document.querySelector<HTMLInputElement>("#radius")!.max = "0.5";
@@ -2467,7 +2474,7 @@ window.addEventListener("keydown", (event) => {
   }
 });
 function exportEstimate(): void {
-  const evaluated = exportNeedsEvaluation(layers.project, "visible", exportFormat.value === "stl");
+  const evaluated = exportNeedsEvaluation(layers.project, "visible", exportFormat.value !== "glb");
   const count = layers.project.layerStack.layers.reduce(
     (n, l) => n + (l.visible ? layers.runtime(l.id).displayTriangles : 0),
     0,
@@ -2502,9 +2509,13 @@ function selectedCurvedReduction(): CurvedReductionOptions | undefined {
 }
 
 async function exportSculpt(scope: "visible" | "selected" | "composite") {
-  const format = exportFormat.value;
+  const plate = exportFormat.value === "3mf";
+  // Reuse the calibrated, topology-checked print pipeline before packaging.
+  const format = plate ? "stl" : exportFormat.value;
+  if (plate && printSizing.value !== "actual")
+    return exportMessage("3MF requires actual size.", true);
   if (format !== "stl" && format !== "glb") {
-    exportMessage("Choose STL or GLB.", true);
+    exportMessage("Choose STL, 3MF or GLB.", true);
     return;
   }
   let stlMM = format === "stl" ? Number(printSize.value) : undefined;
@@ -2579,18 +2590,27 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
     cancelExport.style.visibility = "visible";
     ui.projectBusy(true, true);
     exportFeedback.start();
-    exportMessage("Preparing STL export…");
+    exportMessage(plate ? "Preparing 3MF parts…" : "Preparing STL export…");
     const signal = exportAbort.signal;
     try {
       recovery?.cancelJob();
       await recovery?.settle();
       await paint();
       if (signal.aborted) throw new Error("Export cancelled.");
+      if (plate) plateEntries = [];
+      const expected = scope === "selected" ? 1 : assembly.parts.filter((p) => p.visible).length;
       await assembly.run(scope === "selected" ? "export" : "export-all");
-      exportMessage(assembly.status, !signal.aborted && !/STLs? ready\./.test(assembly.status));
+      if (plateEntries) {
+        if (signal.aborted || !expected || plateEntries.length !== expected)
+          throw new Error(signal.aborted ? "3MF export cancelled." : assembly.status);
+        preparePlate(plateEntries, layers.project.name, memoryChoice);
+      } else
+        exportMessage(assembly.status, !signal.aborted && !/STLs? ready\./.test(assembly.status));
     } catch (error) {
       exportMessage(message(error), true);
     } finally {
+      if (plateEntries && !releasePlate) partDownloadBytes = 0;
+      plateEntries = undefined;
       exportFeedback.stop();
       exportAbort = null;
       cancelExport.style.visibility = "hidden";
@@ -2795,22 +2815,37 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
             ].join("\n");
             if (report.blocking.length)
               throw new Error("STL blocked: " + report.blocking.join(" "));
-            prepareExportDownload(result.data, name, filename, "stl", actualTriangles);
-            printReportDownload.hidden = false;
-            printReportDownload.onclick = () =>
-              download(
-                new Blob(
-                  [
-                    JSON.stringify(
-                      { ...report, scope, targetLongestMM: stlMM, quality, repairs: result.stats },
-                      null,
-                      2,
-                    ),
-                  ],
-                  { type: "application/json" },
-                ),
-                filename.replace(/\.stl$/i, "-print-report.json"),
+            if (plate) {
+              preparePlate(
+                [
+                  plateEntry(
+                    name,
+                    result.data,
+                    report,
+                    scope === "selected" ? layers.active.layer : undefined,
+                  ),
+                ],
+                name,
+                memoryChoice,
               );
+              return;
+            }
+            const attachment = {
+              name: filename.replace(/\.stl$/i, "-print-report.json"),
+              data: new Blob(
+                [
+                  JSON.stringify(
+                    { ...report, scope, targetLongestMM: stlMM, quality, repairs: result.stats },
+                    null,
+                    2,
+                  ),
+                ],
+                { type: "application/json" },
+              ),
+            };
+            prepareExportDownload(result.data, name, filename, "stl", actualTriangles, attachment);
+            printReportDownload.hidden = false;
+            printReportDownload.onclick = () => download(attachment.data, attachment.name);
             if (report.curvedReduction)
               exportSummary.textContent += ` · ${curvedReductionSummary(report.curvedReduction)}`;
             if (report.warnings.length) {
@@ -2964,7 +2999,40 @@ function exportMessage(text: string, error = false) {
   exportStatus.classList.toggle("error", error);
   exportStatus.setAttribute("role", error ? "alert" : "status");
 }
+let plateEntries: PlateEntry[] | undefined;
+let releasePlate: (() => void) | undefined;
+function preparePlate(entries: PlateEntry[], name: string, memory: ExportMemoryChoice) {
+  const source = layers,
+    revision = source.sourceRevision,
+    units = display.precision.millimetresPerUnit;
+  const current = () =>
+    layers === source &&
+    source.sourceRevision === revision &&
+    display.precision.millimetresPerUnit === units;
+  const available =
+    (memory === "auto" ? EXPORT_MEMORY_MAX : memory) -
+    source.trackedBytes -
+    source.composite.trackedBytes;
+  const warnings = entries.reduce((n, e) => n + e.report.warnings.length, 0);
+  exportSummary.textContent =
+    "3MF · " +
+    entries.length +
+    " " +
+    (entries.length === 1 ? "object" : "objects") +
+    " · Actual size (1:1)";
+  exportMessage(warnings ? "Review the print warnings in the part reports." : "");
+  releasePlate = mountPrintPlate(
+    printableDownloads,
+    entries,
+    name,
+    projectBrowser.file?.directory,
+    available,
+    current,
+  );
+}
 function clearPreparedExport() {
+  releasePlate?.();
+  releasePlate = undefined;
   for (const url of partDownloadURLs) URL.revokeObjectURL(url);
   partDownloadURLs = [];
   partDownloadBytes = 0;
@@ -2973,6 +3041,7 @@ function clearPreparedExport() {
   if (preparedExportURL) URL.revokeObjectURL(preparedExportURL);
   preparedExportURL = null;
   preparedExport.hidden = true;
+  preparedExport.querySelector(".save-export-folder")?.remove();
   preparedExtra.open = false;
   if (exportSummary.parentElement === preparedExtra) {
     exportResult.prepend(exportSummary);
@@ -2995,11 +3064,11 @@ function prepareExportDownload(
   filename: string,
   format: "stl" | "glb",
   triangles: number,
+  report?: { name: string; data: Blob },
 ) {
   const preparationStart = performance.now();
-  preparedExportURL = URL.createObjectURL(
-    new Blob([data], { type: format === "stl" ? "model/stl" : "model/gltf-binary" }),
-  );
+  const blob = new Blob([data], { type: format === "stl" ? "model/stl" : "model/gltf-binary" });
+  preparedExportURL = URL.createObjectURL(blob);
   exportProfile.textContent += `\nBlob / download URL preparation: ${(performance.now() - preparationStart).toFixed(3)} ms. Browser disk-write timing unavailable.`;
   printDownload.href = preparedExportURL;
   printDownload.download = filename;
@@ -3011,6 +3080,16 @@ function prepareExportDownload(
   preparedExport.hidden = false;
   printDownload.style.visibility = "visible";
   const preparedRevision = layers.sourceRevision;
+  const source = layers,
+    url = preparedExportURL;
+  folderExport(
+    preparedExport,
+    projectBrowser.file?.directory,
+    [{ name: filename, data: blob }, ...(report ? [report] : [])],
+    () =>
+      layers === source && preparedRevision === layers.sourceRevision && url === preparedExportURL,
+    exportMessage,
+  );
   printDownload.onclick = (event) => {
     if (preparedRevision !== layers.sourceRevision) {
       event.preventDefault();
@@ -3066,7 +3145,16 @@ markedPartsExport.onclick = () => {
   void exportSculpt("visible");
 };
 document.getElementById("export-boolean")!.after(markedPartsExport);
+document.getElementById("export-dialog")!.addEventListener("close", () => {
+  if (releasePlate) clearPreparedExport();
+});
 function syncExportFormat() {
+  const plate = exportFormat.value === "3mf";
+  markedPartsExport.hidden = plate;
+  if (plate && printSizing.value !== "actual") {
+    printSizing.value = "actual";
+    printSizing.dispatchEvent(new Event("change"));
+  }
   printLabel.hidden = printSizing.value === "actual";
   printPhysicalLabel.hidden = true;
   printPanel.hidden = exportFormat.value !== "stl";
@@ -3740,7 +3828,18 @@ precision.primitives.assembly.exportSummary = async (dimensions) => {
   exportSummary.textContent = `Printable part · Actual size (1:1) · Actual ${bounds} mm → Export ${bounds} mm · 1.000000× · ${precision!.primitives.assembly.exportQuality} · max ${precision!.primitives.assembly.exportResolution}³`;
   await paint();
 };
-precision.primitives.assembly.onExport = (result) => {
+precision.primitives.assembly.onExport = (result, partId) => {
+  if (plateEntries) {
+    partDownloadBytes += result.data.byteLength;
+    if (partDownloadBytes + layers.trackedBytes > result.profile.memoryBudgetBytes)
+      throw new Error(
+        "Prepared parts exceed the export memory budget. Choose fewer parts or increase memory.",
+      );
+    plateEntries.push(
+      plateEntry(result.name, result.data, result.report, layers.project.layerStack.get(partId)),
+    );
+    return;
+  }
   const preparationStart = performance.now();
   const name = result.name.replace(/[^a-zA-Z0-9._-]/g, "_");
   if (document.querySelector<HTMLDialogElement>("#export-dialog")!.open) {
@@ -3793,6 +3892,7 @@ precision.primitives.assembly.onExport = (result) => {
     }
     const stl = row.querySelector(".export-part-download")!;
     stl.setAttribute("aria-label", `Download ${result.name} STL`);
+    const attachments = [];
     for (const [link, blob, filename] of [
       [stl, new Blob([result.data], { type: "model/stl" }), `${name}.stl`],
       [
@@ -3802,6 +3902,7 @@ precision.primitives.assembly.onExport = (result) => {
       ],
     ] as const) {
       const url = URL.createObjectURL(blob);
+      attachments.push({ name: filename, data: blob });
       partDownloadURLs.push(url);
       link.setAttribute("href", url);
       link.setAttribute("download", filename);
@@ -3813,6 +3914,13 @@ precision.primitives.assembly.onExport = (result) => {
         }
       });
     }
+    folderExport(
+      row,
+      projectBrowser.file?.directory,
+      attachments,
+      () => row.isConnected && revision === layers.sourceRevision,
+      exportMessage,
+    );
     partDownloadBytes += result.data.byteLength;
     printableDownloads.append(row);
     if (report.accuracy) {
@@ -4219,8 +4327,7 @@ const projectBrowser = new ProjectBrowser(
         ui.projectMessage("Click Import Project to choose a portable .form file.");
       } else if (data) {
         download(new Blob([data], { type: "application/octet-stream" }), `${name}.form`);
-        projectBrowser.status =
-          "Download requested. Check browser downloads; local save remains intact.";
+        projectBrowser.status = "Download requested. Check your browser downloads.";
       }
     },
   },
@@ -4233,6 +4340,10 @@ libraryButton.onclick = () => {
 };
 document.getElementById("new-project")!.before(libraryButton);
 const projectMenu = document.getElementById("project-menu")!;
+function saveActive() {
+  if (projectBrowser.file) void files.save();
+  else document.getElementById("save-project")!.click();
+}
 async function downloadCurrentProject() {
   if (loadingProject || xrBlocked() || ui.modalOpen || projectBrowser.busy) return;
   await projectBrowser.activate("library:download-current");
@@ -4243,7 +4354,14 @@ for (const button of projectMenu.querySelectorAll<HTMLButtonElement>("button")) 
   button.addEventListener("click", () => {
     projectMenu.hidePopover();
     const action = button.dataset.projectMenu;
-    if (action === "about") {
+    if (action === "open-file") files.open();
+    else if (action === "workspace") files.workspace();
+    else if (action === "quest-handoff") handoff.show();
+    else if (action === "windows") detachable.show();
+    else if (action === "printer") printer.show();
+    else if (action === "save-file") void files.save();
+    else if (action === "save-file-as") void files.save(true);
+    else if (action === "about") {
       document.querySelector<HTMLDialogElement>("#about-dialog")!.showModal();
     } else if (action === "library") {
       if (!loadingProject && !xrBlocked()) libraryButton.click();
@@ -4253,13 +4371,15 @@ for (const button of projectMenu.querySelectorAll<HTMLButtonElement>("button")) 
   });
 }
 window.addEventListener("beforeunload", (event) => {
-  if (projectBrowser.dirty || projectBrowser.busy) {
+  if ((projectBrowser.dirty && !projectBrowser.port.pristine?.()) || projectBrowser.busy) {
     event.preventDefault();
     event.returnValue = "";
   }
 });
 // Initialize only after recoveryKey and the recovery controller have been defined below.
-queueMicrotask(() => void projectBrowser.run(() => projectBrowser.refresh()));
+const initialLibrary = Promise.resolve().then(() =>
+  projectBrowser.run(() => projectBrowser.refresh()),
+);
 let desktopLocked = false,
   savedTarget = controls.target.clone();
 const disabledBeforeXR = new Map<
@@ -4394,6 +4514,7 @@ xrExperience = new XRExperience(
       if (blocked === desktopLocked) return;
       desktopLocked = blocked;
       if (blocked) {
+        detachable.close();
         lighting.desktopVisible = false;
         recovery?.cancelJob();
         layers.project.settings = {
@@ -4498,10 +4619,12 @@ function updateSaveIndicator(): void {
   const button = document.querySelector<HTMLButtonElement>("#header-save")!;
   const key = recoveryKey(),
     record = recovery?.records.find((r) => r.projectId === layers.project.id && r.revision === key),
-    recoveryWarning = projectBrowser.savedKey !== key ? recovery?.warning : undefined;
+    file = projectBrowser.file,
+    onDisk = file?.key === key,
+    recoveryWarning = !onDisk && projectBrowser.savedKey !== key ? recovery?.warning : undefined;
   const state = saveState({
     key,
-    manualKey: projectBrowser.savedKey,
+    manualKey: onDisk ? key : projectBrowser.savedKey,
     autosaveKey: record?.revision ?? restoredSaveKey,
     saving: projectBrowser.saving || !!recovery?.active,
     editing: !layers.recoveryReady,
@@ -4510,12 +4633,24 @@ function updateSaveIndicator(): void {
   });
   button.disabled =
     loadingProject || projectBrowser.busy || xrBlocked() || ui.modalOpen || !layers.recoveryReady;
-  const label = SAVE_LABELS[state],
-    title = `${label}${projectBrowser.error ? " · " + projectBrowser.status : manualSaveError ? " · " + manualSaveError : recoveryWarning ? " · " + recoveryWarning : ""} · Click to save in this browser · Hold to download .form`;
-  if (button.dataset.state !== state || !button.dataset.label) {
+  const label = state === "saved" && onDisk ? "Saved to " + file.name : SAVE_LABELS[state];
+  const destination = file
+    ? file.handle
+      ? "Save to " + file.name
+      : "Save a file copy"
+    : "Save in browser";
+  const title = `${label}${projectBrowser.error ? " · " + projectBrowser.status : manualSaveError ? " · " + manualSaveError : recoveryWarning ? " · " + recoveryWarning : ""} · ${destination} · Hold to download .form`;
+  const fileLabel = document.getElementById("project-file-name")!;
+  const activeName = file?.directory ? file.directory.name + " / " + file.name : (file?.name ?? "");
+  if (fileLabel.textContent !== activeName) {
+    fileLabel.textContent = activeName;
+    fileLabel.title = activeName;
+    document.title = file ? file.name + " — Centra Sculpt" : "Centra Sculpt";
+  }
+  if (button.dataset.state !== state || button.title !== title) {
     button.dataset.state = state;
     button.dataset.label = {
-      saved: "Saved in browser",
+      saved: onDisk ? "Saved to file" : "Saved in browser",
       autosaved: "Recovery saved",
       unsaved: "Unsaved changes",
       saving: "Saving…",
@@ -4526,7 +4661,7 @@ function updateSaveIndicator(): void {
   }
   if (button.title !== title) {
     button.title = title;
-    button.setAttribute("aria-label", `Save in browser — ${label}`);
+    button.setAttribute("aria-label", `${destination} — ${label}`);
   }
 }
 function updateRecoveryUI(): void {
@@ -4629,7 +4764,73 @@ layers.interruptBackground = () => {
   evictEncodedRecords();
   recovery?.cancelJob();
 };
-void recovery.init();
+const startup = Promise.all([initialLibrary, recovery.init()]);
+const desktopPort = {
+  ready: () =>
+    !projectBrowser.busy &&
+    !loadingProject &&
+    !projectLoadAbort &&
+    !xrBlocked() &&
+    !ui.modalOpen &&
+    layers.recoveryReady,
+  references: () => display.references,
+  open: async (file: File) => {
+    const opened = await openProjectFile(file);
+    if (!opened) {
+      const status = document.getElementById("project-message")!;
+      if (status.classList.contains("error"))
+        ui.toast(status.textContent ?? "Unable to open file.");
+    }
+    return opened;
+  },
+  notify: (text: string, error?: boolean) => {
+    ui.projectMessage(text, error);
+    ui.toast(text);
+  },
+};
+const files = desktopFiles(projectBrowser, {
+  ...desktopPort,
+  startup,
+  importReference: (file) => referencesUI.importFiles([file]),
+  importShapes: (file) => importShapeBackup(file),
+});
+const detachable = detachableWindows({
+  ...desktopPort,
+  layoutLayers: () => workspace?.layoutLayers(),
+});
+const printer = printerPanel(desktopPort);
+const handoff = questHandoff({
+  ...desktopPort,
+  async encode() {
+    const { port, name } = projectBrowser,
+      key = port.key();
+    if (projectBrowser.busy || !port.ready() || xrBlocked())
+      throw new Error("Finish the current edit first.");
+    const data = renameNative(await port.encode(), name);
+    if (!port.ready() || port.key() !== key)
+      throw new Error("Project changed. Start the transfer again.");
+    return { name: suggestedProjectName(projectBrowser.file?.name ?? name), data };
+  },
+});
+void startup
+  .then(() => {
+    const url = new URL(location.href);
+    const action = url.searchParams.get("action");
+    if (
+      !action ||
+      !["new", "recent", "library", "handoff"].includes(action) ||
+      url.searchParams.has("open")
+    )
+      return;
+    url.searchParams.delete("action");
+    history.replaceState(history.state, "", url);
+    if (!desktopPort.ready()) return;
+    if (action === "recent") files.workspace();
+    else if (action === "handoff") handoff.show();
+    else if (action === "library") libraryButton.click();
+    else document.getElementById("new-project")!.click();
+  })
+  .catch(() => desktopPort.notify("Project startup failed.", true));
 autosaveEnabled.addEventListener(
   "change",
   () => void recovery!.setEnabled(autosaveEnabled.checked),
@@ -4845,6 +5046,11 @@ const recoveryTimer = setInterval(() => {
   }
 }, 500);
 import.meta.hot?.dispose(() => {
+  files.dispose();
+  detachable.dispose();
+  printer.dispose();
+  handoff.dispose();
+  disposeInstall();
   disposeSavePress();
   primitivePreview?.dispose();
   enclosureViewportGuide.dispose();
@@ -5315,7 +5521,7 @@ if (import.meta.env.DEV) {
 
 installDesktopColourPicker();
 
-installPersonalShapes(
+const importShapeBackup = installPersonalShapes(
   () => layers,
   renderer,
   () => {

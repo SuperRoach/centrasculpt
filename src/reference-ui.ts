@@ -23,7 +23,12 @@ export function referenceUI(
     progress: (message: string) => void,
     overlay: boolean,
   ) => Promise<void>,
-): { import: () => void; sync: () => void; panel: HTMLDetailsElement } {
+): {
+  import: () => void;
+  importFiles: (incoming: File[]) => Promise<boolean>;
+  sync: () => void;
+  panel: HTMLDetailsElement;
+} {
   const details = document.createElement("details");
   details.className = "precision-settings";
   details.id = "reference-panel";
@@ -80,90 +85,87 @@ export function referenceUI(
     picker.click();
   };
   add.onclick = open;
-  picker.onchange = () =>
-    void (async () => {
-      if (pending || blocked()) return;
-      pending = true;
-      add.disabled = true;
-      const target = display(),
-        incoming = [...(picker.files ?? [])];
-      if (!incoming.length) {
-        pending = false;
-        add.disabled = false;
-        return;
-      }
-      status.textContent = "Validating and decoding references…";
-      let importingFile: File | undefined;
-      try {
-        if (target.references.length + incoming.length > REFERENCE_LIMITS.count)
-          throw new Error("At most six references.");
-        for (const file of incoming) validateReferenceFileName(file.name);
-        const fileSize = (bytes: number) =>
-          `${(bytes / 1048576).toFixed(2)} MiB (${bytes.toLocaleString()} bytes)`;
-        const oversized = incoming.filter((file) => file.size > REFERENCE_LIMITS.fileBytes);
-        if (oversized.length)
-          throw new Error(
-            `Image too large: ${oversized.map((file) => `“${file.name}” is ${fileSize(file.size)}`).join("; ")}. Limit: ${fileSize(REFERENCE_LIMITS.fileBytes)} per image.`,
-          );
-        const existingBytes = target.references.reduce((n, r) => n + r.bytes.length, 0),
-          incomingBytes = incoming.reduce((n, file) => n + file.size, 0);
-        if (existingBytes + incomingBytes > REFERENCE_LIMITS.totalBytes)
-          throw new Error(
-            `Reference storage limit exceeded: selected images ${fileSize(incomingBytes)} + existing references ${fileSize(existingBytes)} = ${fileSize(existingBytes + incomingBytes)}. Total limit: ${fileSize(REFERENCE_LIMITS.totalBytes)}.`,
-          );
-        const staged = [];
-        for (const file of incoming) {
-          importingFile = file;
-          const bytes = new Uint8Array(await file.arrayBuffer()),
-            record = (/\.stl$/i.test(file.name) ? createMeshReference : createReference)(
-              bytes,
-              file.name,
-              crypto.randomUUID(),
-            );
-          validateReferenceFileName(
-            file.name,
-            record.mime,
-          ); /* Transfer-provided File.type can be generic or stale; validated magic supplies Blob MIME. */
-          if (record.mime !== "model/stl") {
-            const bitmap = await createImageBitmap(new Blob([bytes], { type: record.mime }), {
-              imageOrientation: "none",
-            });
-            const valid = bitmap.width === record.width && bitmap.height === record.height;
-            bitmap.close();
-            if (!valid) throw new Error("Decoded dimensions differ from the image header.");
-          }
-          record.position = [
-            [1, 0, 0],
-            [-1, 0, 0],
-            [1, 1, 0],
-            [-1, 1, 0],
-            [1, -1, 0],
-            [-1, -1, 0],
-          ][target.references.length + staged.length] as [number, number, number];
-          staged.push(record);
-        }
-        validateReferences([...target.references, ...staged]);
-        if (target !== display() || blocked())
-          throw new Error("Import cancelled because project/session changed.");
-        view.error = "";
-        lastViewError = "";
-        alert.hidden = true;
-        target.references.push(...staged);
-        view.selected = staged.at(-1)?.id ?? view.selected;
-        status.textContent = "References imported.";
-      } catch (e) {
-        status.textContent = "Import failed. Your current references are unchanged.";
-        showError(
-          `${importingFile ? `“${importingFile.name}” (${fileSizeForError(importingFile.size)}): ` : ""}${e instanceof Error ? e.message : String(e)}`,
+  picker.onchange = () => void importFiles([...(picker.files ?? [])]);
+  const importFiles = async (incoming: File[]) => {
+    if (pending || blocked() || !incoming.length) return false;
+    pending = true;
+    add.disabled = true;
+    const target = display();
+    status.textContent = "Validating and decoding references…";
+    let importingFile: File | undefined;
+    try {
+      if (target.references.length + incoming.length > REFERENCE_LIMITS.count)
+        throw new Error("At most six references.");
+      for (const file of incoming) validateReferenceFileName(file.name);
+      const fileSize = (bytes: number) =>
+        `${(bytes / 1048576).toFixed(2)} MiB (${bytes.toLocaleString()} bytes)`;
+      const oversized = incoming.filter((file) => file.size > REFERENCE_LIMITS.fileBytes);
+      if (oversized.length)
+        throw new Error(
+          `Image too large: ${oversized.map((file) => `“${file.name}” is ${fileSize(file.size)}`).join("; ")}. Limit: ${fileSize(REFERENCE_LIMITS.fileBytes)} per image.`,
         );
-      } finally {
-        pending = false;
-        add.disabled = false;
-        picker.value = "";
-        key = "";
-        sync();
+      const existingBytes = target.references.reduce((n, r) => n + r.bytes.length, 0),
+        incomingBytes = incoming.reduce((n, file) => n + file.size, 0);
+      if (existingBytes + incomingBytes > REFERENCE_LIMITS.totalBytes)
+        throw new Error(
+          `Reference storage limit exceeded: selected images ${fileSize(incomingBytes)} + existing references ${fileSize(existingBytes)} = ${fileSize(existingBytes + incomingBytes)}. Total limit: ${fileSize(REFERENCE_LIMITS.totalBytes)}.`,
+        );
+      const staged = [];
+      for (const file of incoming) {
+        importingFile = file;
+        const bytes = new Uint8Array(await file.arrayBuffer()),
+          record = (/\.stl$/i.test(file.name) ? createMeshReference : createReference)(
+            bytes,
+            file.name,
+            crypto.randomUUID(),
+          );
+        validateReferenceFileName(
+          file.name,
+          record.mime,
+        ); /* Transfer-provided File.type can be generic or stale; validated magic supplies Blob MIME. */
+        if (record.mime !== "model/stl") {
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: record.mime }), {
+            imageOrientation: "none",
+          });
+          const valid = bitmap.width === record.width && bitmap.height === record.height;
+          bitmap.close();
+          if (!valid) throw new Error("Decoded dimensions differ from the image header.");
+        }
+        record.position = [
+          [1, 0, 0],
+          [-1, 0, 0],
+          [1, 1, 0],
+          [-1, 1, 0],
+          [1, -1, 0],
+          [-1, -1, 0],
+        ][target.references.length + staged.length] as [number, number, number];
+        staged.push(record);
       }
-    })();
+      validateReferences([...target.references, ...staged]);
+      if (target !== display() || blocked())
+        throw new Error("Import cancelled because project/session changed.");
+      view.error = "";
+      lastViewError = "";
+      alert.hidden = true;
+      target.references.push(...staged);
+      view.selected = staged.at(-1)?.id ?? view.selected;
+      status.textContent = "References imported.";
+      details.open = true;
+      return true;
+    } catch (e) {
+      status.textContent = "Import failed. Your current references are unchanged.";
+      showError(
+        `${importingFile ? `“${importingFile.name}” (${fileSizeForError(importingFile.size)}): ` : ""}${e instanceof Error ? e.message : String(e)}`,
+      );
+      return false;
+    } finally {
+      pending = false;
+      add.disabled = false;
+      picker.value = "";
+      key = "";
+      sync();
+    }
+  };
   const sync = () => {
     view.sync();
     if (view.error && view.error !== lastViewError) {
@@ -471,5 +473,5 @@ export function referenceUI(
     }
   };
   sync();
-  return { import: open, sync, panel: details };
+  return { import: open, importFiles, sync, panel: details };
 }

@@ -2,6 +2,8 @@ import { NEW_CLAY_CONTENTS, type NewClayContents } from "./clay-volume";
 import { newId } from "./layers";
 import { describeNative, renameNative } from "./library-codec";
 import { isCanonicalProjectVersion } from "./project";
+import { type ProjectFile, type SavePicker, writeProjectFile } from "./project-files";
+import type { FolderTarget } from "./project-folders";
 import {
   libraryModifiedLabel,
   libraryName,
@@ -31,6 +33,7 @@ export class ProjectBrowser {
   current: ProjectRecord | null = null;
   name = "Untitled";
   savedKey = "";
+  file?: ProjectFile;
   busy = false;
   saving = false;
   status = "Browser-local saves · separate from recovery and downloads";
@@ -48,13 +51,54 @@ export class ProjectBrowser {
     readonly port: BrowserPort,
   ) {}
   get dirty() {
-    return this.savedKey !== this.port.key();
+    const key = this.port.key();
+    return this.savedKey !== key && this.file?.key !== key;
   }
   adopted(record: ProjectRecord | null, name: string, clean = false) {
+    this.file = undefined;
     this.current = record;
     this.name = name;
     this.savedKey = clean ? this.port.key() : "";
     this.port.changed();
+  }
+  async saveToFile(choose?: SavePicker, folder?: FolderTarget) {
+    let committed = false;
+    await this.run(async () => {
+      if (!this.port.ready()) throw new Error("Finish the current edit before saving.");
+      const key = this.port.key();
+      this.saving = true;
+      this.port.changed();
+      try {
+        const saved = await writeProjectFile(
+          this.file,
+          choose,
+          this.name,
+          key,
+          async () => renameNative(await this.port.encode(), this.name),
+          () => this.port.ready() && this.port.key() === key,
+          folder,
+        );
+        this.file = saved;
+        committed = true;
+        this.current = null;
+        this.savedKey = "";
+        this.status = "Saved to " + saved.name;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          this.status = "Save cancelled.";
+          return;
+        }
+        if (
+          error instanceof DOMException &&
+          ["NotAllowedError", "NotFoundError"].includes(error.name)
+        )
+          throw new Error("Cannot write to this file. Use Save As to choose another file.");
+        throw error;
+      } finally {
+        this.saving = false;
+      }
+    });
+    return committed;
   }
   async refresh() {
     this.records = await this.store.list();
@@ -121,6 +165,7 @@ export class ProjectBrowser {
       storeMs: performance.now() - prepared,
       bytes: data.byteLength,
     };
+    if (asNew) this.file = undefined;
     this.current = stored;
     this.name = name;
     this.savedKey = key;
@@ -219,6 +264,11 @@ export class ProjectBrowser {
       await this.refresh();
     }
   }
+  async downloadCopy(name = this.name) {
+    if (!this.port.ready()) throw new Error("Finish the current edit before downloading.");
+    const data = renameNative(await this.port.encode(), this.name);
+    await this.port.handoff("export", data, name);
+  }
   async activate(id: string): Promise<void> {
     if (!id.startsWith("library:") || this.busy) return;
     const action = id.slice(8);
@@ -234,9 +284,7 @@ export class ProjectBrowser {
         return;
       }
       if (action === "download-current") {
-        if (!this.port.ready()) throw new Error("Finish the current edit before downloading.");
-        const data = renameNative(await this.port.encode(), this.name);
-        await this.port.handoff("export", data, this.name);
+        await this.downloadCopy();
         return;
       }
       if (action === "save") {
@@ -531,7 +579,7 @@ export class ProjectBrowser {
     }
     return {
       title: "PROJECT LIBRARY",
-      subtitle: `${this.name} · ${this.dirty ? "Unsaved changes" : "Saved in browser"}`,
+      subtitle: `${this.name} · ${this.dirty ? "Unsaved changes" : this.file?.key === this.port.key() ? "Saved to file" : "Saved in browser"}`,
       buttons,
       labels,
       footer: this.busy ? "Working… · keep this page open" : this.status,

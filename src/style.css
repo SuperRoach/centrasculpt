@@ -928,3 +928,20 @@ header .brand { border: 0; padding: 4px 0; border-radius: 5px; }
 .opening-project .opening-status, .opening-project .opening-cancel { position:absolute; z-index:1; left:50%; transform:translateX(-50%); background:#14272b; padding:10px 16px; border-radius:10px; margin:0; }
 .opening-project .opening-status { bottom:72px; pointer-events:none; text-align:center; }
 .opening-project .opening-cancel { bottom:22px; }
+
+/* Project files and installation */
+#project-menu { width:min(272px,calc(100vw - 42px)); }
+#project-menu button[hidden],#project-file-name:empty,#offline-status:empty { display:none }
+#project-menu [data-project-menu="save-file-as"] { display:flex;align-items:center;justify-content:space-between }
+#project-menu kbd { min-width:0;border:0;padding:0;background:none;box-shadow:none;font:500 11px/1.5 'DM Sans',sans-serif;color:#557063;pointer-events:none }
+#project-menu :is([data-project-menu="save-project"],#install-app,#replay-guide) { border-top:1px solid #dce4db;border-radius:0 }
+#project-menu #install-app { font-weight:650;color:#24574b }
+#project-file-name,#offline-status {display:block;padding:8px 14px;color:#49635a;line-height:1.5;font-size:12px}
+#project-file-name { background:#ebf2eb;color:#264740;font-weight:600;border-radius:7px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+#offline-status {padding-top:2px}
+#file-copy,#install-guide {width:min(390px,calc(100% - 32px));color:#243f37}
+#file-copy p,#install-guide p {line-height:1.55;font-size:14px}
+#file-copy input {box-sizing:border-box;width:100%;display:block;margin:6px 0 16px;padding:10px;border:1px solid #91a699;border-radius:6px}
+#file-copy [value="save"] {background:#254b43;color:white}
+#install-guide img {display:block;width:48px;height:48px}
+#project-drop:not([hidden]) {position:fixed;inset:14px;display:grid;place-items:center;z-index:10000;pointer-events:none;background:#163c35e6;color:#fff;border:2px dashed #d7ecc4;border-radius:16px;padding:24px;text-align:center;font:600 clamp(18px,3vw,32px) 'Space Grotesk',sans-serif}

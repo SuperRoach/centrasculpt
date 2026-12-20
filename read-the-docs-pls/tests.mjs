@@ -126,6 +126,9 @@ test("critical topics, commands, format units and limitations are documented", (
     layers: ["Sculpt overlay", "Pick on surface", "Create and sculpt", "Carve recess"],
     references: ["Clay resolution", "Convert to Clay", "Convert and add overlay"],
     export: [
+      "Download 3MF",
+      "All visible parts",
+      "bed contact",
       "visible sculpt overlays",
       "384 and 768 MiB",
       "Actual size (1:1)",
@@ -142,7 +145,7 @@ test("critical topics, commands, format units and limitations are documented", (
       "triangle",
       "memory",
     ],
-    projects: [".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
+    projects: ["Open folder", "View versions", "Request persistent storage", "Install Centra Sculpt", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
     agents: [
       "config.toml",
       "mcp.json",

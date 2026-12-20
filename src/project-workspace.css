@@ -1,0 +1,26 @@
+#project-workspace {
+  width:min(510px,calc(100vw - 28px)); max-height: min(800px,90dvh); overflow:auto;
+  color:#243f37; padding:20px; font-size:14px; line-height:1.5
+}
+#project-workspace form,#project-workspace .workspace-actions {
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px
+}
+#project-workspace h2,#project-workspace h3 {margin:0}
+#project-workspace h2 {font-size:21px}
+#project-workspace h3 {font-size:15px}
+#project-workspace section {margin-top:14px; border-top:1px solid #d1dbd2; padding-top:14px}
+#project-workspace p {margin:6px 0;color:#46635a; overflow-wrap:anywhere}
+#project-workspace #workspace-status {font-weight:600}
+#project-workspace button {font-size:13px;line-height:1.4;min-height:36px;border:1px solid #c4d2c6;padding:7px 10px}
+#project-workspace #save-folder {background:#24574b;color:white}
+#project-workspace .workspace-actions {margin:8px 0}
+#folder-actions .workspace-actions {justify-content:start}
+#folder-actions label {flex:1;display:flex;align-items:center;gap:4px;padding-right:6px}
+#folder-name {box-sizing:border-box; flex:1;min-width:100px; width:100%;padding:9px;border:1px solid #91a699; border-radius:6px; font-size:14px}
+#project-workspace :is(#recent-files,#folder-files) {max-height:164px;overflow:auto;overflow-wrap:anywhere}
+#project-workspace :is(#recent-files,#folder-files) button {display:block;width:100%;text-align:left;overflow-wrap:anywhere;border:0;border-radius:6px}
+#project-workspace :is(#recent-files,#folder-files) button:hover {background:#e4ece2}
+#project-workspace [hidden] {display:none}
+#project-menu [data-project-menu="quest-handoff"] {border-top:1px solid #dce4db;border-radius:0}
+#project-menu :is(button,a) {padding-block:8px}
+#export-dialog .save-export-folder {margin:4px 0;text-align:left;min-height:36px}

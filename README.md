@@ -24,7 +24,7 @@ Centra Sculpt is a browser-based 3D sculpting and modelling app for desktop and 
 - Save evaluated sculpts in Personal Shapes, restore portable `.cshapes` libraries, and choose **Use as Stamp** for Add/Subtract through desktop and XR Stamp controls. Saved masters retain their resolution; destination voxel spacing controls stamped detail.
 - Assemble editable shapes with transforms, nested layer groups, live Booleans, arrays and procedural tubes.
 - Work on desktop or enter VR in a compatible WebXR browser, with controller tools and workspace manipulation.
-- Keep editable `.form` projects, use the browser Project Library, and export GLB or STL with print diagnostics.
+- Keep editable `.form` projects, use the browser Project Library, and export GLB, STL or a multi-part 3MF print plate.
 - Connect a local AI assistant through MCP to inspect the scene, create and modify supported objects, generate enclosures and review proposed changes.
 
 This is an actively developed prototype. Browser checks and automated tests do not establish compatibility or performance on every headset. See [development status](docs/DEVELOPMENT_STATUS.md) for current limits and outstanding hardware validation.
@@ -112,6 +112,44 @@ npm run preview
 
 The browser build is written to `dist/` and can be served by a static web host. Use HTTPS for WebXR. The local MCP bridge belongs to `dev:agent`; deploying `dist/` does not deploy that bridge.
 
+## Print an enclosure and lid together
+
+Choose **Export… → 3MF → All visible parts**. Each visible printable part becomes a separate named mesh in one millimetre-scale file. Generated enclosure bases and lids are already marked. For other assemblies use **Assembly / Fit** to mark each printable part. Without marked parts, a visible export produces a single object.
+
+Centra measures the flat faces that can touch the bed and favours the outside of an enclosure when contact areas are close. Usually the base stays upright and the lid flips onto its outer face. Override the bed face for each part if the finish, supports or strength need a different orientation. Dark green shows estimated contact. These rotations and translations apply to the export only.
+
+The rectangular bed defaults to 256 × 256 mm. Set the usable width and depth for your printer. Centra keeps 5 mm around the plate and 6 mm between bounding boxes. If it cannot fit the objects, hide some parts or change the orientation. It never shrinks them to fit. Check height, keep-out zones, print supports, material and the first layer in your slicer.
+
+Choose **Download 3MF** or save to the project folder. Open the file in Bambu Studio or another 3MF slicer and review the part reports. This is a [3MF Core](https://3mf.io/wp-content/uploads/sites/55/2025/02/3MF_Core_Specification_v1.3.0.pdf) model for slicing. It contains no printer presets or toolpaths. Keep the `.form` for editing.
+
+## Install Centra Sculpt and work offline
+
+Open the production build over HTTPS or on localhost. Choose **Centra Sculpt → Install Centra Sculpt**. On desktop Chrome or Edge, install the app and choose Centra Sculpt under **Open With** for a `.form` file. You can make it the default in your operating system. On a Mac use **Get Info → Open with → Centra Sculpt → Change All**. File association support varies by browser and operating system.
+
+- **Open .form…** or drop one file onto the editor to work on a project directly. The project menu shows the active filename. **Import .form** still adds a separate copy to the browser library.
+- **Save to File** picks a destination for a new project. With an open file, **Cmd/Ctrl+S** and the disk button update it after permission is granted. With no file attached, both keep the existing browser-library behaviour.
+- **Save As…** or **Cmd/Ctrl+Shift+S** selects a new file for future saves. If another app changes the file, choose a different destination. Browsers without file writing support offer a named download. **Save in Browser** and recovery never overwrite your disk file.
+- Wait for **Ready offline** in the project menu before disconnecting. The editor, processing workers, sounds and Help are available offline. Local project files stay outside the service worker cache. Storage eviction or clearing site data can remove offline assets and browser saves. Keep portable backups.
+
+### Desktop workspace and devices
+
+Open the **Centra Sculpt** menu to find the following tools.
+
+| Tool | How to use it |
+| --- | --- |
+| **Project folders & recent files…** | Enter a filename and choose **Save in folder…** or use **Open folder…** and select a project. Cmd/Ctrl+S preserves the previous file in `Versions/` before updating the working `.form`. **View versions** opens an independent copy. Use **Save As…** with a new name to keep that copy. |
+| **Copy preview & references** | Save a rendered thumbnail when available and original image or STL assets under `Previews/` and `References/`. The editable `.form` still embeds the references. |
+| **Export…** | After preparing a model or a printable part, choose **Save in Exports** to write it and any STL print report to the project folder. Without a project folder, **Save to folder…** can target a folder watched by your slicer. Centra numbers duplicate filenames. |
+| **Quest handoff…** | Use a short pairing code to send a copy in either direction before entering immersive VR. Requires the [opt-in pairing service](docs/quest-handoff.md) on a trusted network. On static hosts use a portable file. |
+| **Detach panels…** | Move the live Layers inspector or image viewer to [another window](docs/detachable-windows.md). Closing the window docks the inspector. |
+| **Printer…** | Check the printer state and upload an externally sliced text `.gcode` file to [OctoPrint or Moonraker](docs/printer.md). Start the job at the printer. No printer requests run until you connect. |
+
+Folder access needs a compatible desktop browser. A plain **Open .form…** or OS launch authorises a single file. Use **Open folder…** or the folder entry in **Recent files** to enable versioning. The eight most recent handles stay in this browser profile and may require permission again. **Clear list** leaves files on disk. Version files accumulate until you remove them yourself. **Request persistent storage** asks the browser to protect local saves against automatic eviction. Keep separate backups.
+
+Where the installed app supports shortcuts, right-click the app icon for New Project, recent files, Quest handoff or the Library. An STL opens as a reference. A `.cshapes` file opens a backup preview with an explicit import confirmation. Both can be dropped onto the editor along with PNG and JPEG references, one file at a time.
+
+Serve the whole `dist/` directory including `sw.js`, `manifest.webmanifest` and `icons/`. Set `CENTRA_PAGES_BASE=/centrasculpt/` at build time when deploying to that subdirectory. Close all open Centra tabs and app windows to apply a waiting update. The offline worker runs only in production builds so it cannot mask changes on the development server.
+
 ## Useful development commands
 
 For new editor controls, see the [Centra Desktop UI Standard](docs/DESKTOP_UI.md) and its [interactive examples](docs/desktop-ui.html).
@@ -121,6 +159,8 @@ For new editor controls, see the [Centra Desktop UI Standard](docs/DESKTOP_UI.md
 | `npm run dev` | Start the browser editor |
 | `npm run dev:agent` | Start the editor with the optional local MCP bridge |
 | `npm run build` | Type-check and create the production browser build |
+| `npm run test:plate:browser` | Check offline 3MF export, part placement and native project preservation after building |
+| `npm run test:pwa:browser` | Check the production build in Chromium after `npm run build` |
 | `npm run test:quick` | Run a small smoke test set |
 | `npm test -- <substring>` | Run matching test files |
 | `npm run check` | Run formatting, lint, strict types, build and the full test suite |

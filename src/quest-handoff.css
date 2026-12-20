@@ -1,0 +1,41 @@
+#quest-handoff {
+  width: min(420px, calc(100vw - 32px));
+  max-width: 420px;
+  border: 1px solid #c9d6c9;
+  border-radius: 18px;
+  color: var(--centra-ink);
+  background: #fbfcf8;
+  box-shadow: 0 20px 80px #06101444;
+}
+#quest-handoff h2 { margin-bottom: 10px; }
+#quest-handoff p { overflow-wrap: anywhere; font-size: 14px; margin: 0 0 20px; }
+#quest-handoff button { min-height: 44px; padding: 10px 18px; font-size: 14px; font-weight: 600; }
+#handoff-create { width: 100%; }
+#quest-handoff :is(#handoff-confirm,#handoff-create) { color: #fff; background: #294640; border-color: #294640; }
+#quest-handoff :is(#handoff-confirm,#handoff-create):hover { background: #416555; }
+#quest-handoff form { margin: 20px 0; border-top: 1px solid #dce3d8; padding-top: 18px; }
+#quest-handoff label { font-size: 13px; letter-spacing: normal; margin-bottom: 8px; }
+#quest-handoff form > div { display: flex; gap: 8px; }
+#quest-handoff input {
+  min-width: 0;
+  border: 1px solid #c9d6c9;
+  border-radius: 8px;
+  margin: 0;
+  padding: 8px;
+  color: inherit;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 2px;
+}
+#quest-handoff output:not([hidden]) {
+  display: block;
+  background: #e9f1e1;
+  padding: 14px 6px;
+  margin-bottom: 24px;
+  border-radius: 12px;
+  text-align: center;
+  font: 600 clamp(16px, 5vw, 26px) monospace;
+  letter-spacing: .07em;
+}
+#quest-handoff progress { width: 100%; margin-bottom: 18px; accent-color: #416555; }
+#quest-handoff .dialog-actions { flex-wrap: wrap; }

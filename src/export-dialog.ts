@@ -15,7 +15,7 @@ export function mountExportDialog(
   opener.type = "button";
   opener.setAttribute("aria-controls", "export-dialog");
   opener.setAttribute("aria-label", "Open export settings and choose an export preset");
-  opener.title = "Choose STL or GLB, quality, physical size and export scope";
+  opener.title = "Choose STL, 3MF or GLB, quality, physical size and export scope";
   opener.id = "open-export";
   opener.className = "primary-action";
   opener.textContent = "Export…";
@@ -123,12 +123,12 @@ export function mountExportDialog(
   const refinement = document.createElement("div");
   refinement.className = "export-curved";
   refinement.innerHTML =
-    '<label class="export-toggle"><input id="export-refinement" type="checkbox" aria-describedby="export-refinement-note"><span>Refine surface crossings <small>Experimental · Printable STL parts</small></span></label><p id="export-refinement-note">Resamples cut edges for finer placement. Slower and can change local fit. Missed features can stay missing. Compare the dimensional report before printing.</p>';
+    '<label class="export-toggle"><input id="export-refinement" type="checkbox" aria-describedby="export-refinement-note"><span>Refine surface crossings <small>Experimental · Printable STL or 3MF parts</small></span></label><p id="export-refinement-note">Resamples cut edges for finer placement. Slower and can change local fit. Missed features can stay missing. Compare the dimensional report before printing.</p>';
   const refine = refinement.querySelector("input")!;
   const slots = document.createElement("div");
   slots.className = "export-curved";
   slots.innerHTML =
-    '<label class="export-toggle"><input id="export-slots" type="checkbox" aria-describedby="export-slots-note"><span>Refine narrow slots <small>Experimental · Printable STL or unified GLB</small></span></label><p id="export-slots-note">Adds samples across thin, axis-aligned box cuts. Inspect both faces and verify fit.</p><label class="export-toggle"><input id="export-slot-faces" type="checkbox" aria-describedby="export-slot-faces-note"><span>Refine slot faces <small>Experimental · Requires narrow slots</small></span></label><p id="export-slot-faces-note">Adds samples near matching wall faces to reduce flare. Corners can still round over.</p>';
+    '<label class="export-toggle"><input id="export-slots" type="checkbox" aria-describedby="export-slots-note"><span>Refine narrow slots <small>Experimental · Printable STL, 3MF or unified GLB</small></span></label><p id="export-slots-note">Adds samples across thin, axis-aligned box cuts. Inspect both faces and verify fit.</p><label class="export-toggle"><input id="export-slot-faces" type="checkbox" aria-describedby="export-slot-faces-note"><span>Refine slot faces <small>Experimental · Requires narrow slots</small></span></label><p id="export-slot-faces-note">Adds samples near matching wall faces to reduce flare. Corners can still round over.</p>';
   const slotControl = slots.querySelector<HTMLInputElement>("#export-slots")!;
   const faceControl = slots.querySelector<HTMLInputElement>("#export-slot-faces")!;
   experiments.append(refinement, slots, curved);
@@ -144,6 +144,8 @@ export function mountExportDialog(
   scopes.innerHTML =
     '<h3>Prepare export</h3><p>Current layer, visible layers, or one evaluated Boolean mesh. Visible STL applies layer subtraction and intersection.</p><div class="export-scope-actions"></div>';
   const actions = scopes.querySelector("div")!;
+  const scopeHint = scopes.querySelector("p")!;
+  const originalHint = scopeHint.textContent;
   for (const [id, label] of [
     ["export-selected", "Current layer"],
     ["export", "All visible layers"],
@@ -190,17 +192,33 @@ export function mountExportDialog(
   const choices = [tolerance.value, String(CURVED_TOLERANCES.indexOf(0.025))];
   let method = 0;
   const sync = () => {
+    const plate = format.value === "3mf";
+    const marked = plate && hasMarkedParts();
     actual.checked = sizing.value === "actual";
-    actual.disabled = sizing.disabled;
+    actual.disabled = sizing.disabled || plate;
+    scopeHint.textContent = plate
+      ? marked
+        ? "Print separate objects in one 3MF. Only marked printable parts are included. Review the bed layout before downloading."
+        : "This scope exports one object. Mark separate parts in Assembly / Fit for a multi-object 3MF."
+      : originalHint;
+    dialog.querySelector<HTMLElement>("#export")!.textContent = marked
+      ? "All visible parts"
+      : "All visible layers";
+    dialog.querySelector<HTMLElement>("#export-selected")!.textContent = marked
+      ? "Current part"
+      : "Current layer";
+    dialog.querySelector<HTMLElement>("#export-boolean")!.hidden = plate;
+    curved.hidden = plate;
     const descriptions: Record<string, string> = {
       stl: "STL · 3D printing mesh in millimetres; no colour.",
+      "3mf": "3MF · Print plate in millimetres with automatic bed placement.",
       glb: "GLB · 3D scene in metres, with colour and layer transforms.",
     };
     format.title = descriptions[format.value] ?? "Choose the export file type.";
     const highSTL = format.value === "stl" && quality.value === "high";
     const local = highSTL && detail.checked;
     reduction.hidden = !highSTL;
-    if (format.value !== "stl") refine.checked = false;
+    if (format.value === "glb") refine.checked = false;
     if (format.value !== "stl" || local) enable.checked = false;
     if (method !== Number(local)) {
       choices[method] = tolerance.value;
@@ -223,7 +241,7 @@ export function mountExportDialog(
     slotControl.disabled = format.disabled || quality.disabled;
     if (!slotControl.checked) faceControl.checked = false;
     faceControl.disabled = slotControl.disabled || !slotControl.checked;
-    refine.disabled = format.disabled || quality.disabled || format.value !== "stl";
+    refine.disabled = format.disabled || quality.disabled || format.value === "glb";
     const disabled = format.disabled || quality.disabled;
     detail.disabled = disabled || !highSTL;
     enable.disabled = disabled || format.value !== "stl" || local;

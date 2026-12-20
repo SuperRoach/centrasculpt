@@ -18,6 +18,11 @@
     "benchmark:vr-clay": "node scripts/benchmark-vr-clay.mjs",
     "benchmark:vr-move": "node scripts/benchmark-vr-move.mjs",
     "test:ui": "node scripts/desktop-ui-smoke.mjs",
+    "test:plate:browser": "node scripts/print-plate-browser-smoke.mjs",
+    "test:pwa:browser": "node scripts/compile-core.mjs && node scripts/pwa-browser-smoke.mjs",
+    "test:windows:browser": "node scripts/detachable-windows-smoke.mjs",
+    "test:printer:browser": "node scripts/printer-browser-smoke.mjs",
+    "test:handoff:browser": "node scripts/compile-core.mjs && node scripts/quest-handoff-browser-smoke.mjs",
     "test:studio:browser": "node scripts/sculpt-workspace-smoke.mjs",
     "benchmark": "node scripts/benchmark.mjs",
     "example:headless": "node scripts/headless-enclosure.mjs",
@@ -52,6 +57,7 @@
     "benchmark:studio:compare": "node scripts/compare-studio.mjs"
   },
   "dependencies": {
+    "fflate": "0.8.3",
     "meshoptimizer": "0.22.0",
     "three": "^0.187.0"
   },

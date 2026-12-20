@@ -313,7 +313,7 @@ export function installPersonalShapes(
       }),
     );
   });
-  const backupImport = button("Import Library Backup", () => {
+  const startImport = (source?: File) => {
     abort?.abort();
     abort = new AbortController();
     const signal = abort.signal;
@@ -325,10 +325,8 @@ export function installPersonalShapes(
     input.oncancel = () => {
       status.textContent = "Import cancelled. Existing shapes kept.";
     };
-    input.onchange = () => {
+    const validate = (file: File) => {
       void (async () => {
-        const file = input.files?.[0];
-        if (!file) return;
         status.textContent = "Validating backup masters, thumbnails and integrity…";
         const layers = getLayers();
         if (layers.trackedBytes + layers.composite.trackedBytes > 32 * 1024 ** 2)
@@ -379,10 +377,16 @@ export function installPersonalShapes(
         status.textContent = (error as Error).message;
       });
     };
+    if (source) return validate(source);
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (file) validate(file);
+    };
     content.append(input);
     status.textContent =
       "Choose a .cshapes backup to validate and preview. Nothing is imported until confirmation.";
-  });
+  };
+  const backupImport = button("Import Library Backup", () => startImport());
   const toolbar = document.createElement("div");
   toolbar.className = "personal-shape-toolbar";
   saveButton.classList.add("personal-shape-primary");
@@ -403,4 +407,8 @@ export function installPersonalShapes(
   open.title = "Open your personal shapes";
   open.className = "my-shapes-button";
   document.querySelector(".shape-library-actions")?.append(open);
+  return (file: File) => {
+    if (!dialog.open) dialog.showModal();
+    startImport(file);
+  };
 }
