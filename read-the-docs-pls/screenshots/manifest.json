@@ -110,6 +110,50 @@
     "captured": "2026-12-20T06:35:01.318Z"
   },
   {
+    "name": "case-profiles",
+    "caption": "The same lid clearance compared against the FDM and resin example limits.",
+    "kind": "controls",
+    "width": 1300,
+    "height": 196,
+    "task": "inspect",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 358,
+      "y": 741,
+      "width": 650,
+      "height": 98
+    },
+    "scale": 2,
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:55823/",
+    "captured": "2026-12-20T11:09:42.193Z"
+  },
+  {
+    "name": "case-section",
+    "caption": "Section across Case Base and Case Lid at 50% along Z, with a key for both objects and any overlap.",
+    "kind": "controls",
+    "width": 464,
+    "height": 666,
+    "task": "inspect",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 25,
+      "y": 148,
+      "width": 232,
+      "height": 333
+    },
+    "scale": 2,
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:55823/",
+    "captured": "2026-12-20T11:09:41.693Z"
+  },
+  {
     "name": "clay-after",
     "caption": "The saved face with a curved smile and a softened edge.",
     "kind": "model",
@@ -396,6 +440,28 @@
     "captured": "2026-12-18T15:02:51.485Z"
   },
   {
+    "name": "install-offline",
+    "caption": "Install Centra Sculpt with Ready offline just below it.",
+    "kind": "controls",
+    "width": 556,
+    "height": 176,
+    "task": "install",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 25,
+      "y": 521,
+      "width": 278,
+      "height": 88
+    },
+    "scale": 2,
+    "build": "/assets/editor-Diq4uIbz.js",
+    "url": "http://127.0.0.1:51953/",
+    "captured": "2026-12-20T10:28:30.497Z"
+  },
+  {
     "name": "label-position",
     "caption": "The text centre sits 13.3 mm along the Z axis.",
     "kind": "controls",
@@ -594,6 +660,28 @@
     "captured": "2026-12-18T15:14:59.780Z"
   },
   {
+    "name": "plate-faces",
+    "caption": "The bed face choices for Case Base and Case Lid with a print report for each part.",
+    "kind": "controls",
+    "width": 1232,
+    "height": 474,
+    "task": "plate",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 375,
+      "y": 603,
+      "width": 616,
+      "height": 237
+    },
+    "scale": 2,
+    "build": "/assets/editor-Diq4uIbz.js",
+    "url": "http://127.0.0.1:51875/",
+    "captured": "2026-12-20T10:27:58.054Z"
+  },
+  {
     "name": "precision",
     "caption": "The selected body’s measurements and unit selector.",
     "kind": "controls",
@@ -661,11 +749,11 @@
   },
   {
     "name": "project-menu",
-    "caption": "The Centra Sculpt menu with project and backup commands.",
+    "caption": "The Centra Sculpt menu with Install Centra Sculpt and Ready offline below Printer.",
     "kind": "controls",
-    "width": 470,
-    "height": 784,
-    "task": "face",
+    "width": 584,
+    "height": 1458,
+    "task": "install",
     "viewport": {
       "width": 1366,
       "height": 850
@@ -673,13 +761,35 @@
     "clip": {
       "x": 18,
       "y": 5,
-      "width": 235,
-      "height": 392
+      "width": 292,
+      "height": 729
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:15.181Z"
+    "build": "/assets/editor-Diq4uIbz.js",
+    "url": "http://127.0.0.1:51953/",
+    "captured": "2026-12-20T10:28:30.656Z"
+  },
+  {
+    "name": "restore-checkpoint",
+    "caption": "Smiley recovery checkpoint, restore arrow and confirmation to replace the open project.",
+    "kind": "controls",
+    "width": 516,
+    "height": 504,
+    "task": "recovery",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 12,
+      "y": 396,
+      "width": 258,
+      "height": 252
+    },
+    "scale": 2,
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:55923/",
+    "captured": "2026-12-20T11:10:34.432Z"
   },
   {
     "name": "save",

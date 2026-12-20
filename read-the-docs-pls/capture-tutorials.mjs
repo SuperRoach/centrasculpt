@@ -67,9 +67,6 @@ async function face(p, { overview, controls, model }) {
   await start(p, "Smiley", "sphere");
   const tip = text => p.locator(".first-strokes").filter({ hasText: text }).waitFor();
   await tip("two eyes");
-  await p.click("#project-menu-toggle");
-  await controls("project-menu", "The Centra Sculpt menu with project and backup commands.", "#project-menu-toggle", "#project-menu");
-  await p.keyboard.press("Escape");
   await controls("brushes", "Add, Subtract and Smooth in the Sculpt Brush panel.", "#sculpt-brush > summary", "#sculpt-brush .modes", "#more-brushes");
   const box = await p.locator("#viewport canvas").first().boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -130,7 +127,15 @@ async function face(p, { overview, controls, model }) {
   await controls("paint", "Paint Colour and Mask Paint in the expanded brush list.", "#sculpt-brush .modes");
 }
 
-export const lessons = { face };
+async function install(p, { controls }) {
+  await p.locator("#offline-status").filter({ hasText: "Ready offline" }).waitFor({ state: "attached" });
+  await p.click("#project-menu-toggle");
+  await p.locator("#install-app").waitFor();
+  await controls("install-offline", "Install Centra Sculpt with Ready offline just below it.", "#install-app", "#offline-status");
+  await controls("project-menu", "The Centra Sculpt menu with Install Centra Sculpt and Ready offline below Printer.", "#project-menu-toggle", "#project-menu");
+}
+
+export const lessons = { face, install };
 
 const primitive = p => p.locator("#sidebar-tools > .primitive-panel");
 async function expand(panel) {
@@ -402,4 +407,70 @@ async function label(p, { controls, model }) {
   console.log("Checked editable text and lighting");
   await unified(p, [30, 17, 26.9], controls, "384");
 }
-Object.assign(lessons, { enclosure, label });
+async function plate(p, { controls }) {
+  await housing(p, "Case");
+  await p.click("#open-export");
+  await p.selectOption("#export-format", "3mf");
+  await p.click("#export");
+  await p.locator("#plate-download").waitFor({ timeout: 180000 });
+  const faces = await p.locator("#plate-orientations select").evaluateAll(items =>
+    items.map(item => item.selectedOptions[0].textContent));
+  assert.deepEqual(faces, ["Auto · Base upright", "Auto · Lid exterior down"]);
+  await controls("plate-faces", "The bed face choices for Case Base and Case Lid with a print report for each part.", "#plate-orientations");
+}
+
+async function inspect(p, { controls }) {
+  await housing(p, "Case");
+  const before = await p.locator("#history-info").textContent();
+  await tool(p, "Assembly");
+  const panel = p.locator("#visual-inspection");
+  await expand(panel);
+  const field = name => panel.locator('[name="' + name + '"]');
+  await field("id").selectOption({ label: "Case Base" });
+  await field("mode").selectOption("section");
+  await field("otherId").selectOption({ label: "Case Lid" });
+  await field("axis").selectOption("z");
+  await setField(field("position"), 50);
+  await button(panel, "Run inspection").click();
+  await panel.getByRole("status").filter({ hasText: /samples · Z =/ }).waitFor({ timeout: 120000 });
+  await controls("case-section", "Section across Case Base and Case Lid at 50% along Z, with a key for both objects and any overlap.", ".inspection-fields", ".inspection-key");
+  await p.click("#close-inspection");
+  await p.click("#open-export");
+  const profiles = p.locator("#manufacturing-profiles");
+  await expand(profiles);
+  await profiles.getByLabel("Object or part").selectOption({ label: "Case Base" });
+  await profiles.getByLabel("Check fit against").selectOption({ label: "Case Lid" });
+  await button(profiles, "Inspect model").click();
+  const status = profiles.getByRole("status");
+  await status.filter({ hasText: "Sampled at" }).waitFor({ timeout: 120000 });
+  const results = profiles.getByRole("region", { name: "Manufacturing results" });
+  const differences = results.locator("details").first();
+  console.log(await results.innerText());
+  assert.match(await differences.innerText(), /Lid fit/i);
+  await controls("case-profiles", "The same lid clearance compared against the FDM and resin example limits.", status, differences);
+  await p.click("#close-export");
+  assert.equal(await p.locator("#history-info").textContent(), before);
+}
+
+async function recovery(p, { controls }) {
+  await start(p, "Smiley", "sphere");
+  await p.locator("#viewport > canvas").first().click();
+  await p.locator("#history-info").filter({ hasText: "1 undo" }).waitFor({ state: "attached" });
+  await p.locator("#header-save[data-state=autosaved]").waitFor();
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await ready(p);
+  const panel = p.locator("#recovery-available");
+  await panel.waitFor();
+  await expand(panel);
+  assert.match(await p.locator("#recovery-selection option:checked").innerText(), /Smiley/);
+  await p.click("#restore-recovery");
+  await controls("restore-checkpoint", "Smiley recovery checkpoint, restore arrow and confirmation to replace the open project.", ".recovery-panel > label", panel);
+  await p.click("#cancel-recovery-action");
+  await p.click("#restore-recovery");
+  await p.click("#confirm-recovery");
+  await p.locator("#project-message").filter({ hasText: "Recovery restored." }).waitFor({ state: "attached" });
+  assert.match(await p.locator("#history-info").textContent(), /^0 undo/);
+  await download(p, () => menu(p, "Download .form"));
+}
+
+Object.assign(lessons, { enclosure, label, plate, inspect, recovery });

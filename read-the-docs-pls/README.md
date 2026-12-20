@@ -1,6 +1,6 @@
 # Centra Sculpt field guide
 
-The public guide has 29 stable routes and four illustrated desktop projects. Start each update with [the latest review](REVIEW_LOG.md) and [the ranked backlog](BACKLOG.md). Follow [the editorial guide](EDITORIAL_GUIDE.md) to reproduce a task, update the instructions and capture original screenshots. The engineering archive lives in ../docs/.
+The public guide has 31 stable routes and four illustrated desktop projects. Start each update with [the latest review](REVIEW_LOG.md) and [the ranked backlog](BACKLOG.md). Follow [the editorial guide](EDITORIAL_GUIDE.md) to reproduce a task, update the instructions and capture original screenshots. The engineering archive lives in ../docs/.
 
 ## Same-site app build and Help menu
 
@@ -68,7 +68,7 @@ Screenshots and reports go to ignored `../work/guide-review/browser/`.
 If shell browser launch is blocked by host permissions, keep preview running and
 open http://127.0.0.1:4176/__qa.html in a real browser. Click **Run checks**. This
 repository-owned harness automates real Pagefind queries, axe WCAG A/AA checks,
-all 29 pages at 1440/390/320 px, mobile navigation, theme persistence, shortcut
+all 31 pages at 1440/390/320 px, mobile navigation, theme persistence, shortcut
 events and focus return. It also tests `/nested-guide/` as a project-path alias.
 These preview-only QA endpoints are not copied into `dist/` or deployed. Keyboard
 Tab/Shift+Tab, Escape and visual screenshots still need a real interaction check;

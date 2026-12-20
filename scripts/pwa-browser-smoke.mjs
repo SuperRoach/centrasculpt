@@ -195,6 +195,18 @@ try {
   const docs = await help.goto(origin + "read-the-docs/", { waitUntil: "domcontentloaded" });
   assert(docs.fromServiceWorker());
   assert((await help.title()).includes("Centra"));
+  await help.locator('article a[href="install.html"]').click();
+  await help.locator("#offline").waitFor();
+  await help
+    .locator('article img[src="screenshots/install-offline.png"]')
+    .evaluate((img) => img.decode());
+  await help.locator(".pf-trigger-btn").click();
+  await help.locator("pagefind-modal dialog input").fill("Moonraker");
+  await help.locator('.pf-result-link[href*="export.html"]').first().click();
+  await help
+    .locator('article img[src="screenshots/plate-faces.png"]')
+    .evaluate((img) => img.decode());
+  await help.close();
   const folderFiles = async (path = "") =>
     page.evaluate(async (path) => {
       const root = await window.showDirectoryPicker();

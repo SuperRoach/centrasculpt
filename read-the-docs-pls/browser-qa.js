@@ -101,7 +101,7 @@ document.querySelector("#run").onclick = async () => {
       doc.querySelector(".pf-result-link").textContent.includes("primitives"),
       "real Pagefind search finds primitives for tyre",
     );
-    for (const [term, route] of [["Helvetiker", "text.html"], ["Key shadows", "lighting.html"], ["mounting bore", "enclosures.html"]]) {
+    for (const [term, route] of [["PWA", "install.html"], ["Point probe", "inspection.html"], ["Helvetiker", "text.html"], ["Key shadows", "lighting.html"], ["mounting bore", "enclosures.html"]]) {
       input.value = term;
       input.dispatchEvent(new frame.contentWindow.Event("input", { bubbles: true }));
       await until(() => [...doc.querySelectorAll(".pf-result-link")].some(link => link.href.includes(route)));

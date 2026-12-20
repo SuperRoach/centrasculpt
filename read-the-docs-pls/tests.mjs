@@ -15,7 +15,7 @@ test("stable public routes are unique, intentional and fully generated", async (
     routes,
   );
   assert.equal(new Set(routes).size, routes.length);
-  assert.equal(routes.length, 29);
+  assert.equal(routes.length, 31);
   assert.deepEqual(JSON.parse(await read("dist/routes.json")), routes);
 });
 test("every internal link, fragment, script and stylesheet resolves inside output", async () => {
@@ -81,8 +81,9 @@ test("critical topics, commands, format units and limitations are documented", (
       "World Settings",
       "Live Boolean Shapes",
     ],
-    desktop: ["Cmd/Ctrl + Z", "Cmd/Ctrl + Shift + Z", "E / D / C", "R / F / V", "G / T"],
-    quest: ["Support stick left/right", "Support stick up/down", "Both grips", "adb reverse"],
+    install: ["PWA", "Open with", "Ready offline", "Working offline", "Download copy", "Add to Dock"],
+    desktop: ["Detach layers", "Open viewer", "Cmd/Ctrl + Shift + S", "Cmd/Ctrl + Z", "Cmd/Ctrl + Shift + Z", "E / D / C", "R / F / V", "G / T"],
+    quest: ["Quest handoff", "Send copy", "Accept copy", "Support stick left/right", "Support stick up/down", "Both grips", "adb reverse"],
     primitives: ["Cone", "Capsule", "Torus", "Tyre shape", "Pyramid"],
     text: [
       "Helvetiker Regular",
@@ -123,9 +124,16 @@ test("critical topics, commands, format units and limitations are documented", (
       "wall/corner",
       "lid fit",
     ],
-    layers: ["Sculpt overlay", "Pick on surface", "Create and sculpt", "Carve recess"],
-    references: ["Clay resolution", "Convert to Clay", "Convert and add overlay"],
+    inspection: ["Visual inspection", "Case Lid", "Run inspection", "Evidence and limits",
+      "Manufacturing profiles", "Inspect model", "Download profiles", "Dismiss preview", "Undo correction"],
+    layers: ["Layer role and purpose", "Set intent", "Sculpt overlay", "Pick on surface", "Create and sculpt", "Carve recess"],
+    references: ["Preview constraints", "Release constraints", "Preview with STL", "Clay resolution", "Convert to Clay", "Convert and add overlay"],
     export: [
+      "Bambu Studio",
+      "OctoPrint",
+      "Moonraker",
+      "Upload G-code",
+      "Opposite of automatic",
       "Download 3MF",
       "All visible parts",
       "bed contact",
@@ -145,7 +153,7 @@ test("critical topics, commands, format units and limitations are documented", (
       "triangle",
       "memory",
     ],
-    projects: ["Open folder", "View versions", "Request persistent storage", "Install Centra Sculpt", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
+    projects: ["Restore selected checkpoint", "Discard and continue", "Open folder", "View versions", "Request persistent storage", "Install Centra Sculpt", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
     agents: [
       "config.toml",
       "mcp.json",
@@ -197,6 +205,18 @@ test("documentation source facts still match app bindings and limits", async () 
   assert.doesNotMatch(JSON.stringify(pages), /20-layer capacity|20-layer and sampling/);
   assert.match(await read("../src/export-mesh.ts"), /EXPORT_MEMORY_BUDGETS_MIB = \[256, 384, 768\]/);
   assert.ok((await read("../src/export-dialog.ts")).includes("Actual size (1:1)"));
+});
+
+test("the installation guide covers the shipped launch shortcuts and file types", async () => {
+  const install = pages.find(p => p.id === "install");
+  const manifest = JSON.parse(await read("../public/manifest.webmanifest"));
+  assert.equal(install.group, "Start here");
+  assert.ok(pages.find(p => p.id === "index").body.includes('href="install.html"'));
+  for (const { name } of manifest.shortcuts) assert.ok(install.body.includes(name), name);
+  for (const handler of manifest.file_handlers) {
+    for (const ext of Object.values(handler.accept).flat())
+      assert.ok(install.body.toLowerCase().includes(ext), ext);
+  }
 });
 
 test("the four projects can be started from home and each has a result and checkpoints", () => {

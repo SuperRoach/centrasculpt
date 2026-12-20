@@ -248,6 +248,10 @@ h2 {
 p {
   margin: 16px 0;
 }
+/* A link to the opening paragraph should leave its heading below the sticky bar. */
+article p[id] {
+  scroll-margin-top: 11rem;
+}
 article > p,
 article li {
   font-size: 16px;

@@ -2,6 +2,36 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="grip-decisions"></a>
+
+## 20 December 2026 · Choosing a tool for a reason · G02
+
+The instructions named the controls but left readers to work out when to use them. Linked a grip example from home to Choose how to build, folder versions, the enclosure overlay, wall inspection and the 3MF plate. The installation, desktop, Quest, recovery, component, layer and agent pages now explain which decision each feature helps with. The editorial guide asks writers to identify the reason before the step.
+
+Checked the grip links on a nested site at 1366, 390 and 320 px. The fixed header covered two paragraph targets. Added space above those destinations and checked the heading positions again at all three widths. Browser checks also open the recovery, grip and version links without JavaScript. All 31 pages passed, as did offline Help and the 233 preview assertions. The component walkthrough verified board constraints, release, refits and correction review. G02 remains open for a first-time reader to explain their choices in their own words.
+
+<a id="case-inspection"></a>
+
+## 20 December 2026 · Inspecting the practice case · G01
+
+The case tutorial warned about overlap without showing readers how to investigate. Added `inspection.html` under Make parts and linked it from the tutorial, assemblies, export, FAQ and Tool Wheel. Updated the board constraints, optional correction review, layer descriptions, agent inspections, glossary and recovery steps.
+
+In desktop Chromium on build `editor-BdEZXC25`, the practice case at Z 50% returned 392 samples and zero overlap samples. Its 0.682 mm spacing exceeds the planned 0.3 mm per-side gap. The manufacturing report compared the 0.3 mm side clearance with the example FDM minimum of 0.35 mm and resin minimum of 0.08 mm. Both profiles left bridges and overhangs unresolved. The inspection left the Undo count unchanged. G01 stays open for exported mesh sections and a physical fit test. No hardware or headset tests were performed.
+
+The separate USB housing checks exercised wall probes, sampling, clearance, correction preview, dismissal, application and Undo. The manufacturing check covered profile JSON, calibration and validation. In an isolated browser profile the recovery walkthrough reloaded after a stroke, cancelled the first restore, confirmed the second, checked fresh Undo history and downloaded Smiley.form.
+
+Captured the section controls, profile comparison and recovery controls. Checked the rendered desktop guide and narrow screenshots. All 31 pages passed the browser checks and all ten static guide tests passed. The preview harness passed 233 assertions, including Pagefind and nested paths. Offline Help loaded with the updated guide.
+
+<a id="installation-checks"></a>
+
+## 20 December 2026 · Installation and offline Help · G07
+
+Installation was buried in Projects. The FAQ described the standalone guide even for readers who opened Help inside the offline editor. Added a Start here page at `install.html`, linked it from home and the FAQ, and updated desktop, projects, Quest, assemblies, enclosures, the case tutorial and export. The guide separates desktop integration from browser features and walks through folder versions, a two-way transfer and the different steps for Bambu Studio and printer uploads.
+
+In desktop Chromium, build `editor-Diq4uIbz` showed Ready offline alongside Install Centra Sculpt before installation. The practice case produced Base upright and Lid exterior down with two warnings per part. Captured the menu, offline status and bed face controls. Checked the desktop and narrow layouts in light and dark themes. All 30 pages passed the automated layout and accessibility checks, the guide passed ten static tests and the preview harness passed 225 assertions including nested search. With the network disabled, the production editor reopened Help, the installation article and its screenshot. Searching for Moonraker opened the export guide and loaded its plate image.
+
+The manifest and editor source confirm the shortcuts, file types, save destinations and device commands. Chromium used simulated launch and file picker events. G07 remains open for native installer and file manager checks. This pass didn’t test a physical headset, printer or fit.
+
 ## 20 December 2026 · Fluid Interface · G02
 
 Updated Find your way on desktop and captured the workspace from build `editor-D65oLwTf`. In Chromium, clicking Add’s caption opened the brush list. Selecting Subtract updated the sidebar and the readout. The keyboard changed brush size from the readout and Escape returned focus. Touch checks used emulation. The new-reader check remains open.

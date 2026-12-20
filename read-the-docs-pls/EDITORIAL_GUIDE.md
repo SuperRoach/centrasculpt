@@ -14,6 +14,10 @@ A little humour is welcome now and then, especially when someone might be worryi
 
 Let the joke be about the thing you’re making. Keep it short enough that you can take it out without losing an instruction. Leave warnings, failed saves, fit checks and recovery steps plain and calm.
 
+## Explain why someone would choose the tool
+
+Start with a decision the reader faces. What are they trying to change, what do they want to keep, and what could go wrong? Put the reason beside the step where it matters. For example, explain that an overlay lets you try a palm rest while keeping the mounting holes editable. When two tools look similar, say when each helps. Finish with something the reader can see or measure to check their choice.
+
 ## How precise do we need to be?
 
 Ask yourself, **“Would rounding this change what the reader does?”** If the answer is no, use whole numbers, a familiar comparison or a visual cue. Often you can leave the number out altogether.
@@ -55,7 +59,7 @@ With the project dependencies and Playwright Chromium installed, run these comma
 ```sh
 npm run build
 node read-the-docs-pls/capture.mjs face
-# Other choices are holder, enclosure and label. Omit the name to run all four.
+# Other choices are holder, enclosure, label, install, plate, inspect and recovery. Omit the name to run them all.
 ```
 
 The script starts a local preview, opens a fresh browser session for each lesson and closes it afterwards. It uses the same controls as a reader and keeps downloads temporary. To use a running build, set `CENTRA_CAPTURE_URL` to `http://127.0.0.1:PORT/`. Use `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to choose a compatible browser.

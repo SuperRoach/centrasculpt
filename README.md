@@ -31,7 +31,12 @@ and a verified STL. Both examples write to `work/phase-15/manufacturing/`.
 
 ## Help and user guide
 
-Click **Centra Sculpt → Help ↗** to open the guide in a new tab. It is served at
+Click **Centra Sculpt → Help ↗** to open the guide in a new tab. Choose
+**Start here → Install Centra Sculpt** for file associations, the offline checklist
+and saving to disk. Under **Make parts**, choose **Inspect a case before printing**
+to follow the visual inspection and profile comparison walkthrough.
+For a quick overview, see [installation and offline use](#install-centra-sculpt-and-work-offline).
+The guide is served at
 `read-the-docs/` on the same site in development and included in the normal app
 production build. Deploy the complete `dist/` directory. See the
 [guide README](read-the-docs-pls/README.md) for standalone preview and authoring.
@@ -146,6 +151,8 @@ The rectangular bed defaults to 256 × 256 mm. Set the usable width and depth fo
 Choose **Download 3MF** or save to the project folder. Open the file in Bambu Studio or another 3MF slicer and review the part reports. This is a [3MF Core](https://3mf.io/wp-content/uploads/sites/55/2025/02/3MF_Core_Specification_v1.3.0.pdf) model for slicing. It contains no printer presets or toolpaths. Keep the `.form` for editing.
 
 ## Install Centra Sculpt and work offline
+
+Installing gives you an app icon and a separate editor window. On supported desktops you also get file associations and shortcuts from the app icon. You can still edit offline, use file and folder tools, detach panels and prepare print plates in a compatible browser tab.
 
 Open the production build over HTTPS or on localhost. Choose **Centra Sculpt → Install Centra Sculpt**. On desktop Chrome or Edge, install the app and choose Centra Sculpt under **Open With** for a `.form` file. You can make it the default in your operating system. On a Mac use **Get Info → Open with → Centra Sculpt → Change All**. File association support varies by browser and operating system.
 

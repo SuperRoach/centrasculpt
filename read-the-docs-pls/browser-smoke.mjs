@@ -96,7 +96,7 @@ try {
   const search = await page.evaluate(async () => {
     const pf = await import("./pagefind/pagefind.js");
     const out = {};
-    for (const term of ["calibration", "fallback", "proposal", "capsule", ".form", "Helvetiker", "Key shadows", "mounting bore"]) {
+    for (const term of ["Manufacturing profiles", "recovery checkpoints", "PWA", "3MF", "Moonraker", "calibration", "fallback", "proposal", "capsule", ".form", "Helvetiker", "Key shadows", "mounting bore"]) {
       const results = await pf.search(term);
       out[term] = results.results.length;
     }
@@ -215,6 +215,14 @@ try {
   await tp.locator("pagefind-modal dialog input").waitFor();
   await touch.close();
   const plain = await browser.newPage({javaScriptEnabled:false, viewport:{width:390,height:844}});
+  for (const [route, anchor] of [["projects", "project-folders"], ["projects", "restore"], ["enclosures", "grip"]]) {
+    await plain.goto(base + "/" + route + ".html#" + anchor);
+    const target = plain.locator("article #" + anchor);
+    await target.waitFor();
+    const heading = await target.evaluate(el => el.previousElementSibling.getBoundingClientRect().top);
+    const header = await plain.locator("header").boundingBox();
+    assert.ok(heading >= header.y + header.height, "Obscured heading at " + anchor);
+  }
   await plain.goto(base + "/quick-start.html");
   assert.ok(await plain.locator("#sidebar").isVisible());
   await plain.locator("[data-zoom]").first().click();
