@@ -1,5 +1,7 @@
 # Agent workflow
 
+- For desktop layout, navigation, buttons and menus, follow the [Centra Desktop UI Standard](docs/DESKTOP_UI.md). Reuse the existing controls. Keep shared pattern changes in sync with the [interactive examples](docs/desktop-ui.html).
+
 - Run `npm run test:quick` for fast feedback while editing.
 - Use `npm test -- <filename substring>` for focused test files; `npm run test:changed` is conservative and may select the full suite.
 - Always run `npm run check` before handing off completed work. It includes formatting, lint, strict TypeScript, production build and every test file.

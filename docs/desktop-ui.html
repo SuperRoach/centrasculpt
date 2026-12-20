@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Centra Desktop UI Standard</title>
+  <link rel="stylesheet" href="../src/style.css">
+  <link rel="stylesheet" href="../src/tool-panels.css">
+  <link rel="stylesheet" href="../src/view-controls.css">
+  <link rel="stylesheet" href="./desktop-ui.css">
+</head>
+<body class="canvas-wide">
+  <div class="mast">
+    <div class="wrap">
+      <button type="button" id="project-menu-toggle" class="brand" popovertarget="project-menu" aria-label="Centra Sculpt reference menu">
+        <span class="brand-mark" aria-hidden="true">◎</span><span>Centra <em>Sculpt</em></span>
+      </button>
+      <div id="project-menu" popover>
+        <a href="#layout">Workspace map</a>
+        <a href="#navigation">Control patterns</a>
+        <a href="#review">Review checklist</a>
+      </div>
+      <span class="series">Developer reference</span>
+      <a class="editor-link" href="/" target="_blank" rel="noopener">Open editor ↗</a>
+    </div>
+  </div>
+  <div class="wrap guide" id="app">
+    <nav aria-label="Desktop UI standard">
+      <strong>On this page</strong>
+      <a href="#layout">Workspace map</a>
+      <a href="#navigation">Navigation</a>
+      <a href="#panels">Tool panels</a>
+      <a href="#menus">View menus</a>
+      <a href="#layers">Layers</a>
+      <a href="#history">History</a>
+      <a href="#actions">Actions</a>
+      <a href="#review">Review checklist</a>
+    </nav>
+    <div role="main">
+      <div id="layout">
+        <h1>Desktop UI standard</h1>
+        <p class="lede">Choose a home for a control, try its behaviour and copy the example.</p>
+        <div class="map">
+          <a class="screen" href="../read-the-docs-pls/screenshots/workspace.png" target="_blank" rel="noopener" aria-label="Open full-size workspace screenshot">
+            <img src="../read-the-docs-pls/screenshots/workspace.png" width="2732" height="1700" alt="Editor with the Sculpt sidebar on the left and camera icons above the clay sphere">
+          </a>
+          <dl>
+            <dt>Header</dt><dd>Project menu, history, Help and Save.</dd>
+            <dt>Left sidebar</dt><dd>One workspace at a time. Each tool has one home.</dd>
+            <dt>Canvas</dt><dd>View controls at the top left. Layers at the top right.</dd>
+            <dt>Lower corners</dt><dd>Mesh details on the left. Active tool on the right.</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="patterns-title"><h2>Control patterns</h2><p>Live examples · No project required</p></div>
+      <article id="navigation">
+        <div class="note"><h3>Navigation</h3><p>Use words for workspaces. Selecting a button shows its tools and keeps the other stacks mounted.</p>
+        <code>createWorkspaceTabs()</code></div>
+        <div class="sample">
+          <div class="switcher">
+            <div class="workspace-panel"></div>
+            <div id="sculpt-tools">Clay, brushes and overlays</div>
+            <div id="sidebar-tools" hidden>Objects, measurements and imports</div>
+            <div id="studio-tools" hidden>Environment, sound and preferences</div>
+          </div>
+        </div>
+      </article>
+      <article id="panels">
+        <div class="note"><h3>Tool panels</h3><p>Use an icon and title for the first level. Add a short hint when the scope needs explaining. Keep nested options text-only.</p>
+        <code>decorateToolPanel()</code></div>
+        <div class="sample">
+          <aside aria-label="Example tools" class="tool-stack">
+            <details id="dimensions"><summary>Dimensions</summary>
+              <p>Measure the selected object.</p>
+              <details><summary>Advanced</summary><p>Use local axes.</p></details>
+            </details>
+            <details id="lighting"><summary>Lighting</summary><p>Adjust the key light and shadows.</p></details>
+          </aside>
+        </div>
+      </article>
+      <article id="menus">
+        <div class="note"><h3>View menus</h3><p>Use a compact icon for a frequent canvas command. An arrow reveals choices. Fit all has both a direct action and a menu.</p>
+          <p>Try the cube with Enter, the arrow keys and Escape. Flip view changes to Flip back.</p>
+          <code>bindDisclosure()</code></div>
+        <div class="sample view-sample">
+          <div id="camera-example"></div>
+          <div class="example-clay" aria-hidden="true"></div>
+          <span class="sr-only" id="render-style-help">Shading affects the viewport.</span>
+          <output id="view-state" aria-live="polite"></output>
+        </div>
+      </article>
+      <article id="layers">
+        <div class="note"><h3>Layers</h3><p>Place the toggle at the edge where the panel opens. On wide screens the icon becomes the panel heading. On small screens give the panel a close button.</p>
+          <code>layersToggle</code></div>
+        <div class="sample view-sample">
+          <div id="layers-example"></div>
+          <div class="example-clay" aria-hidden="true"></div>
+          <div id="layers-panel" hidden>
+            <div class="mobile-title">Layers <button id="close-layers" type="button" aria-label="Close Layers"></button></div>
+            <div class="layer-row active">Base</div>
+            <div class="layer-row">Sculpt overlay</div>
+          </div>
+        </div>
+      </article>
+      <article id="history">
+        <div class="note"><h3>History</h3><p>Keep Undo and Redo together. Disable a direction when there’s no edit to visit. Try reversing the sample edit.</p>
+          <code>historyControls</code></div>
+        <div class="sample">
+          <header class="demo-header"><span>Centra Sculpt</span></header>
+          <output id="history-state">One brush stroke</output>
+        </div>
+      </article>
+      <article id="actions">
+        <div class="note"><h3>Actions</h3><p>Use a verb and a solid fill for the main action. Keep Cancel quieter. For a list of commands, try the menu by the Centra logo.</p>
+          <code>button.primary-action</code></div>
+        <div class="sample">
+          <div class="dialog-actions">
+            <button type="button">Cancel</button>
+            <button type="button" class="primary-action">Create copy</button>
+          </div>
+          <output id="action-state">Example only. No files are changed.</output>
+        </div>
+      </article>
+      <div id="review">
+        <h2>Review checklist</h2>
+        <ul>
+          <li>Give each tool one home. Keep shortcuts connected to it.</li>
+          <li>Check narrow and wide layouts with Layers open and closed.</li>
+          <li>Test the keyboard, visible focus, touch targets and accessible names.</li>
+          <li>Switch workspaces with a preview active. Confirm it releases the canvas.</li>
+        </ul>
+        <p>Contributor guide <code>docs/DESKTOP_UI.md</code></p>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="../scripts/desktop-ui-reference.mjs"></script>
+</body>
+</html>

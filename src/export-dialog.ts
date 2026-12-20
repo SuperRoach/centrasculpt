@@ -17,6 +17,7 @@ export function mountExportDialog(
   opener.setAttribute("aria-label", "Open export settings and choose an export preset");
   opener.title = "Choose STL or GLB, quality, physical size and export scope";
   opener.id = "open-export";
+  opener.className = "primary-action";
   opener.textContent = "Export…";
   const dialog = document.createElement("dialog");
   dialog.id = "export-dialog";
