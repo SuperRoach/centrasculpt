@@ -1,53 +1,67 @@
-<figure data-shot="holder-result">You’ll use five boxes to make this holder. Two form the body and base. The other three mark where the pockets go.</figure>
+<figure data-shot="holder-result">How many boxes can you spot? We’ll make five. By the end, three of them will be holes.</figure>
 <h2>Start an empty project</h2>
-<p>Allow 25–40 minutes on desktop. Save any open work. Choose <strong>Centra Sculpt → New Project</strong>, name it <strong>Holder</strong>, choose <strong>Empty clay volume</strong> at 64³ and click <strong>Create Project</strong>.</p>
-<p>Choose <strong>Build</strong>. Click the eye beside the empty <strong>Base</strong> in Layers to hide it. You’ll give each box its own layer so you can move it later.</p>
+<p>Allow 25–40 minutes on desktop. Imagine three little flags for your desk. Ours could say “Busy”, “Free” and “Ask me after coffee”. We’ll make a pocket for each one.</p>
+<p>Save any open work first. Starting a new project clears Undo. Choose <strong>Centra Sculpt → New Project</strong>, name it <strong>Holder</strong>, choose <strong>Empty clay volume</strong> at 64³ and click <strong>Create Project</strong>.</p>
+<p>Choose <strong>Build</strong> on the left. If Layers is closed, click the stacked icon at the top right of the canvas. Click the eye beside <strong>Base</strong> to hide the empty clay layer. Each box gets its own layer so you can resize a single pocket later.</p>
 <figure data-shot="build">Choose Primitives to make a box you can resize later.</figure>
 
 <h2>1. Make the body</h2>
-<p>Open <strong>Primitives → Create new → Box</strong>. Check the unit reads <strong>mm</strong>. Set Height to 20, Depth to 40 and Width to 90. Press Tab after each value.</p>
+<p>Open <strong>Primitives → Create new → Box</strong>. Look for <strong>Dimensions</strong> below the shapes.</p>
+<p>Check the unit beside New Box reads <strong>mm</strong>. Set Height to 20, Depth to 40 and Width to 90. Press Tab after each value.</p>
 <figure data-shot="holder-body">Check the width, height and depth before clicking Create Box.</figure>
 <ol>
   <li>Click <strong>Create Box</strong>. In Layers, type <strong>Body</strong> in the selected layer’s name field and press Enter.</li>
   <li>In Primitives, open <strong>Position, rotation &amp; scale</strong>. Under Position set <strong>Y</strong> to <strong>13</strong>. Leave X and Z at zero, rotation at zero and scale at 1.</li>
 </ol>
-<p class="checkpoint"><strong>Check the size.</strong> Look for 90 × 20 × 40 mm beside “physical bounds”. For the rest of this project, use the Position fields in Primitives. They let you work in millimetres.</p>
+<p class="checkpoint"><strong>Check the size.</strong> Look for 90 × 20 × 40 mm beside “physical bounds”. That’s width, height and depth, in X, Y, Z order. Y sets how high the body sits. For the rest of this project, use the Position fields in Primitives. They let you work in millimetres.</p>
 
 <h2>2. Add a wider base</h2>
 <p>Choose <strong>Create new → Box</strong> again. Set Height to 16, Depth to 50 and Width to 110. Create the box, name it <strong>Base plate</strong> and press Enter. Set its Position to <strong>X 0, Y 4, Z 0</strong>.</p>
-<p>The plate sticks out beyond the body on every side. They overlap by 9 mm so they can join into a single piece.</p>
+<p>Right-drag to look down from above. The plate should peek out by 10 mm at each end and 5 mm along the front and back. That gives the stand a wider footprint. From the side, the two boxes overlap by 9 mm so they can join into a single piece.</p>
 
 <h2>3. Make three cutters</h2>
-<p>A cutter marks the space you’ll hollow out. Create three more boxes. For each one, enter <strong>Height 22</strong>, then <strong>Depth 14</strong>, then <strong>Width 8 mm</strong>. Setting the narrow width last avoids a temporary shape that’s too thin for the editor.</p>
+<p>Think of a cutter as a stand-in for the bit of the flag that goes in the pocket. We’ll subtract its shape in a moment. Make three more boxes with <strong>Create new → Box</strong>. For each one, enter <strong>Height 22</strong>, then <strong>Depth 14</strong>, then <strong>Width 8 mm</strong>. Setting the narrow width last avoids a temporary shape that’s too thin for the editor.</p>
 <p>After each <strong>Create Box</strong>, check for <strong>8 × 22 × 14 mm</strong>. Give it the name in the table, press Enter and set its position.</p>
 <table><thead><tr><th>Layer</th><th>X (mm)</th><th>Y (mm)</th><th>Z (mm)</th></tr></thead>
 <tbody><tr><td>Left slot</td><td>−24</td><td>13</td><td>0</td></tr><tr><td>Centre slot</td><td>0</td><td>13</td><td>0</td></tr><tr><td>Right slot</td><td>24</td><td>13</td><td>0</td></tr></tbody></table>
 <figure data-shot="slot">Only X changes between cutters. Use a minus sign for the left one.</figure>
-<p>Each cutter pokes out of the top and stops inside the base plate. That’s what gives the pocket a floor.</p>
+<p><strong>Will the flags fall through?</strong> Each cutter sticks out 1 mm above the body but stops 6 mm short of the bottom of the plate. That last 6 mm becomes the floor.</p>
 
 <h2>4. Join the plate and cut the slots</h2>
+<p>Join first, cut second. If you add the plate last, it fills in the bottom part of each slot and leaves you with shallower pockets.</p>
 <ol>
   <li>Select <strong>Body</strong> in Layers. Open its <strong>Live Boolean Shapes</strong> section. Keep Body selected throughout this step.</li>
   <li>Choose <strong>Base plate</strong> in the source list, then click <strong>Add / Union</strong>. This joins the two boxes.</li>
   <li>Choose <strong>Left slot</strong> and click <strong>Subtract / Difference</strong>. Repeat for Centre slot and Right slot.</li>
 </ol>
 <figure data-shot="booleans">Check which cutter is selected before each subtraction.</figure>
-<p>Click the eye beside Base plate and each slot to hide them as separate shapes. Body still uses them. Press <kbd>B</kbd> to leave the transform handles, switch <strong>Surface View</strong> to <strong>Boolean</strong> and select Body. Open the arrow beside <strong>Fit all</strong> and choose <strong>Fit selected</strong>.</p>
-<figure data-shot="surface">Wait for Preview ready before inspecting the openings.</figure>
-<p class="checkpoint"><strong>Count three openings.</strong> If one is filled in, check the four operations under Body. The union comes first, followed by three enabled differences. Check that each slot has a different X position.</p>
+<p>Click the eye beside Base plate and each slot to hide them as separate shapes. Body still uses them. You can come back and change their sizes.</p>
+<p>Press <kbd>B</kbd> to leave the transform handles, switch <strong>Surface View</strong> to <strong>Boolean</strong> and select Body. Open the arrow beside <strong>Fit all</strong> and choose <strong>Fit selected</strong>.</p>
+<figure data-shot="surface">Use Boolean in the Layers panel and wait for Preview ready. The Boolean tool at the bottom left of the canvas is for stamping clay.</figure>
+<p class="checkpoint"><strong>Count three openings.</strong> If one is filled in, check that you hid the cutter’s own layer. Then check the four operations under Body. The union comes first, followed by three enabled differences. Check that each slot has a different X position.</p>
 
 <h2>5. Save and check the STL</h2>
-<p>Click the disk button to save, then <strong>Centra Sculpt → Download .form</strong> for an editable copy. Open <strong>Export…</strong> in the left panel. Choose <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>.</p>
-<figure data-shot="scopes">Choose Unified Boolean to include the three cuts in one mesh.</figure>
-<p>Wait for the download link. Expand <strong>Extra info</strong> and check the dimensions in XYZ order. Expect about <strong>110 × 27 × 50 mm</strong>. Read the print report before downloading.</p>
+<p>Click the disk button to save, then <strong>Centra Sculpt → Download .form</strong> so you can adjust the pockets after a test print.</p>
+<p>Open <strong>Export…</strong> in the left panel. Choose <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>.</p>
+<figure data-shot="scopes">One file will hold the stand and all three pockets.</figure>
+<p>Click <strong>Unified Boolean</strong> and wait for the download link. Expand <strong>Extra info</strong> and check the dimensions in XYZ order. Expect about <strong>110 × 27 × 50 mm</strong>. Read the print report before downloading.</p>
 <figure data-shot="holder-export">Extra info is just below the prepared file.</figure>
-<p>Open the STL in a slicer and step through the layers. Check that all three pockets open at the top and have a floor. Test the size with the object you want to hold before printing a full batch.</p>
+<p>Open the STL in a slicer. Place the broad <strong>110 × 50 mm</strong> underside flat on the bed. Check that the holder stands <strong>27 mm</strong> high. If it’s 50 mm high, it’s lying on its side.</p>
+<p><strong>When do the three pockets appear?</strong> Slice the holder and move the preview up from the first layer. Stop at the 6 mm floor. Can you see any pockets yet? In Bambu Studio with 0.2 mm layers, we saw all three rectangular outlines appear at <strong>6.2 mm</strong>. Follow them up to the top. Your first open layer may differ if you use another layer height. If a pocket stays filled all the way to the top, check the cutters in step 4 and export again.</p>
+<p>Measure the bit of the flag that slips into a pocket. Allow room for it to slide in and test the fit before printing a full batch.</p>
+<p><strong>Give the middle flag a promotion.</strong> Try a wider pocket for a bigger flag. Your original holder is safe in the .form you downloaded.</p>
+<ol>
+  <li>Close Export and switch <strong>Surface View → Layers</strong>. Click the eye to show <strong>Centre slot</strong> and select it. Hidden cutters still cut, but you need to show one to edit it.</li>
+  <li>Choose <strong>Build → Primitives → Edit selected</strong>. Change Width from 8 to <strong>12 mm</strong>. Press Tab and wait for the physical bounds to update.</li>
+  <li>Close Primitives and hide Centre slot again. Press <kbd>B</kbd> and switch <strong>Surface View → Boolean</strong>. Look for one wider opening between two narrow ones.</li>
+</ol>
+<figure data-shot="wide-slot">Only the middle pocket changed. To go back, repeat those steps with Width set to 8 mm.</figure>
 <p>For a separate lid, try <a href="enclosure-tutorial.html">making a small box</a>. For more on how cuts work, see <a href="booleans-arrays.html">Booleans and arrays</a>.</p>
 <details><summary>Optional — build the same holder with a local agent</summary>
 <p>Start with <a href="agents.html">connecting a local modelling agent</a>. Use a fresh project for this example.</p>
-<h3>Plan the geometry</h3><p>The body is 90 × 20 × 40 mm at [0,13,0]. The base is 110 × 16 × 50 mm at [0,4,0], overlapping it by 9 mm. Three 8 × 22 × 14 mm cutters sit at X −24, 0 and +24, Y 13, Z 0. Union the base into the body, then subtract each cutter. Expected evaluated XYZ bounds are 110 × 27 × 50 mm. This is an editable fixture, not a certified fitted product.</p>
+<h3>Plan the geometry</h3><p>The body is 90 × 20 × 40 mm at [0,13,0]. The base is 110 × 16 × 50 mm at [0,4,0], overlapping it by 9 mm. Three 8 × 22 × 14 mm cutters sit at X −24, 0 and +24, Y 13, Z 0. Union the base into the body, then subtract each cutter. Expected evaluated XYZ bounds are 110 × 27 × 50 mm. Test the fit with your own parts.</p>
 <div class="flow" role="img" aria-label="Holder operation order: body union base, then subtract left, centre and right slots"><span>Body ∪ base</span><b>→</b><span>− left − centre − right</span><b>→</b><span>Evaluated holder</span></div>
-<h3>Submit the exact batch</h3><p>First call scene_summary and replace LATEST_REVISION. The following is the argument object for <code>propose_changes</code>, not a shell command. It uses 14 commands and five layer slots. Dimensions/positions use explicit mm; object.transform rotations use XYZ radians, here all zero.</p>
+<h3>Submit the exact batch</h3><p>Call <code>scene_summary</code> and replace LATEST_REVISION with the current revision. Pass the following object to <code>propose_changes</code>. It uses 14 commands and five layer slots. Dimensions and positions are in mm. Rotations are in XYZ radians, all zero here.</p>
 <pre><code>{
   &quot;expectedRevision&quot;: &quot;LATEST_REVISION&quot;,
   &quot;title&quot;: &quot;90 mm three-slot holder with 110 mm base&quot;,

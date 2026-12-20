@@ -18,6 +18,12 @@ Let the joke be about the thing you’re making. Keep it short enough that you c
 
 Start with a decision the reader faces. What are they trying to change, what do they want to keep, and what could go wrong? Put the reason beside the step where it matters. For example, explain that an overlay lets you try a palm rest while keeping the mounting holes editable. When two tools look similar, say when each helps. Finish with something the reader can see or measure to check their choice.
 
+Give each section a reason to exist, even when someone lands there from search. A question, a use case or a consequence is usually enough. “Join the plate first. If you add it last, it fills part of each pocket.” Skip a separate **Why** heading when the step already makes the reason clear.
+
+In a tutorial, let readers play with one thing at a time. Save the working version first, invite a small change and tell them what to look for. For example, widen the middle slot and check that its neighbours stay put. Keep the experiment optional so readers can still match the export dimensions.
+
+Check both the name and the location of a control. The bottom-left menu changes its label as you work. Tell the reader which label to look for next, especially if the button now opens settings. Keep essential actions in the text as well as the screenshots.
+
 ## How precise do we need to be?
 
 Ask yourself, **“Would rounding this change what the reader does?”** If the answer is no, use whole numbers, a familiar comparison or a visual cue. Often you can leave the number out altogether.
@@ -38,6 +44,20 @@ Start with [the latest review](REVIEW_LOG.md) and [the ranked backlog](BACKLOG.m
 Open a fresh browser session and follow the guide from the top. Where do you first hesitate? Did you know to open **More brushes** because the guide told you, or because you’ve used it a hundred times?
 
 Check the editor and the code or test behind that step. If a roadmap disagrees with the screen, trust what you can reproduce. Fix the instruction wherever it appears. A single clear sentence might be all you need.
+
+## Hand off an editor problem
+
+If you have to change the order of a lesson or take a different route to make it work, record the original failure while it’s fresh. A workaround can get the reader through the lesson while the editor still needs a fix.
+
+Give it a stable ID in the [backlog](BACKLOG.md) and link to a dated entry in the [review log](REVIEW_LOG.md#brush-size-tip). Include these details so the next person can start from a clean session.
+
+- **Where** — tutorial, step, browser or headset, build and starting project.
+- **Reproduce** — the shortest sequence that fails, including which layer is selected, hidden or locked.
+- **Expected and observed** — what the reader should see, what actually happened and a screenshot or test when helpful. Keep suspected causes separate.
+- **Workaround** — what got you past it and what still needs fixing.
+- **Verify** — repeat the failing route and the workaround. Check the saved or exported result when it matters.
+
+Once both routes pass, remove any special ordering from the lesson and capture script. Move the ID from the open list to the review log with the build and regression check. See the [holder example](REVIEW_LOG.md#box-fields).
 
 ## Write a lesson someone can finish
 

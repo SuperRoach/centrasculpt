@@ -2,6 +2,68 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="offline-slices"></a>
+
+## 21 December 2026 · Holder and FORM in Bambu Studio · G04 and G10 closed
+
+**G10 · Reproduce.** On macOS 27.0.1 with Bambu Studio 02.08.02.61, both upright tutorial meshes stalled during command-line export despite a separate `--datadir`. Debug logs reached “Slicing process finished” and “glfwInit Success”. Samples of both processes showed AppKit waiting in `promptToIgnorePersistentStateWithCrashHistory:` and `NSAlert runModal` while GLFW opened a window. The case 3MF also stalled on a repeat run.
+
+**Fix.** Run `node read-the-docs-pls/capture.mjs --check-slices` after the app build. Each slicer gets a temporary home and preferences with session restoration disabled. Rotating the STL copy before import and placing its lowest vertex at bed height avoids the separate empty-layer error from command-line rotation. The original .form and STL stay unchanged.
+
+**Verification.** Desktop Chromium, `editor-CryR2IAa`, Standard 1:1 Unified Boolean meshes. Sliced locally with automatic orientation off, arrangement on, 0.4 mm nozzle, 0.2 mm layers, Arachne and supports off. Both jobs returned success with no plate warnings. These are toolpath checks with the CLI defaults and no printer preset. No upload or physical print.
+
+- **Holder, step 5.** The 27 mm stand had 135 layers. A line across the centre of the outer wall paths at 6 mm crossed only the outside edges. At 6.2, 22 and 27 mm it also crossed three pairs of pocket edges centred about 24 mm apart.
+- **G04 · FORM, step 6.** The 17 mm base had 85 layers. At 9.6 mm the toolpaths returned to the front wall inside both openings with raised strokes on either side. The lower strokes crossed the centres of the O at 6.8 mm and the R at 8.6 mm. At 10.4 mm both had top strokes. The 0.3 mm overlap comes from the editable design. The fused STL had one connected surface, and slicing preserved the lettering. A merged toolpath cannot measure the original overlap or prove bond strength. Neither opening needed a larger font in this example.
+
+<a id="first-layers"></a>
+
+## 21 December 2026 · From the model to the first layer · G01, G04
+
+The case now takes readers through 3MF, a reversible lid flip, the separate STL option and a slicer preview. Linked the export reference back to the experiment. The holder and FORM lessons now give upright heights and a feature to watch for as the layers build up.
+
+**Plate.** In a fresh desktop Chromium profile on `editor-CryR2IAa`, the practice case gave 729.7 mm² of estimated bed contact for the base. Case Lid went from 712.6 to 185.9 mm² with Opposite of automatic and back to 712.6 on Auto. Both reports warned about sampling and clearance. Downloaded Case.3mf with the lid exterior down. The plate walkthrough now repeats the flip, checks both readings and downloads the restored plate.
+
+**G01.** Repeated the case walkthrough, including Check fit, Undo after moving the lid, and the two Standard 1:1 STL downloads. Check fit still flagged possible overlap at 1.19 mm spacing. The STL meshes are centred independently. Align X and Z and match the base rim at Y 8.5 mm to the underside of the lid plate at local Y 0.5 mm. Intersect the triangles 2 mm below those planes. At Z 0, the opening ran from X −12 to 12 and the lip from −11.7 to 11.7 mm. At X 0 the corresponding Z limits were ±10 and ±9.7 mm. That gives 0.3 mm per side at these sections. The contours varied near the rim at 0.1 mm below the seat. Check the transition and rounded corners separately.
+
+**Offline slice.** Bambu Studio 02.08.02.61, command-line defaults, 0.4 mm nozzle, 0.2 mm layers, Arachne, supports off, no automatic orientation or arrangement. The practice 3MF produced two objects with heights of 17 and 7 mm. The toolpaths had one outer contour per part at 0.2 mm and inner and outer contours for both at 3.4 mm. These are preview checks. No printer preset was selected and nothing was sent to a printer. G01 still needs a corner check and a physical fit sample.
+
+**G04 and holder.** Repeated the Standard Unified Boolean downloads. The holder measured 110 × 27 × 50 mm. FORM at Middle · 384 MiB measured 30 × 17 × 26.9 mm with one connected surface and zero open edges. The command-line STL rotation left empty layers under the models. Attempts to slice upright copies timed out. In a slicer, place each underside flat on the bed. Check for a 27 mm holder and a 17 mm labelled base before slicing. Confirm the pocket floors around 6 mm and inspect the O and R at the wall. See the [subsequent successful slices](#offline-slices).
+
+<a id="box-fields"></a>
+
+## 20 December 2026 · Box dimensions after hiding Base · G08 closed
+
+**Reproduce.** In the holder tutorial, start an empty 64³ project. Choose Build, hide Base, then open Primitives → Create new → Box. In desktop Chromium on `editor-BdEZXC25`, the three inputs were enabled but their fieldset occupied zero width and height. Showing Base again after opening Box didn’t restore the fields. Opening Box first worked.
+
+**Fix and verification.** The editor now updates the dimension fields when Primitives is open. On `editor-B7HE-lvr`, `npm run test:studio:browser` entered all three values, closed and reopened the panel and created a 90 × 20 × 40 mm body with Base still hidden in both orders. The full holder walkthrough hid Base first and exported a 110 × 27 × 50 mm STL. The lesson and capture no longer need the workaround.
+
+<a id="brush-size-tip"></a>
+
+## 20 December 2026 · Brush size advances the fourth tip from either slider · G09 closed
+
+**Where and how.** Desktop Chromium, `editor-B7HE-lvr`, smiling face tutorial, step 4. In a fresh starter sphere project, add eyes, subtract a smile and smooth one edge. At “Adjust Brush size”, click the brush name at the bottom right, then use Left Arrow on Brush size.
+
+**Expected and observed.** A size change should advance to the orbit tip. The brush diameter changed to 43.2 mm while Getting started still read 4 / 8. The sidebar slider then advanced to step 5. The walkthrough can finish and reopen Smiley.
+
+**Fix and verification.** On desktop Chromium with build `editor-CryR2IAa`, the canvas control now reports a change in brush radius to the guide. The workspace test used the keyboard and pointer on both sliders. A resize at tip 4 advanced to the orbit tip once. Opening settings and changing Strength left tip 4 in place.
+
+Removed the second resize from the Smiley lesson and capture. Moved the side view to step 5 because an earlier orbit already counts as inspection. The walkthrough completed all eight tips using the canvas slider, downloaded Smiley.form and reopened the saved face. The ten static guide tests and browser checks on all 31 routes passed.
+
+<a id="canvas-projects"></a>
+
+## 20 December 2026 · Four projects with room to play · G02, G08
+
+The desktop guide now shows where to change tools, how to get back from Smooth or Paint and which Boolean control to use. The project cards and lessons give each model a use and a small experiment. The brush, paint, stamp, primitive, precision, snapping, Boolean, layer, assembly, reference, text, lighting and FAQ pages give examples beside the decisions. Checked the two position panels in source. The layer panel uses world millimetres even when Measure & precision uses another unit.
+
+Ran the four desktop walkthroughs in disposable Chromium sessions on production build `editor-BdEZXC25`. Captured the canvas menu, brush settings, the widened pocket and current controls. Verified these results.
+
+- Smiley completed all eight tips, downloaded and reopened with fresh Undo history. On this build the brush readout adjusted size, but the sidebar slider was needed to advance the size tip. See the [G09 fix](#brush-size-tip).
+- Opening Primitives after hiding the empty Base left the first box fields invisible in two Chromium builds. Opening Box before hiding Base worked. The holder STL measured 110 × 27 × 50 mm. Showing Centre slot, changing its width from 8 to 12 mm and hiding it again widened only the middle opening.
+- The case still reported possible overlap at 1.19 mm spacing. The base and lid STL files measured 30 × 17 × 26 and 30 × 7 × 26 mm in XYZ. G01 still needs a physical fit check.
+- Hide lid changed to Show lid. FORM and Key shadows survived reopening. The labelled STL measured 30 × 17 × 26.9 mm with one connected surface and no open edges. The sample cap warning remains relevant to G04. At the same settings, LOOT was 15.85 mm wide and BITS was 12.67 mm wide in the editor.
+
+All ten static guide tests and all 31 browser routes passed. The preview harness passed 235 assertions including searches for Brush paused and Hide lid. Checked the nested tutorial links at 1366, 390 and 320 px, the new images at narrow width and the brush controls at full size. G02 remains open for a new reader. See the [G08 fix](#box-fields) for the original holder issue. No headset, slicer, printer or first-time reader was involved in this pass.
+
 <a id="grip-decisions"></a>
 
 ## 20 December 2026 · Choosing a tool for a reason · G02

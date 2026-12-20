@@ -1,18 +1,18 @@
-<figure data-shot="label-result">The raised letters catch the light. Look inside the O and R for small openings that should stay clear.</figure>
+<figure data-shot="label-result">Why FORM? The O and R give you two little windows onto the wall. Look for both again when you slice the model.</figure>
 
 <h2>1. Make a fresh case</h2>
-<p>Allow about 30 minutes on desktop. You’ll make the lettering, light it from the side and export the labelled base. You don’t need an existing case.</p>
+<p>Allow about 30 minutes on desktop. You’ll make the lettering, light it from the side and export the labelled base. We’ll start fresh so we know exactly where the front wall is. You can keep your other case as it is.</p>
 <ol>
-  <li>Save any open work. Choose <strong>Centra Sculpt → New Project</strong>. Name it <strong>Label</strong>, select <strong>Empty clay volume</strong> at <strong>64³</strong> and click <strong>Create Project</strong>.</li>
-  <li>Choose <strong>Build</strong> and hide the empty Base layer with its eye button. Open <strong>Enclosure → New enclosure</strong>. Enter <strong>Label</strong> as the enclosure name. Leave Live preview on.</li>
+  <li>Save any open work. Starting a project clears Undo. Choose <strong>Centra Sculpt → New Project</strong>. Name it <strong>Label</strong>, select <strong>Empty clay volume</strong> at <strong>64³</strong> and click <strong>Create Project</strong>.</li>
+  <li>Choose <strong>Build</strong>. If Layers is closed, click the stacked icon at the top right of the canvas. Hide the empty Base layer with its eye button. Open <strong>Enclosure → New enclosure</strong>. Enter <strong>Label</strong> as the enclosure name. Leave Live preview on.</li>
   <li>Enter the inside measurements in millimetres. Use Width 24, Depth 20 and Height 14. Use Wall 3, Floor 3 and Corner radius 4.</li>
   <li>Choose <strong>Lift-off</strong> and change Clearance to <strong>0.3 mm</strong>. Use Lip depth 4 and Thickness 3. Check for an outside base size of <strong>30 × 26 × 17 mm</strong>.</li>
 </ol>
 <figure data-shot="lid">These measurements put the outside of the front wall 13 mm from the centre.</figure>
-<p>Wait for <strong>Create enclosure</strong> and click it. Close the panel and click <strong>Fit all</strong>. In Surface View choose <strong>Layers</strong>. Click the eye beside <strong>Label Lid</strong> to hide it. Keep the base visible.</p>
+<p>Wait for <strong>Create enclosure</strong> and click it. Close the panel and click <strong>Fit all</strong>. In Surface View choose <strong>Layers</strong>. Select <strong>Label Lid</strong> in Layers and click <strong>Hide lid</strong> at the bottom left of the canvas. You can also click the eye beside Label Lid. Select <strong>Label Base</strong>. We’ll export everything visible together, so the lid needs to stay out of the way.</p>
 
 <h2>2. Make the word FORM</h2>
-<p>Open <strong>Build → Primitives → Create new → Text</strong>. Check the units are mm. Replace TEXT with <strong>FORM</strong>. Choose <strong>Center</strong> in Align. Enter these values, pressing Tab after each.</p>
+<p>Open <strong>Build → Primitives → Create new → Text</strong>. Check the units are mm. Replace TEXT with <strong>FORM</strong>. Choose <strong>Center</strong> in Align so the word grows equally to either side of X zero. Enter these values, pressing Tab after each.</p>
 <ul>
   <li><strong>Letter height</strong> 4 mm</li>
   <li><strong>Letter spacing</strong> 0.5 mm</li>
@@ -22,26 +22,36 @@
 <p>Click <strong>Create Text · FORM</strong> and wait for the selected text layer to appear. Can’t see the word yet? It’s inside the box. You’ll see it when we move it to the front wall. For now, look for a width of about <strong>16 mm</strong> beside “physical bounds”.</p>
 
 <h2>3. Bring the letters through the wall</h2>
-<p>With the new text selected, open <strong>Position, rotation &amp; scale</strong> in Primitives. Set <strong>X 0, Y 0, Z 13.3 mm</strong>. Keep rotation at zero and scale at 1.</p>
-<figure data-shot="label-position">The backs of the letters sit just inside the wall so they join the case.</figure>
+<p>With the new text selected, open <strong>Position, rotation &amp; scale</strong> in Primitives. Set <strong>X 0, Y 0, Z 13.3 mm</strong>. Press Tab after each value. Keep rotation at zero and scale at 1.</p>
+<figure data-shot="label-position">The Z position sets the middle of the letters. Half of their 1.2 mm depth sits on either side.</figure>
+<p><strong>Why 13.3 mm?</strong> The wall ends at Z 13 mm. The letters run from 12.7 to 13.9 mm, so 0.3 mm sits inside the wall to make the join and 0.9 mm stands proud.</p>
 <p>Leave the text layer’s operation at <strong>Union</strong>. Close Primitives and press <kbd>B</kbd>. Scroll down in Layers to <strong>Preview settings</strong>. Choose <strong>128³ · Balanced</strong> for the composite quality cap. This controls the preview. You’ll choose export detail separately.</p>
 <figure data-shot="preview-quality">Balanced helps keep the preview responsive while you place the word.</figure>
 <p>Switch <strong>Surface View → Boolean</strong>. Wait for <strong>Preview ready</strong>. Right-drag to face the lettering and scroll to look closely.</p>
 <p class="checkpoint"><strong>Check the join.</strong> Look from the side. The letters should stick out a little, with no gap behind them. If they float, recheck Z and Depth. If they disappear, check that the layer is visible and you used the millimetre fields in Primitives.</p>
 
 <h2>4. See the shadow</h2>
+<p>Does the word look painted on? A shadow along one edge makes the raised letters easier to see.</p>
 <p>In the left panel open <strong>Settings → Lighting</strong> and turn on <strong>Three-Point Lighting</strong>. Expand <strong>Key Light</strong>. Switch <strong>Key shadows · Cast shadows</strong> off and on to compare the edges of the letters.</p>
 <figure data-shot="lighting">Leave Cast shadows on for the saved view.</figure>
 <p>Close Lighting and choose <strong>Fit all</strong>. If the shadows are difficult to see, move the Key handle to one side while Lighting is open. The shadow helps you read the raised edge. It won’t be printed.</p>
 
 <h2>5. Save and export the labelled base</h2>
-<p>Click the disk button and wait for <strong>Saved in browser</strong>. Choose <strong>Centra Sculpt → Download .form</strong>. Then choose <strong>Open from Library</strong> and click the thumbnail beside Label. Switch back to <strong>Layers</strong> under Surface View. Select <strong>Parametric text</strong> in Layers and choose <strong>Build → Primitives → Edit selected</strong> to check that FORM is still editable.</p>
-<p>Keep the lid hidden. Open <strong>Export…</strong>, select <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>. Open <strong>Advanced settings</strong>. Keep the default export detail and set <strong>Export memory</strong> to <strong>Middle · 384 MiB</strong>.</p>
+<p>Click the disk button and wait for <strong>Saved in browser</strong>. Choose <strong>Centra Sculpt → Download .form</strong>. The .form keeps the word editable. Let’s check it before making the STL.</p>
+<p>Reopening clears Undo. Choose <strong>Centra Sculpt → Open from Library</strong> and click the thumbnail beside Label. Switch back to <strong>Layers</strong> under Surface View. Select <strong>Parametric text</strong> in Layers and choose <strong>Build → Primitives → Edit selected</strong> to check that FORM is still editable.</p>
+<p>Close Primitives. Keep the lid hidden and the text and base visible. Open <strong>Export…</strong>, select <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>. Open <strong>Advanced settings</strong>. Keep the default export detail and set <strong>Export memory</strong> to <strong>Middle · 384 MiB</strong>.</p>
 <figure data-shot="export-memory">This case exceeded the Low setting during STL preparation on our test run.</figure>
-<p>Click <strong>Unified Boolean</strong> to combine the visible base and lettering. Preparation can take a few minutes. The progress display can start over when the next stage begins.</p>
+<p>The <a href="enclosure-tutorial.html#section-6">3MF plate in the box tutorial</a> included the marked parts. Here the word is still a separate, unmarked layer. Click <strong>Unified Boolean</strong> to combine the visible base and lettering in one STL. Preparation can take a few minutes. The progress display can start over when the next stage begins.</p>
 <figure data-shot="scopes">The text is a separate layer. This export includes it with the visible base.</figure>
 <p>Open <strong>Extra info</strong> and read the <strong>Print report</strong>. Look for about <strong>30 × 17 × 27 mm</strong> in XYZ order. The lettering adds almost a millimetre to the depth. If the depth is only 26 mm, check the text layer’s visibility and Z position before exporting again.</p>
 <p class="checkpoint"><strong>Check the join in the report.</strong> Look for one connected surface and zero open edges. If the report warns that you’ve reached the sample limit, check the O and R closely in your slicer. Small openings can close up.</p>
-<p>Download the STL. Inspect a cross-section through the lettering in your slicer. Check that the letters join the wall. You should still see the wall inside the O and the loop of the R. If strokes vanish, try larger letters in a copy. If export runs out of memory, save your .form, check the message and try <strong>Fast</strong> at actual size. Verify the prepared file again.</p>
+<p>If export runs out of memory, save your .form, check the message and try <strong>Fast</strong> at actual size. Verify the prepared file again.</p>
+<h2>6. Find the two windows in FORM</h2>
+<p>Download the STL. If you have a slicer, allow a few minutes to check the word before you print. Place the base flat on its bottom, opening up. It should stand <strong>17 mm</strong> high with FORM on the front wall. Slice it and turn the preview towards you.</p>
+<p>Move the layer slider up through the word. Look for the raised strokes joining the wall. Which window opens first?</p>
+<p class="checkpoint"><strong>The O gets a head start.</strong> In Bambu Studio with 0.2 mm layers, we could see the wall inside both the O and the loop of the R at <strong>9.6 mm</strong>. By <strong>10.4 mm</strong>, a stroke ran across the top of each window. Look down at the top layer and move back a few steps to see where the strokes split apart.</p>
+<p>Your layer heights may differ. If either window stays filled or a stroke disappears, try larger letters in a copy and slice again.</p>
 <p><strong>On Quest</strong> you can inspect the case and move lights. Edit the word and its spacing on desktop.</p>
-<p>Try <a href="text.html">engraving a word</a> in a copy, or learn about <a href="lighting.html">lighting and shadows</a>.</p>
+<p><strong>What’s in the box?</strong> Close Export. With <strong>Parametric text</strong> selected, choose <strong>Build → Primitives → Edit selected</strong>. Try <strong>LOOT</strong>, press Tab and read the width beside physical bounds. Now try <strong>BITS</strong>. Same number of letters. Which word takes up more space?</p>
+<p>At these settings, LOOT is about 16 mm wide and BITS about 13 mm. That skinny I earns its keep. Try your own word and check both ends against the rounded corners. Keep the original .form if you want FORM back.</p>
+<p>You can also try <a href="text.html">engraving a word</a> or explore <a href="lighting.html">lighting and shadows</a>.</p>

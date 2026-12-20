@@ -1048,7 +1048,9 @@ viewportTools = createViewportTools(ui.viewport, chooseWorkspace, chooseLayerMod
     syncViewportTools();
   },
   brush: (field, value) => {
+    const previousRadius = ui.radius;
     ui.setSettings({ ...ui.settings, [field]: value });
+    if (field === "radius" && ui.radius !== previousRadius) desktopGuide.mark("size");
     updateSpacing();
     syncViewportTools();
   },

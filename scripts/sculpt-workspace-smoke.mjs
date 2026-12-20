@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 
 import "./compile-core.mjs";
 
@@ -93,6 +93,47 @@ async function checkCaptionMotion(page, reducedMotion) {
     choose('[data-wheel="workspace"] .wheel-toggle', '[data-wheel-option="subtract"]');
     choose('[data-wheel="workspace"] .wheel-toggle', '[data-wheel-option="add"]');
   }, reducedMotion);
+}
+
+async function checkBoxDimensions(page, hideFirst) {
+  await page.goto(studioURL);
+  await page.locator("#header-save:enabled").waitFor();
+  await page.click("#project-menu-toggle");
+  await page.click("#new-project");
+  await page.locator('[data-library-action="project-name"]').fill("Holder");
+  await page.getByLabel("Start with", { exact: true }).selectOption("empty");
+  await page.locator(".library-name-form").getByLabel("Resolution").selectOption("64");
+  await page.getByRole("button", { name: "Create Project", exact: true }).click();
+  await page.locator("#project-message").filter({ hasText: "New project" }).waitFor({
+    state: "attached",
+  });
+  await page.click("#build-layout");
+  const hide = page.getByRole("button", { name: "Hide Base", exact: true });
+  if (hideFirst) await hide.click();
+  const panel = page.locator("#sidebar-tools > .primitive-panel");
+  const summary = panel.locator(":scope > summary");
+  await summary.click();
+  await panel.getByRole("button", { name: "Create new" }).click();
+  await panel.getByRole("button", { name: "Box", exact: true }).click();
+  if (!hideFirst) await hide.click();
+  for (const [name, value] of [
+    ["height", "20"],
+    ["depth", "40"],
+    ["width", "90"],
+  ]) {
+    const field = panel.getByLabel(name + " (mm)", { exact: true });
+    await field.fill(value, { timeout: 5000 });
+    await field.press("Tab");
+  }
+  await summary.click();
+  await summary.click();
+  await panel.getByRole("button", { name: "Create Box" }).click();
+  await panel
+    .locator(".primitive-bounds")
+    .filter({ hasText: "90.00 × 20.00 × 40.00 mm" })
+    .waitFor();
+  await page.getByRole("button", { name: "Show Base", exact: true }).waitFor();
+  console.log("Holder dimensions passed with Base hidden", hideFirst ? "before" : "after", "Box.");
 }
 
 const port = Number(process.env.STUDIO_SMOKE_PORT ?? 5217),
@@ -245,12 +286,14 @@ try {
   await page.click("#undo");
   await page.click("#redo");
   await page.click("#toggle-layers");
-  assert((await canvas.boundingBox()).width < box.width);
+  // The renderer follows layout changes on the next ResizeObserver callback.
+  const canvasWidth = async () => (await canvas.boundingBox()).width;
+  await expect.poll(canvasWidth).toBeLessThan(box.width);
   const dock = await page.locator(".layers-dock").boundingBox();
   assert((await page.locator("#surface-view-label").boundingBox()).y >= dock.y + dock.height);
   await page.locator('[data-surface-view="boolean"]').click({ trial: true });
   await page.click("#toggle-layers");
-  assert.equal((await canvas.boundingBox()).width, box.width);
+  await expect.poll(canvasWidth).toBe(box.width);
   await page.click("#subtract");
   assert.equal(await caption.textContent(), "Subtract");
   await checkFluidControls(page);
@@ -272,7 +315,7 @@ try {
   }
   await page.click("#sculpt-layout");
   assert.equal(await page.getAttribute("#subtract", "aria-pressed"), "true");
-  assert.equal((await canvas.boundingBox()).width, box.width);
+  await expect.poll(canvasWidth).toBe(box.width);
   await page.click("#tool-settings > summary");
   await page.fill("#diameter-mm", "40");
   await page.locator("#diameter-mm").press("Tab");
@@ -602,6 +645,12 @@ try {
   );
   console.log("Immediate Undo with pending reconstruction restored every sample.");
   await guide.close();
+  for (const hideFirst of [true, false]) {
+    const holder = await browser.newPage({ viewport: { width: 1366, height: 850 } });
+    holder.on("pageerror", (e) => errors.push(e.message));
+    await checkBoxDimensions(holder, hideFirst);
+    await holder.close();
+  }
   const facePage = await browser.newPage({ viewport: { width: 1366, height: 850 } });
   facePage.on("pageerror", (error) => errors.push(error.message));
   await facePage.goto(studioURL);
@@ -649,8 +698,45 @@ try {
   await facePage.mouse.move(x + 47, y + 58, { steps: 8 });
   await facePage.mouse.up();
   await facePage.locator(".first-strokes").filter({ hasText: "Adjust Brush size" }).waitFor();
+  // Start each alternative from the same saved tip, before the sidebar completes it.
+  const storageState = await facePage.context().storageState();
+  for (const [canvasSlider, drag] of [
+    [true, false],
+    [true, true],
+    [false, true],
+  ]) {
+    const trial = await browser.newPage({ storageState, viewport: { width: 1366, height: 850 } });
+    trial.on("pageerror", (error) => errors.push(error.message));
+    await trial.goto(studioURL);
+    const tip = trial.locator(".first-strokes");
+    await tip.filter({ hasText: "Adjust Brush size" }).waitFor();
+    if (canvasSlider) await trial.click("#active-tool");
+    assert.match(await tip.innerText(), /4 \/ 8/);
+    const strength = trial.locator(
+      canvasSlider ? "#viewport-brush-settings .tool-strength" : "#strength",
+    );
+    const size = trial.locator(canvasSlider ? "#viewport-brush-settings .tool-radius" : "#radius");
+    const original = await size.inputValue();
+    await strength.press("ArrowLeft");
+    assert.match(await tip.innerText(), /4 \/ 8/);
+    assert.equal(await size.inputValue(), original);
+    if (drag) {
+      const [cx, cy] = await centre(size);
+      await trial.mouse.move(cx, cy);
+      await trial.mouse.down();
+      await trial.mouse.move(cx - 32, cy, { steps: 5 });
+      await trial.mouse.up();
+    } else {
+      await size.press("ArrowLeft");
+    }
+    assert.notEqual(await size.inputValue(), original);
+    assert.match(await tip.innerText(), /5 \/ 8/);
+    assert.match(await tip.innerText(), /Right-drag to orbit/);
+    await trial.close();
+  }
   await facePage.locator("#radius").press("ArrowRight");
   await facePage.getByText(/Right-drag to orbit around/).waitFor();
+  console.log("Both brush size sliders advanced the guide by keyboard and pointer.");
   await facePage.mouse.move(x, y);
   await facePage.mouse.down({ button: "right" });
   await facePage.mouse.move(x + box.height / 2, y, { steps: 14 });

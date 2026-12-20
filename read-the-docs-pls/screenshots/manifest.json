@@ -3,23 +3,23 @@
     "name": "arrays",
     "caption": "Linear repetition settings for the selected box.",
     "kind": "controls",
-    "width": 516,
-    "height": 328,
+    "width": 464,
+    "height": 394,
     "task": "holder",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 686,
-      "width": 258,
-      "height": 164
+      "x": 25,
+      "y": 380,
+      "width": 232,
+      "height": 197
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:00:19.230Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:04.092Z"
   },
   {
     "name": "assemblies",
@@ -34,21 +34,21 @@
     },
     "clip": {
       "x": 13,
-      "y": 402,
+      "y": 322,
       "width": 256,
       "height": 138
     },
     "scale": 2,
-    "build": "/assets/editor-CvHmPn-S.js",
-    "url": "http://127.0.0.1:59834/",
-    "captured": "2026-12-20T06:35:01.528Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:19.192Z"
   },
   {
     "name": "booleans",
     "caption": "Left slot selected as the source for Subtract / Difference.",
     "kind": "controls",
     "width": 450,
-    "height": 320,
+    "height": 360,
     "task": "holder",
     "viewport": {
       "width": 1366,
@@ -56,14 +56,36 @@
     },
     "clip": {
       "x": 1131,
-      "y": 690,
+      "y": 667,
       "width": 225,
-      "height": 160
+      "height": 180
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:00:35.959Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:04.726Z"
+  },
+  {
+    "name": "brush-size",
+    "caption": "Smooth with Brush size and Strength above the active brush and layer.",
+    "kind": "controls",
+    "width": 504,
+    "height": 500,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 854,
+      "y": 590,
+      "width": 252,
+      "height": 250
+    },
+    "scale": 2,
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:52.093Z"
   },
   {
     "name": "brushes",
@@ -83,9 +105,9 @@
       "height": 174
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:15.479Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:43.957Z"
   },
   {
     "name": "build",
@@ -100,14 +122,36 @@
     },
     "clip": {
       "x": 12,
-      "y": 220,
+      "y": 140,
       "width": 258,
       "height": 375
     },
     "scale": 2,
-    "build": "/assets/editor-CvHmPn-S.js",
-    "url": "http://127.0.0.1:59834/",
-    "captured": "2026-12-20T06:35:01.318Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:13.729Z"
+  },
+  {
+    "name": "canvas-tools",
+    "caption": "The Add button opens Sculpt tools, including Subtract, Smooth, Paint, Tube and Boolean.",
+    "kind": "controls",
+    "width": 432,
+    "height": 874,
+    "task": "face",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 295,
+      "y": 361,
+      "width": 216,
+      "height": 437
+    },
+    "scale": 2,
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:47.421Z"
   },
   {
     "name": "case-profiles",
@@ -171,9 +215,9 @@
       "height": 486
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:26.595Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:55.191Z"
   },
   {
     "name": "clay-before",
@@ -193,31 +237,31 @@
       "height": 486
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:18.877Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:47.221Z"
   },
   {
     "name": "create-case",
     "caption": "The enabled Create enclosure button with Live preview on.",
     "kind": "controls",
-    "width": 516,
-    "height": 118,
+    "width": 464,
+    "height": 138,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 433,
-      "width": 258,
-      "height": 59
+      "x": 25,
+      "y": 532,
+      "width": 232,
+      "height": 69
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:04:20.449Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:15.141Z"
   },
   {
     "name": "enclosure-open",
@@ -237,9 +281,9 @@
       "height": 462
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:13:01.831Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:22.553Z"
   },
   {
     "name": "enclosure-result",
@@ -259,31 +303,31 @@
       "height": 560
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:05:58.453Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:18.969Z"
   },
   {
     "name": "enclosures",
     "caption": "Inside size, walls and floor for the practice case.",
     "kind": "controls",
-    "width": 516,
-    "height": 386,
+    "width": 464,
+    "height": 412,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 438,
-      "width": 258,
-      "height": 193
+      "x": 25,
+      "y": 562,
+      "width": 232,
+      "height": 206
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:04:13.546Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:14.839Z"
   },
   {
     "name": "export",
@@ -298,14 +342,14 @@
     },
     "clip": {
       "x": 358,
-      "y": 223,
+      "y": 209,
       "width": 650,
       "height": 147
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:03:19.095Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:07.598Z"
   },
   {
     "name": "export-memory",
@@ -320,21 +364,21 @@
     },
     "clip": {
       "x": 682,
-      "y": 353,
+      "y": 339,
       "width": 326,
       "height": 82
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56929/",
-    "captured": "2026-12-18T15:16:11.482Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:44.050Z"
   },
   {
     "name": "fit",
     "caption": "The two selected parts and their sampled fit report.",
     "kind": "controls",
     "width": 722,
-    "height": 348,
+    "height": 414,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
@@ -344,12 +388,12 @@
       "x": 520,
       "y": 142,
       "width": 361,
-      "height": 174
+      "height": 207
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:07:34.228Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:19.514Z"
   },
   {
     "name": "hardness",
@@ -369,31 +413,31 @@
       "height": 61
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:15.808Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:44.156Z"
   },
   {
     "name": "holder-body",
     "caption": "Box dimensions in millimetres before creating the body.",
     "kind": "controls",
-    "width": 516,
-    "height": 444,
+    "width": 464,
+    "height": 436,
     "task": "holder",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 412,
-      "width": 258,
-      "height": 222
+      "x": 25,
+      "y": 526,
+      "width": 232,
+      "height": 218
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T14:59:06.436Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:01.444Z"
   },
   {
     "name": "holder-export",
@@ -408,14 +452,14 @@
     },
     "clip": {
       "x": 358,
-      "y": 613,
+      "y": 604,
       "width": 325,
       "height": 93
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:03:49.779Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:09.775Z"
   },
   {
     "name": "holder-result",
@@ -435,9 +479,9 @@
       "height": 472
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:02:51.485Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:07.163Z"
   },
   {
     "name": "install-offline",
@@ -465,23 +509,23 @@
     "name": "label-position",
     "caption": "The text centre sits 13.3 mm along the Z axis.",
     "kind": "controls",
-    "width": 516,
-    "height": 326,
+    "width": 464,
+    "height": 384,
     "task": "label",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 395,
-      "width": 258,
-      "height": 163
+      "x": 25,
+      "y": 481,
+      "width": 232,
+      "height": 192
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56929/",
-    "captured": "2026-12-18T15:15:29.544Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:33.503Z"
   },
   {
     "name": "label-result",
@@ -501,16 +545,16 @@
       "height": 466
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56929/",
-    "captured": "2026-12-18T15:16:00.667Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:41.283Z"
   },
   {
     "name": "layers",
     "caption": "The selected Body layer and its visibility and lock controls.",
     "kind": "controls",
     "width": 486,
-    "height": 534,
+    "height": 628,
     "task": "holder",
     "viewport": {
       "width": 1366,
@@ -518,14 +562,14 @@
     },
     "clip": {
       "x": 1121,
-      "y": 583,
+      "y": 536,
       "width": 243,
-      "height": 267
+      "height": 314
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:00:27.643Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:04.459Z"
   },
   {
     "name": "library",
@@ -545,31 +589,31 @@
       "height": 127
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:24.363Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:53.114Z"
   },
   {
     "name": "lid",
     "caption": "Lift-off lid with 0.3 mm clearance per side and the outside base size.",
     "kind": "controls",
-    "width": 516,
-    "height": 452,
+    "width": 464,
+    "height": 460,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 624,
-      "width": 258,
-      "height": 226
+      "x": 25,
+      "y": 309,
+      "width": 232,
+      "height": 230
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:04:17.322Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:15.011Z"
   },
   {
     "name": "lighting",
@@ -584,14 +628,14 @@
     },
     "clip": {
       "x": 25,
-      "y": 663,
+      "y": 583,
       "width": 232,
       "height": 92
     },
     "scale": 2,
-    "build": "/assets/editor-CvHmPn-S.js",
-    "url": "http://127.0.0.1:59834/",
-    "captured": "2026-12-20T06:35:02.827Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:40.953Z"
   },
   {
     "name": "marked",
@@ -606,14 +650,14 @@
     },
     "clip": {
       "x": 677,
-      "y": 529,
+      "y": 543,
       "width": 331,
       "height": 61
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:14:45.712Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:23.559Z"
   },
   {
     "name": "paint",
@@ -633,16 +677,16 @@
       "height": 208
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:26.773Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:55.340Z"
   },
   {
     "name": "parts",
     "caption": "Two prepared STL files with separate reports.",
     "kind": "controls",
     "width": 594,
-    "height": 362,
+    "height": 454,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
@@ -650,14 +694,14 @@
     },
     "clip": {
       "x": 358,
-      "y": 563,
+      "y": 606,
       "width": 297,
-      "height": 181
+      "height": 227
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:14:59.780Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:24.593Z"
   },
   {
     "name": "plate-faces",
@@ -685,30 +729,30 @@
     "name": "precision",
     "caption": "The selected body’s measurements and unit selector.",
     "kind": "controls",
-    "width": 516,
-    "height": 410,
+    "width": 464,
+    "height": 528,
     "task": "holder",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 289,
-      "width": 258,
-      "height": 205
+      "x": 25,
+      "y": 562,
+      "width": 232,
+      "height": 264
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:00:25.216Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:04.342Z"
   },
   {
     "name": "preview-quality",
     "caption": "The composite quality cap set to 128³ · Balanced.",
     "kind": "controls",
     "width": 486,
-    "height": 192,
+    "height": 232,
     "task": "label",
     "viewport": {
       "width": 1366,
@@ -716,36 +760,36 @@
     },
     "clip": {
       "x": 1121,
-      "y": 754,
+      "y": 478,
       "width": 243,
-      "height": 96
+      "height": 116
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56929/",
-    "captured": "2026-12-18T15:15:29.910Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:33.686Z"
   },
   {
     "name": "primitives",
     "caption": "Box selected in the list of editable primitives.",
     "kind": "controls",
-    "width": 516,
-    "height": 628,
+    "width": 464,
+    "height": 656,
     "task": "holder",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 103,
-      "width": 258,
-      "height": 314
+      "x": 25,
+      "y": 203,
+      "width": 232,
+      "height": 328
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T14:59:03.058Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:01.296Z"
   },
   {
     "name": "project-menu",
@@ -809,9 +853,9 @@
       "height": 65
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:24.117Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:52.755Z"
   },
   {
     "name": "scopes",
@@ -826,36 +870,36 @@
     },
     "clip": {
       "x": 358,
-      "y": 529,
+      "y": 543,
       "width": 331,
       "height": 61
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:03:29.510Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:07.729Z"
   },
   {
     "name": "slot",
     "caption": "The left cutter is 24 mm left of centre.",
     "kind": "controls",
-    "width": 516,
-    "height": 326,
+    "width": 464,
+    "height": 354,
     "task": "holder",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 270,
-      "width": 258,
-      "height": 163
+      "x": 25,
+      "y": 366,
+      "width": 232,
+      "height": 177
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T14:59:45.821Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:02.926Z"
   },
   {
     "name": "surface",
@@ -870,43 +914,43 @@
     },
     "clip": {
       "x": 1121,
-      "y": 128,
+      "y": 145,
       "width": 243,
       "height": 118
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:02:43.601Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:06.993Z"
   },
   {
     "name": "text",
     "caption": "FORM centred with 4 mm letters, 0.5 mm spacing and 1.2 mm depth.",
     "kind": "controls",
-    "width": 516,
-    "height": 620,
+    "width": 464,
+    "height": 578,
     "task": "label",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 448,
-      "width": 258,
-      "height": 310
+      "x": 25,
+      "y": 561,
+      "width": 232,
+      "height": 289
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56929/",
-    "captured": "2026-12-18T15:15:22.148Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:31.439Z"
   },
   {
     "name": "undo",
     "caption": "Undo and Redo in the header, with the camera controls below.",
     "kind": "controls",
-    "width": 494,
-    "height": 282,
+    "width": 778,
+    "height": 290,
     "task": "face",
     "viewport": {
       "width": 1366,
@@ -915,13 +959,35 @@
     "clip": {
       "x": 258,
       "y": 9,
-      "width": 247,
-      "height": 141
+      "width": 389,
+      "height": 145
     },
     "scale": 2,
-    "build": "/assets/editor-D1QZ9F6l.js",
-    "url": "http://127.0.0.1:54401/",
-    "captured": "2026-12-20T08:06:23.619Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:52.389Z"
+  },
+  {
+    "name": "wide-slot",
+    "caption": "The same holder with a wider opening in the middle.",
+    "kind": "model",
+    "width": 1492,
+    "height": 944,
+    "task": "holder",
+    "viewport": {
+      "width": 1366,
+      "height": 850
+    },
+    "clip": {
+      "x": 328,
+      "y": 227,
+      "width": 746,
+      "height": 472
+    },
+    "scale": 2,
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:59522/",
+    "captured": "2026-12-20T11:53:12.519Z"
   },
   {
     "name": "workspace",
@@ -941,8 +1007,8 @@
       "height": 850
     },
     "scale": 2,
-    "build": "/assets/editor-D65oLwTf.js",
-    "url": "http://127.0.0.1:57856/",
-    "captured": "2026-12-20T08:34:23.950Z"
+    "build": "/assets/editor-BdEZXC25.js",
+    "url": "http://127.0.0.1:58830/",
+    "captured": "2026-12-20T11:44:43.439Z"
   }
 ]

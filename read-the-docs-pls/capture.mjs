@@ -11,7 +11,12 @@ const assets = new URL("screenshots/", import.meta.url);
 const manifest = new URL("manifest.json", assets);
 const viewport = { width: 1366, height: 850 };
 const scale = 2;
-const tasks = process.argv.slice(2);
+const sliceOnly = process.argv[2] === "--check-slices";
+const tasks = sliceOnly ? ["holder", "label"] : process.argv.slice(2);
+if (sliceOnly) {
+  assert.equal(process.platform, "darwin", "The slicer check uses Bambu Studio on macOS");
+  assert.equal(process.argv.length, 3, "Run --check-slices on its own");
+}
 if (!tasks.length) tasks.push(...Object.keys(lessons));
 for (const task of tasks) assert(Object.hasOwn(lessons, task), "Unknown lesson " + task);
 const override = process.env.CENTRA_CAPTURE_URL;
@@ -42,6 +47,14 @@ try {
       await page.locator("#header-save:enabled").waitFor();
       await page.evaluate(() => document.fonts.ready);
       const build = await page.locator('script[type="module"][src]').first().getAttribute("src");
+      if (sliceOnly) {
+        const { checkSlice } = await import("./check-slices.mjs");
+        const skip = async () => {};
+        const stl = await lessons[task](page, { controls: skip, model: skip });
+        assert.deepEqual(errors, []);
+        await checkSlice(task, stl);
+        continue;
+      }
       const review = root + "work/guide-review/";
       await mkdir(review, { recursive: true });
       async function capture(name, caption, kind, clip) {
@@ -67,6 +80,9 @@ try {
           await el.waitFor();
           assert.equal(await el.evaluate(node => {
             const r = node.getBoundingClientRect();
+            // The round canvas buttons and their joined labels have transparent corners.
+            if (node.matches(".wheel-toggle, .wheel-menu, #viewport-brush-settings, #active-tool"))
+              return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
             return [6, r.width - 6].every(dx => [6, r.height - 6].every(dy =>
               node.contains(document.elementFromPoint(r.left + dx, r.top + dy))));
           }), true, name + " is obscured");

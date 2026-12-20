@@ -237,7 +237,8 @@ test("the four projects can be started from home and each has a result and check
   }
   assert.equal(tutorials[0].body.match(/<h2>\d+\. /g).length, 8);
   assert.match(tutorials[1].body, /110 × 27 × 50 mm/);
-  assert.match(tutorials[2].body, /Marked printable parts/);
+  for (const step of ["All visible parts", "Opposite of automatic", "Auto · Lid exterior down", "Download 3MF", "Marked printable parts"])
+    assert.ok(tutorials[2].body.includes(step), "Missing case export step " + step);
   assert.match(tutorials[2].body, /0\.3 mm/);
   assert.match(tutorials[2].body, /overlap/i);
   assert.match(tutorials[3].body, /Middle · 384 MiB/);

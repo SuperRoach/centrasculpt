@@ -1,39 +1,62 @@
-<figure data-shot="enclosure-open">A hollow base and a lift-off lid. The lip under the lid sits just inside the walls.</figure>
+<figure data-shot="enclosure-open">A home for the tiny screws that otherwise roll off your desk. The ridge under the lid is the lip. It sits just inside the walls.</figure>
 <h2>Start with an empty project</h2>
-<p>Allow about 30 minutes on desktop. You’ll save an editable case and two STL files for inspection. You can follow along without a printer.</p>
-<p>Save any open project. Choose <strong>Centra Sculpt → New Project</strong>. Name it <strong>Case</strong>, choose <strong>Empty clay volume</strong> and <strong>64³</strong>, then click <strong>Create Project</strong>. Choose <strong>Build</strong> on the left. In Layers, hide the starter layer called Base by clicking its eye.</p>
+<p>Allow about 30 minutes on desktop. You’ll save an editable case and try turning the lid over on a 3MF print plate. You can also download two STL files. Allow another five minutes if you have a slicer handy. You won’t need a printer.</p>
+<p>Save any open project first. Starting a new one clears Undo. Choose <strong>Centra Sculpt → New Project</strong>. Name it <strong>Case</strong>, choose <strong>Empty clay volume</strong> and <strong>64³</strong>, then click <strong>Create Project</strong>. Choose <strong>Build</strong> on the left. If Layers is closed, click the stacked icon at the top right of the canvas. In Layers, hide the starter layer called Base by clicking its eye.</p>
 <figure data-shot="build">Choose Enclosure to open the box and lid controls.</figure>
 
 <h2>1. Size the inside</h2>
-<p>Select <strong>New enclosure</strong>, enter <strong>Case</strong> in Name and leave <strong>Live preview</strong> on. If the preview is tiny, click <strong>Frame preview</strong>. You can also open <strong>Guide me through an enclosure</strong> and choose <strong>2 · Housing</strong> to jump to the measurements.</p>
-<p>Check the inside dimensions. Use <strong>24 mm wide, 20 mm deep and 14 mm high</strong>. Set Wall and Floor to <strong>3 mm</strong> each. Leave Corner radius at <strong>4 mm</strong>.</p>
+<p>Start with what you want to put in the box. If a box is 24 mm wide on the outside and each wall is 3 mm thick, you’ve only got 18 mm for the screws. We’ll start with the space between the walls.</p>
+<p>Open <strong>Enclosure</strong>. Select <strong>New enclosure</strong>, enter <strong>Case</strong> in Name and leave <strong>Live preview</strong> on. If the preview is tiny, click <strong>Frame preview</strong>. You can also open <strong>Guide me through an enclosure</strong> and choose <strong>2 · Housing</strong> to jump to the measurements.</p>
+<p>Check the inside dimensions. Press Tab after each change. Use <strong>24 mm wide, 20 mm deep and 14 mm high</strong>. Set Wall and Floor to <strong>3 mm</strong> each. Leave Corner radius at <strong>4 mm</strong>.</p>
 <figure data-shot="enclosures">Start with the space you need inside. The walls add 3 mm on each side.</figure>
 
 <h2>2. Leave room for the lid</h2>
+<p>The lip keeps the lid from sliding sideways. It also borrows a little space from the top of your box.</p>
 <p>Set <strong>Lid style</strong> to <strong>Lift-off</strong>. Set <strong>Clearance</strong> to <strong>0.3 mm</strong> so there’s a little room on each side of the lip. Set Lip depth to 4 mm and Thickness to 3 mm.</p>
-<figure data-shot="lid">The lip takes up the top 4 mm of the case. That leaves 10 mm underneath it.</figure>
+<figure data-shot="lid">The lip drops 4 mm into the 14 mm cavity. You have 10 mm beneath it at the edges.</figure>
 <p class="checkpoint"><strong>Check the outside size.</strong> The base should read <strong>30 × 26 × 17 mm</strong> in width, depth, height order. The lid is measured separately.</p>
 <p>Wait until <strong>Create enclosure</strong> becomes available, then click it. If Live preview is off, click <strong>Preview changes</strong> first. If creation stays disabled, check the message under the buttons for an invalid field or a shortage of free layers.</p>
 <figure data-shot="create-case">With Live preview on, the button beside Create enclosure reads Refresh.</figure>
 <p>Close the Enclosure panel. Choose <strong>Boolean</strong> under Surface View and click <strong>Fit all</strong>.</p>
-<figure data-shot="enclosure-result">Look for a lid above the base and two separate names in Layers, Case Base and Case Lid.</figure>
+<figure data-shot="enclosure-result">Look for a closed case and two separate names in Layers, Case Base and Case Lid.</figure>
 
 <h2>3. Check how the parts meet</h2>
+<p>A lid can look perfectly seated from above while its lip catches on the inside wall. Check the two complete parts together.</p>
 <p>Choose <strong>Build → Assembly → Check fit</strong>. In Layers click <strong>Case Base</strong>, then <strong>Case Lid</strong>. Check both names in the report. Leave the small cavity and lip layers alone.</p>
 <figure data-shot="assemblies">Start the check here, then pick the two parts.</figure>
-<figure data-shot="fit">Check fit flagged an overlap here. The gap we set is smaller than the check can reliably measure.</figure>
+<figure data-shot="fit">Check fit flagged a possible overlap. Its 1.19 mm spacing is too coarse to resolve our 0.3 mm gap.</figure>
 <p><strong>If you see this warning, check the lid before you print.</strong> Click <strong>Dismiss</strong>. Make sure the lid sits squarely on the rim and double-check the clearance. To revise the gap, select Case Base and use <strong>Enclosure → Edit selected</strong>. Review the preview before choosing <strong>Apply changes</strong>.</p>
-<p>To investigate the warning, <a href="inspection.html">look through the middle of the case</a> and compare the example printer profiles. You can inspect it with the lid in place.</p>
+<p>To investigate the warning, <a href="inspection.html">look through the middle of the case</a> with the lid in place. Then <a href="inspection.html#profiles">compare the example printer profiles</a>. Our 0.3 mm gap falls short of the filament example’s 0.35 mm minimum but clears the resin example’s 0.08 mm minimum. The box hasn’t changed. Each profile asks for a different amount of wiggle room.</p>
 <p>Save using the disk button, then choose <strong>Centra Sculpt → Download .form</strong> to keep the assembled project.</p>
 
 <h2>4. Look inside</h2>
-<p>Select <strong>Case Lid</strong>. Choose <strong>Build → Primitives → Edit selected → Position, rotation &amp; scale</strong>. Set Position X to <strong>45 mm</strong> and press Tab. Leave Y and Z alone.</p>
-<p>Close Primitives, press <kbd>B</kbd> and click <strong>Fit all</strong>. Right-drag to see the cavity and lip, as in the picture at the top. Choose <strong>Undo</strong> once to seat the lid again.</p>
+<p><strong>Just want a peek?</strong> Select <strong>Case Lid</strong> in Layers and click <strong>Hide lid</strong> at the bottom left of the canvas. Click <strong>Show lid</strong> to put it back in view. This leaves the lid in position.</p>
+<p>To see the cavity and the lip side by side, keep <strong>Case Lid</strong> selected. Choose <strong>Build → Primitives → Edit selected → Position, rotation &amp; scale</strong>. Set Position X to <strong>45 mm</strong> and press Tab. Leave Y and Z alone.</p>
+<p>Close Primitives, press <kbd>B</kbd>, choose <strong>Surface View → Boolean</strong> and click <strong>Fit all</strong>. Right-drag to see the cavity and lip, as in the picture at the top. Find the ridge that guides the lid into the box. Choose <strong>Undo</strong> once to seat the lid again. Check that both parts are visible before exporting.</p>
 
-<h2>5. Download both parts</h2>
-<p><strong>Want one file for the slicer?</strong> Leave the case assembled and choose <strong>Export… → 3MF → All visible parts</strong>. Check for <strong>Base upright</strong> and <strong>Lid exterior down</strong>. Follow <a href="export.html">the print plate steps</a> to review the warnings and download both parts together. You can skip the separate STL downloads below.</p>
-<p><strong>For two STL files</strong>, open <strong>Export…</strong> in the left panel. Choose <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>. Click <strong>Marked printable parts · STL</strong>.</p>
+<h2>5. Put the box and lid on a print plate</h2>
+<p>Here’s a puzzle. Would you print the lid the way it sits on the box, or upside down?</p>
+<p>Choose <strong>3MF</strong> to take both parts into your slicer in one file. You can turn the lid over on the plate while your saved case stays assembled. If your slicer needs STL, skip to <a href="#separate-stls">two separate files</a>.</p>
+<ol>
+  <li>With both parts visible, open <strong>Export…</strong> on the left. Choose <strong>3MF</strong>, then <strong>All visible parts</strong>. Wait for the print plate.</li>
+  <li>Set <strong>Bed width</strong> and <strong>Bed depth</strong> to your usable print area in millimetres. Just practising? Leave both at 256.</li>
+  <li>Look for <strong>Auto · Base upright</strong> and <strong>Auto · Lid exterior down</strong>. Read the contact area beside Case Lid. The dark green in the preview shows what touches the bed.</li>
+</ol>
+<figure data-shot="plate-faces">The lid is part 2. See if you can guess what’ll happen to its contact area when you flip it.</figure>
+<p><strong>Try flipping just the lid.</strong> Beside <strong>Case Lid</strong>, choose <strong>Opposite of automatic</strong>. Wait for the preview to update. Our lid went from about 713 to 186 mm² of contact. Now it’s balancing on its lip.</p>
+<p>Switch back to <strong>Auto · Lid exterior down</strong>. The broad, flat outside gives the first layer nearly four times as much area to stick to. Check that the larger number is back.</p>
+<p>Open both <strong>Print report</strong> sections. If the report says the clearance is below the sampling spacing, the export can’t reliably show a gap that small. You can still choose <strong>Download 3MF</strong> to inspect the plate.</p>
+<p><strong>Only one part?</strong> Close Export, show both parts in Layers and check <strong>Build → Assembly → Parts &amp; export</strong>. Both need to be marked as printable parts. Then prepare the plate again.</p>
+
+<h3 id="separate-stls">Prefer two separate STL files?</h3>
+<p>Skip this if you downloaded the 3MF. For individual files, open <strong>Export…</strong> and choose <strong>STL</strong>, <strong>Standard</strong> and <strong>Actual size (1:1)</strong>. Click <strong>Marked printable parts · STL</strong>.</p>
 <figure data-shot="marked">This option keeps the base and lid in separate files.</figure>
-<figure data-shot="parts">Open Extra info for each part, then use both download links.</figure>
-<p class="checkpoint"><strong>Check both downloads.</strong> In XYZ order the base is about <strong>30 × 17 × 26 mm</strong> and the lid is <strong>30 × 7 × 26 mm</strong> including the lip. If one is missing, make sure both parts are visible and check <strong>Assembly → Parts &amp; export</strong>.</p>
-<p>Inspect the separate meshes in a slicer, particularly the walls and lip. Test a short section of the rim with your printer and material before relying on the clearance. Next, try <a href="labelled-enclosure.html">adding raised lettering</a> or explore <a href="enclosures.html">mounting posts and openings</a>.</p>
+<figure data-shot="parts">Each part has its own report and download link.</figure>
+<p>Open <strong>Extra info</strong> for each part and read the warnings. Check the dimensions in XYZ order. The base is about <strong>30 × 17 × 26 mm</strong> and the lid is <strong>30 × 7 × 26 mm</strong> including the lip. The STL report lists height before depth. Use both download links.</p>
+
+<h2>6. Watch the lip appear</h2>
+<p>Got a slicer? Open the 3MF or import the two STLs as separate objects. Check the base sits with its opening up and the lid with its lip up. Choose your printer and material, then slice. You can do all of this without starting a print.</p>
+<p class="checkpoint"><strong>Start at layer one.</strong> Look for two separate, broad shapes. Move the layer slider up past 3 mm. The base should be turning into a hollow box and the lid should be growing a narrow ridge. If the lid starts as a thin ring, turn it exterior down, place it flat on the bed and slice again.</p>
+<p><strong>Will it fit?</strong> Halfway down the lip, we measured a 24 mm opening and a 23.4 mm lip across the straight sides of the exported STLs. That leaves 0.6 mm to share between the two sides. Check the rounded corners too. Before relying on the fit, print a short matching section of rim and lip with your intended settings.</p>
+<p>Keep the <strong>.form</strong> for edits. The <strong>3MF</strong> or <strong>STLs</strong> go to the slicer. When you’re ready, see <a href="export.html#section-2">how to send the sliced job</a>.</p>
+<p><strong>What’s going in yours?</strong> Pick something from your desk. Measure it and check the inside width, depth and space under the lip. Watch those rounded corners, too. Next, try <a href="labelled-enclosure.html">adding raised lettering</a> or explore <a href="enclosures.html">mounting posts and openings</a>.</p>

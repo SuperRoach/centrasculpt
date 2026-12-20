@@ -98,6 +98,12 @@ or server rewrite is needed. Do not upload the repository root, input projects,
 `work/`, `.certs`, session credentials or development servers. Preview's QA
 endpoints and test prefix alias are development conveniences, not hosting rules.
 
+## Check the two STL tutorials in Bambu Studio
+
+On macOS with Bambu Studio in Applications, run `node read-the-docs-pls/capture.mjs --check-slices` from the repository root after `npm run build`. This optional check replays the holder and FORM lessons in fresh browser contexts and slices the downloaded meshes. Guide screenshots stay untouched.
+
+The check seats temporary copies upright and isolates each slicer session so a window recovery prompt is less likely to block export. It checks the holder floor and pockets and the strokes around both letter openings in the local toolpaths. It expects Bambu Studio’s 0.4 mm nozzle, 0.2 mm layers and relative extrusion with straight moves. Review [the recorded settings](REVIEW_LOG.md#offline-slices) if the slicer defaults change. It discards the test files and never sends a job to a printer.
+
 ## Capture and review
 
-After building the app, run `node read-the-docs-pls/capture.mjs` from the repository root. Supply one or more of `face holder enclosure label` to limit the run. The [editorial guide](EDITORIAL_GUIDE.md) describes the evidence, manual checks and follow-up process. [SOURCE_AUDIT.md](SOURCE_AUDIT.md) is a historical record. The current findings live in [REVIEW_LOG.md](REVIEW_LOG.md).
+After building the app, run `node read-the-docs-pls/capture.mjs` from the repository root. Supply one or more of `face`, `holder`, `enclosure`, `label`, `install`, `plate`, `inspect` and `recovery` to limit the run. The holder and label walkthroughs check the optional edits after measuring the original STL. The [editorial guide](EDITORIAL_GUIDE.md) describes the evidence, manual checks and follow-up process. [SOURCE_AUDIT.md](SOURCE_AUDIT.md) is a historical record. The current findings live in [REVIEW_LOG.md](REVIEW_LOG.md).

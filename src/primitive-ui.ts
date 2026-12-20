@@ -554,6 +554,9 @@ export function primitiveUI(
         ? ""
         : tools.feedback;
     status.hidden = !status.textContent;
+    // Updating fields inside a closed disclosure can leave Chromium's fieldset
+    // without a layout box. The toggle handler syncs the current draft on open.
+    if (!panel.open) return;
     const next = JSON.stringify([
       source,
       selected ? tools.layers().active.layer.id : null,

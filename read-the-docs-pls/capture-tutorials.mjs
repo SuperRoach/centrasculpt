@@ -82,7 +82,11 @@ async function face(p, { overview, controls, model }) {
   }
   await tip("Choose Subtract");
   await model("clay-before", "Two raised eyes before carving the mouth.", 490, 486);
-  await p.click("#subtract");
+  const brushMenu = p.locator('[data-wheel="workspace"] .wheel-toggle');
+  await brushMenu.click();
+  await controls("canvas-tools", "The Add button opens Sculpt tools, including Subtract, Smooth, Paint, Tube and Boolean.", "#workspace-wheel-menu", brushMenu);
+  await p.click('[data-wheel-option="subtract"]');
+  assert.equal(await p.getAttribute("#subtract", "aria-pressed"), "true");
   await p.locator("#hardness").press("Home");
   await p.locator("#hardness").press("PageUp");
   await p.locator("#hardness").press("PageUp");
@@ -98,7 +102,10 @@ async function face(p, { overview, controls, model }) {
   await p.mouse.up();
   await tip("Choose Smooth");
   await ready(p);
-  await p.click("#smooth");
+  await brushMenu.click();
+  await p.click('[data-wheel-option="smooth"]');
+  await p.locator("#viewport-brush-settings .choose-tools").waitFor();
+  await p.keyboard.press("Escape");
   await p.mouse.move(x, y + 103);
   await p.mouse.down();
   for (let i = 1; i <= 9; i++) {
@@ -108,7 +115,10 @@ async function face(p, { overview, controls, model }) {
   await p.mouse.up();
   await tip("Adjust Brush size");
   await ready(p);
-  await p.locator("#radius").press("ArrowLeft");
+  await p.click("#active-tool");
+  await controls("brush-size", "Smooth with Brush size and Strength above the active brush and layer.", "#viewport-brush-settings", "#active-tool");
+  await p.locator("#viewport-brush-settings .tool-radius").press("ArrowLeft");
+  await p.keyboard.press("Escape");
   await tip("Right-drag");
   await p.click("#flip-view");
   await tip("Try Undo");
@@ -216,7 +226,9 @@ async function unified(p, expected, controls, memory) {
   const report = p.locator("#print-panel");
   await expand(report);
   console.log(await report.innerText());
-  dimensions(await download(p, () => p.click("#export-download")), expected);
+  const stl = await download(p, () => p.click("#export-download"));
+  dimensions(stl, expected);
+  return stl;
 }
 async function holder(p, { controls, model }) {
   await start(p, "Holder");
@@ -272,7 +284,24 @@ async function holder(p, { controls, model }) {
   await p.click("#frame-selected");
   await model("holder-result", "The connected base and all three slot openings.", 746, 472);
   await save(p);
-  await unified(p, [110, 27, 50], controls);
+  const stl = await unified(p, [110, 27, 50], controls);
+  await p.click("#close-export");
+  await p.click('[data-surface-view="separate"]');
+  await button(p, "Show Centre slot").click();
+  await button(p, "Centre slot").click();
+  await tool(p, "Primitives");
+  await button(panel, "Edit selected").click();
+  // An existing solid is rebuilt asynchronously. Wait for its physical bounds.
+  const width = panel.getByLabel("width (mm)", { exact: true });
+  await width.fill("12");
+  await width.press("Tab");
+  await panel.locator(".primitive-bounds").filter({ hasText: "12.00 × 22.00 × 14.00" }).waitFor();
+  await panel.locator(":scope > summary").click();
+  await button(p, "Hide Centre slot").click();
+  await p.keyboard.press("b");
+  await evaluateModel(p);
+  await model("wide-slot", "The same holder with a wider opening in the middle.", 746, 472);
+  return stl;
 }
 lessons.holder = holder;
 
@@ -346,7 +375,11 @@ async function enclosure(p, { controls, model }) {
 async function label(p, { controls, model }) {
   await housing(p, "Label");
   await p.click('[data-surface-view="separate"]');
-  await button(p, "Hide Label Lid").click();
+  await button(p, "Label Lid").click();
+  await button(p, "Hide lid").click();
+  await button(p, "Show lid").waitFor();
+  await button(p, "Show Label Lid").waitFor();
+  await button(p, "Label Base").click();
   await tool(p, "Primitives");
   const panel = primitive(p);
   await button(panel, "Create new").click();
@@ -405,7 +438,18 @@ async function label(p, { controls, model }) {
   assert(await shadows.isChecked());
   await lighting.locator(":scope > summary").click();
   console.log("Checked editable text and lighting");
-  await unified(p, [30, 17, 26.9], controls, "384");
+  const stl = await unified(p, [30, 17, 26.9], controls, "384");
+  await p.click("#close-export");
+  await tool(p, "Primitives");
+  await button(panel, "Edit selected").click();
+  for (const word of ["LOOT", "BITS"]) {
+    await text.fill(word);
+    await text.press("Tab");
+    const bounds = panel.locator(".primitive-bounds").filter({ hasText: word });
+    await bounds.waitFor();
+    console.log(await bounds.innerText());
+  }
+  return stl;
 }
 async function plate(p, { controls }) {
   await housing(p, "Case");
@@ -417,6 +461,20 @@ async function plate(p, { controls }) {
     items.map(item => item.selectedOptions[0].textContent));
   assert.deepEqual(faces, ["Auto · Base upright", "Auto · Lid exterior down"]);
   await controls("plate-faces", "The bed face choices for Case Base and Case Lid with a print report for each part.", "#plate-orientations");
+  const lid = p.getByLabel("Case Lid bed face");
+  const contact = async () => {
+    await p.locator("#plate-download[href]").waitFor();
+    const info = await p.locator(".plate-part").filter({ has: lid }).locator("span").innerText();
+    return Number(info.match(/([\d.]+) mm² contact/)[1]);
+  };
+  const flat = await contact();
+  await lid.selectOption({ label: "Opposite of automatic" });
+  const lip = await contact();
+  console.log("Lid contact in mm²", { flat, lip });
+  assert(Math.abs(flat - 713) < 5 && Math.abs(lip - 186) < 5, "Review the case lesson’s contact estimates");
+  await lid.selectOption({ label: "Auto · Lid exterior down" });
+  assert.equal(await contact(), flat);
+  await download(p, () => p.click("#plate-download"));
 }
 
 async function inspect(p, { controls }) {

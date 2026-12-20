@@ -96,7 +96,7 @@ try {
   const search = await page.evaluate(async () => {
     const pf = await import("./pagefind/pagefind.js");
     const out = {};
-    for (const term of ["Manufacturing profiles", "recovery checkpoints", "PWA", "3MF", "Moonraker", "calibration", "fallback", "proposal", "capsule", ".form", "Helvetiker", "Key shadows", "mounting bore"]) {
+    for (const term of ["Brush paused", "Hide lid", "freckles", "Manufacturing profiles", "recovery checkpoints", "PWA", "3MF", "Moonraker", "calibration", "fallback", "proposal", "capsule", ".form", "Helvetiker", "Key shadows", "mounting bore"]) {
       const results = await pf.search(term);
       out[term] = results.results.length;
     }
