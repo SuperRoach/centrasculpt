@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import packageMetadata from "../package.json" with { type: "json" };
+import { checkout, protocols } from "./agent-discovery.mjs";
 import { hasImage, isWrite, schemaFingerprint, validateCall } from "./agent-schemas.mjs";
 
 const HEARTBEAT_MS = 2500;
@@ -242,6 +243,13 @@ export async function startAgentBridge({
         }
         return send(409, fail("Request expired or unsupported."));
       }
+      if (data.protocol !== undefined && !protocols.includes(data.protocol))
+        return send(
+          409,
+          fail(
+            "Incompatible Centra bridge protocol. Restart both processes from the same checkout.",
+          ),
+        );
       if (req.url === "/status") {
         checkHeartbeat();
         const state = approved
@@ -255,6 +263,10 @@ export async function startAgentBridge({
           ok: true,
           value: {
             state,
+            checkout,
+            protocols,
+            protocol: data.protocol ?? null,
+            origin,
             sessionId,
             buildVersion,
             schemaFingerprint,
@@ -294,6 +306,7 @@ export async function startAgentBridge({
         return send(200, {});
       }
       if (req.url !== "/call") return send(404, fail("Unknown endpoint."));
+      delete data.protocol;
       const call = validateCall(data);
       checkHeartbeat();
       if (!approved)
@@ -352,7 +365,17 @@ export async function startAgentBridge({
   const sessionFile = join(directory, "session.json");
   await writeFile(
     sessionFile,
-    JSON.stringify({ url, token, origin, sessionId, buildVersion, schemaFingerprint }),
+    JSON.stringify({
+      url,
+      token,
+      origin,
+      sessionId,
+      buildVersion,
+      schemaFingerprint,
+      checkout,
+      protocols,
+      pid: process.pid,
+    }),
     {
       mode: 0o600,
     },

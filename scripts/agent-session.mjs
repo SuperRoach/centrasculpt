@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Stable discovery contains only a pointer; authentication stays temporary.
@@ -6,11 +8,16 @@ export const discoveryFile =
   process.env.CENTRA_AGENT_DISCOVERY_FILE ??
   fileURLToPath(new URL("../work/agent-session.json", import.meta.url));
 export async function publishSession(sessionFile, destination = discoveryFile) {
-  await mkdir(fileURLToPath(new URL("../work/", import.meta.url)), { recursive: true });
-  const temporary = `${destination}.${process.pid}.tmp`;
+  await mkdir(dirname(destination), { recursive: true });
+  const directory = destination + ".instances";
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const entry = directory + "/" + randomUUID() + ".json";
+  const temporary = entry + ".tmp";
   await writeFile(temporary, JSON.stringify({ sessionFile }), { mode: 0o600 });
   await rename(temporary, destination);
+  await writeFile(entry, JSON.stringify({ sessionFile }), { mode: 0o600 });
   return async () => {
+    await rm(entry, { force: true });
     try {
       if (JSON.parse(await readFile(destination, "utf8")).sessionFile === sessionFile)
         await rm(destination, { force: true });

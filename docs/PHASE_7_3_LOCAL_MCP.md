@@ -643,3 +643,25 @@ refinement, approval and Undo. It requires the local `codex` executable, or set
 After moving one or more references on the same enclosure base, inspect `inspect_components` for stale mounting patterns and measured openings. Call `refit_component_features` with `expectedRevision`, `baseId`, `lidId`, and `componentIds` (one to ten distinct references). This recomputes every existing link for those references, including independently printable button pieces, using the current placements and saved measurement data. It keeps attachment and printable-part IDs and applies in one Undo. Explicit unlinked features are unaffected. If any selected component is detached, has no links, has an incompatible hole count or fails fit validation, the plan is refused atomically.
 
 Use `dryRun:true` to check the whole plan or a fresh `transactionId` with `waitForApply:false` to apply and poll a long refit. For exact human review use `propose_component_feature` with `recipe: {type: "component-refit", baseId, lidId, componentIds}`, then obtain approval and apply. Moving the reference itself is a separate undoable `edit_component` operation. Reinspect the resulting openings and posts at the committed revision; manufacturer nominal dimensions still require measurement for physical fit.
+
+### Selecting an editor across worktrees
+
+Call `get_connection_status` with no arguments. Compare the adapter checkout with
+the bridge origin, checkout, Git commit and schema. Changing the Vite port is
+supported. If schemas differ, run the adapter and dev:agent from the same checkout
+and refresh the MCP tool catalog. Restarting the editor requires fresh browser
+approval.
+
+Use `{"selectSessionId":"<listed session ID>"}` on that same tool to pin this
+adapter process. Subsequent calls stay on that session until it ends or you
+select another. If it stops, calls fail closed. Use `{"selectSessionId":"default"}`
+to resume following the local discovery pointer. Explicit session-file adapters
+stay fixed. Linked Git worktrees are listed only for default discovery. A custom
+CENTRA_AGENT_DISCOVERY_FILE isolates the catalog to that pointer and its
+.instances directory. The last published pointer remains the automatic default.
+Older checkouts have only a single pointer and may omit identity fields.
+
+Versioned peers choose the highest mutually supported protocol (currently 1).
+Unversioned peers retain the previous request format. Only a legacy 404 Unknown
+endpoint on /status triggers a read-only scene_summary probe. A successful probe
+indicates connectivity, never editing permission. No write is retried.

@@ -352,9 +352,9 @@ export const tools = {
       "Evaluate the printable mesh independently of the viewport at an exact revision. Viewpoints: front, back, left/left-side, right/right-side, top, isometric or underside; left-side and right-side are aliases for left and right. Direction is up from the build plate (upright [0,1,0]); sectionNormal defaults to the build direction; sectionOffsetMM is the signed world distance along the normalized section normal. Returns counts, area, measured bounds, section data and a PNG with red overhangs and a blue section. The angle is measured from vertical; faces lying flat on the lowest plane are excluded.",
   },
   get_connection_status: {
-    schema: z.strictObject({}),
+    schema: z.strictObject({ selectSessionId: z.string().min(1).max(128).optional() }),
     description:
-      "Check local bridge/grant state without editor approval, including foreground requestPending, background editorBusy, adapter inventory and recovery instructions. If only background work is busy, use list_agent_jobs.",
+      "List running editors and check local bridge/grant state without editor approval. Optional selectSessionId pins this adapter to a listed session or use 'default' to resume automatic discovery. Includes foreground requestPending, background editorBusy, adapter inventory and recovery instructions. If only background work is busy, use list_agent_jobs.",
   },
   scene_summary: {
     schema: z.object({}).strict(),

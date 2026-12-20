@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { checkout, discover, negotiate, protocols, sessionInfo } from "./agent-discovery.mjs";
 import {
   capabilityRegistry,
   commandTools,
@@ -14,13 +15,12 @@ import { readSession } from "./agent-session.mjs";
 
 const sessionPath = process.argv[2];
 const profile = process.env.CENTRA_AGENT_PROFILE === "1";
-let lastSession;
+let lastSession, pinned;
 const agentClient = randomUUID();
 const { version: buildVersion } = JSON.parse(
   await readFile(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
 );
-const post = async (path, body, signal) => {
-  const session = path === "/disconnect" ? lastSession : await readSession(sessionPath);
+const post = async (path, body, signal, session = lastSession) => {
   if (!session) return;
   lastSession = session;
   const response = await fetch(`${session.url}${path}`, {
@@ -32,6 +32,7 @@ const post = async (path, body, signal) => {
       "X-Centra-Agent-Client": agentClient,
     },
     body: JSON.stringify(body),
+    redirect: "error",
     signal,
   });
   return { response, session };
@@ -51,14 +52,34 @@ for (const [name, tool] of Object.entries(tools)) {
       const started = profile ? performance.now() : 0;
       let responseHeaders = started;
       let result;
+      const status = name === "get_connection_status";
+      const instances = status ? await discover(sessionPath) : [];
+      let session, protocol;
       try {
-        const posted = await post(
-          name === "get_connection_status" ? "/status" : "/call",
-          { name, args },
-          AbortSignal.any([extra.signal, AbortSignal.timeout(15000)]),
+        if (status && args.selectSessionId !== undefined) {
+          if (sessionPath)
+            throw new Error(
+              "This adapter uses a fixed session file. Start an unpinned adapter to select another editor.",
+            );
+          if (args.selectSessionId === "default") pinned = undefined;
+          else {
+            const target = instances.find((x) => x.info.sessionId === args.selectSessionId);
+            if (!target) throw new Error("Unknown editor session. Choose a listed session ID.");
+            pinned = target;
+          }
+        }
+        const selected = pinned;
+        session = await readSession(selected?.path ?? sessionPath);
+        if (selected && selected.info.sessionId !== session.sessionId)
+          throw new Error("Selected editor restarted. Select its new session ID.");
+        protocol = negotiate(session);
+        const signal = AbortSignal.any([extra.signal, AbortSignal.timeout(15000)]);
+        const { response } = await post(
+          status ? "/status" : "/call",
+          { name, args, protocol: protocol ?? undefined },
+          signal,
+          session,
         );
-        if (!posted) throw new Error("No local session");
-        const { response, session } = posted;
         if (profile) responseHeaders = performance.now();
         if (hasImage(name)) {
           const reader = response.body.getReader();
@@ -80,6 +101,40 @@ for (const [name, tool] of Object.entries(tools)) {
             reader.releaseLock();
           }
         } else result = await response.json();
+        if (
+          status &&
+          response.status === 404 &&
+          result.error?.message === "Unknown endpoint." &&
+          protocol === null
+        ) {
+          // A pre-status bridge supports /call. Probe once with a read, never replay edits.
+          const probe = await post("/call", { name: "scene_summary", args: {} }, signal, session);
+          const legacy = await probe.response.json();
+          const reason = legacy.error?.message ?? "";
+          const state = legacy.ok
+            ? "connected"
+            : reason.includes("Approve connection")
+              ? "approval_required"
+              : reason.includes("reconnecting")
+                ? "reconnecting"
+                : reason.includes("busy")
+                  ? "busy"
+                  : null;
+          result = state
+            ? {
+                ok: true,
+                value: {
+                  state,
+                  legacy: true,
+                  busy: state === "busy",
+                  nextAction:
+                    "Legacy bridge lacks /status. " +
+                    (state === "approval_required" ? "Approve connection in the editor. " : "") +
+                    "Restart dev:agent from the adapter checkout for full diagnostics.",
+                },
+              }
+            : legacy;
+        }
         if (["get_capabilities", "get_connection_status"].includes(name) && result.ok) {
           Object.assign(result.value, {
             tools: Object.keys(tools),
@@ -87,6 +142,10 @@ for (const [name, tool] of Object.entries(tools)) {
             featureAvailability: capabilityRegistry,
             adapter: {
               name: "centra-sculpt-local",
+              checkout,
+              protocols,
+              protocol,
+              bridge: sessionInfo(session),
               version: buildVersion,
               buildVersion: session.buildVersion ?? buildVersion,
               sessionId: session.sessionId ?? "unknown",
@@ -101,13 +160,24 @@ for (const [name, tool] of Object.entries(tools)) {
             },
           });
         }
-      } catch {
+      } catch (error) {
+        const message =
+          error.code === "ENOENT"
+            ? pinned
+              ? "Pinned session stopped. Select a listed session or default."
+              : "No session file. Start dev:agent in the adapter checkout."
+            : error.name === "TimeoutError"
+              ? "Bridge request timed out. Inspect jobs before retrying."
+              : error.message === "fetch failed"
+                ? "Bridge unreachable. Check the selected editor process and restart dev:agent if needed."
+                : error instanceof SyntaxError
+                  ? "Invalid bridge or discovery response. Check the checkout and restart dev:agent."
+                  : error.message;
         result = {
           ok: false,
           error: {
             code: "disconnected",
-            message:
-              "Local bridge unavailable or request interrupted. Check get_connection_status, start dev:agent if missing, and retry after the editor reconnects. Approve only if a new session requires it. For a transactionId use get_transaction; for a proposalId use get_proposal. Use list_agent_jobs if you lost a receipt ID; inspect the scene if no receipt exists.",
+            message,
           },
         };
       }
@@ -116,8 +186,24 @@ for (const [name, tool] of Object.entries(tools)) {
           state: "disconnected",
           tools: Object.keys(tools),
           schemaFingerprint,
-          nextAction: "Start dev:agent at the matching editor origin and retry.",
+          nextAction: result.error.message,
         };
+      }
+      if (status) {
+        const mismatch =
+          session?.schemaFingerprint && session.schemaFingerprint !== schemaFingerprint;
+        Object.assign(result.value, {
+          instances: instances.map((x) => x.info),
+          pinnedSessionId: pinned?.info.sessionId ?? null,
+          adapterCheckout: checkout,
+          ...(session ? { bridge: sessionInfo(session) } : {}),
+          ...(mismatch
+            ? {
+                warning:
+                  "Different tool schemas. Restart MCP and dev:agent from the same checkout, then refresh the client tool catalog.",
+              }
+            : {}),
+        });
       }
       const image = result.image;
       delete result.image;
