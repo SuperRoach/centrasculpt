@@ -6,6 +6,8 @@ import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import type { RenderStyle } from "./render-style";
 import { volumeLabel } from "./volume-store";
 import "./style.css";
+import "./tool-panels.css";
+import "./view-controls.css";
 import type { BakeOptions, BakePlan, BakeProgress, SurfaceView } from "./bake";
 import type { ViewportMode } from "./display-preferences";
 import type { EditorMode, TransformSpace } from "./interaction";
@@ -14,6 +16,7 @@ import type { SculptSettings } from "./project";
 import type { BrushMode } from "./sdf";
 import type { VolumeTransform } from "./transform";
 import { hasUniformScale } from "./transform";
+import { cameraControls, historyControls, layerControls } from "./view-controls";
 
 const renderStyleIcons: Record<RenderStyle, string> = {
   normal:
@@ -44,17 +47,25 @@ export type LayerAction =
   | "operation";
 export function createUI() {
   document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
-    <header><button type="button" id="project-menu-toggle" class="brand" popovertarget="project-menu" aria-label="Centra Sculpt project menu"><span class="brand-mark" aria-hidden="true"><span class="brand-idle">◎</span><span class="brand-activity"><span class="brand-pulse">◎</span></span></span><span>Centra <em>Sculpt</em></span></button><div id="project-menu" popover><button type="button" data-project-menu="new-project">New Project</button><button type="button" data-project-menu="save-project">Save in Browser</button><button type="button" data-project-menu="download-current">Download .form</button><button type="button" data-project-menu="library">Open from Library</button><button type="button" data-project-menu="open-project">Import .form</button><button id="replay-guide" type="button">Replay sculpting tips</button><a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About</button></div><dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><svg class="about-logo" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="14"/></svg><h2 id="about-title">Centra Sculpt</h2><p id="about-version"></p><p>2026<br>Made by Brett James</p><div class="dialog-actions"><button>Close</button></div></form></dialog><span class="subtitle">A SPACE TO SHAPE</span><div id="xr-entry-slot"></div><a id="workspace-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Sculpting help in a new tab">Help</a><button type="button" id="header-save" data-state="unsaved" aria-label="Save in browser — Unsaved changes" title="Unsaved changes · Click to save in this browser · Hold to download .form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg><span class="save-state-dot" aria-hidden="true"></span></button><span id="header-save-status" class="sr-only" role="status"></span></header>
+    <header><button type="button" id="project-menu-toggle" class="brand" popovertarget="project-menu" aria-label="Centra Sculpt project menu"><span class="brand-mark" aria-hidden="true"><span class="brand-idle">◎</span><span class="brand-activity"><span class="brand-pulse">◎</span></span></span><span>Centra <em>Sculpt</em></span></button><div id="project-menu" popover><button type="button" data-project-menu="new-project">New Project</button><button type="button" data-project-menu="save-project">Save in Browser</button><button type="button" data-project-menu="download-current">Download .form</button><button type="button" data-project-menu="library">Open from Library</button><button type="button" data-project-menu="open-project">Import .form</button><button id="replay-guide" type="button">Replay sculpting tips</button><a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About</button></div><dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><svg class="about-logo" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="14"/></svg><h2 id="about-title">Centra Sculpt</h2><p id="about-version"></p><p>2026<br>Made by Brett James</p><div class="dialog-actions"><button>Close</button></div></form></dialog>${historyControls}<div id="xr-entry-slot"></div><a id="workspace-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Sculpting help in a new tab">Help</a><button type="button" id="header-save" data-state="unsaved" aria-label="Save in browser — Unsaved changes" title="Unsaved changes · Click to save in this browser · Hold to download .form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg><span class="save-state-dot" aria-hidden="true"></span></button><span id="header-save-status" class="sr-only" role="status"></span></header>
     <main><aside><h1>Make room<br>for an idea.</h1>
-    <div id="recovery-slot"></div><div id="shape-library-slot"></div>
-    <details id="sculpt-brush" open><summary>Sculpt Brush</summary><section class="sculpt-brush-body"><div class="modes"><button id="add" title="Add clay to the surface." class="active" aria-pressed="true"><b>＋</b> Add</button><button id="subtract" title="Remove clay from the surface." aria-pressed="false"><b>−</b> Subtract</button><button id="smooth" title="Soften bumps and blend the surface." aria-pressed="false"><b>≈</b> Smooth</button><button id="flatten" title="Level the surface toward a plane.">Flatten</button><button id="inflate" title="Expand the surface along its normals.">Inflate</button><button id="scrape" title="Scrape away raised areas.">Scrape</button><button id="pinch" title="Pull nearby clay into a sharper ridge.">Pinch</button><button id="crease" title="Carve a narrow crease into the surface.">Crease</button><button id="paint" title="Paint colour onto clay without changing its shape.">Paint Colour</button><button id="paint-erase" title="Erase painted colour.">Erase Colour</button><button id="mask" title="Protect painted areas from sculpting.">Mask Paint</button><button id="mask-erase" title="Remove protection from masked areas.">Mask Erase</button></div>
-    <div class="range-label"><label for="radius">BRUSH RADIUS · WORLD</label><output id="radius-value">0.220</output></div><input id="radius" type="range" min="${BRUSH_RADIUS_LIMITS.min}" max="${BRUSH_RADIUS_LIMITS.max}" step="0.01" value="0.22"/><div class="range-ends"><span>Fine detail</span><span>Broad strokes</span></div>
+    <div id="sculpt-tools" class="tool-stack" role="group" aria-labelledby="sculpt-layout">
+    <details id="sculpt-brush" open><summary>Sculpt Brush<small id="brush-readout"></small></summary><section class="sculpt-brush-body"><div class="modes"><button id="add" title="Add clay to the surface." class="active" aria-pressed="true"><b>＋</b> Add</button><button id="subtract" title="Remove clay from the surface." aria-pressed="false"><b>−</b> Subtract</button><button id="smooth" title="Soften bumps and blend the surface." aria-pressed="false"><b>≈</b> Smooth</button><button id="flatten" title="Level the surface toward a plane.">Flatten</button><button id="inflate" title="Expand the surface along its normals.">Inflate</button><button id="scrape" title="Scrape away raised areas.">Scrape</button><button id="pinch" title="Pull nearby clay into a sharper ridge.">Pinch</button><button id="crease" title="Carve a narrow crease into the surface.">Crease</button><button id="paint" title="Paint colour onto clay without changing its shape.">Paint Colour</button><button id="paint-erase" title="Erase painted colour.">Erase Colour</button><button id="mask" title="Protect painted areas from sculpting.">Mask Paint</button><button id="mask-erase" title="Remove protection from masked areas.">Mask Erase</button></div>
+    <div class="range-label"><label for="radius">Brush size</label><output id="radius-value" for="radius"></output></div><input id="radius" type="range" min="${BRUSH_RADIUS_LIMITS.min}" max="${BRUSH_RADIUS_LIMITS.max}" step="0.01" value="0.22"/><div class="range-ends"><span>Fine detail</span><span>Broad strokes</span></div>
+    <div class="range-label strength-label"><label for="strength">Strength</label><output id="strength-value">35%</output></div><input id="strength" type="range" min="0.01" max="1" step="0.01" value="0.35"/><div class="range-ends"><span>Gentle</span><span>Strong</span></div>
+    </section></details>
+    <details id="tool-settings" class="precision-settings"><summary>Tool settings</summary>
+    <div id="brush-options">
     <div class="range-label"><label for="diameter-mm">Diameter (mm)</label><input id="diameter-mm" type="number" step="any" min="0"></div>
-    <div class="range-label strength-label"><label for="strength">BRUSH STRENGTH</label><output id="strength-value">35%</output></div><input id="strength" type="range" min="0.01" max="1" step="0.01" value="0.35"/><div class="range-ends"><span>Gentle</span><span>Strong</span></div>
-    <div class="range-label strength-label"><label for="hardness">BRUSH HARDNESS</label><output id="hardness-value">0%</output></div><input id="hardness" type="range" min="0" max="1" step="0.01" value="0"/><div class="range-ends"><span>Soft clay</span><span>Sharp edge · Smooth unchanged</span></div>
-    <label for="resolution" class="strength-label">VOXEL RESOLUTION</label><div class="resolution-controls"><select id="resolution"><option value="64">Quick · 64³</option><option value="128">Balanced · 128³</option><option value="192">Fine · 192³</option></select><button id="apply-resolution">Resample</button></div><p id="detail-spacing"></p><button hidden type="button" id="inspect-region">Inspect local Boolean</button><button type="button" id="place-detail" aria-pressed="false">Place detail sphere</button><button type="button" id="refine-copy">Refine a copy · 2× detail</button><button type="button" id="cancel-refine" hidden>Cancel refinement</button><p class="resolution-note">Higher resolution allows finer detail. Resampling clears sculpt undo for this layer.</p></section></details>
-    <div id="sidebar-tools"></div>
-    <details class="instructions"><summary>CONTROLS & SHORTCUTS</summary><p><kbd>I</kbd> Cycle Normal / Matte / Glossy</p><p><kbd>G</kbd> Move stamp preview / finish moving</p><p><kbd>T</kbd> Rotate stamp ghost / finish rotation</p><p><kbd>W</kbd> Activate layer move</p><p><kbd>E</kbd> Activate layer rotation (or constrain X while moving)</p><p><kbd>E</kbd> / <kbd>D</kbd> / <kbd>C</kbd> Hold during layer move to constrain X / Y / Z</p><p><kbd>R</kbd> / <kbd>F</kbd> / <kbd>V</kbd> Hold during layer rotation to constrain X / Y / Z</p><p><kbd>B</kbd> Return to brush (hides shape ghost)</p><p><kbd>Drag</kbd> Sculpt the surface or move / rotate the layer</p><p><kbd>Right drag</kbd> Orbit the camera</p><p><kbd>Scroll</kbd> Zoom in / out</p><p><kbd>Shift + right drag</kbd> Pan the view</p><p><kbd>Middle drag</kbd> Pan the view</p><p><kbd>.</kbd> Frame selected layer or group</p><p><kbd>Delete / Backspace</kbd> Delete selected layer (undoable)</p><p><kbd>Cmd/Ctrl + Z</kbd> Undo</p><p><kbd>+ Shift</kbd> Redo</p></details>
+    <div class="range-label strength-label"><label for="hardness">Hardness</label><output id="hardness-value">0%</output></div><input id="hardness" type="range" min="0" max="1" step="0.01" value="0"/><div class="range-ends"><span>Soft clay</span><span>Sharp edge</span></div>
+    </div><div class="precision-options"></div></details>
+    <details id="resolution-tools"><summary>Resolution &amp; detail</summary><label for="resolution">VOXEL RESOLUTION</label><div class="resolution-controls"><select id="resolution"><option value="64">Quick · 64³</option><option value="128">Balanced · 128³</option><option value="192">Fine · 192³</option></select><button id="apply-resolution">Resample</button></div><p id="detail-spacing"></p><button hidden type="button" id="inspect-region">Inspect local Boolean</button><button type="button" id="place-detail" aria-pressed="false">Place detail sphere</button><button type="button" id="refine-copy">Refine a copy · 2× detail</button><button type="button" id="cancel-refine" hidden>Cancel refinement</button><p class="resolution-note">Higher resolution allows finer detail. Resampling clears sculpt undo for this layer.</p></details>
+    <div id="shape-library-slot"></div>
+    </div>
+    <div id="sidebar-tools" class="tool-stack" role="group" aria-labelledby="build-layout" hidden></div>
+    <div id="studio-tools" class="tool-stack" role="group" aria-labelledby="studio-layout" hidden>
+    <div id="studio-view"></div>
+    <details class="instructions"><summary>Controls &amp; shortcuts</summary><p><kbd>I</kbd> Cycle Normal / Matte / Glossy</p><p><kbd>G</kbd> Move stamp preview / finish moving</p><p><kbd>T</kbd> Rotate stamp ghost / finish rotation</p><p><kbd>W</kbd> Activate layer move</p><p><kbd>E</kbd> Activate layer rotation (or constrain X while moving)</p><p><kbd>E</kbd> / <kbd>D</kbd> / <kbd>C</kbd> Hold during layer move to constrain X / Y / Z</p><p><kbd>R</kbd> / <kbd>F</kbd> / <kbd>V</kbd> Hold during layer rotation to constrain X / Y / Z</p><p><kbd>B</kbd> Return to brush (hides shape ghost)</p><p><kbd>Drag</kbd> Sculpt the surface or move / rotate the layer</p><p><kbd>Right drag</kbd> Orbit the camera</p><p><kbd>Scroll</kbd> Zoom in / out</p><p><kbd>Shift + right drag</kbd> Pan the view</p><p><kbd>Middle drag</kbd> Pan the view</p><p><kbd>.</kbd> Fit selected layer or group</p><p><kbd>Delete / Backspace</kbd> Delete selected layer (undoable)</p><p><kbd>Cmd/Ctrl + Z</kbd> Undo</p><p><kbd>+ Shift</kbd> Redo</p></details>
     <details class="xr-tips" id="sculpt-sounds"><summary>Sculpt sounds</summary>
     <label><input type="checkbox" id="sound-enabled" checked> Enable sculpt sounds</label>
     <div class="range-label"><label for="sound-volume">VOLUME</label><output id="sound-level">35%</output></div>
@@ -64,12 +75,14 @@ export function createUI() {
     <label for="sound-choice">PREVIEW SOUND</label>
     <select id="sound-choice"><option value="stamp">Stamp / Move</option><option value="layer">Layer release</option><option value="tube">Tube finish</option><option value="connector">Connector</option><option value="duplicate">Duplicate</option><option value="merge">Layer merge</option></select>
     <button type="button" id="sound-preview" disabled>Play sound</button><p id="sound-status" role="status"></p></details>
-    <div id="xr-tips-slot"></div>
-    <div class="actions"><div class="history-buttons"><button id="undo" disabled title="Undo (Cmd/Ctrl+Z)">↶ Undo</button><button id="redo" disabled title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button></div><p id="history-info">0 undo · 0 redo</p>
+    <div id="xr-tips-slot"></div><div id="xr-diagnostics-slot"></div>
+    </div>
+    <div id="recovery-slot"></div>
+    <div class="actions"><p id="history-info">0 undo · 0 redo</p>
     <div class="project-buttons"><button id="new-project">New Project…</button><button id="save-project" title="Save the current project to this browser’s Project Library">Save in Browser</button><button id="open-project" title="Open a native .form project file">Import Project</button></div><input id="project-file" type="file" accept=".form" hidden/><p id="project-message" role="status"></p>
     <label for="export-format">EXPORT FORMAT</label><select id="export-format"><option value="stl">STL (.stl) · 3D printing</option><option value="glb">GLB (.glb) · 3D mesh and colour</option></select><label for="export-quality">EXPORT QUALITY</label><select id="export-quality"><option value="fast">Fast · existing triangles</option><option value="standard">Standard · welded and cleaned</option><option value="high">High · planar optimisation</option></select><label for="export-resolution">BOOLEAN EXPORT RESOLUTION</label><select id="export-resolution"><option value="192">Default · up to 192³</option><option value="256">Extra detail · up to 256³</option></select><label for="export-memory">EXPORT MEMORY</label><select id="export-memory">${EXPORT_MEMORY_BUDGETS_MIB.map((mib) => `<option value="${mib}">${mib === 256 ? "Low" : mib === 384 ? "Middle" : "High"} · ${mib} MiB</option>`).join("")}</select><p id="export-estimate" role="status"></p><button id="cancel-export" hidden>Cancel export</button><button id="export-selected">Export current layer</button>
-    <button id="export">Export all layers</button><button id="export-boolean">Export unified boolean</button><button id="reset">↺ &nbsp; Reset sphere</button><p>All layers exports visible sculpt layers as separate parts. Hidden layers and references are excluded. Unified boolean exports the composed result.</p></div><div id="xr-diagnostics-slot"></div></aside>
-    <div id="viewport"><button type="button" id="cycle-render-style" class="render-style-toggle" aria-label="Cycle rendering style" title="Cycle Normal, Matte and Glossy (I)"><span id="cycle-render-style-icon" aria-hidden="true">${renderStyleIcons.normal}</span><span id="cycle-render-style-name">Normal</span></button><button type="button" id="cycle-camera-view" class="viewport-label" title="Cycle Perspective, Top, Side and Bottom views" aria-label="Camera view: Perspective. Switch to Top"><span class="dot" aria-hidden="true"></span> <span id="camera-view-label">Perspective</span></button><button type="button" id="frame-selected" class="frame-selected" title="Center and fit the selected layer or group (.) · Right drag to orbit · Shift + right drag to pan" aria-keyshortcuts="." aria-label="Frame selected layer or group">Frame selected <kbd>.</kbd></button><div id="status" role="status">Ready to sculpt</div><div id="viewport-toast" class="viewport-toast" role="status" aria-live="polite" hidden></div><div class="bottom-label"><span id="triangle-count"></span><span id="working-area-warning" role="status" hidden></span><div id="mesh-details" hidden><span id="mesh-info"></span><span id="rebuild-info">Measuring mesh…</span></div><button type="button" id="toggle-mesh-details" aria-controls="mesh-details" aria-expanded="false" aria-label="Show mesh details" title="Show mesh details"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div><aside class="layers-panel"><h2>Layers</h2>
+    <button id="export">Export all layers</button><button id="export-boolean">Export unified boolean</button><button id="reset">↺ &nbsp; Reset sphere</button><p>All layers exports visible sculpt layers as separate parts. Hidden layers and references are excluded. Unified boolean exports the composed result.</p></div></aside>
+    <div id="viewport">${cameraControls}<div id="active-tool" role="group" aria-label="Current tool"><strong></strong><span></span></div><div id="status" role="status"></div><div id="viewport-toast" class="viewport-toast" role="status" aria-live="polite" hidden></div><div class="bottom-label"><span id="triangle-count"></span><span id="working-area-warning" role="status" hidden></span><div id="mesh-details" hidden><span id="mesh-info"></span><span id="rebuild-info">Measuring mesh…</span></div><button type="button" id="toggle-mesh-details" aria-controls="mesh-details" aria-expanded="false" aria-label="Show mesh details" title="Show mesh details"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>${layerControls}
     <label id="surface-view-label">SURFACE VIEW</label><div id="composition-mode" class="surface-view-toggle" role="group" aria-labelledby="surface-view-label"><button type="button" data-surface-view="separate" aria-pressed="true" title="Show separate layers">Layers</button><button type="button" data-surface-view="boolean" aria-pressed="false" title="Show Boolean preview. Desktop editing adapts detail to frame rate, then refines after release.">Boolean</button></div><p id="composite-info" class="layers-hint composite-activity" role="status" aria-busy="false" data-busy="false" hidden><span class="composite-activity-logo" aria-hidden="true">${activityLogo}</span><span class="composite-activity-text"></span></p><label id="render-style-label">RENDERING STYLE</label><div id="render-style" class="render-style-options" role="group" aria-labelledby="render-style-label" aria-describedby="render-style-help"><button type="button" data-render-style="normal" aria-label="Normal · Clay" aria-pressed="true" title="Normal · Clay">${renderStyleIcons.normal}</button><button type="button" data-render-style="matte" aria-label="Matte · Soft reflections" aria-pressed="false" title="Matte · Soft reflections">${renderStyleIcons.matte}</button><button type="button" data-render-style="glossy" aria-label="Glossy · Surface inspection" aria-pressed="false" title="Glossy · Surface inspection">${renderStyleIcons.glossy}</button></div><span id="render-style-help" class="sr-only">Lighting style changes the viewport only; painted colours are exported. Press I to cycle.</span><label id="viewport-mode-label">LAYER DISPLAY COLOURS</label><div id="viewport-mode" class="viewport-mode-toggle" role="group" aria-labelledby="viewport-mode-label"><button type="button" data-viewport-mode="clay" aria-pressed="false" title="Use a single clay colour">Clay</button><button type="button" data-viewport-mode="layer-colours" aria-pressed="true" title="Colour each layer">Layer Colours</button></div>
     <div class="new-layer-controls"><select id="new-layer-resolution" aria-label="New layer resolution"><option value="64">64³</option><option value="128">128³</option><option value="192">192³</option></select><select id="new-layer-contents" aria-label="New layer contents">${Object.entries(
       NEW_CLAY_CONTENTS,
@@ -112,7 +125,13 @@ export function createUI() {
     toggleMesh.title = expanded ? "Hide mesh details" : "Show mesh details";
     toggleMesh.setAttribute("aria-label", toggleMesh.title);
   };
+  const status = document.getElementById("status")!;
   let mode: BrushMode = "add";
+  const sizeOutput = document.querySelector<HTMLOutputElement>("#radius-value")!;
+  const readout = document.getElementById("brush-readout")!;
+  let brush:
+    | { mode: BrushMode; diameter: number; percent: number; name: string; size: string }
+    | undefined;
   let clayMode: "add" | "subtract" = "add";
   function setMode(value: BrushMode): void {
     mode = value;
@@ -153,10 +172,6 @@ export function createUI() {
       .getElementById(value)!
       .addEventListener("click", () => (brushSelection ? brushSelection(value) : setMode(value)));
   const radius = document.querySelector<HTMLInputElement>("#radius")!;
-  radius.addEventListener(
-    "input",
-    () => (document.getElementById("radius-value")!.textContent = Number(radius.value).toFixed(3)),
-  );
   const strength = document.querySelector<HTMLInputElement>("#strength")!;
   strength.addEventListener(
     "input",
@@ -265,7 +280,7 @@ export function createUI() {
     transformState(
       transform: VolumeTransform,
       editable: boolean,
-      mode: EditorMode,
+      mode: EditorMode | null,
       space: TransformSpace,
       busy = false,
       millimetresPerUnit = 1,
@@ -303,7 +318,7 @@ export function createUI() {
               ? "Rotate: drag a layer surface for free rotation; hold R/F/V to constrain to X/Y/Z. Drag another layer to select and rotate it."
               : mode === "scale"
                 ? faceResize
-                  ? "Scale is active: drag a highlighted box edge or face marker to move that face; the opposite face stays fixed. Drag the centre handle to scale evenly from the centre. For a small cutout, select its cutter in Layers and use Frame selected."
+                  ? "Scale is active: drag a highlighted box edge or face marker to move that face; the opposite face stays fixed. Drag the centre handle to scale evenly from the centre. For a small cutout, select its cutter in Layers and use Fit selected."
                   : "Scale is active: the centre handle scales evenly from the centre. Face handles appear for rectangular boxes without child layers."
                 : "";
     },
@@ -430,21 +445,6 @@ export function createUI() {
     renderStyle(style: RenderStyle) {
       for (const button of document.querySelectorAll<HTMLButtonElement>("[data-render-style]"))
         button.setAttribute("aria-pressed", String(button.dataset.renderStyle === style));
-      document.getElementById("cycle-render-style-icon")!.innerHTML = renderStyleIcons[style];
-      const button = document.getElementById("cycle-render-style")!;
-      button.setAttribute(
-        "aria-label",
-        `${style[0].toUpperCase()}${style.slice(1)} rendering style; click to cycle`,
-      );
-      button.setAttribute(
-        "title",
-        `${style[0].toUpperCase()}${style.slice(1)} · Click to cycle (I)`,
-      );
-      document.getElementById("cycle-render-style-name")!.textContent = {
-        normal: "Normal",
-        matte: "Matte",
-        glossy: "Glossy",
-      }[style];
     },
     viewportMode(mode: ViewportMode) {
       for (const button of document.querySelectorAll<HTMLButtonElement>("[data-viewport-mode]"))
@@ -574,6 +574,19 @@ export function createUI() {
       }
       select.value = String(value);
     },
+    brushReadout(mmPerUnit: number) {
+      const diameter = Number(radius.value) * 2 * mmPerUnit;
+      const percent = Math.round(Number(strength.value) * 100);
+      if (brush?.mode !== mode || diameter !== brush.diameter || percent !== brush.percent) {
+        const name = document.getElementById(mode)!.lastChild!.textContent!.trim();
+        const size = `${Number(diameter.toPrecision(4))} mm`;
+        brush = { mode, diameter, percent, name, size };
+        sizeOutput.value = size;
+        radius.setAttribute("aria-valuetext", `${size} diameter`);
+        readout.textContent = `${name} · ${size} · ${percent}%`;
+      }
+      return brush;
+    },
     get archiveSettings(): SculptSettings {
       return { ...this.settings, radius: Math.max(BRUSH_RADIUS_LIMITS.min, Number(radius.value)) };
     },
@@ -584,7 +597,6 @@ export function createUI() {
       if (Number(radius.min) === value) return;
       radius.step = "any";
       radius.min = String(value);
-      document.getElementById("radius-value")!.textContent = Number(radius.value).toFixed(3);
     },
     get settings(): SculptSettings {
       return {
@@ -605,14 +617,15 @@ export function createUI() {
       setMode(settings.mode);
       radius.value = String(settings.radius);
       strength.value = String(settings.strength);
-      document.getElementById("radius-value")!.textContent = Number(radius.value).toFixed(3);
       document.getElementById("strength-value")!.textContent =
         `${Math.round(Number(strength.value) * 100)}%`;
     },
     history(undo: number, redo: number, busy = false) {
       document.querySelector<HTMLButtonElement>("#undo")!.disabled = busy || undo === 0;
       document.querySelector<HTMLButtonElement>("#redo")!.disabled = busy || redo === 0;
-      document.getElementById("history-info")!.textContent = `${undo} undo · ${redo} redo`;
+      const history = document.getElementById("history-info")!;
+      history.textContent = `${undo} undo · ${redo} redo`;
+      history.hidden = !undo && !redo;
     },
     projectBusy(busy: boolean, preserveExportFocus = false) {
       activity("project", busy);
@@ -633,7 +646,6 @@ export function createUI() {
         "export-quality",
         "export-memory",
         "export-resolution",
-        "cycle-render-style",
       ]) {
         const control = document.querySelector<HTMLButtonElement>(`#${id}`)!;
         const scopeButton = ["export", "export-selected", "export-boolean"].includes(id);
@@ -646,7 +658,7 @@ export function createUI() {
         control.disabled = busy;
       for (const control of document.querySelectorAll<
         HTMLInputElement | HTMLButtonElement | HTMLSelectElement
-      >(".layers-panel button,.layers-panel input,.layers-panel select"))
+      >(".layers-panel button,.layers-panel input,.layers-panel select,.camera-bar button"))
         control.disabled =
           busy ||
           control.dataset.unavailable === "true" ||
@@ -678,7 +690,7 @@ export function createUI() {
       return Number(radius.value);
     },
     status(text: string) {
-      document.getElementById("status")!.textContent = text;
+      if (status.textContent !== text) status.textContent = text;
     },
     meshInfo(triangles: number, resolution: number | string, composite = false) {
       const short = triangles < 1000 ? triangles : Math.round(triangles / 1000) + "k";

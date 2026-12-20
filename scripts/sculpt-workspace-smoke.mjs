@@ -5,7 +5,7 @@ import { chromium } from "@playwright/test";
 
 import "./compile-core.mjs";
 
-const { openSculptProject } = await import("../work/test-build/project.mjs");
+const { MAX_PROJECT_LAYERS, openSculptProject } = await import("../work/test-build/project.mjs");
 
 const port = Number(process.env.STUDIO_SMOKE_PORT ?? 5217),
   origin = `http://127.0.0.1:${port}`;
@@ -47,6 +47,40 @@ try {
   await page.goto(studioURL, { waitUntil: "domcontentloaded" });
   await page.locator("#sculpt-layout").waitFor();
   await page.screenshot({ path: "work/phase-11-1/starter.png" });
+  const visibleTools = () =>
+    page
+      .locator(".tool-panel:visible > summary > .tool-label")
+      .evaluateAll((labels) => labels.map((label) => label.firstChild.textContent));
+  const sculptTools = ["Sculpt Brush", "Tool settings", "Resolution & detail", "Shape stamps"];
+  assert.deepEqual(await visibleTools(), sculptTools);
+  assert.equal(await page.locator("header .workspace-history #undo").count(), 1);
+  const cameraMenu = page.locator("#camera-options");
+  const flip = page.locator("#flip-view");
+  await cameraMenu.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.match(await cameraMenu.getAttribute("aria-label"), /Top$/);
+  assert(await page.locator("#camera-options:focus").count());
+  await flip.click();
+  assert.match(await cameraMenu.getAttribute("aria-label"), /Bottom$/);
+  assert.equal(await flip.getAttribute("aria-label"), "Flip back");
+  await flip.click();
+  assert.match(await cameraMenu.getAttribute("aria-label"), /Top$/);
+  await cameraMenu.click();
+  await page.click('[data-angle="Perspective"]');
+  await cameraMenu.click();
+  await page.click('.shading-options [data-render-style="matte"]');
+  assert.equal(
+    await page.getAttribute('#render-style [data-render-style="matte"]', "aria-pressed"),
+    "true",
+  );
+  await cameraMenu.click();
+  await page.click('.shading-options [data-render-style="normal"]');
+  await page.click("#fit-options");
+  await page.keyboard.press("Escape");
+  assert(await page.locator("#framing-options").isHidden());
+  assert(await page.locator("#fit-options:focus").count());
+  assert.equal(await page.textContent("#history-info"), "0 undo · 0 redo");
   const canvas = page.locator("#viewport > canvas").first();
   const box = await canvas.boundingBox();
   const x = box.x + box.width / 2,
@@ -89,16 +123,67 @@ try {
   await page.click("#undo");
   await page.click("#redo");
   await page.click("#toggle-layers");
-  assert((await canvas.boundingBox()).width > box.width);
+  assert((await canvas.boundingBox()).width < box.width);
+  const dock = await page.locator(".layers-dock").boundingBox();
+  assert((await page.locator("#surface-view-label").boundingBox()).y >= dock.y + dock.height);
+  await page.locator('[data-surface-view="boolean"]').click({ trial: true });
+  await page.click("#toggle-layers");
+  assert.equal((await canvas.boundingBox()).width, box.width);
+  await page.click("#subtract");
+  await page.click("#sculpt-brush > summary");
+  await page.locator("#brush-readout").filter({ hasText: "Subtract · 44 mm · 35%" }).waitFor();
+  const currentTip = await tips.textContent();
+  const currentHistory = await page.textContent("#history-info");
+  for (const tab of ["Build", "Settings"]) {
+    await page.locator(".workspace-tabs").getByRole("button", { name: tab, exact: true }).click();
+    await page.locator("#active-tool").filter({ hasText: "Brush paused" }).waitFor();
+    const area = await canvas.boundingBox();
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width / 2 + 30, area.y + area.height / 2, { steps: 4 });
+    await page.mouse.up();
+    assert.equal(await page.textContent("#history-info"), currentHistory);
+    assert.equal(await tips.textContent(), currentTip);
+    assert.equal(await page.locator('.transform-modes [aria-pressed="true"]').count(), 0);
+  }
+  await page.click("#sculpt-layout");
+  assert.equal(await page.getAttribute("#subtract", "aria-pressed"), "true");
+  assert.equal((await canvas.boundingBox()).width, box.width);
+  await page.click("#tool-settings > summary");
+  await page.fill("#diameter-mm", "40");
+  await page.locator("#diameter-mm").press("Tab");
+  assert.equal(Number(await page.inputValue("#radius")), 0.2);
+  await page.locator("#radius-value").filter({ hasText: "40 mm" }).waitFor();
+  await page.locator("#hardness").press("PageUp");
+  assert.equal(await page.textContent("#hardness-value"), "10%");
+  await page.click("#tool-settings > summary");
+  await page.click("#more-brushes");
+  await page.click("#pinch");
+  await page.click("#studio-layout");
+  await page.keyboard.press("b");
+  assert.equal(await page.getAttribute("#pinch", "aria-pressed"), "true");
+  await page.click("#add");
+  await page.click("#more-brushes");
   await page.click("#build-layout");
   assert(await page.locator(".layers-panel").isVisible());
-  await page.locator(".build-shortcuts").getByText("Enclosure").click();
+  assert.deepEqual(await visibleTools(), [
+    "Primitives",
+    "Enclosure",
+    "3D Components",
+    "Assembly",
+    "Measure & precision",
+    "References",
+  ]);
+  assert(await tips.isHidden());
+  assert(await page.locator("#sculpt-brush").isHidden());
+  await page.screenshot({ path: "work/phase-11-1/build.png" });
+  await page.locator(".enclosure-panel > summary").click();
   await page.locator(".enclosure-panel[open]").waitFor();
   const steps = page.locator(".enclosure-guide");
   await steps.locator(":scope > summary").click();
   await steps
     .locator("p")
-    .filter({ hasText: /5 of 23 free slots/ })
+    .filter({ hasText: `5 of ${MAX_PROJECT_LAYERS - 1} free slots` })
     .waitFor();
   assert.ok(await steps.getByText("4 · Review fit").isDisabled());
   await steps.getByText("2 · Housing").click();
@@ -116,9 +201,40 @@ try {
   await steps.getByText("1 · Components").click();
   await page.locator("#component-panel[open]").waitFor();
   await steps.locator(":scope > summary").click();
-  await page.locator(".build-shortcuts").getByText("Components").click();
+  const componentHeader = page.locator("#component-panel > summary");
+  await componentHeader.press("Space");
+  assert.equal(await page.locator("#component-panel[open]").count(), 0);
+  await componentHeader.press("Enter");
   await page.locator("#component-panel[open]").waitFor();
-  await page.click("#sculpt-layout");
+  await page.click("#studio-layout");
+  assert.deepEqual(await visibleTools(), [
+    "Background",
+    "Lighting",
+    "Controls & shortcuts",
+    "Sculpt sounds",
+    "Controller tips",
+    "What's New",
+    "XR & diagnostics",
+  ]);
+  assert(await page.locator("#sidebar-tools").isHidden());
+  await page.screenshot({ path: "work/phase-11-1/studio.png" });
+  await page.locator("#whats-new > summary").press("Enter");
+  await page.locator(".whats-new-history").waitFor();
+  await page.click("#build-layout");
+  await page.locator("#sidebar-tools > .primitive-panel > summary").press("Enter");
+  await page.locator("#active-tool").filter({ hasText: "Box preview" }).waitFor();
+  await page
+    .locator("main > aside")
+    .first()
+    .evaluate((side) => {
+      side.scrollTop = side.scrollHeight;
+    });
+  const tabs = await page.locator(".workspace-tabs").boundingBox();
+  assert(tabs.y >= (await page.locator("#app > header").boundingBox()).height);
+  await page.keyboard.press("b");
+  assert.equal(await page.getAttribute("#sculpt-layout", "aria-pressed"), "true");
+  assert.deepEqual(await visibleTools(), sculptTools);
+  assert.equal(await page.locator("#sidebar-tools > .primitive-panel[open]").count(), 0);
   await page.click("#frame-all");
   await page.click("#more-brushes");
   assert(await page.locator("#pinch").isVisible());
@@ -132,6 +248,7 @@ try {
   assert((await width()) > compactWidth);
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
   await page.locator("#rebuild-info").waitFor();
+  await page.click("#resolution-tools > summary");
   await page.click("#refine-copy");
   await page.locator("#mesh-info").filter({ hasText: "127" }).waitFor();
   await page.click("#undo");
@@ -173,6 +290,12 @@ try {
     0,
   );
   await touch.tap("#flip-view");
+  assert.equal(await touch.getAttribute("#flip-view", "aria-label"), "Flip back");
+  await touch.tap("#toggle-layers");
+  assert(await touch.locator("#close-layers:focus").count());
+  await touch.tap("#close-layers");
+  assert(await touch.locator("#toggle-layers:focus").count());
+  assert(await touch.locator(".layers-panel").isHidden());
   assert.equal(await touch.textContent("#history-info"), "1 undo · 0 redo");
   await touch.tap("#undo");
   await touch.locator("#redo:enabled").waitFor();
@@ -215,6 +338,29 @@ try {
       }),
     );
     if (width === 800) assert(bounds.width > 500);
+    for (const id of ["build", "studio", "sculpt"]) {
+      await touch.click("#" + id + "-layout");
+      assert(
+        await touch
+          .locator("main > aside")
+          .first()
+          .evaluate((e) => e.scrollWidth <= e.clientWidth),
+      );
+      assert(
+        await touch
+          .locator(".tool-panel:visible > summary")
+          .evaluateAll(
+            (nodes) =>
+              nodes.length > 0 &&
+              nodes.every(
+                (node) =>
+                  node.querySelector("svg[aria-hidden=true]") &&
+                  node.offsetHeight >= 44 &&
+                  node.scrollWidth <= node.clientWidth,
+              ),
+          ),
+      );
+    }
     await touch.screenshot({ path: `work/phase-11-1/touch-${width}.png` });
   }
   if (!(await touch.locator(".layers-panel").isVisible())) await touch.click("#toggle-layers");
@@ -367,7 +513,7 @@ try {
   await facePage.mouse.down();
   await facePage.mouse.move(x + 47, y + 58, { steps: 8 });
   await facePage.mouse.up();
-  await facePage.locator(".first-strokes").filter({ hasText: "Adjust Brush Radius" }).waitFor();
+  await facePage.locator(".first-strokes").filter({ hasText: "Adjust Brush size" }).waitFor();
   await facePage.locator("#radius").press("ArrowRight");
   await facePage.getByText(/Right-drag to orbit around/).waitFor();
   await facePage.mouse.move(x, y);
@@ -457,7 +603,7 @@ try {
   );
   console.log("All eight tips passed. Reopened field matches", face.length, "samples.");
   await facePage.click("#build-layout");
-  await facePage.locator(".build-shortcuts").getByText("Enclosure").click();
+  await facePage.locator(".enclosure-panel > summary").click();
   const walkthrough = facePage.locator(".enclosure-guide");
   await walkthrough.locator(":scope > summary").click();
   await facePage

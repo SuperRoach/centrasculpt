@@ -175,6 +175,7 @@ try {
     await exact();
     if (adaptive) {
       await page.keyboard.press("b");
+      await loc("#resolution-tools > summary").click();
       await loc("#adaptive-detail").click();
       await loc("#patch-message").filter({ hasText: "Detail loaded" }).waitFor();
       await loc("#patch-close").click();

@@ -71,6 +71,7 @@ try {
   await page.click("#apply-region");
   await page.locator("#detail-spacing").filter({ hasText: "Add raises" }).waitFor();
   assert.equal(await page.locator("#new-layer").isEnabled(), true);
+  await page.click("#tool-settings > summary");
   await page.fill("#diameter-mm", "2");
   await page.locator("#diameter-mm").press("Tab");
   assert.equal(Number(await page.inputValue("#radius")), 0.01);

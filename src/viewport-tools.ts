@@ -41,8 +41,21 @@ export function createViewportTools(
     { id: "rotate", label: "Rotate", shortcut: "E", icon: "rotate" },
     { id: "scale", label: "Scale", shortcut: "R", icon: "scale" },
   ];
-  let choices = false,
-    config = { colour: "#e34b45", radius: 0.22, strength: 0.35 };
+  const indicator = host.querySelector<HTMLElement>("#active-tool")!;
+  const title = indicator.querySelector("strong")!;
+  const subtitle = indicator.querySelector("span")!;
+  let choices = false;
+  let config: {
+    colour: string;
+    radius: number;
+    strength: number;
+    brush: string;
+    size: string;
+    layer: string;
+    paused: boolean;
+    preview?: string;
+    activity?: string;
+  };
   let opened: string | null = null,
     modeValue: EditorMode = "sculpt",
     workspaceValue: WorkspaceTool = "brush",
@@ -71,7 +84,7 @@ export function createViewportTools(
       const panel = document.createElement("div");
       panel.className = "viewport-tool-settings";
       panel.hidden = true;
-      panel.innerHTML = `<div class="tool-settings-heading"><strong></strong><button type="button" class="choose-tools">Tools</button></div><label class="paint-picker-label">Paint colour<input type="color" aria-label="Paint colour" value="#e34b45"></label><label>Radius <output class="tool-radius-value"></output><input class="tool-radius" type="range" aria-label="Tool radius" min="${BRUSH_RADIUS_LIMITS.min}" max="${BRUSH_RADIUS_LIMITS.max}" step="0.01"></label><label>Strength <output class="tool-strength-value"></output><input class="tool-strength" type="range" aria-label="Tool strength" min="0.01" max="1" step="0.01"></label>`;
+      panel.innerHTML = `<div class="tool-settings-heading"><strong></strong><button type="button" class="choose-tools">Tools</button></div><label class="paint-picker-label">Paint colour<input type="color" aria-label="Paint colour" value="#e34b45"></label><label>Brush size <output class="tool-radius-value"></output><input class="tool-radius" type="range" aria-label="Brush size" min="${BRUSH_RADIUS_LIMITS.min}" max="${BRUSH_RADIUS_LIMITS.max}" step="0.01"></label><label>Strength <output class="tool-strength-value"></output><input class="tool-strength" type="range" aria-label="Tool strength" min="0.01" max="1" step="0.01"></label>`;
       wheel.append(panel);
       panel.querySelector<HTMLButtonElement>(".choose-tools")!.onclick = () => {
         choices = true;
@@ -113,22 +126,50 @@ export function createViewportTools(
         paint();
       });
   }
+  function showIndicator(name: string, detail = "", state = "tool") {
+    title.textContent = name;
+    subtitle.textContent = detail;
+    indicator.dataset.state = state;
+  }
   function paint() {
+    const sculpting = modeValue === "sculpt" && !config.paused && !config.activity;
+    const caption =
+      workspaceValue === "boolean"
+        ? "Shape stamp"
+        : workspaceValue === "tube"
+          ? "Tube"
+          : config.brush;
+    const preview = config.preview?.replace("-", " ");
+    if (config.activity) showIndicator(config.activity);
+    else if (modeValue !== "sculpt") {
+      const transform = { scale: "Resize", translate: "Move", rotate: "Rotate" }[modeValue];
+      if (preview)
+        showIndicator(`${preview[0].toUpperCase()}${preview.slice(1)} preview`, transform);
+      else showIndicator(transform, config.layer);
+    } else if (config.paused) showIndicator("Brush paused", "Right-drag to orbit", "paused");
+    else
+      showIndicator(
+        caption,
+        workspaceValue === "boolean" ? config.layer : `${config.size} · ${config.layer}`,
+        "brush",
+      );
     for (const wheel of root.querySelectorAll<HTMLElement>("[data-wheel]")) {
       const isLayer = wheel.dataset.wheel === "layer",
         selected = isLayer ? layerValue : workspaceValue,
         toggle = wheel.querySelector<HTMLButtonElement>(".wheel-toggle")!,
         open = opened === wheel.dataset.wheel;
-      wheel.dataset.active = String(isLayer ? modeValue !== "sculpt" : modeValue === "sculpt");
-      toggle.title =
-        !isLayer && workspaceValue === "paint"
+      const active = isLayer ? modeValue !== "sculpt" : sculpting;
+      wheel.dataset.active = String(active);
+      const hasOptions =
+        !isLayer && !config.paused && (workspaceValue === "paint" || workspaceValue === "smooth");
+      toggle.title = !hasOptions
+        ? "Choose tool"
+        : workspaceValue === "paint"
           ? "Paint colour and brush settings"
-          : !isLayer && workspaceValue === "smooth"
-            ? "Smooth radius and strength"
-            : "Choose tool";
+          : "Smooth size and strength";
       toggle.setAttribute(
         "aria-label",
-        !isLayer && (workspaceValue === "paint" || workspaceValue === "smooth")
+        hasOptions
           ? `${workspaceValue === "paint" ? "Paint" : "Smooth"} options`
           : isLayer
             ? "Layer transforms"
@@ -137,8 +178,7 @@ export function createViewportTools(
       toggle.disabled = busy || (isLayer && !editable);
       toggle.setAttribute("aria-expanded", String(open));
       toggle.innerHTML = svg(selected) + '<span class="wheel-chevron">⌃</span>';
-      const contextual =
-        !isLayer && !choices && (workspaceValue === "paint" || workspaceValue === "smooth");
+      const contextual = hasOptions && !choices;
       wheel.querySelector<HTMLElement>(".wheel-menu")!.hidden = !open || contextual;
       const panel = wheel.querySelector<HTMLElement>(".viewport-tool-settings");
       if (panel) {
@@ -150,24 +190,25 @@ export function createViewportTools(
         const colour = panel.querySelector<HTMLInputElement>("[type=color]")!;
         colour.value = config.colour;
         for (const field of ["radius", "strength"] as const) {
-          panel.querySelector<HTMLInputElement>(`.tool-${field}`)!.value = String(config[field]);
+          const slider = panel.querySelector<HTMLInputElement>(`.tool-${field}`)!;
+          slider.value = String(config[field]);
+          if (field === "radius") slider.setAttribute("aria-valuetext", config.size);
           panel.querySelector<HTMLOutputElement>(`.tool-${field}-value`)!.value =
-            field === "radius" ? config.radius.toFixed(3) : `${Math.round(config.strength * 100)}%`;
+            field === "radius" ? config.size : `${Math.round(config.strength * 100)}%`;
         }
         for (const control of panel.querySelectorAll<HTMLInputElement>("input"))
           control.disabled = busy || !editable;
       }
       wheel.querySelector<HTMLElement>(".wheel-caption")!.textContent = isLayer
         ? `Layer · ${layer.find((o) => o.id === selected)?.label}`
-        : workspace.find((o) => o.id === selected)!.label;
+        : sculpting
+          ? caption
+          : "Sculpt";
       for (const button of wheel.querySelectorAll<HTMLButtonElement>(".wheel-option")) {
         button.disabled = busy || (isLayer && !editable);
         button.setAttribute(
           "aria-pressed",
-          String(
-            selected === button.dataset.wheelOption &&
-              (isLayer ? modeValue !== "sculpt" : modeValue === "sculpt"),
-          ),
+          String(selected === button.dataset.wheelOption && active),
         );
       }
     }
@@ -229,9 +270,9 @@ export function createViewportTools(
       mode: EditorMode,
       canEdit: boolean,
       isBusy: boolean,
-      values?: typeof config,
+      values: typeof config,
     ) {
-      if (values) config = values;
+      config = values;
       const key = JSON.stringify([tool, mode, canEdit, isBusy, config]);
       if (key === stateKey) return;
       stateKey = key;

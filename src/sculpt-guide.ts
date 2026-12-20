@@ -4,7 +4,7 @@ import { hasUniformScale } from "./transform";
 const steps = [
   [
     "add",
-    "Choose Add. Hold until a bump rises. Repeat beside it for two eyes.",
+    "Press and hold on the sphere. Repeat beside the first bump.",
     "Clay Add · Tool trigger for two eyes",
   ],
   [
@@ -13,10 +13,10 @@ const steps = [
     "After both eyes · Subtract a smile",
   ],
   ["smooth", "Choose Smooth and soften one edge of the smile.", "Smooth one edge of the smile"],
-  ["size", "Adjust Brush Radius to try a finer mark.", "Move Tool stick up or down to resize"],
+  ["size", "Adjust Brush size to try a finer mark.", "Move Tool stick up or down to resize"],
   [
     "inspect",
-    "Right-drag to orbit around the back, or tap Flip view.",
+    "Right-drag to orbit around the back, or tap the curved Flip view arrow at the top left.",
     "Turn with Support grip to see the back",
   ],
   ["undo", "Try Undo. Redo brings your change back.", "Push Support stick left to undo"],

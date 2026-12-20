@@ -30,3 +30,40 @@ export function frameAgentBounds(
   camera.lookAt(centre);
   controls.update();
 }
+
+export const CAMERA_VIEWS = ["Perspective", "Top", "Side", "Bottom"] as const;
+export type CameraView = (typeof CAMERA_VIEWS)[number];
+
+function orientCamera(camera: PerspectiveCamera, target: Vector3, view: CameraView) {
+  if (view === "Top" || view === "Bottom") camera.up.set(0, 0, view === "Top" ? -1 : 1);
+  else camera.up.set(0, 1, 0);
+  camera.lookAt(target);
+}
+
+export function setDesktopView(camera: PerspectiveCamera, target: Vector3, view: CameraView) {
+  const distance = camera.position.distanceTo(target);
+  const direction = new Vector3(2.4, 1.7, 3.3).normalize();
+  if (view === "Top") direction.set(0, 1, 0);
+  if (view === "Bottom") direction.set(0, -1, 0);
+  if (view === "Side") direction.set(1, 0, 0);
+  camera.position.copy(target).addScaledVector(direction, distance);
+  orientCamera(camera, target, view);
+}
+
+/** Turn around the target at the same height. Only a pole view crosses the floor. */
+export function flipDesktopView(
+  camera: PerspectiveCamera,
+  target: Vector3,
+  view: CameraView,
+): CameraView {
+  const offset = camera.position.clone().sub(target);
+  const overhead =
+    view === "Top" || view === "Bottom" || Math.hypot(offset.x, offset.z) < 1e-6 * offset.length();
+  offset.x *= -1;
+  offset.z *= -1;
+  if (overhead) offset.y *= -1;
+  const next = overhead ? (offset.y > 0 ? "Top" : "Bottom") : view;
+  camera.position.copy(target).add(offset);
+  orientCamera(camera, target, next);
+  return next;
+}

@@ -35,19 +35,20 @@ try {
   if (process.env.RESUMABLE_LIVE_MESH === "1") query.set("resumableLiveMesh", "1");
   if (process.env.FOCUS_RELEASED_BRUSH === "1") query.set("focusReleasedBrush", "1");
   await page.goto(query.size ? `${origin}/?${query}` : origin);
+  await page.click("#toggle-layers");
   assert.equal(await page.locator("#new-layer-contents").inputValue(), "empty");
   await page.locator("#new-layer").click();
   await page.click("#toggle-mesh-details");
   const mesh = page.locator("#mesh-info");
   await mesh.filter({ hasText: "Sparse" }).waitFor();
-  await page.getByRole("button", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-library > summary").click();
   await page.getByLabel("Follow pointer on visible surfaces").uncheck();
   await page.locator("#stamp-shape-overlay").click();
   await page.getByText("Shape stamped · one undo action", { exact: true }).waitFor();
 
   await page.locator("#undo").click();
   await page.locator("#redo").click();
-  await page.getByRole("button", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-library > summary").click();
   await page.locator("#bake-layers").click();
   assert.equal(await page.getByLabel("Use sparse storage").isChecked(), false);
   await page.getByLabel("Use sparse storage").check();

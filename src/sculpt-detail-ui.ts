@@ -22,7 +22,7 @@ export function mountRegions(
  <div><label><span>Y</span> (mm)<input type="number" value="0" step="any"></label><label><span>Z</span> (mm)<input type="number" value="0" step="any"></label></div>
  <p role="status">Position from face centre. Keep clear of mating edges.</p>
  <button id="preview-region">Preview bounds</button><button hidden id="apply-region">Create and sculpt</button><button hidden id="cancel-region">Cancel</button>`;
-  document.getElementById("detail-spacing")!.after(panel);
+  document.getElementById("resolution-tools")!.after(panel);
   const host = panel.querySelector("select")!;
   const [size, u, v] = panel.querySelectorAll("input");
   const [preview, apply, cancel] = panel.querySelectorAll("button");
