@@ -32,6 +32,7 @@ for (const name of [
   "shape-backup",
   "assembly",
   "sculpt-detail",
+  "mesh-to-clay",
   "detail-inspection",
   "assembly-tools",
   "boolean-export",

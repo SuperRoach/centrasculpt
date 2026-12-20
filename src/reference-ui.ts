@@ -1,4 +1,5 @@
 import type { LayerDisplayPreferences } from "./display-preferences";
+import type { ClayResolution } from "./mesh-to-clay";
 import {
   createMeshReference,
   createReference,
@@ -15,6 +16,13 @@ export function referenceUI(
   parent: Element,
   blocked: () => boolean,
   editor?: ReferenceEditorPort,
+  convert?: (
+    id: string,
+    resolution: ClayResolution,
+    signal: AbortSignal,
+    progress: (message: string) => void,
+    overlay: boolean,
+  ) => Promise<void>,
 ): { import: () => void; sync: () => void; panel: HTMLDetailsElement } {
   const details = document.createElement("details");
   details.className = "precision-settings";
@@ -50,7 +58,12 @@ export function referenceUI(
   };
   let lastViewError = "";
   const list = document.createElement("div");
-  details.append(add, picker, alert, status, list);
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel conversion";
+  cancel.hidden = true;
+  let resolution: ClayResolution = 128;
+  details.append(add, picker, alert, status, cancel, list);
   parent.append(details);
   let pending = false,
     key = "",
@@ -194,7 +207,7 @@ export function referenceUI(
       row.append(header);
       const info = document.createElement("p");
       info.className = "reference-meta";
-      info.textContent = `${record.width} × ${record.height} · ${record.locked ? "Locked" : "Unlocked"} · ${record.visible ? "Visible" : "Hidden"}`;
+      info.textContent = `${record.mime === "model/stl" ? "STL" : record.width + " × " + record.height} · ${record.locked ? "Locked" : "Unlocked"} · ${record.visible ? "Visible" : "Hidden"}`;
       row.append(info);
       if (!selected) {
         list.append(row);
@@ -272,6 +285,56 @@ export function referenceUI(
           false,
           !!record.flipX,
         );
+      if (record.mime === "model/stl" && convert) {
+        const group = document.createElement("div"),
+          label = document.createElement("label"),
+          select = document.createElement("select"),
+          hint = document.createElement("p");
+        select.id = "clay-resolution";
+        for (const n of [64, 128, 192])
+          select.add(new Option(n + "³", String(n), false, n === resolution));
+        select.onchange = () => {
+          resolution = Number(select.value) as ClayResolution;
+        };
+        label.append("Clay resolution", select);
+        hint.className = "reference-hint";
+        hint.textContent =
+          "Uses the current size and pose. The original stays in References, hidden. Use a closed STL.";
+        row.append(label, hint, group);
+        group.className = "reference-actions";
+        const run = async (overlay: boolean) => {
+          if (pending || blocked()) return;
+          editor?.setMode(null);
+          pending = add.disabled = true;
+          alert.hidden = true;
+          const controller = new AbortController();
+          cancel.hidden = false;
+          cancel.onclick = () => controller.abort();
+          status.textContent = "Preparing clay…";
+          try {
+            await convert(
+              record.id,
+              resolution,
+              controller.signal,
+              (msg) => {
+                status.textContent = msg;
+              },
+              overlay,
+            );
+            status.textContent = "Clay copy created. Show the reference to compare.";
+          } catch (e) {
+            if (controller.signal.aborted) status.textContent = "Conversion cancelled.";
+            else showError(e instanceof Error ? e.message : String(e));
+          } finally {
+            cancel.hidden = true;
+            pending = add.disabled = false;
+            key = "";
+            sync();
+          }
+        };
+        button(group, "Convert to Clay", () => void run(false));
+        button(group, "Convert and add overlay…", () => void run(true));
+      }
       const anchorLabel = document.createElement("label");
       anchorLabel.textContent = "Anchor";
       const anchor = document.createElement("select");

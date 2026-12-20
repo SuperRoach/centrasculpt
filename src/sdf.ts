@@ -244,11 +244,13 @@ export abstract class LatticeVolume implements VolumeStore {
   sampleWorld(point: Point3, transform = identityTransform()): number {
     return this.sampleLocal(toLocal(point, transform)) * Math.min(...transform.scale);
   }
-  worldBounds(transform: VolumeTransform = identityTransform()): VolumeBounds {
+  worldBounds(
+    transform: VolumeTransform = identityTransform(),
+    bounds = this.bounds,
+  ): VolumeBounds {
     const matrix = transformMatrix(transform),
       min: Vec3 = [Infinity, Infinity, Infinity],
       max: Vec3 = [-Infinity, -Infinity, -Infinity];
-    const bounds = this.bounds;
     for (const x of [bounds.min[0], bounds.max[0]])
       for (const y of [bounds.min[1], bounds.max[1]])
         for (const z of [bounds.min[2], bounds.max[2]]) {

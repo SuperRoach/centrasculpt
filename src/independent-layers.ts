@@ -61,6 +61,7 @@ import { type BooleanModifier, validateBooleanGraph, validateModifiers } from ".
 import { LOCAL_CLAY_MAX_BYTES, LocalClayMesh } from "./local-clay-mesh";
 import { MaskOverlay } from "./mask-overlay";
 import { IncrementalMesher, meshCornerCount } from "./mesh";
+import { type ClayResolution, meshSource, sampleMeshClay } from "./mesh-to-clay";
 import { RadialMoveField } from "./move-field";
 import { reconstructMoveAsync } from "./move-worker-client";
 import { type ArrayDefinition, validateArrayDefinition } from "./object-array";
@@ -83,6 +84,7 @@ import {
   MAX_PROJECT_TRIANGLES,
   MAX_PROJECT_VOXELS,
 } from "./project";
+import type { ReferenceView } from "./reference-view";
 import { applyRenderStyle } from "./render-style";
 import { refineSparse, resampleVolume } from "./resolution";
 import { sparseBrushLayout, workingArea } from "./sculpt-capacity";
@@ -370,6 +372,7 @@ type BakeState = {
   view: SurfaceView;
 };
 type BakeEntry = {
+  reference?: { id: string; visible: boolean };
   kind: "bake";
   layerId: string;
   runtime: LayerRuntime;
@@ -1026,7 +1029,11 @@ export class IndependentLayers {
       },
     );
     this.composite.availableBytes = () => 256 * 1024 ** 2 - this.trackedBytes;
-    if (project.layerStack.layers.some((l) => l.booleanModifiers?.length || l.array?.enabled))
+    if (
+      project.layerStack.layers.some(
+        (l) => l.detail || l.booleanModifiers?.length || l.array?.enabled,
+      )
+    )
       this.viewMode = "boolean";
     this.assertCapacity();
     assertIndependentLayerVolumes(project.layerStack.layers);
@@ -1909,7 +1916,9 @@ export class IndependentLayers {
       layer.booleanModifiers?.length ||
       layer.array?.enabled
     )
-      throw new Error("Bake the parametric source to a sculpt layer before brushing.");
+      throw new Error(
+        "Choose Sculpt overlay to brush on this parametric source, or use Bake to make a copy.",
+      );
   }
   select(id: string): void {
     this.assertAvailable();
@@ -2762,8 +2771,11 @@ export class IndependentLayers {
           state.source.kind === "tube" ? undefined : state.source,
         );
       if (state.localPose) layer.localTransform = copyTransform(state.localPose);
-      for (const { id, position } of state.overlayPositions ?? [])
-        this.project.layerStack.get(id).localTransform.position = [...position];
+      for (const { id, position } of state.overlayPositions ?? []) {
+        // A permanent removal can leave the parent's resize in history.
+        const overlay = this.runtimes.get(id)?.layer;
+        if (overlay?.detail?.hostId === layer.id) overlay.localTransform.position = [...position];
+      }
       layer.volume = state.volume;
       layer.procedural = state.source.kind === "tube" ? validateTube(state.source) : undefined;
       layer.primitive = state.source.kind !== "tube" ? validatePrimitive(state.source) : undefined;
@@ -4434,16 +4446,59 @@ export class IndependentLayers {
       this.runtimes.delete(entry.layerId);
       this.restoreBakeState(entry.before);
     }
+    if (entry.reference) {
+      const record = this.display.references.find((r) => r.id === entry.reference!.id);
+      if (record) record.visible = redo ? false : entry.reference.visible;
+    }
   }
   bakePlan(resolution: number, sourceIds?: string[]) {
     this.assertAvailable();
     this.assertCapacity(resolution ** 3, undefined, 1);
     return planBake(this.project, resolution, sourceIds);
   }
-  async insertPersonalShape(
+  async convertReference(
+    view: ReferenceView,
+    id: string,
+    resolution: ClayResolution,
+    signal = new AbortController().signal,
+    progress: (message: string) => void = () => {},
+  ) {
+    const lease = this.acquireModellingLease();
+    try {
+      this.assertCapacity(0, undefined, 1);
+      const source = meshSource(view, id, this.group);
+      const ref = source.record;
+      const signature = () =>
+        JSON.stringify([ref.position, ref.rotation, ref.size, ref.space, ref.visible]);
+      const before = signature();
+      const current = () =>
+        !this.disposed && this.display.references.includes(ref) && signature() === before;
+      const layer = await sampleMeshClay(
+        source,
+        resolution,
+        this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes,
+        signal,
+        current,
+        progress,
+      );
+      return await this.withModellingLease(lease, () =>
+        this.insertClay(layer, 1, signal, { record: ref, current }),
+      );
+    } catch (e) {
+      if (signal.aborted) throw new Error("Clay conversion cancelled.");
+      throw e;
+    } finally {
+      this.releaseModellingLease(lease);
+    }
+  }
+  async insertPersonalShape(source: SdfLayer, factor: number, signal?: AbortSignal) {
+    return this.insertClay(source, factor, signal);
+  }
+  private async insertClay(
     source: SdfLayer,
     factor: number,
     signal?: AbortSignal,
+    conversion?: { record: import("./reference-images").ReferenceImage; current: () => boolean },
   ): Promise<SdfLayer> {
     this.assertAvailable();
     this.finishStroke();
@@ -4455,7 +4510,9 @@ export class IndependentLayers {
       sparse = original instanceof SparseSDFVolume,
       memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2,
       available = memoryLimit - this.trackedBytes - this.composite.trackedBytes,
-      copyBytes = sparse ? original.pageMemoryBytes * 2 : volumeSampleCount(original) * 16;
+      copyBytes = sparse
+        ? original.pageMemoryBytes * (conversion ? 1 : 2)
+        : volumeSampleCount(original) * 16;
     if (
       layerCapacity(stack.layers).layers >= MAX_PROJECT_LAYERS ||
       (!sparse &&
@@ -4476,7 +4533,8 @@ export class IndependentLayers {
     this.baking = true;
     try {
       let volume: VolumeStore;
-      if (sparse)
+      if (conversion) volume = original;
+      else if (sparse)
         volume = await original.copyResidentAsync(async () => {
           await yieldBake();
           checkBakeCancelled(signal);
@@ -4514,12 +4572,21 @@ export class IndependentLayers {
       checkBakeCancelled(signal);
       if (this.disposed || !candidate.triangles)
         throw new Error("Shape has no surface or the project closed.");
+      if (conversion && !conversion.current())
+        throw new Error("STL changed. Convert the reference again.");
       stack.insert(layer);
+      this.selectedGroupId = null;
       this.install(candidate);
       this.discardFuture();
       this.viewMode = "separate";
+      const reference = conversion && {
+        id: conversion.record.id,
+        visible: conversion.record.visible,
+      };
+      if (conversion) conversion.record.visible = false;
       this.past.push({
         kind: "bake",
+        reference,
         layerId: layer.id,
         runtime: candidate,
         before,

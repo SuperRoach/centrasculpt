@@ -507,9 +507,9 @@ function syncTransformUI() {
   syncStats();
 }
 let synchronizeShadows: (boundsChanged?: boolean) => void = () => {};
-let syncRegions: (() => void) | undefined;
+let regionsUI: ReturnType<typeof mountRegions> | undefined;
 function refresh() {
-  syncRegions?.();
+  regionsUI?.sync();
   synchronizeShadows(true);
   layers.personalStamp = shapeGhost.model.definition.personal;
   exportEstimate();
@@ -545,7 +545,7 @@ function brushHit() {
   const runtime = layers.active;
   raycaster.setFromCamera(pointer, camera);
   return raycaster.intersectObject(
-    booleanPreview && layers.composite.group.visible
+    booleanPreview && layers.composite.group.visible && layers.composite.stats
       ? layers.composite.group
       : runtime.layer.detail
         ? layers.runtime(runtime.layer.detail.hostId).surface.group
@@ -597,6 +597,7 @@ function stopSculpt(commit = false) {
     renderer.domElement.releasePointerCapture(captured);
 }
 function stop() {
+  regionsUI?.cancelPick();
   if (detailTarget) cancelDetail();
   componentTransform?.setMode(null);
   referenceEditor?.setMode(null);
@@ -1100,6 +1101,11 @@ async function addDetail(point: THREE.Vector3) {
 }
 renderer.domElement.addEventListener("pointerdown", (e) => {
   if (!e.isPrimary || activePointer !== null) return;
+  if (e.button === 0 && regionsUI?.placing) {
+    updatePointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    if (regionsUI.pick(raycaster)) return;
+  }
   if (detailTarget && e.button === 0) {
     const target = detailTarget;
     cancelDetail();
@@ -1245,7 +1251,10 @@ renderer.domElement.addEventListener("pointerup", (event) => {
   if (activePointer !== null) {
     moveBrush(event);
     stopSculpt(true);
-  } else if (!desktopStroke.active) stop();
+  } else if (!desktopStroke.active && !regionsUI?.placing) {
+    // Surface selection and its outline survive release and right-drag orbit.
+    stop();
+  }
 });
 renderer.domElement.addEventListener("pointercancel", (e) => {
   if (activePointer !== null && e.pointerId !== activePointer) return;
@@ -1882,9 +1891,7 @@ function updateSpacing() {
   button.title = "Keep the original hidden and halve voxel spacing. Undo restores the original.";
   output.textContent =
     layer.primitive || layer.procedural
-      ? layer.assemblyPart?.enclosure
-        ? "Choose Sculpt enclosure detail below to keep this part editable."
-        : "Bake a copy to sculpt this source."
+      ? "Choose Sculpt overlay below to keep this object editable."
       : `${layer.detail ? (layer.operation === "difference" ? "Add carves · Subtract erases the recess. " : "Add raises clay. ") : ""}Radius ${(ui.radius * mm).toPrecision(3)} mm · ${(spacing * mm).toPrecision(3)} mm per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${warning}${expanded ? " · Expanded layer" : ""}${2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ui.radius < 0.12 ? " · Fine radius for this session" : ""}`;
   if (!button.hidden) {
     const samples = volume.dimensions.reduce((n, d) => n * (2 * d - 1), 1);
@@ -2275,7 +2282,7 @@ async function openProjectFile(
     }
     candidate.viewMode = project.layerStack.layers.some((l) => l.visible && l.adaptive)
       ? "separate"
-      : candidate.active.layer.detail
+      : project.layerStack.layers.some((l) => l.detail && l.visible)
         ? "boolean"
         : layers.viewMode;
     try {
@@ -3926,6 +3933,25 @@ const referencesUI = referenceUI(
   sidebarTools,
   () => loadingProject || ui.modalOpen || xrBlocked(),
   referenceEditor,
+  async (id, resolution, signal, progress, overlay) => {
+    stop();
+    loadingProject = true;
+    ui.projectBusy(true);
+    try {
+      await layers.convertReference(references, id, resolution, signal, progress);
+    } finally {
+      loadingProject = false;
+      ui.projectBusy(false);
+      refresh();
+    }
+    document.getElementById("sculpt-layout")!.click();
+    if (overlay) regionsUI?.open();
+    ui.toast(
+      overlay
+        ? "Choose an effect and pick the surface of your clay copy."
+        : "Clay copy selected. The original is hidden in References.",
+    );
+  },
 );
 const componentView = new ComponentView(xrRig.turntable.group);
 const componentEnclosure = new EnclosureControls(
@@ -4792,7 +4818,7 @@ function resizeDesktop() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-syncRegions = mountRegions(
+regionsUI = mountRegions(
   xrRig.sculptureRoot,
   () => layers,
   () => loadingProject || xrBlocked() || ui.modalOpen || layers.modellingBusy,
@@ -4814,6 +4840,7 @@ syncRegions = mountRegions(
         : "Use Add to raise clay inside the outline.",
     );
   },
+  () => chooseWorkspace("brush"),
 );
 updateGuide = mountWorkspace(
   () => chooseWorkspace("brush"),

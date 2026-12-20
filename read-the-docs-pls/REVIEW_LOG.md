@@ -2,6 +2,10 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+## 20 December 2026 · Surface overlays and STL conversion
+
+Updated Layers, Enclosures, References and Export with the surface picker, reversible brush effects, conversion settings and printable output. Aligned the project capacity text with the 25 modelling slots and eight sculpt regions. The desktop browser smoke imports and converts a box, places a recess and reopens the downloaded project. Controller input was simulated. Physical headset use and printed fit remain unverified.
+
 ## 19 December 2026 · Voice and measurements · G02
 
 **Feedback.** Use the words you’d say to someone sitting beside you. Skip unnecessary decimal places and leave room for the occasional joke.

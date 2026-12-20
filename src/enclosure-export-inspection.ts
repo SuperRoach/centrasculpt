@@ -5,7 +5,7 @@ import { enclosurePlan } from "./enclosure-recipe";
 import { type AccuracyReport, measureSections, type Section } from "./export-accuracy";
 import type { ExportWork } from "./export-mesh";
 import type { SlotReport } from "./export-slots";
-import type { SdfLayer } from "./layers";
+import type { DetailFace, SdfLayer } from "./layers";
 import { primitiveDimensions } from "./parametric-primitive";
 import { detailAxis } from "./sculpt-detail";
 import { transformMatrix } from "./transform";
@@ -104,27 +104,45 @@ export async function inspectEnclosureSTL(
     d = p.innerDepthMm;
   const rim = plan.mating.rimYmm;
   const x = [1, 0, 0],
-    y = [0, 1, 0],
     z = [0, 0, 1];
+  // Extend only the exterior end of the recipe probe. Grips can push
+  // the crossing outwards, but the inner end should still stop before
+  // any posts or the opposite wall. Keep comparing to the nominal wall.
+  const wallSection = (label: string, point: number[], face: DetailFace, width: number) => {
+    const { axis, sign } = detailAxis(face);
+    const reach = Math.max(
+      0,
+      ...details
+        .filter((l) => l.operation === "union" && l.detail?.face === face)
+        .map((l) => (l.volume.extent * l.transform.scale[0] * mm) / scale),
+    );
+    const shift = (sign * reach) / 2;
+    point[axis] += shift;
+    add(
+      label,
+      point,
+      vector(axis).toArray(),
+      pair(width).map((v) => v - shift),
+      [span("thickness")],
+    );
+  };
   if (base) {
-    add("Floor", [w * 0.11, -rim + floor / 2, d * 0.09], y, pair(floor), [span("thickness")]);
+    wallSection("Floor", [w * 0.11, -rim + floor / 2, d * 0.09], "-Y", floor);
     for (const side of [-1, 1]) {
-      add(
+      wallSection(
         side < 0 ? "Left wall" : "Right wall",
         [(side * (w + wall)) / 2, floor / 2, d * 0.29],
-        x,
-        pair(wall),
-        [span("thickness")],
+        side < 0 ? "-X" : "+X",
+        wall,
       );
-      add(
+      wallSection(
         side < 0 ? "Back wall" : "Front wall",
         [w * 0.28, floor / 2, (side * (d + wall)) / 2],
-        z,
-        pair(wall),
-        [span("thickness")],
+        side < 0 ? "-Z" : "+Z",
+        wall,
       );
     }
-  } else add("Lid plate", [w * 0.13, blank.y, 0], y, pair(lid.thicknessMm), [span("thickness")]);
+  } else wallSection("Lid plate", [w * 0.13, blank.y, 0], "+Y", lid.thicknessMm);
 
   if (sliding) {
     const taper = plan.sources.lid.source;
@@ -238,12 +256,18 @@ export async function inspectEnclosureSTL(
     );
     for (const detail of details) {
       const { axis, sign } = detailAxis(detail.detail!.face);
-      const normal = dir(vector(axis).toArray()).multiplyScalar(sign);
-      const [u, v] = [0, 1, 2].filter((i) => i !== axis).map((i) => dir(vector(i).toArray()));
+      const normal = dir(detail.detail!.normal ?? vector(axis).multiplyScalar(sign).toArray());
+      const u = dir(vector((axis + 1) % 3).toArray())
+        .cross(normal)
+        .normalize();
+      const v = normal.clone().cross(u);
       const size =
         detail.volume.step * (detail.volume.resolution - 1) * detail.transform.scale[0] * mm;
       const thickness = (base ? (axis === 1 ? floor : wall) : lid.thicknessMm) * scale;
       const halfLength = thickness + size / 2 + step;
+      // A broad region may span the entire case. Start just inside this
+      // wall instead of probing through the cavity into the far wall.
+      const inward = Math.min(halfLength, 2 * thickness + step);
       const sample = new Vector3();
       let best: Section | undefined;
       // Pick the largest relief relative to the face plane. Require a single
@@ -263,17 +287,17 @@ export async function inspectEnclosureSTL(
           };
           const count = Math.min(
             1024,
-            Math.ceil((2 * halfLength) / Math.min(size / 128, thickness / 8)),
+            Math.ceil((halfLength + inward) / Math.min(size / 128, thickness / 8)),
           );
           remaining -= (count + 1 + 3 * 16) * cost;
           if (remaining < 0) break;
           const expected: number[] = [];
-          let left = -halfLength,
+          let left = -inward,
             occupied = inside(left);
           if (occupied) continue;
           for (let i = 1; i <= count; i++) {
             if (i % 128 === 0) await work.pause("Locating sculpt relief", i, count);
-            const right = halfLength * ((2 * i) / count - 1),
+            const right = (halfLength + inward) * (i / count) - inward,
               next = inside(right);
             if (next !== occupied) {
               let lo = left,
@@ -300,7 +324,7 @@ export async function inspectEnclosureSTL(
             axis: normal.toArray(),
             first: "enter",
             expected,
-            halfLength,
+            halfLength: Math.max(...expected.map(Math.abs)) + step,
             source: "field",
             spans: [span("material")],
           };

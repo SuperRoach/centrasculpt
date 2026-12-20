@@ -60,6 +60,9 @@ export class XRWorldMenu {
   private light: LightId = "key";
   private projectError = "";
   private personalLibraryPending = false;
+  private conversion?: AbortController;
+  private conversionStatus = "";
+  private clayResolution: 64 | 128 | 192 = 128;
   constructor(
     private readonly tools: EditorToolState,
     private readonly port?: XRWorldMenuPort,
@@ -481,7 +484,7 @@ export class XRWorldMenu {
         add("lighting-reset-one", "Reset this light", this.light === "key" ? 994 : 844);
       }
     } else if (this.section === "references") {
-      subtitle = "References · self-contained PNG/JPEG · import on desktop";
+      subtitle = "References · PNG, JPEG and STL · import on desktop";
       add(
         "reference-import",
         "Import images / STL…",
@@ -560,7 +563,29 @@ export class XRWorldMenu {
           "Show the image from either side",
           r.twoSided,
         );
-        add("world:reference-delete", "Delete image…", 844, "Asks for confirmation");
+        if (r.mime === "model/stl") {
+          add(
+            "reference-resolution",
+            "Clay resolution · " + this.clayResolution + "³",
+            694,
+            "Cycle 64, 128 and 192 samples",
+          );
+          if (this.conversion)
+            add("reference-cancel", "Cancel conversion", 844, this.conversionStatus, false, false);
+          else
+            add(
+              "reference-convert",
+              "Convert to Clay",
+              844,
+              this.conversionStatus || "Keep original hidden · use current pose and size",
+            );
+        }
+        add(
+          "world:reference-delete",
+          "Delete reference…",
+          r.mime === "model/stl" ? 994 : 844,
+          "Asks for confirmation",
+        );
       } else if (r) {
         const cell = (
           id: string,
@@ -645,7 +670,13 @@ export class XRWorldMenu {
             ? "Stays outside turntable rotation"
             : "Follows turntable rotation",
         );
-        cell("world:reference-more", "More settings…", 588, 864, "Placement · two-sided · delete");
+        cell(
+          "world:reference-more",
+          "More settings…",
+          588,
+          864,
+          r.mime === "model/stl" ? "Convert to Clay · placement" : "Placement · two-sided · delete",
+        );
       }
     } else if (this.section === "environment") {
       subtitle = "Environment · changing mode exits XR";
@@ -1042,11 +1073,51 @@ export class XRWorldMenu {
       r = records.find((r) => r.id === refs?.selected);
     if (id.startsWith("reference-select:")) {
       if (refs) refs.selected = id.slice(17);
+      if (!this.conversion) this.conversionStatus = "";
       this.section = "reference";
       return true;
     }
     if (id === "reference-import") {
       this.port?.importReferences?.();
+      return true;
+    }
+    if (id === "reference-cancel") {
+      this.conversion?.abort();
+      return true;
+    }
+    if (id === "reference-resolution") {
+      this.clayResolution =
+        this.clayResolution === 128 ? 192 : this.clayResolution === 192 ? 64 : 128;
+      return true;
+    }
+    if (
+      id === "reference-convert" &&
+      refs &&
+      r?.mime === "model/stl" &&
+      !this.conversion &&
+      !this.tools.busy
+    ) {
+      refs.editing = false;
+      refs.cancel();
+      const controller = new AbortController();
+      this.conversion = controller;
+      const editor = this.tools.port.layers();
+      this.conversionStatus = "Preparing clay…";
+      void editor
+        .convertReference(refs, r.id, this.clayResolution, controller.signal, (msg) => {
+          this.conversionStatus = msg;
+        })
+        .then(() => {
+          this.conversionStatus = "Clay selected · Layers → Sculpt overlay";
+          this.tools.port.shape.sync(editor.project.layerStack);
+          this.tools.port.changed();
+        })
+        .catch((e) => {
+          this.conversionStatus = e instanceof Error ? e.message : String(e);
+        })
+        .finally(() => {
+          this.conversion = undefined;
+        });
       return true;
     }
     if (id === "reference-edit") {

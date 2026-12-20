@@ -427,17 +427,30 @@ export class SparseSDFVolume extends LatticeVolume {
       max: start.map((p, a) => Math.min(p + 7, this.sparseShape[a] - 1)) as Vec3,
     };
   }
+  private *negativePages() {
+    for (const [id, page] of this.pages)
+      if (page instanceof PackedSdfPage ? page.negative : page.some((v) => v < 0)) yield id;
+    for (const [id, entry] of this.nonresident) if (entry.negative) yield id;
+  }
+  /** Conservative local bounds of all cells touching an interior sample.
+   * Include interpolation across page boundaries, even for packed pages. */
+  occupiedBounds() {
+    const bounds = this.bounds;
+    const min: Vec3 = [Infinity, Infinity, Infinity],
+      max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const id of this.negativePages()) {
+      const page = this.pageBounds(id);
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], Math.max(bounds.min[i], this.coordinate(page.min[i] - 1, i)));
+        max[i] = Math.max(max[i], Math.min(bounds.max[i], this.coordinate(page.max[i] + 1, i)));
+      }
+    }
+    return Number.isFinite(min[0]) ? { min, max } : bounds;
+  }
   /** Candidate cell blocks. Each intersecting cell belongs to exactly one block. */
   *surfaceBlocks(block: number): Generator<Vec3> {
     const seen = new Set<number>();
-    const resident = this.pages.entries();
-    const evicted = this.nonresident.entries();
-    function* candidates() {
-      for (const [id, page] of resident)
-        if (page instanceof PackedSdfPage ? page.negative : page.some((v) => v < 0)) yield id;
-      for (const [id, entry] of evicted) if (entry.negative) yield id;
-    }
-    for (const id of candidates()) {
+    for (const id of this.negativePages()) {
       const { min, max } = this.pageBounds(id);
       const lo = min.map((p, a) => Math.floor((Math.max(0, p - 1) + this.origin[a]) / block));
       const hi = max.map((p, a) =>

@@ -2,7 +2,7 @@
 
 [Live enclosure previews and display modes](docs/PHASE_11_8_LIVE_ENCLOSURE.md)
 
-[Sculpt enclosure detail, paired grips, MCP and measured limits](docs/PHASE_11_SCULPT_DETAIL.md)
+[Surface overlays, STL conversion, paired grips and measured limits](docs/PHASE_11_SCULPT_DETAIL.md)
 
 [Phase 11 workspace, measurements and outstanding validation](docs/PHASE_11_SCULPT_WORKSPACE.md)
 
@@ -18,6 +18,8 @@ Centra Sculpt is a browser-based 3D sculpting and modelling app for desktop and 
 
 ## What you can do
 
+- Choose **Sculpt → Sculpt overlay** to raise clay or carve a recess on an object. Surface picks follow the parent. Editing a grip leaves the enclosure dimensions, posts and bores editable.
+- In **References**, select a closed STL and use **Convert to Clay** at 64³, 128³ or 192³. The copy uses the displayed size and pose. The original stays in the project.
 - Sculpt with Add, Subtract, Smooth and deformation tools; use masks, colour painting, mirrors and a turntable.
 - Save evaluated sculpts in Personal Shapes, restore portable `.cshapes` libraries, and choose **Use as Stamp** for Add/Subtract through desktop and XR Stamp controls. Saved masters retain their resolution; destination voxel spacing controls stamped detail.
 - Assemble editable shapes with transforms, nested layer groups, live Booleans, arrays and procedural tubes.

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
+import { BoxGeometry, Mesh } from "three";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { DEFAULT_ENCLOSURE } from "../work/test-build/enclosure-recipe.mjs";
 import {
   MAX_PROJECT_LAYERS,
@@ -112,6 +114,78 @@ try {
     bytes.length,
     "bytes",
   );
+
+  // A fresh page avoids the previous project's printable parts and layer limit.
+  const desktop = await browser.newPage({ viewport: { width: 1366, height: 850 } });
+  desktop.on("pageerror", (e) => errors.push(e.message));
+  desktop.setDefaultTimeout(30000);
+  await desktop.goto(origin, { waitUntil: "domcontentloaded" });
+  const blank = createHeadlessEditor().layers;
+  blank.project.settings.camera = { position: [0, 0, 2], target: [0, 0, 0] };
+  await desktop.locator("#project-file").setInputFiles({
+    name: "empty.form",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(saveSculptProject(blank.project)),
+  });
+  blank.dispose();
+  const picker = desktop.getByRole("dialog", { name: "Project library" });
+  await picker.getByRole("button", { name: "Open project", exact: true }).click();
+  await picker.waitFor({ state: "hidden" });
+  await desktop.click("#build-layout");
+  const refs = desktop.locator("#reference-panel");
+  await refs.locator(":scope > summary").click();
+  const geo = new BoxGeometry(40, 30, 12);
+  const stl = Buffer.from(new STLExporter().parse(new Mesh(geo)));
+  geo.dispose();
+  await refs
+    .locator(":scope > input[type=file]")
+    .setInputFiles({ name: "handle.stl", mimeType: "model/stl", buffer: stl });
+  const card = refs.locator(".reference-card.is-selected");
+  await card.getByRole("button", { name: "Unlock", exact: true }).click();
+  await card.getByText("Precise placement", { exact: true }).click();
+  const x = card.getByLabel("Position X", { exact: true });
+  await x.fill("0");
+  await x.press("Tab");
+  await desktop.selectOption("#clay-resolution", "64");
+  await card.getByRole("button", { name: "Convert and add overlay…" }).click();
+  await desktop.locator("#sculpt-regions[open]").waitFor();
+  assert.equal(await desktop.locator("#region-host option:checked").textContent(), "handle clay");
+  await desktop.selectOption("#region-grid", "64");
+  await desktop.selectOption("#region-effect", "difference");
+  await desktop.fill("#region-size", "30");
+  const surface = desktop.locator("#viewport > canvas").first();
+  await desktop.click("#preview-region");
+  await surface.click();
+  await desktop.locator("#apply-region").waitFor();
+  await surface.click({ button: "right" });
+  await surface.click();
+  assert(await desktop.locator("#apply-region").isVisible(), "Keep the outline until confirmed");
+  await desktop.keyboard.press("Escape");
+  await desktop.locator("#apply-region").waitFor({ state: "hidden" });
+  await desktop.click("#preview-region");
+  await surface.click();
+  await desktop.click("#apply-region");
+  await desktop.locator("#detail-spacing").filter({ hasText: "Add carves" }).waitFor();
+  await surface.click();
+  await desktop.screenshot({ path: "work/phase-11-5/stl-overlay.png" });
+  await desktop.getByRole("button", { name: "Centra Sculpt project menu" }).click();
+  const [native] = await Promise.all([
+    desktop.waitForEvent("download"),
+    desktop.getByRole("button", { name: "Download .form" }).click(),
+  ]);
+  const file = await readFile(await native.path());
+  const resultProject = openSculptProject(
+    file.buffer.slice(file.byteOffset, file.byteOffset + file.length),
+  );
+  const overlay = resultProject.layerStack.active;
+  assert.equal(overlay.operation, "difference");
+  assert.ok(overlay.detail.normal);
+  assert(overlay.volume.hasInterior());
+  assert.equal(resultProject.layerStack.get(overlay.detail.hostId).volume.resolution, 64);
+  assert.equal(resultProject.displayPreferences.references[0].visible, false);
+  assert.deepEqual(Buffer.from(resultProject.displayPreferences.references[0].bytes), stl);
+  assert.deepEqual(errors, []);
+  console.log("STL reference, converted host and carved overlay reopened", file.length, "bytes");
 } finally {
   await browser?.close();
   server.kill();
