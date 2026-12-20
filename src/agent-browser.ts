@@ -207,7 +207,7 @@ export function mountAgentAccess(
       heading.append(description, time);
       row.append(heading, objects);
       const surviving = entry.objects
-        .filter((object) => object.status !== "deleted")
+        .filter((object) => !object.reference && object.status !== "deleted")
         .map((object) => object.id);
       if (entry.outcome === "committed" && surviving.length && feedback) {
         const show = document.createElement("button");
@@ -307,6 +307,65 @@ export function mountAgentAccess(
             : "Update enclosure attachments";
           if (recipe.type === "update" && recipe.featureChanges?.length)
             item.textContent += ` · ${recipe.featureChanges.length} attachment changes`;
+        } else if (recipe.type === "placement") {
+          item.textContent = `${recipe.request.type} · ${p.preview?.value?.placement?.frame ?? "placement"} coordinates`;
+          const plan = p.preview?.value?.placement;
+          for (const { id, deltaMm } of plan?.moves ?? []) {
+            const row = document.createElement("p");
+            row.textContent = `${id} · move XYZ by ${deltaMm.map((v) => +v.toFixed(3)).join(", ")} mm`;
+            item.append(row);
+          }
+          for (const warning of plan?.warnings ?? []) {
+            const row = document.createElement("p");
+            row.textContent = warning;
+            item.append(row);
+          }
+        } else if (recipe.type === "correction") {
+          const candidate = p.preview?.value?.correction;
+          const check = p.preview?.value?.verification;
+          const input = recipe.input;
+          item.textContent = candidate?.title ?? "Evaluating proposed correction";
+          const lines = [
+            `Component ${input.componentId} · minimum wall ${input.minWallMM} mm · post wall ${input.minPostWallMM} mm · clearance ${input.clearanceMM} mm`,
+            ...(input.screwDiameterMM ? [`Screw diameter ${input.screwDiameterMM} mm`] : []),
+            ...(candidate?.changes ?? []),
+            ...(candidate
+              ? [
+                  `${candidate.resolved.length} resolved · ${candidate.introduced.length} new · ${candidate.remaining.length} remaining · ${candidate.confidence} confidence`,
+                ]
+              : []),
+            ...(check?.issues.map((i) => i.message) ?? []),
+            "Model preview only. Check the exported mesh before printing.",
+          ];
+          for (const line of lines) {
+            const row = document.createElement("p");
+            row.textContent = line;
+            item.append(row);
+          }
+        } else if (recipe.type === "constrain-component") {
+          const c = recipe.constraints;
+          const position = recipe.positionXZMm
+            ? `X/Z ${recipe.positionXZMm.join(", ")} mm`
+            : "keep X/Z";
+          item.textContent = c
+            ? `Constrain ${recipe.componentId} · ${c.centreXZ ? "centre X/Z" : position} · gap ${c.gapMm} mm · minimum wall ${c.minWallMm} mm · refit linked posts and ports`
+            : `Release constraints for ${recipe.componentId}. The current geometry stays in place.`;
+          if (recipe.rotationYDegrees !== undefined)
+            item.textContent += ` · rotate to ${recipe.rotationYDegrees}° about Y`;
+          const dims = recipe.parameters;
+          if (dims)
+            item.textContent += ` · resize to ${dims.innerWidthMm} × ${dims.innerDepthMm} × ${dims.innerHeightMm} mm · wall ${dims.wallThicknessMm} mm · floor ${dims.floorThicknessMm} mm · ${dims.lid.type} · gap ${dims.lid.clearanceMm} mm`;
+        } else if (recipe.type === "house-component" || recipe.type === "mount-component") {
+          const action =
+            recipe.type === "house-component"
+              ? `Create ${recipe.parameters.name} · snap ${recipe.gapMm} mm above floor`
+              : "Update linked features";
+          item.textContent = `${action} · ${recipe.componentId}${recipe.mounting ? " · mounting posts" : ""} · ${recipe.openings?.length ?? 0} openings`;
+          for (const warning of p.preview?.value?.component?.warnings ?? []) {
+            const row = document.createElement("p");
+            row.textContent = warning;
+            item.append(row);
+          }
         } else if (recipe.type === "component-refit") {
           item.textContent = `Refit all linked features for ${recipe.componentIds.length} component reference(s)`;
         } else {
@@ -325,6 +384,10 @@ export function mountAgentAccess(
             ? ` · ${command.definition.kind}, ${command.definition.count} instances`
             : "";
         item.textContent = `${command.type.replaceAll(".", " ")}${target}${operation}${source}${count}${step.as ? ` → $${step.as}` : ""}`;
+        if (command.type === "object.semantics")
+          item.textContent += command.semantics
+            ? ` · ${command.semantics.role} · ${command.semantics.purpose}`
+            : " · Clear custom role and purpose";
         operations.append(item);
       }
       const report = p.preview?.value;
@@ -372,6 +435,7 @@ export function mountAgentAccess(
       }
     },
     () => review.checked,
+    viewport?.onMeshEvaluation,
   );
   review.onchange = () => {
     if (review.checked) {

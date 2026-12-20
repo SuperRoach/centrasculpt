@@ -385,6 +385,21 @@ main{min-height:0}@media(max-width:760px){#viewport{height:max(60dvh,400px)}body
 .assembly-panel .assembly-primary{width:100%;margin:12px 0 4px;background:#294640;color:#fff;border-color:#294640;font-size:13px;font-weight:600;min-height:42px}
 .assembly-panel .assembly-primary:hover{background:#365d51;color:#fff}
 .assembly-panel>details{padding:10px 0;border-top:1px solid #daddd3}
+#visual-inspection { margin-top:10px }
+#visual-inspection .inspection-controls { margin:10px 0; font-size:12px; line-height:1.5 }
+#visual-inspection label { display:grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); color:#475543 }
+#visual-inspection label:has(select:is([name="componentId"],[name="issue"],[name="fix"])) { grid-template-columns: minmax(0,1fr); gap:3px }
+#visual-inspection :is(input,select) { width:100%; margin:0; border:1px solid #cdd7c6; border-radius:6px; font:inherit; color:#253f36; background:#fff }
+.inspection-readout { padding:12px; border-radius:9px; background:#e6eee6; color:#203e37; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.inspection-readout div { margin-top:4px; font-size:11px }
+.inspection-actions { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 }
+#visual-inspection .inspection-actions button { flex:auto; margin:0 }
+#visual-inspection :is([data-inspection="scan"],[data-inspection="apply"]) { background:#294640; color:white }
+#visual-inspection button:disabled { opacity:.55; cursor:default }
+.inspection-key { display:flex; flex-wrap:wrap; gap:4px 12px; margin:8px 0; font-size:11px }
+.inspection-key span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; background:var(--sample-colour); border:1px solid #0002 }
+#close-inspection { position:absolute; left:50%; transform:translateX(-50%); top:54px; z-index:5; padding:8px 16px; background:#213f38; color:white; border-radius:20px; white-space:nowrap; box-shadow:0 2px 8px #0002 }
+#close-inspection:hover { background:#365d51 }
 .assembly-pair{color:#4f665b;font-weight:600}
 .assembly-status{font-size:12px!important;line-height:1.5}
 .assembly-warning{color:#80532c;font-size:11px;line-height:1.4}

@@ -1,5 +1,106 @@
 # Centra Sculpt roadmap
 
+## Architectural requirement — Creative workflow preservation
+
+**Sculpting is the default on desktop and in WebXR. Engineering tools are
+optional.** A new user must be able to pick up a brush and start shaping
+clay without choosing a manufacturing profile or configuring a design.
+
+- Keep the primary sculpting palette and controller gestures dedicated to
+  sculpting. Put engineering controls in panels the user opens deliberately.
+- Run engineering scans only on request. Keep them out of the stroke and
+  render loops. Do not interrupt sculpting with unsolicited fit warnings,
+  overlays or automatic corrections.
+- Apply constraints only to objects the user explicitly links. Require
+  approval for suggested changes and preserve Undo. AI assistance is opt-in.
+
+**Acceptance for Phase 15.12 and later changes.** On desktop and Quest,
+start a fresh sculpt, make and undo strokes, open an inspection, dismiss
+it and continue with the same brush. Verify that closing the inspection
+restores the sculpting controls and clears its overlays without changing
+geometry or history. With engineering tools idle, repeat the same strokes
+on the same hardware and verify that stroke latency and sustained frame
+times have not regressed from the previous build.
+
+## Phase 15 — Intelligent modelling · 20 December 2026
+
+[Architecture, tool contracts and electronics fixture](PHASE_15_INTELLIGENT_MODELLING.md)
+
+| Phase | Implemented in the isolated worktree | Outstanding work |
+| --- | --- | --- |
+| 15.1 Spatial analysis | Evaluated SDF intersection, separation, clearance, surface normals, direction comparison and local thickness | Expand grazing-contact coverage and add mesh-aware analysis for adaptive sculpt detail. |
+| 15.2 Intelligent placement | Preview and apply reference centring, edge alignment, centre intervals, linked posts and connector openings. Desktop X/Z centring control. | Extend desktop and XR controls for the remaining API operations. Test headset interaction and timing on hardware. |
+| 15.3 MCP | Three inspection tools, placement and design transactions, exact-plan proposals, browser approval and structured results | Exercise larger real-world assemblies and additional MCP clients. Keep future providers behind the separate planner contract. |
+| 15.4 Design recipes | Build around an unhosted PCB or update mounting and openings on an existing base. One Undo, native links and editable sources. | Extend beyond one board per recipe and base-wall connectors. |
+| 15.5 Printability | Bounded checks for thin walls, disconnected material, small solid and void features, and internal and external clearance | Validate narrow features against fine export meshes and printed coupons. Measure the USB plug, post fit and lid seating. |
+| 15.6 Precision | Adaptive local sections on faces, regions, openings, post bores and friction-fit lids. Separate seating contact, penetration, uncertainty and optional STL comparison. | Compare finer exports and sample additional positions between sections. Extend precision profiles to sliding rails and retention bumps. |
+| 15.7 Constraints | Save centring, floor gap and nominal minimum wall on one board per base. Automatically refit linked posts and ports on resize or constrained reposition. Desktop and MCP preview, apply, cancel and release. Native v30 and recovery. | Support constraints across multiple boards, button assemblies and other feature types. Measure solved dimensions against actual hardware. |
+| 15.8 Assembly | Sample PCB insertion and removal, screw and driver access, plug and cable travel, lid opening and closing and component keep-outs. Report witnesses, resolution and missing data. | Add screw heads, usable thread depth, cable bends, loose scene objects, lid-mounted boards, angled approaches and multi-step paths. |
+| 15.9 Corrective actions | Inspect an attached board, rank and preview parametric changes to post bores, post walls, post seating, openings, housing size and lateral placement. Desktop choice and MCP approval each apply one reversible change. Recheck the model and optionally sample the exported post sections. | Arbitrary detached material, local thinning, PCB hole size and unsupported obstructions need manual review. Extend mesh checks beyond post sections and test printed tolerances. |
+| 15.10 Semantic model | Trace layer roles, purpose, editing routes, attachments, support and alignment through the local API, Layers and MCP. Each post resolves to its hole, board and base. Optional custom intent uses native v31 with Undo, recovery and Library duplication. | Extend coverage to arbitrary assemblies and imported geometry. Hole identity follows the board's ordered slots. Independently copied attachments need explicit relinking for board-driven edits. |
+| 15.11 Manufacturing profiles | Optional FDM, resin and custom comparisons in Export, the shared API and read-only MCP. Compare walls, features, fits, hole allowances, bridges and overhangs. Save settings as JSON and check a measured coupon against an independent hole. | Print the generated coupon and record physical measurements for each printer, material and orientation. Extend validation beyond vertical bores and axis-aligned bridges. |
+| 15.12 Desktop and WebXR inspection | Optional wall and clearance maps, overlap samples, ray probes, sections and selectable issues. Preview changed sources, approve a correction and undo it. Read the same samples through MCP. | Complete [creative workflow preservation](#architectural-requirement--creative-workflow-preservation) on a physical Quest. Check controller reach, marker readability and sustained frame timing on a populated project. |
+
+The Pi 4 fixture exercises four bored posts and a USB 3 opening. The lid
+touches the rim while its twelve sampled side gaps measure about 0.300 mm.
+The first 2 mm bore measures about 1.993 × 1.967 mm on the fast STL of the
+centred, constrained example and 1.956 × 1.920 mm before centring. A
+1.8 mm shank leaves 0.1 mm nominal radial clearance, below the example
+0.2 mm target. Only the 2.4 mm trial met that target on all 64 sampled
+STL sections. The minimum measured radial clearance was 0.238 mm and
+the minimum post wall was 1.792 mm. This allowance is specific to the
+fixture and export settings. See the
+[handover](DEVELOPMENT_STATUS.md) for verification and remaining limits.
+
+Host verification passed all 124 Phase 15 tests and the complete suite of
+2,150 tests across 179 files, without skips. The
+[semantic example](../scripts/example-semantics.mjs) resolves 24 nodes
+and 57 relationships in the annotated housing, including all four mounting
+holes and the USB opening. It verifies links after reopening and in an
+independent Library copy with fresh IDs. The full desktop and MCP browser
+runs passed annotation review, history and link inspection. The correction example checks
+Undo, Redo, reopening and remeasurement. MCP browser approval and the
+reopened native project gave matching measurements. The desktop browser
+test rejected an undersized export and kept an unrelated screw obstruction
+visible after the selected repair. Physical print and headset acceptance
+remain open.
+
+The [manufacturing example](PHASE_15_INTELLIGENT_MODELLING.md#1511--manufacturing-profiles)
+found six differences on one model. The FDM example flagged the 0.3 mm lid
+gap and four screw clearances. The resin example flagged the 15.22 mm USB
+bridge. The closed coupon STL measured within 0.011 mm of the three nominal
+hole sizes across 48 sections. Physical calibration remains open. The
+desktop test confirmed that sculpting and ordinary export leave profile
+modules unloaded. Brush settings and history survived inspection.
+
+The [visual inspection fixture](PHASE_15_INTELLIGENT_MODELLING.md#1512--desktop-and-webxr-visual-inspection)
+checks the 3 mm shell, 2 mm post walls, USB opening and contact at the lid.
+The production browser and simulated controller tests selected the same
+undersized bore, reviewed a ghost, applied a correction and undid it.
+Closing an inspection preserves the brush and clears the markers. With
+inspection closed, median frame intervals during desktop strokes were
+16.7 ms on both the saved 15.11 build and 15.12. Headset performance and
+physical fit remain open.
+
+### Validation after 15.12
+
+Repeat the enclosure review and brush round trip on Quest with both hand
+assignments. Check release during an active request and recovery from
+tracking loss. Record frame intervals and stroke latency with inspection
+closed, then check overlay visibility in Studio and Passthrough. Compare
+measurements with slicer sections and physical prints before changing
+engineering defaults.
+
+Use a shared **analyse → propose → preview → approve → apply → verify** workflow
+for corrections. Carry the exact revision, units, uncertainty and source IDs
+through the review. Validate the result against the original objective and
+preserve Undo. Keep the core offline and deterministic.
+
+**Phase 16 · Optional assistant (deferred).** Exercise the shared tools and
+verification workflows on real projects first. Keep providers behind the
+planner contract and reuse host validation, separate approval and Undo.
+Every modelling and inspection operation must remain available offline.
+
 ## After Phase 11.7
 
 [Desktop release verification](PHASE_11_7_RELEASE.md) passed for the guided workspace, local Boolean inspection, sparse editing and separate browser exports. Continue with the outstanding [Phase 11 acceptance work](PHASE_11_CONTINUATION.md).

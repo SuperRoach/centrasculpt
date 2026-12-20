@@ -13,6 +13,7 @@ import { pi5Features, pi5Parameters } from "./fixtures/pi5-enclosure.mjs";
 const followup = process.argv.includes("--followup");
 const pi5 = process.argv.includes("--pi5") || followup;
 const sparsePersistence = process.argv.includes("--sparse-bake");
+const intelligent = process.argv.includes("--intelligent");
 async function loadSparseBakeFixture(page) {
   await import("./compile-core.mjs");
   const { newClayVolume } = await import("../work/test-build/clay-volume.mjs");
@@ -55,16 +56,18 @@ async function loadSparseBakeFixture(page) {
   await page.locator('[data-surface-view="separate"]').click();
 }
 
-const port = Number(process.env.AGENT_SMOKE_PORT ?? 5197);
+const port = Number(process.env.AGENT_SMOKE_PORT ?? (intelligent ? 5271 : 5197));
 const hostnameValue = hostname().toLowerCase();
 const machineLocalHostname = hostnameValue.endsWith(".local")
   ? hostnameValue
   : `${hostnameValue}.local`;
-const origin = `http://${process.env.AGENT_SMOKE_HOST ?? machineLocalHostname}:${port}`;
-const output = process.env.AGENT_SMOKE_REPORT ?? "work/phase-7-3";
+const host = intelligent ? "127.0.0.1" : (process.env.AGENT_SMOKE_HOST ?? machineLocalHostname);
+const origin = `http://${host}:${port}`;
+const output =
+  process.env.AGENT_SMOKE_REPORT ?? (intelligent ? "work/phase-15/browser" : "work/phase-7-3");
 await mkdir(output, { recursive: true });
-const waitUntil = async (check, message) => {
-  const deadline = Date.now() + 30000;
+const waitUntil = async (check, message, timeout = 30000) => {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await check()) return;
     await new Promise((r) => setTimeout(r, 100));
@@ -77,7 +80,7 @@ function start(agent) {
     [
       "node_modules/vite/bin/vite.js",
       "--host",
-      sparsePersistence ? "127.0.0.1" : "0.0.0.0",
+      sparsePersistence || intelligent ? "127.0.0.1" : "0.0.0.0",
       "--port",
       `${port}`,
     ],
@@ -249,6 +252,390 @@ smoke: try {
   await page.getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true }).check();
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   await page.getByText("Connected · editing allowed", { exact: true }).waitFor();
+  if (intelligent) {
+    const { housingRecipe } = await import("./fixtures/intelligent-enclosure.mjs");
+    const run = async (name, args) => {
+      const result = await call(name, args);
+      assert(result?.ok, `${name} failed ${JSON.stringify(result?.error)}`);
+      return result;
+    };
+    const inserted = await run("edit_component", {
+      expectedRevision: before.revision,
+      edit: { type: "insert", preset: "pi4" },
+    });
+    const { componentId } = inserted.value;
+    const inspect = async () => (await run("inspect_components", { componentId })).value;
+    const original = await inspect();
+    assert.equal(original.references[0].holes.length, 4);
+    await page.getByRole("checkbox", { name: "Review before applying", exact: true }).check();
+
+    async function reviewed(expectedRevision, recipe, title, description) {
+      const annotation = recipe.type === "object.semantics";
+      let proposed = await run(annotation ? "propose_changes" : "propose_modelling", {
+        expectedRevision,
+        title,
+        description,
+        ...(annotation
+          ? { steps: [{ command: recipe }] }
+          : { recipe, waitForPreview: recipe.type !== "correction" }),
+      });
+      if (annotation)
+        await page.getByText(recipe.semantics.purpose, { exact: false }).first().waitFor();
+      if (proposed.value.state === "preview computing") {
+        const proposalId = proposed.value.id;
+        await waitUntil(
+          async () => {
+            proposed = await run("get_proposal", { proposalId });
+            return proposed.value.state !== "preview computing";
+          },
+          "Correction review did not finish.",
+          120000,
+        );
+      }
+      const { id: proposalId, state, preview } = proposed.value;
+      assert.equal(state, "awaiting approval");
+      assert.equal(preview.value.dryRun, true);
+      assert.equal(
+        (await call("apply_approved_proposal", { proposalId })).error.code,
+        "permission_denied",
+      );
+      if (recipe.type === "house-component" || recipe.type === "correction") {
+        const options = { expectedRevision, proposalId, mode: "xray" };
+        const jobId = "correction-preview";
+        if (recipe.type === "correction") {
+          await run("start_preview_job", { jobId, capture: { type: "enclosure", options } });
+          await waitUntil(
+            async () => {
+              const receipt = (await run("get_artifact_job", { jobId })).value;
+              if (receipt.state === "running") return false;
+              assert.equal(receipt.state, "complete", JSON.stringify(receipt.result?.error));
+              assert.equal(receipt.result.value.renderState, "draft");
+              return true;
+            },
+            "Correction image did not finish.",
+            120000,
+          );
+        }
+        const draft = await client.callTool(
+          recipe.type === "correction"
+            ? { name: "get_preview_image", arguments: { jobId } }
+            : { name: "capture_enclosure_preview", arguments: options },
+        );
+        assert(!draft.isError, JSON.stringify(draft.structuredContent?.error));
+        if (recipe.type !== "correction")
+          assert.equal(draft.structuredContent.value.renderState, "draft");
+        const image = draft.content.find((block) => block.type === "image");
+        const filename = recipe.type === "correction" ? "correction" : "housing";
+        await writeFile(`${output}/${filename}-preview.png`, Buffer.from(image.data, "base64"));
+      }
+      assert.equal((await run("scene_summary")).revision, expectedRevision);
+      await page.getByRole("button", { name: "Approve this exact plan", exact: true }).click();
+      await run("apply_approved_proposal", { proposalId, waitForApply: false });
+      await waitUntil(
+        async () => {
+          const status = (await run("get_proposal", { proposalId, summaryOnly: true })).value;
+          if (status.state === "applying") return false;
+          assert.equal(status.state, "applied", JSON.stringify(status.error));
+          return true;
+        },
+        "The approved plan did not complete.",
+        305000,
+      );
+      // A repeat retrieves the original receipt without creating a second history entry.
+      return run("apply_approved_proposal", { proposalId });
+    }
+
+    const request = { type: "centre", componentId };
+    const placement = { expectedRevision: inserted.revision, request };
+    assert.equal((await call("apply_placement", placement)).error.code, "review_required");
+    const preview = await run("apply_placement", { ...placement, dryRun: true });
+    assert.deepEqual(await inspect(), original);
+    const placed = await reviewed(
+      inserted.revision,
+      { type: "placement", request },
+      "Centre the PCB",
+      "Centre the board and connector envelope on X and Z.",
+    );
+    assert.deepEqual(placed.value.placement, preview.value.placement);
+    const centred = await inspect();
+    assert.notDeepEqual(centred.references[0].positionMm, original.references[0].positionMm);
+    const recipe = housingRecipe(componentId);
+    assert.equal(
+      (await call("apply_design_recipe", { expectedRevision: placed.revision, recipe })).error.code,
+      "review_required",
+    );
+    const built = await reviewed(
+      placed.revision,
+      recipe,
+      "Create a USB enclosure",
+      "Attach the board to a new enclosure and build four linked posts and a USB 3 opening.",
+    );
+    const { base, lid } = built.value.partIds;
+    const linked = await inspect();
+    assert.equal(linked.references[0].hostId, base);
+    assert.equal(linked.mountings[0].definition.centresMm.length, 4);
+    assert.equal(linked.openings[0].definition.association.featureId, "usb3");
+    assert(!linked.mountings[0].stale && !linked.openings[0].stale);
+    const expectedRevision = built.revision;
+    const surface = (
+      await run("inspect_spatial", {
+        expectedRevision,
+        request: {
+          type: "spatial.surface",
+          id: base,
+          originMM: [0, -60, 0],
+          direction: [0, 1, 0],
+          alignTo: [0, -1, 0],
+        },
+      })
+    ).value;
+    assert(Math.abs(surface.wallThicknessMM - recipe.parameters.floorThicknessMm) < 0.001);
+    assert.equal(surface.alignmentDegrees, 0);
+    const pair = (
+      await run("inspect_spatial", {
+        expectedRevision,
+        request: { type: "spatial.pair", id: base, otherId: lid, clearanceMM: 0.3 },
+      })
+    ).value;
+    assert(Number.isFinite(pair.minimumSeparationMM) && pair.samples > 0);
+    const printability = (
+      await run("inspect_printability", {
+        expectedRevision,
+        id: base,
+        minWallMM: 4,
+        minFeatureMM: 1,
+        minClearanceMM: 0.3,
+      })
+    ).value;
+    assert(printability.solidSamples > 0 && printability.minimumWallMM > 0);
+    assert(printability.issues.some((issue) => issue.kind === "thin_wall"));
+    const visual = await run("inspect_visual", {
+      expectedRevision,
+      id: base,
+      mode: "section",
+      axis: "y",
+      position: 0.5,
+      thresholdMM: 0,
+    });
+    assert.equal(visual.revision, expectedRevision);
+    assert.equal(visual.value.plane.axis, "y");
+    assert(visual.value.samples.some((s) => s.status === "solid"));
+    const manufacturing = (
+      await run("inspect_manufacturing", {
+        expectedRevision,
+        id: base,
+        otherId: lid,
+        profiles: ["fdm", "resin"],
+        screwDiameterMM: 1.8,
+      })
+    ).value;
+    assert.equal(manufacturing.holes.length, 4);
+    assert.equal(manufacturing.fit.intentionalContact, true);
+    assert(Math.abs(manufacturing.supports.maxBridgeMM - 15.22) < 0.01);
+    assert.equal(manufacturing.differences.filter((d) => d.kind === "screw_fit").length, 4);
+    assert(
+      manufacturing.differences.some(
+        (d) => d.kind === "fit" && d.first === "issue" && d.second === "ok",
+      ),
+    );
+    assert(
+      manufacturing.differences.some(
+        (d) => d.kind === "bridge" && d.first === "ok" && d.second === "issue",
+      ),
+    );
+    assert.equal((await run("scene_summary")).revision, expectedRevision);
+    const lock = {
+      type: "constrain-component",
+      componentId,
+      baseId: base,
+      lidId: lid,
+      constraints: { centreXZ: true, gapMm: 5, minWallMm: 2.5 },
+    };
+    const constrained = await reviewed(
+      expectedRevision,
+      lock,
+      "Save PCB constraints",
+      "Maintain a 5 mm underside gap and refit the mounting posts and USB opening.",
+    );
+    const links = await inspect();
+    assert.equal(links.references[0].constraints.gapMm, 5);
+    assert.equal(links.mountings[0].definition.heightMm, 5);
+    assert(Math.abs(links.openings[0].definition.vMm - 14) < 1e-6);
+    assert(!links.mountings[0].stale && !links.openings[0].stale);
+    const precision = (
+      await run("inspect_spatial", {
+        expectedRevision: constrained.revision,
+        request: {
+          type: "spatial.precision",
+          id: base,
+          otherId: lid,
+          scope: { kind: "lid" },
+          clearanceMM: 0.3,
+        },
+      })
+    ).value;
+    assert.equal(precision.intentionalContact, true);
+    assert(Math.abs(precision.minimumClearanceMM - 0.3) < 0.01);
+    const assembly = (
+      await run("inspect_assembly_access", {
+        expectedRevision: constrained.revision,
+        baseId: base,
+        lidId: lid,
+        componentId,
+        featureId: "usb3",
+        clearanceMM: 0.2,
+        screwDiameterMM: 1.8,
+        screwdriverDiameterMM: 4,
+        plugWidthMM: 10,
+        plugHeightMM: 8,
+        plugDepthMM: 20,
+        cableDiameterMM: 4,
+      })
+    ).value;
+    assert.equal(
+      assembly.checks.filter(
+        (c) => c.kind === "screw_insertion" && c.status === "insufficient_clearance",
+      ).length,
+      4,
+    );
+    assert(assembly.checks.some((c) => c.kind === "plug_insertion" && c.status === "clear"));
+    const inspection = {
+      expectedRevision: constrained.revision,
+      input: {
+        baseId: base,
+        lidId: lid,
+        componentId,
+        featureId: "usb3",
+        screwDiameterMM: 1.8,
+        clearanceMM: 0.2,
+        minWallMM: 2.5,
+        minPostWallMM: 1.5,
+      },
+    };
+    const issues = (await run("inspect_design_issues", inspection)).value;
+    assert.equal(issues.issues.find((i) => i.kind === "undersized_bore")?.measuredMM, 2);
+    async function evaluateCorrection(name, args) {
+      const transactionId = `fixture-${name}`;
+      const start = Date.now();
+      const task = await run(name, { ...args, transactionId, waitForApply: false });
+      assert.equal(task.value.status, "applying");
+      let result;
+      await waitUntil(
+        async () => {
+          const receipt = (await run("get_transaction", { transactionId })).value;
+          if (receipt.status === "applying") return false;
+          assert.equal(receipt.status, "previewed", JSON.stringify(receipt.result?.error));
+          result = receipt.result;
+          return true;
+        },
+        `${name} timed out`,
+        305000,
+      );
+      assert.equal(result.revision, args.expectedRevision);
+      console.log(name, Date.now() - start, "ms");
+      return result.value;
+    }
+    const { candidates } = await evaluateCorrection("suggest_corrections", inspection);
+    const choice = candidates.find((c) => c.title === "Set post bores to 2.4 mm");
+    assert.ok(choice);
+    const checkRequest = {
+      expectedRevision: constrained.revision,
+      recipe: choice.recipe,
+      crossCheckSTL: true,
+    };
+    const staged = await evaluateCorrection("preview_correction", checkRequest);
+    assert.equal(staged.verification.status, "verified");
+    assert.deepEqual(await inspect(), links);
+    const repaired = await reviewed(
+      constrained.revision,
+      choice.recipe,
+      "Correct the post bores",
+      "Increase the four linked bores to 2.4 mm for the 1.8 mm shank.",
+    );
+    assert.deepEqual(repaired.value.correction, staged.correction);
+    const verified = await evaluateCorrection("verify_correction", {
+      ...checkRequest,
+      expectedRevision: repaired.revision,
+    });
+    assert.equal(verified.status, "verified");
+    const { mesh } = verified.posts;
+    assert.equal(mesh.measuredSections, 64);
+    assert.equal(mesh.pass, true);
+    assert.ok(mesh.minimumRadialClearanceMM >= 0.2 && mesh.minimumPostWallMM >= 1.5);
+    assert.deepEqual(mesh, staged.verification.posts.mesh);
+    const graph = (await run("inspect_semantics", { expectedRevision: repaired.revision })).value;
+    const posts = graph.nodes.filter((n) => n.role === "mounting_post");
+    assert.equal(posts.length, 4);
+    const holes = new Set();
+    for (const post of posts) {
+      assert.equal(post.status, "current");
+      assert.equal(post.baseId, base);
+      assert.equal(post.componentId, componentId);
+      const alignment = graph.relationships.find(
+        (r) => r.from === post.key && r.kind === "aligned_with",
+      );
+      assert.equal(alignment.status, "current");
+      holes.add(alignment.to);
+    }
+    assert.equal(holes.size, 4);
+    const { id } = posts[0];
+    const semantics = { role: "support", purpose: "Support the first mounting hole" };
+    assert.equal(
+      (await call("object_semantics", { expectedRevision: repaired.revision, id, semantics })).error
+        .code,
+      "review_required",
+    );
+    const tagged = await reviewed(
+      repaired.revision,
+      { type: "object.semantics", id, semantics },
+      "Document a mounting post",
+      "Record the board support purpose.",
+    );
+    const postAt = async (expectedRevision) =>
+      (await run("inspect_semantics", { expectedRevision, focus: { kind: "layer", id } })).value
+        .nodes[0];
+    assert.deepEqual((await postAt(tagged.revision)).semantics, semantics);
+    const undoIntent = await run("undo", { expectedRevision: tagged.revision });
+    assert.deepEqual(await postAt(undoIntent.revision), posts[0]);
+    const undoCorrection = await run("undo", { expectedRevision: undoIntent.revision });
+    assert.deepEqual(await inspect(), links);
+    const undoConstraints = await run("undo", { expectedRevision: undoCorrection.revision });
+    assert.deepEqual(await inspect(), linked);
+    const undoHousing = await run("undo", { expectedRevision: undoConstraints.revision });
+    assert.equal((await run("scene_summary")).value.objects, before.value.objects);
+    assert.deepEqual(await inspect(), centred);
+    await run("undo", { expectedRevision: undoHousing.revision });
+    assert.deepEqual(await inspect(), original);
+    assert.deepEqual(pageErrors, []);
+    await writeFile(
+      `${output}/measurements.json`,
+      JSON.stringify(
+        {
+          placement: placed.value.placement,
+          connectors: built.value.component.connectors,
+          surface,
+          pair,
+          printability,
+          visual: visual.value,
+          manufacturing,
+          constraints: constrained.value.constraintReport,
+          precision,
+          assembly,
+          issues,
+          candidates,
+          correction: staged.correction,
+          verified,
+          graph,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      "PASS: reviewed MCP placement, USB housing, constraints, precision and assembly checks, printability, manufacturing comparison, STL correction, semantic links, reviewed intent and one Undo per plan",
+    );
+    break smoke;
+  }
   if (pi5) {
     const state = await call("get_connection_status");
     assert.equal(state.value.state, "editing");

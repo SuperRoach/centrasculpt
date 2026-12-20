@@ -27,10 +27,16 @@ import {
   componentHoles,
   presetFor,
 } from "./component-references";
-import { type MountingDefinition, reservedLidDepthMm } from "./enclosure-features";
+import {
+  type MountingDefinition,
+  reservedLidDepthMm,
+  roundedWallClearance,
+} from "./enclosure-features";
 import type { SdfLayer } from "./layers";
 import { transformMatrix } from "./transform";
 
+// Placement and feature planning can use the recipe frame before a layer exists.
+export type ComponentHost = Pick<SdfLayer, "id" | "transform" | "assemblyPart">;
 const radians = Math.PI / 180;
 
 function meshFor(record: ComponentReference): Group {
@@ -122,7 +128,7 @@ function rotatedBounds(object: Group, rotation: Quaternion): Box3 {
   return bounds;
 }
 
-export function componentClearance(bounds: Box3, host: SdfLayer): string {
+export function componentClearance(bounds: Box3, host: ComponentHost): string {
   const intent = host.assemblyPart?.enclosure;
   if (!intent) return "";
   const p = intent.parameters;
@@ -166,7 +172,7 @@ export function componentRotation(record: Pick<ComponentReference, "rotation">):
   return new Quaternion().setFromEuler(new Euler(x * radians, y * radians, z * radians));
 }
 
-export function componentSurfaceMm(host: SdfLayer): number {
+export function componentSurfaceMm(host: ComponentHost): number {
   const intent = host.assemblyPart?.enclosure;
   if (!intent) throw new Error("Select an enclosure part.");
   const p = intent.parameters;
@@ -175,7 +181,7 @@ export function componentSurfaceMm(host: SdfLayer): number {
     : -p.lid.thicknessMm / 2;
 }
 
-export function componentEnvelope(record: ComponentReference, host?: SdfLayer) {
+export function componentEnvelope(record: ComponentReference, host?: ComponentHost) {
   const object = meshFor(record);
   try {
     const bounds = rotatedBounds(object, componentRotation(record));
@@ -183,7 +189,26 @@ export function componentEnvelope(record: ComponentReference, host?: SdfLayer) {
     if (host && record.gapMm !== undefined) position.y = snappedHeight(record, host, bounds);
     bounds.min.multiplyScalar(record.scale).add(position);
     bounds.max.multiplyScalar(record.scale).add(position);
+    const intent = host?.assemblyPart?.enclosure;
+    const p = intent?.parameters;
+    const floor = host && intent && componentSurfaceMm(host);
+    const baseClearanceMm =
+      p && intent.role === "base" && floor !== undefined
+        ? {
+            wall: roundedWallClearance(
+              Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x)),
+              Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z)),
+              0,
+              p.innerWidthMm,
+              p.innerDepthMm,
+              Math.max(0, p.cornerRadiusMm - p.wallThicknessMm),
+            ),
+            floor: bounds.min.y - floor,
+            lidRegion: floor + p.innerHeightMm - reservedLidDepthMm(p) - bounds.max.y,
+          }
+        : undefined;
     return {
+      ...(baseClearanceMm ? { baseClearanceMm } : {}),
       positionMm: position.toArray(),
       minMm: bounds.min.toArray(),
       maxMm: bounds.max.toArray(),
@@ -194,7 +219,7 @@ export function componentEnvelope(record: ComponentReference, host?: SdfLayer) {
   }
 }
 
-export function componentPositionMm(record: ComponentReference, host: SdfLayer): Vector3 {
+export function componentPositionMm(record: ComponentReference, host: ComponentHost): Vector3 {
   const position = new Vector3(...record.positionMm);
   if (record.gapMm === undefined) return position;
   const object = meshFor(record);
@@ -207,7 +232,7 @@ export function componentPositionMm(record: ComponentReference, host: SdfLayer):
   }
 }
 
-function snappedHeight(record: ComponentReference, host: SdfLayer, bounds: Box3): number {
+function snappedHeight(record: ComponentReference, host: ComponentHost, bounds: Box3): number {
   const gap = record.gapMm ?? 0;
   return (
     componentSurfaceMm(host) +
@@ -219,7 +244,7 @@ function snappedHeight(record: ComponentReference, host: SdfLayer, bounds: Box3)
 
 export function componentMounting(
   record: ComponentReference,
-  host: SdfLayer,
+  host: ComponentHost,
   outerDiameterMm: number,
   boreDiameterMm: number,
 ): MountingDefinition {
@@ -258,7 +283,7 @@ export function componentMounting(
 export function refitMounting(
   previous: MountingDefinition,
   record: ComponentReference,
-  host: SdfLayer,
+  host: ComponentHost,
 ) {
   if (previous.association?.partId !== host.id || previous.association.componentId !== record.id)
     throw new Error("These posts must belong to this board and enclosure base.");

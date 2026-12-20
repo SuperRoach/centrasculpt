@@ -4,6 +4,7 @@ import {
   agentObjects,
   agentTransaction,
   describeAgentResult,
+  isCorrectionPreview,
   supportsAgentTransaction,
 } from "./agent-activity";
 import {
@@ -23,14 +24,24 @@ import {
   summarizeJobs,
 } from "./agent-jobs";
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
+import type { AssemblyRequest } from "./assembly-analysis";
 import { inspectComponentFit } from "./component-fit";
+import type {
+  CorrectionCandidate,
+  CorrectionRecipe,
+  CorrectionVerification,
+} from "./design-corrections";
+import type { DesignInspection } from "./design-issues";
+import type { DesignRecipe } from "./design-recipes";
 import type { EnclosureFeatureChange, FeatureDefinition, OpeningEdit } from "./enclosure-features";
 import type { EnclosureParameters } from "./enclosure-recipe";
 import { linkedFeatureWarnings, type SizingRequest, suggestEnclosure } from "./enclosure-sizing";
 import type { ExportProgress } from "./export-mesh";
 import type { IndependentLayers } from "./independent-layers";
+import type { PlacementReport, PlacementRequest } from "./intelligent-placement";
 import { newId } from "./layers";
 import {
+  type AnalysisRequest,
   type BatchOptions,
   type BatchReport,
   ModellingAPI,
@@ -39,10 +50,13 @@ import {
   type ModellingStep,
   type ObjectMetadata,
 } from "./modelling-api";
+import type { ModellingPlan } from "./modelling-planner";
 import { ARRAY_MAX_INSTANCES } from "./object-array";
 import { type PhysicalUnit, unitMM } from "./physical-units";
+import type { PrintabilityRequest } from "./printability-analysis";
 import { layerCapacity, MAX_DETAIL_LAYERS, MAX_PROJECT_LAYERS } from "./project";
 import type { DetailRegion } from "./sculpt-detail";
+import type { SemanticFocus } from "./semantic-model";
 import type { Vec3 } from "./transform";
 import { scaledPrimitive } from "./transform-tools";
 
@@ -76,6 +90,7 @@ export type AgentProposal = {
   steps: ModellingStep[];
   recipe?:
     | ComponentRecipe
+    | ModellingPlan
     | ComponentRefitRecipe
     | { type: "sculpt-regions"; hostId: string; regions: DetailRegion[] }
     | { type: "create"; parameters: EnclosureParameters; features?: FeatureDefinition[] }
@@ -96,7 +111,16 @@ export type AgentProposal = {
     | { type: "feature-remove"; baseId: string; lidId: string; attachmentId: string };
   preflight?: ReturnType<ModellingAPI["enclosure"]["preflight"]>;
   before: ObjectMetadata[];
-  preview?: { ok: boolean; value?: BatchReport; [key: string]: unknown };
+  preview?: {
+    ok: boolean;
+    value?: BatchReport & {
+      placement?: PlacementReport;
+      component?: { warnings: string[] };
+      correction?: CorrectionCandidate;
+      verification?: CorrectionVerification;
+    };
+    [key: string]: unknown;
+  };
   result?: unknown;
 };
 export async function executeProposal(
@@ -106,6 +130,17 @@ export async function executeProposal(
   options: BatchOptions,
 ) {
   const recipe = proposal.recipe;
+  if (recipe?.type === "correction")
+    return options.dryRun
+      ? api.previewCorrection(recipe, options)
+      : api.applyCorrection(recipe, options);
+  if (recipe?.type === "placement") return api.place(recipe.request, options);
+  if (
+    recipe?.type === "house-component" ||
+    recipe?.type === "mount-component" ||
+    recipe?.type === "constrain-component"
+  )
+    return api.design(recipe, options);
   if (recipe?.type === "sculpt-regions") {
     if (api.revision !== options.expectedRevision)
       return {
@@ -310,7 +345,19 @@ export function agentExecutor(
   proposals = new AgentProposals(),
   feedback?: (entry: AgentActivity, editor: IndependentLayers) => void,
   reviewRequired: () => boolean = () => false,
+  onMeshEvaluation?: (active: boolean) => void,
 ) {
+  // A background request outlives its HTTP response. Hold the last desktop
+  // frame for the actual computation and restore rendering on every exit.
+  const evaluateCorrection = async <T>(active: boolean, run: () => Promise<T>) => {
+    if (!active || !onMeshEvaluation) return run();
+    onMeshEvaluation(true);
+    try {
+      return await run();
+    } finally {
+      onMeshEvaluation(false);
+    }
+  };
   // Owned by the browser executor, so revoking or restarting the bridge cannot erase a commit.
   type Receipt = {
     request: string;
@@ -449,13 +496,15 @@ export function agentExecutor(
           : { status: "unknown", transactionId },
       };
     }
+    const readOnlyVerification = job.name === "verify_correction";
     const track = supportsAgentTransaction(job.name) && transactionId !== undefined;
     const { waitForApply: _wait, ...requestArgs } = a;
     const request = track
       ? (job.requestFingerprint ?? JSON.stringify({ name: job.name, args: requestArgs }))
       : "";
     if (track) {
-      if (!canEdit()) return error("permission_denied", "Enable editing in Local agent access.");
+      if (!readOnlyVerification && !canEdit())
+        return error("permission_denied", "Enable editing in Local agent access.");
       const receipt = ledger.get(transactionId);
       if (receipt) {
         if (receipt.request !== request)
@@ -479,6 +528,7 @@ export function agentExecutor(
         "propose_changes",
         "propose_enclosure",
         "propose_component_feature",
+        "propose_modelling",
         "get_proposal",
         "cancel_proposal",
         "apply_approved_proposal",
@@ -491,7 +541,8 @@ export function agentExecutor(
       if (
         job.name === "propose_changes" ||
         job.name === "propose_enclosure" ||
-        job.name === "propose_component_feature"
+        job.name === "propose_component_feature" ||
+        job.name === "propose_modelling"
       ) {
         if (!canEdit())
           return error("permission_denied", "Enable editing before staging a proposal.");
@@ -509,10 +560,11 @@ export function agentExecutor(
             );
           const recipe = a.recipe as AgentProposal["recipe"];
           try {
-            preflight =
-              recipe?.type === "create"
-                ? api.enclosure.preflight(recipe.parameters, recipe.features)
-                : api.enclosure.preflight();
+            if (recipe?.type !== "placement")
+              preflight =
+                recipe?.type === "create"
+                  ? api.enclosure.preflight(recipe.parameters, recipe.features)
+                  : api.enclosure.preflight();
           } catch (e) {
             return error("invalid_input", e instanceof Error ? e.message : String(e));
           }
@@ -574,11 +626,13 @@ export function agentExecutor(
               ? error("cancelled", "Proposal invalidated during staging.")
               : preview;
         };
-        const preview = executeProposal(layers, api, proposal, {
-          expectedRevision: proposal.expectedRevision,
-          dryRun: true,
-          signal: AbortSignal.any([signal, controller.signal]),
-        });
+        const preview = evaluateCorrection(proposal.recipe?.type === "correction", () =>
+          executeProposal(layers, api, proposal, {
+            expectedRevision: proposal.expectedRevision,
+            dryRun: true,
+            signal: AbortSignal.any([signal, controller.signal]),
+          }),
+        );
         if (a.waitForPreview === false) {
           void preview.then(finishPreview).catch((e) =>
             finishPreview({
@@ -697,23 +751,25 @@ export function agentExecutor(
       proposals.controller = controller;
       const applyStarted = performance.now();
       const timeout = AbortSignal.timeout(AGENT_OPERATION_TIMEOUT_MS);
-      const apply = executeProposal(layers, api, p, {
-        expectedRevision: p.expectedRevision,
-        preserveSelection: true,
-        onProgress: (completed, total) => {
-          p.progress = { completed, total };
-        },
-        onStageProgress: (progress) => {
-          p.stageProgress = progress;
-        },
-        coalesceSourceMeshYields:
-          p.recipe !== undefined &&
-          !(agentPerformanceEnabled() && window.__centraAgentProfileReferenceMeshScheduling),
-        signal:
-          job.name === "apply_approved_proposal" && a.waitForApply === false
-            ? AbortSignal.any([controller.signal, timeout])
-            : AbortSignal.any([signal, controller.signal, timeout]),
-      });
+      const apply = evaluateCorrection(p.recipe?.type === "correction", () =>
+        executeProposal(layers, api, p, {
+          expectedRevision: p.expectedRevision,
+          preserveSelection: true,
+          onProgress: (completed, total) => {
+            p.progress = { completed, total };
+          },
+          onStageProgress: (progress) => {
+            p.stageProgress = progress;
+          },
+          coalesceSourceMeshYields:
+            p.recipe !== undefined &&
+            !(agentPerformanceEnabled() && window.__centraAgentProfileReferenceMeshScheduling),
+          signal:
+            job.name === "apply_approved_proposal" && a.waitForApply === false
+              ? AbortSignal.any([controller.signal, timeout])
+              : AbortSignal.any([signal, controller.signal, timeout]),
+        }),
+      );
       const finishApply = (result: Awaited<typeof apply>) => {
         recordAgentPerformance("agent.proposal-apply", performance.now() - applyStarted, {
           recipe: p.recipe?.type,
@@ -723,7 +779,9 @@ export function agentExecutor(
           Object.assign(result.value, {
             inspection: [
               ...new Set([...result.value.changes.created, ...result.value.changes.modified]),
-            ].map((id) => api.query({ type: "geometry.diagnostics", id })),
+            ]
+              .filter((id) => result.value.objects.some((object) => object.id === id))
+              .map((id) => api.query({ type: "geometry.diagnostics", id })),
           });
         p.result = result;
         p.state = result.ok ? "applied" : "rejected/error";
@@ -845,6 +903,37 @@ export function agentExecutor(
       sample_enclosure: "enclosure.samples",
     };
     if (queries[job.name]) return api.query({ ...a, type: queries[job.name] } as ModellingQuery);
+    if (job.name === "inspect_semantics")
+      return api.inspectSemantics({
+        expectedRevision: a.expectedRevision as string,
+        focus: a.focus as SemanticFocus | undefined,
+        signal,
+      });
+    if (job.name === "inspect_design_issues")
+      return api.inspectDesign(a.input as DesignInspection, {
+        expectedRevision: a.expectedRevision as string,
+        signal,
+      });
+    if (
+      job.name === "inspect_spatial" ||
+      job.name === "inspect_visual" ||
+      job.name === "inspect_manufacturing" ||
+      job.name === "inspect_printability" ||
+      job.name === "inspect_assembly_access"
+    ) {
+      const { expectedRevision, ...fields } = a;
+      const request =
+        job.name === "inspect_spatial"
+          ? (a.request as AnalysisRequest)
+          : job.name === "inspect_visual"
+            ? ({ ...fields, type: "visual" } as AnalysisRequest)
+            : job.name === "inspect_manufacturing"
+              ? ({ ...fields, type: "manufacturing" } as AnalysisRequest)
+              : job.name === "inspect_assembly_access"
+                ? { ...(fields as AssemblyRequest), type: "assembly" as const }
+                : { ...(fields as PrintabilityRequest), type: "printability" as const };
+      return api.analyse(request, { expectedRevision: expectedRevision as string, signal });
+    }
     if (job.name === "inspect_component_fit") {
       const revision = api.revision;
       if (a.expectedRevision !== revision) return error("revision_conflict", "Scene changed.");
@@ -971,6 +1060,20 @@ export function agentExecutor(
             jobs: ["start_diagnostics_job", "get_diagnostics_job", "cancel_diagnostics_job"],
             scopedPreviewCoarse: true,
             componentFit: "inspect_component_fit",
+            spatial: "inspect_spatial",
+            assemblyAccess: "inspect_assembly_access",
+            issues: "inspect_design_issues",
+            semantics: "inspect_semantics",
+            corrections: [
+              "suggest_corrections",
+              "preview_correction",
+              "propose_modelling",
+              "apply_approved_proposal",
+              "verify_correction",
+            ],
+            printability: "inspect_printability",
+            visual: "inspect_visual",
+            manufacturing: "inspect_manufacturing",
           },
           primitives: {
             kinds: ["box", "sphere", "cylinder", "capsule", "torus", "pyramid", "tapered-box"],
@@ -1039,9 +1142,11 @@ export function agentExecutor(
         return error("invalid_input", e instanceof Error ? e.message : "Invalid enclosure.");
       }
     }
-    if (!canEdit()) return error("permission_denied", "Enable editing in Local agent access.");
+    if (!readOnlyVerification && !canEdit())
+      return error("permission_denied", "Enable editing in Local agent access.");
     if (
       reviewRequired() &&
+      !isCorrectionPreview(job.name) &&
       !["undo", "preview_changes", "dry_run_changes"].includes(job.name) &&
       a.dryRun !== true &&
       !(job.name === "edit_enclosure_opening" && a.dryRun !== false)
@@ -1061,6 +1166,7 @@ export function agentExecutor(
       );
     const preview =
       a.dryRun === true ||
+      isCorrectionPreview(job.name) ||
       ["preview_changes", "dry_run_changes"].includes(job.name) ||
       (job.name === "edit_enclosure_opening" && a.dryRun !== false);
     const receipt: Receipt | undefined = track
@@ -1125,6 +1231,16 @@ export function agentExecutor(
     const perform = async () => {
       let result: unknown;
       switch (job.name) {
+        case "suggest_corrections":
+          return api.suggestCorrections(a.input as DesignInspection, options);
+        case "preview_correction":
+        case "verify_correction": {
+          const checks = { ...options, crossCheckSTL: a.crossCheckSTL === true };
+          const recipe = a.recipe as CorrectionRecipe;
+          return job.name === "preview_correction"
+            ? api.previewCorrection(recipe, checks)
+            : api.verifyCorrection(recipe, checks);
+        }
         case "scale_primitive": {
           const object = api.query({ type: "object.get", id: a.id as string });
           if (!object.ok) return object;
@@ -1282,6 +1398,20 @@ export function agentExecutor(
             : made;
           break;
         }
+        case "apply_placement":
+          result = await api.place(a.request as PlacementRequest, {
+            ...options,
+            dryRun: a.dryRun === true,
+            preserveSelection: true,
+          });
+          break;
+        case "apply_design_recipe":
+          result = await api.design(a.recipe as DesignRecipe, {
+            ...options,
+            dryRun: a.dryRun === true,
+            preserveSelection: true,
+          });
+          break;
         case "refit_component_features":
           result = await executeProposal(
             layers,
@@ -1345,6 +1475,7 @@ export function agentExecutor(
             "object.duplicate",
             "object.delete",
             "object.rename",
+            "object.semantics",
             "object.colour",
             "boolean.create",
             "boolean.update",
@@ -1383,7 +1514,7 @@ export function agentExecutor(
       return finalized;
     };
     const performSafely = () =>
-      perform().catch((e) =>
+      evaluateCorrection(isCorrectionPreview(job.name), perform).catch((e) =>
         error(
           options.signal?.aborted ? "cancelled" : "operation_failed",
           e instanceof Error ? e.message : String(e),

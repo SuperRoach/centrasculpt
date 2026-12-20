@@ -1,6 +1,13 @@
 import { Vector3 } from "three";
 import { recordAgentPerformance } from "./agent-performance";
 import { partMembers, partSources } from "./assembly";
+import {
+  type ComponentConstraints,
+  type ConstraintRecipe,
+  constraintRecipeSchema,
+  constraintSchema,
+  solveConstraints,
+} from "./component-constraints";
 import type { Plunger } from "./component-openings";
 import { prepareComposite } from "./compositor";
 import {
@@ -19,7 +26,7 @@ import {
   validateFeatures,
 } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
-import type { BatchOptions, ModellingAPI, ModellingStep } from "./modelling-api";
+import type { BaseAttachment, BatchOptions, ModellingAPI, ModellingStep } from "./modelling-api";
 import { type PrimitiveSource, primitiveDimensions } from "./parametric-primitive";
 import { detailAxis } from "./sculpt-detail";
 import { identityTransform, transformMatrix, type Vec3 } from "./transform";
@@ -47,6 +54,7 @@ export type EnclosureIntent = {
   role: "base" | "lid";
   parameters: EnclosureParameters;
   features?: EnclosureFeature[];
+  constraints?: ComponentConstraints;
 };
 export const DEFAULT_ENCLOSURE: EnclosureParameters = {
   units: "mm",
@@ -170,13 +178,19 @@ export function validateEnclosure(value: unknown): EnclosureParameters {
   };
 }
 export function validateEnclosureIntent(value: unknown): EnclosureIntent {
-  const p = record(value, ["role", "parameters", "features"]);
+  const p = record(value, ["role", "parameters", "features", "constraints"]);
   if (p.role !== "base" && p.role !== "lid") throw new Error("Invalid enclosure part role.");
-  if (p.features !== undefined && p.role !== "base")
+  if ((p.features !== undefined || p.constraints !== undefined) && p.role !== "base")
     throw new Error("Attachments belong to the base part.");
+  const parameters = validateEnclosure(p.parameters);
+  const constraints =
+    p.constraints === undefined ? undefined : constraintSchema.parse(p.constraints);
+  if (constraints && parameters.wallThicknessMm < constraints.minWallMm)
+    throw new Error("Enclosure wall is below the saved minimum.");
   return {
     role: p.role,
-    parameters: validateEnclosure(p.parameters),
+    parameters,
+    ...(constraints && { constraints }),
     ...(p.features === undefined ? {} : { features: validateFeatures(p.features) }),
   };
 }
@@ -450,6 +464,7 @@ export class EnclosureRecipes {
       revision: this.api.revision,
       ids,
       additionalMemberIds,
+      ...(b.constraints && { constraints: structuredClone(b.constraints) }),
       features: structuredClone(b.features ?? []),
       mountingClearances: (b.features ?? []).flatMap(({ definition, sourceIds }) => {
         if (definition.kind !== "mounting") return [];
@@ -681,9 +696,10 @@ export class EnclosureRecipes {
     parameters: EnclosureParameters,
     definitions: FeatureDefinition[],
     options: BatchOptions,
+    attach?: BaseAttachment,
   ) {
-    return definitions.length
-      ? this.apply(parameters, options, undefined, { definitions })
+    return definitions.length || attach
+      ? this.apply(parameters, options, undefined, { definitions, attach })
       : this.create(parameters, options);
   }
   async update(
@@ -693,6 +709,31 @@ export class EnclosureRecipes {
     options: BatchOptions,
   ) {
     return this.apply(parameters, options, { baseId, lidId });
+  }
+  async constrain(input: ConstraintRecipe, options: BatchOptions) {
+    try {
+      const recipe = constraintRecipeSchema.parse(input);
+      const { baseId, lidId, componentId, constraints, parameters } = recipe;
+      const old = this.inspect(baseId, lidId);
+      if (old.constraints && old.constraints.componentId !== componentId)
+        throw new Error("Release the existing board constraints first.");
+      if (
+        !constraints &&
+        (!old.constraints ||
+          parameters ||
+          recipe.positionXZMm ||
+          recipe.rotationYDegrees !== undefined)
+      )
+        throw new Error("Release an existing constraint separately from placement or resizing.");
+      return this.apply(
+        parameters ?? old.parameters,
+        options,
+        { baseId, lidId },
+        { binding: recipe, resize: parameters !== undefined },
+      );
+    } catch (e) {
+      return this.invalid(e);
+    }
   }
   async updateWithFeatures(
     baseId: string,
@@ -727,6 +768,41 @@ export class EnclosureRecipes {
         { baseId, lidId },
         { changes, resize: parameters !== undefined, plungers },
       );
+    } catch (e) {
+      return this.invalid(e);
+    }
+  }
+  /** Reposition a reference and regenerate its linked geometry in one Undo.
+   * The temporary projection does not add or replace any persistent rule. */
+  async repositionBoard(
+    baseId: string,
+    lidId: string,
+    componentId: string,
+    positionXZMm: [number, number],
+    options: BatchOptions,
+  ) {
+    try {
+      const old = this.inspect(baseId, lidId);
+      if (
+        old.constraints &&
+        (old.constraints.componentId !== componentId || old.constraints.centreXZ)
+      )
+        throw new Error("This move conflicts with the saved board constraints.");
+      const record = this.layers.display.components.find((r) => r.id === componentId);
+      if (!record || record.hostId !== baseId) throw new Error("Choose a board on this base.");
+      const binding = constraintRecipeSchema.parse({
+        type: "constrain-component",
+        baseId,
+        lidId,
+        componentId,
+        positionXZMm,
+        constraints: {
+          centreXZ: false,
+          gapMm: record.gapMm ?? 0,
+          minWallMm: old.constraints?.minWallMm ?? 0.05,
+        },
+      });
+      return this.apply(old.parameters, options, { baseId, lidId }, { binding, reposition: true });
     } catch (e) {
       return this.invalid(e);
     }
@@ -864,6 +940,9 @@ export class EnclosureRecipes {
     edit?: {
       definition?: FeatureDefinition;
       definitions?: FeatureDefinition[];
+      attach?: BaseAttachment;
+      binding?: ConstraintRecipe;
+      reposition?: boolean;
       attachmentId?: string;
       remove?: boolean;
       plunger?: Plunger;
@@ -1014,6 +1093,15 @@ export class EnclosureRecipes {
         if (index >= 0) {
           const before = features[index].definition;
           if (
+            old?.constraints &&
+            before.association?.componentId === old.constraints.componentId &&
+            definition.association &&
+            definition.association.componentId !== old.constraints.componentId
+          )
+            throw new Error(
+              "Release the board constraints before reassigning its linked features.",
+            );
+          if (
             features[index].sourceIds.length !== generated.length ||
             before.kind !== definition.kind
           )
@@ -1045,6 +1133,23 @@ export class EnclosureRecipes {
       }
       if (features.length > 10)
         throw new Error("An enclosure supports at most ten feature definitions.");
+      const binding = edit?.binding;
+      const constraints = binding
+        ? binding.constraints && { ...binding.constraints, componentId: binding.componentId }
+        : old?.constraints;
+      const solved =
+        constraints && old
+          ? solveConstraints(
+              this.layers,
+              old.ids.base,
+              p,
+              constraints,
+              features,
+              binding,
+              edit?.reposition,
+            )
+          : undefined;
+      for (const id of solved?.report.refitted ?? []) changed.add(id);
       validateFeatures(features);
       // Detach the removed intent before deleting sources. This also frees modelling slots
       // before any new sources are generated. Existing links remain valid during the batch.
@@ -1237,6 +1342,9 @@ export class EnclosureRecipes {
             enclosure: {
               role,
               parameters: p,
+              ...(role === "base" && constraints && (!edit?.reposition || old?.constraints)
+                ? { constraints }
+                : {}),
               ...(role === "base" && features.length ? { features } : {}),
             },
           },
@@ -1334,13 +1442,33 @@ export class EnclosureRecipes {
         steps,
         options,
         replaceableIds.filter((id): id is string => id !== undefined),
+        solved?.changed ? { record: solved.record, reposition: edit?.reposition } : edit?.attach,
       );
+      if (result.ok && solved?.changed) result.value.changes.modified.push(solved.record.id);
+      if (result.ok && edit?.attach) {
+        // The persisted intent already uses the resolved alias. Mirror it in the receipt.
+        for (const { definition } of features)
+          if (definition.association?.partId === "$base")
+            definition.association.partId = result.value.aliases.base;
+      }
       return result.ok
         ? {
             ...result,
             value: {
               ...result.value,
               plan,
+              ...(solved
+                ? {
+                    constraintReport: {
+                      ...solved.report,
+                      refitted: solved.report.refitted.map((id) =>
+                        id.startsWith("$") ? result.value.aliases[id.slice(1)] : id,
+                      ),
+                    },
+                  }
+                : binding
+                  ? { constraintReport: null }
+                  : {}),
               features: features.map((f) => ({
                 ...f,
                 definition:

@@ -7,6 +7,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { componentSurfaceMm } from "../work/test-build/component-view.mjs";
 import { DEFAULT_ENCLOSURE } from "../work/test-build/enclosure-recipe.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import { verifyLayerInspector } from "./fixtures/semantic-inspector.mjs";
 import { createHeadlessEditor } from "./headless-enclosure.mjs";
 
 const { layers, api } = createHeadlessEditor();
@@ -86,6 +87,7 @@ try {
   assert.equal(await page.locator("#reference-panel").evaluate((el) => el.open), false);
   const button = (name) => panel.getByRole("button", { name, exact: true });
   await button("Insert component").click();
+  assert(await panel.getByRole("group", { name: "Board constraints" }).isHidden());
   const canvas = page.locator("#viewport > canvas");
   await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
@@ -103,6 +105,17 @@ try {
   const yField = panel.getByLabel("Position Y (mm)");
   const zField = panel.getByLabel("Position Z (mm)");
   const rotatedY = panel.getByLabel("Rotation Y (degrees)");
+  await xField.fill("5");
+  await button("Apply placement").click();
+  await button("Preview centre X/Z").click();
+  await panel.getByText(/Move X by -5 mm/).waitFor();
+  assert.equal(Number(await xField.inputValue()), 5);
+  await button("Cancel centring").click();
+  assert.equal(Number(await xField.inputValue()), 5);
+  await button("Preview centre X/Z").click();
+  await button("Apply centring").click();
+  await panel.getByText("Centred in X/Z.", { exact: true }).waitFor();
+  assert.equal(Number(await xField.inputValue()), 0);
   async function beginDrag(at, dx, dy) {
     await page.mouse.move(...at);
     await page.mouse.down();
@@ -372,6 +385,117 @@ try {
   );
   const componentRows = reopened.getByRole("region", { name: "Component references" });
   const switchRow = componentRows.getByRole("button", { name: /tactile switch/ });
+  const boardRow = componentRows.getByRole("button", { name: /Raspberry Pi 4 Model B/ });
+  await boardRow.click();
+  const rules = reopenedComponents.getByRole("group", { name: "Board constraints" });
+  const review = rules.getByRole("button", { name: "Preview constraints" });
+  const apply = rules.getByRole("button", { name: "Apply constraints" });
+  const floorGap = rules.getByLabel("Floor gap (mm)");
+  const wall = rules.getByLabel("Minimum side wall (mm)");
+  const snappedGap = reopenedComponents.getByLabel("Underside gap (mm)");
+  const notice = reopenedComponents.getByRole("status");
+  const summary = rules.getByText(/floor 5\.25, wall .*lid .*Linked features to refit · 2/);
+  const checkFit = async () => {
+    await floorGap.fill("5.25");
+    await review.click();
+    await summary.waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(`Board preview: ${await rules.innerText()} · ${await notice.textContent()}`, {
+        cause: error,
+      });
+    });
+  };
+  assert.equal(await floorGap.inputValue(), "5.5");
+  await wall.fill("5");
+  await review.click();
+  await rules.getByText(/nominal side wall of at least 5 mm/).waitFor();
+  assert(await apply.isHidden());
+  await wall.fill("2");
+  await checkFit();
+  await rules.getByRole("button", { name: "Cancel constraint preview" }).click();
+  assert.equal(await snappedGap.inputValue(), "5.5");
+  assert(await apply.isHidden());
+  await checkFit();
+  await switchRow.click();
+  assert(await rules.isHidden());
+  await boardRow.click();
+  assert(await apply.isHidden());
+  await checkFit();
+  await apply.click();
+  await notice.filter({ hasText: "Board constraints applied." }).waitFor({ timeout: 190000 });
+  assert.equal(await snappedGap.inputValue(), "5.25");
+  assert(await snappedGap.isDisabled());
+  assert(await reopenedComponents.getByRole("button", { name: "Delete reference…" }).isDisabled());
+  const boardX = reopenedComponents.getByLabel("Position X (mm)");
+  const centredX = await boardX.inputValue();
+  assert(Math.abs(Number(centredX)) > 1);
+  assert(await boardX.isDisabled());
+  await rules.getByRole("button", { name: "Preview release" }).click();
+  await rules.getByRole("button", { name: "Release constraints" }).click({ timeout: 90000 });
+  await notice.filter({ hasText: "Board constraints released." }).waitFor({ timeout: 190000 });
+  assert(await boardX.isEnabled());
+  assert.equal(await boardX.inputValue(), centredX);
+  assert.equal(await snappedGap.inputValue(), "5.25");
+
+  const fixes = reopenedComponents.locator("details").filter({ hasText: "Review corrections" });
+  await fixes.locator(":scope > summary").click();
+  const screw = fixes.getByLabel("Screw diameter (mm)");
+  assert.equal(await screw.inputValue(), "");
+  await screw.fill("1.8");
+  await fixes.getByLabel("Radial clearance (mm)").fill("0.2");
+  await fixes.getByLabel("Minimum post wall (mm)").fill("1.5");
+  await fixes.getByLabel("Minimum side wall (mm)").fill("2.5");
+  const fixButton = (name) => fixes.getByRole("button", { name, exact: true });
+  const choose = fixes.getByLabel("Ranked correction");
+  const confirmFix = fixButton("Apply correction");
+  const waitFix = async (pattern) => {
+    await fixes.locator("fieldset:enabled").waitFor({ timeout: 190000 });
+    assert.match(await fixes.innerText(), pattern);
+  };
+  const chooseBore = async (diameter) => {
+    const option = choose.locator("option").filter({ hasText: `Set post bores to ${diameter} mm` });
+    await choose.selectOption(await option.getAttribute("value"));
+    assert(await confirmFix.isHidden());
+  };
+  const previewBores = async (withSTL = false) => {
+    await fixButton("Inspect and suggest").click();
+    await waitFix(/Measured 2 mm, target 2\.2 mm/);
+    assert((await choose.locator("option").count()) >= 4, await fixes.innerText());
+    await waitFix(/A sampled screw insertion path lacks clearance/);
+    assert.equal(await choose.inputValue(), "");
+    assert(await fixButton("Preview correction").isDisabled());
+    if (withSTL) {
+      await chooseBore(2.2);
+      await fixButton("Preview with STL").click();
+      await waitFix(/Model · minimum radial clearance 0\.2 mm/);
+      await waitFix(/STL mismatch/);
+      await waitFix(/STL · minimum radial clearance [\d.]+ mm.*Below target/);
+      assert(await confirmFix.isDisabled());
+    }
+    await chooseBore(2.4);
+    await fixButton(withSTL ? "Preview with STL" : "Preview correction").click();
+    await waitFix(/Preview only/);
+    await waitFix(/Model · minimum radial clearance 0\.3 mm/);
+    if (withSTL) await waitFix(/STL · minimum radial clearance [\d.]+ mm.*64\/64 sections\. Pass/);
+    assert(await confirmFix.isEnabled());
+  };
+  await previewBores();
+  await fixButton("Cancel correction").click();
+  assert(await confirmFix.isHidden());
+  await previewBores();
+  await reopenedComponents.getByLabel("Opacity", { exact: true }).fill("0.9");
+  await reopenedComponents.getByRole("button", { name: "Apply placement" }).click();
+  await fixes.getByText("The scene changed. Inspect again.").waitFor();
+  assert(await confirmFix.isHidden());
+  await previewBores(true);
+  await confirmFix.click();
+  await waitFix(/Correction applied/);
+  await waitFix(/A sampled screw insertion path lacks clearance/);
+  assert(await confirmFix.isHidden());
+  await fixButton("Verify correction").click();
+  await waitFix(/Model · minimum radial clearance 0\.3 mm/);
+  await fixButton("Verify with STL").click();
+  await waitFix(/STL · minimum radial clearance [\d.]+ mm/);
+  await verifyLayerInspector(reopened, result);
   const sculptLayers = reopened.locator(".hierarchy-palette [data-node-id]");
   const sculptCount = await sculptLayers.count();
   await switchRow.click();
@@ -391,7 +515,7 @@ try {
   assert.equal(await sculptLayers.count(), sculptCount);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: component picking, constrained free and snapped drags, interrupted gestures, mounting preview, connector presets and stale update, captured button parts, native reopen and component selection/deletion through Layers",
+    "PASS: component picking, constrained free and snapped drags, interrupted gestures, mounting preview, connector presets and stale update, captured button parts, native reopen, board constraint review, refit and release, ranked bore correction, model and STL verification, layer roles and relationships, custom intent and Undo, and component selection/deletion through Layers",
   );
 } finally {
   await browser?.close();

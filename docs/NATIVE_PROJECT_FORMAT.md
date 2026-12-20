@@ -1,10 +1,70 @@
 # Native project format
 
-Centra Sculpt reads `.form` versions 1–28. Versions 1–2 store one sculpt
+Centra Sculpt reads `.form` versions 1–31. Versions 1–2 store one sculpt
 volume. Versions 3–23 add independent layers and successive metadata
 features. Version 9 introduced STL reference assets. Version 10 introduced
 layer parenting. The Phase 8.8e electronics enclosure uses version 19 for
 associative attachments.
+
+The writer uses the highest version required by the features present. Removing
+the last layer annotation from an otherwise constrained enclosure returns it
+to version 30 on its next save.
+
+## Version 31 layer intent
+
+A layer can carry an optional `semantics` object with exactly two fields.
+`role` is one of `structure`, `support`, `fastener`, `opening`, `connector`,
+`clearance`, `detail` or `other`. `purpose` holds a short description of the
+layer's intended use. The reader and writer reject control characters and
+require 1–240 characters after trimming surrounding whitespace.
+
+```json
+{ "semantics": { "role": "support", "purpose": "Keep the PCB 5 mm above the floor" } }
+```
+
+The existing hierarchy, feature and Boolean links retain all relationships.
+Library import and duplication preserve the annotation text while remapping
+those links. Manual saves and recovery checkpoints use the same metadata.
+The field payloads and resource limits are unchanged.
+
+The reader checks annotations before allocating the source grids. It rejects
+an annotation under an older header and a version 31 archive without at
+least one annotated layer. Untagged projects keep their earlier formats.
+
+## Version 30 constrained enclosures
+
+A constrained base stores one `assemblyPart.enclosure.constraints` object.
+`componentId` identifies the board in `displayPreferences.components`, and
+the board's `hostId` points back to that base. `centreXZ` controls centring in
+the base frame. `gapMm` records the floor gap and `minWallMm` sets the minimum
+nominal side-wall thickness. The archive retains the solved placement, linked
+features and editable sources alongside the rules.
+
+The reader rejects a v30 archive without constraints, a constraint on a lid,
+constraints under an older header, and a nominal wall below the saved minimum.
+Both save and open require an attached upright, full-size board with the
+matching host and floor gap. The reader
+checks the links before allocating the full source grids. Library duplication
+and import remap the board ID, host ID and feature associations together.
+Version 30 keeps the existing field payloads and allocation limits. Older
+readers reject the archive.
+
+Desktop downloads, Library saves and recovery checkpoints include the current
+component snapshot. Headless callers saving an active editor should supply it
+explicitly.
+
+```ts
+const { project, display } = layers;
+const snapshot = display.snapshot(project.id, project.layerStack.layers);
+const data = saveSculptProject(project, snapshot);
+```
+
+## Version 29 surface overlays
+
+An overlay anchored at a picked surface adds a unit `normal` to the layer's
+`detail` record in the host's local frame. Version 29 supports these anchors
+on ordinary objects and enclosure parts. A face-only enclosure region still
+requires just version 26 unless other features require a newer archive.
 
 ## Version 28 linked mounting posts
 
@@ -15,9 +75,9 @@ Older readers reject these files. Unlinked patterns keep their existing format.
 
 ## Version 27 adaptive sculpt detail
 
-Adaptive detail on sparse clay uses version 27 unless the project has linked
-posts. Readers require local detail data in v27 and apply the same sample and
-memory limits when reading detail in v28.
+Adaptive detail on sparse clay requires at least version 27. Readers require
+local detail data in v27 and apply the same sample and memory limits when
+reading detail in later versions.
 
 ## Version 26 enclosure detail
 
@@ -27,7 +87,7 @@ check both counts before allocating fields and validate host links before
 publication. Versions 1–25 retain their original limits. All layers share
 the same metadata, memory, geometry and archive budgets.
 
-Projects with attached sculpt regions use v26 for Library saves, downloads and recovery.
+Projects with attached sculpt regions require at least v26 for Library saves, downloads and recovery.
 The binary layout and page encoding match v25. Each region has a layer-level
 `detail` object containing `hostId` and a signed `face` such as `-X`.
 The host must be its direct enclosure parent. The sparse lattice is cubic,
@@ -39,9 +99,9 @@ to avoid interpreting clay as a standalone part or a global cutter.
 
 ## Version 24 native storage
 
-Centra Sculpt writes version 24 when every layer uses dense or analytic
-storage. Sparse projects without linked detail use version 25 for manual saves,
-Library projects and recovery checkpoints. New sculpt projects default to
+Without the newer features above, Centra Sculpt writes version 24 when every
+layer uses dense or analytic storage and version 25 when any layer uses sparse
+storage. New sculpt projects default to
 sparse clay and offer explicit dense creation. Opening a file keeps its
 original field backend.
 

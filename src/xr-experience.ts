@@ -31,7 +31,9 @@ import { XRShortcutView } from "./xr-shortcut-view";
 import { XRSupportGuide } from "./xr-support-guide";
 import { XRTubeTool } from "./xr-tube-tool";
 import { VR_UI_SCALES, validateVRUIScale } from "./xr-ui-style";
+import type { XRInspectionPort } from "./xr-visual-inspection";
 export type XRExperienceHooks = {
+  inspection?: XRInspectionPort;
   precision?: PrecisionTools;
   projectBrowser?: import("./project-browser").ProjectBrowser;
   projectAction?: (action: import("./xr-world-menu").ProjectAction) => Promise<void>;
@@ -118,6 +120,7 @@ export class XRExperience {
     if (hooks.tools)
       this.menus = new XRMenuView(
         new XRMenuModel(hooks.tools, {
+          inspection: hooks.inspection,
           precision: hooks.precision,
           projectBrowser: hooks.projectBrowser,
           projectAction: hooks.projectAction,

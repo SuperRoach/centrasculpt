@@ -109,7 +109,16 @@ export async function captureEnclosure(
       return fail("revision_conflict", "Check proposal status, editing permission and revision.");
     if (
       !proposal.recipe ||
-      !["create", "update", "feature-set", "feature-remove"].includes(proposal.recipe.type)
+      ![
+        "create",
+        "update",
+        "feature-set",
+        "feature-remove",
+        "house-component",
+        "mount-component",
+        "constrain-component",
+        "correction",
+      ].includes(proposal.recipe.type)
     )
       return fail("unsupported", "Choose a housing or attachment proposal.");
     const result = await executeProposal(layers, api, proposal, {

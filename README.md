@@ -1,5 +1,28 @@
 # Centra Sculpt
 
+[Intelligent modelling, enclosure corrections and assembly checks](docs/PHASE_15_INTELLIGENT_MODELLING.md)
+
+Run `node scripts/intelligent-enclosure.mjs` to build and reopen an editable
+Pi 4 enclosure. The project and measured fit report appear in `work/phase-15/`.
+Run `node scripts/example-correction.mjs` to compare three post bore sizes,
+apply the selected correction and export the editable project, measurements
+and both STLs to `work/phase-15/corrected/`.
+Run `node scripts/example-semantics.mjs` to trace each mounting post to
+its hole, PCB and base. Open `work/phase-15/semantics/USB-housing.form`
+in Layers or inspect the accompanying `model.json`.
+
+For [visual inspection](docs/PHASE_15_INTELLIGENT_MODELLING.md#1512--desktop-and-webxr-visual-inspection),
+open **Build → Assembly → Visual inspection** on desktop or **World → Visual inspection**
+in WebXR. Point at a wall to measure it. Choose a thickness map, clearance
+check, section or design review and run it on demand. Choose **Sculpt**
+or release the Support stick in VR to return to the same brush.
+
+For optional [manufacturing checks](docs/PHASE_15_INTELLIGENT_MODELLING.md#1511--manufacturing-profiles),
+open **Export → Manufacturing profiles**. Run `node scripts/example-manufacturing.mjs`
+to compare two example profiles on the USB housing. Run
+`node scripts/manufacturing-coupon.mjs` to generate an editable hole gauge
+and a verified STL. Both examples write to `work/phase-15/manufacturing/`.
+
 [Live enclosure previews and display modes](docs/PHASE_11_8_LIVE_ENCLOSURE.md)
 
 [Surface overlays, STL conversion, paired grips and measured limits](docs/PHASE_11_SCULPT_DETAIL.md)

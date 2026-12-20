@@ -1,7 +1,7 @@
 import { Matrix3, type Raycaster, Vector3 } from "three";
 import type { OpeningAssociation } from "./component-opening-association";
 import type { ComponentReference, FunctionalFeature } from "./component-references";
-import { componentPositionMm, componentRotation } from "./component-view";
+import { type ComponentHost, componentPositionMm, componentRotation } from "./component-view";
 import {
   type CutoutDefinition,
   enclosureAnchors,
@@ -30,7 +30,7 @@ export type OpeningMeasurements = OpeningAssociation["measurements"];
 
 function openingPose(
   record: ComponentReference,
-  host: SdfLayer,
+  host: ComponentHost,
   hasPlunger: boolean,
 ): OpeningAssociation["pose"] {
   const parameters = host.assemblyPart?.enclosure?.parameters;
@@ -61,7 +61,7 @@ function openingPose(
 export function openingIsStale(
   association: OpeningAssociation,
   record: ComponentReference | undefined,
-  host: SdfLayer,
+  host: ComponentHost,
 ) {
   if (
     association.manuallyEdited ||
@@ -105,7 +105,7 @@ function measure(value: number, label: string, min = 0) {
 
 export function componentOpening(
   record: ComponentReference,
-  host: SdfLayer,
+  host: ComponentHost,
   feature: FunctionalFeature,
   measurements: OpeningMeasurements,
   wall?: WallAnchor,
@@ -231,7 +231,7 @@ export function componentOpening(
         }
       : {}),
   };
-  if (opening.vMm + opening.heightMm / 2 >= p.innerHeightMm - p.lid.lipDepthMm)
+  if (opening.vMm + opening.heightMm / 2 >= p.innerHeightMm - reservedLidDepthMm(p))
     throw new Error("The opening reaches the lid seating region.");
   let plunger: Plunger | undefined;
   let outwardPlay: number | undefined;
@@ -269,7 +269,7 @@ export function componentOpening(
         throw new Error("Allow at least 1 mm of retainer material radially around the socket.");
       if (thickness > depth)
         throw new Error("The retainer is thicker than the gap behind the wall.");
-      if (opening.vMm + diameter / 2 >= p.innerHeightMm - p.lid.lipDepthMm)
+      if (opening.vMm + diameter / 2 >= p.innerHeightMm - reservedLidDepthMm(p))
         throw new Error("The retainer reaches the lid seating region.");
       featurePlan(p, { ...opening, widthMm: diameter, heightMm: diameter });
       outwardPlay = Math.max(0, depth - thickness);

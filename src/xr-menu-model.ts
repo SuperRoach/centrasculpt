@@ -81,6 +81,7 @@ export class XRMenuModel {
   }
   setRequest(request: XRMenuRequest | null): void {
     if (request === this.request) return;
+    this.world.closeInspection();
     this.palette.close();
     this.mergeAbort?.abort();
     this.mergeAbort = null;

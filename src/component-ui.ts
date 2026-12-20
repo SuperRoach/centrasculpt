@@ -1,5 +1,6 @@
 import type { Raycaster } from "three";
 import { partOwner } from "./assembly";
+import type { ConstraintRecipe } from "./component-constraints";
 import {
   componentOpening,
   type OpeningMeasurements,
@@ -18,10 +19,12 @@ import {
   presetFor,
 } from "./component-references";
 import { componentMounting, mountingIsStale, refitMounting } from "./component-view";
+import { correctionUI } from "./correction-ui";
 import type { EnclosureControls } from "./enclosure-controls";
 import { WALL_ANCHORS, type WallAnchor } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
 import { newId } from "./layers";
+import { ModellingAPI } from "./modelling-api";
 
 export function componentUI(
   parent: Element,
@@ -204,14 +207,15 @@ export function componentUI(
       records().map((item) => (item.id === record.id ? record : item)),
     );
   }
-  button(form, "Apply placement", () => {
+  function constrained(record: ComponentReference) {
+    return hosts().some(
+      (part) => part.assemblyPart?.enclosure?.constraints?.componentId === record.id,
+    );
+  }
+  const placement = button(form, "Apply placement", () => {
     const record = current();
     const next: ComponentReference = {
       ...record,
-      hostId: host.value || undefined,
-      positionMm: position.map((input) => input.valueAsNumber) as ComponentReference["positionMm"],
-      rotation: rotation.map((input) => input.valueAsNumber) as ComponentReference["rotation"],
-      scale: scale.valueAsNumber,
       opacity: opacity.valueAsNumber,
       ...(record.envelopes?.length
         ? {
@@ -221,6 +225,13 @@ export function componentUI(
         : {}),
       visible: visible.checked,
     };
+    if (constrained(record)) return replace(next);
+    next.hostId = host.value || undefined;
+    next.positionMm = position.map(
+      (input) => input.valueAsNumber,
+    ) as ComponentReference["positionMm"];
+    next.rotation = rotation.map((input) => input.valueAsNumber) as ComponentReference["rotation"];
+    next.scale = scale.valueAsNumber;
     if (next.hostId !== record.hostId || next.positionMm[1] !== record.positionMm[1])
       delete next.gapMm;
     if (record.preset === "pcb") {
@@ -248,17 +259,177 @@ export function componentUI(
     replace({ ...record, hostId: part.id, gapMm: gap.valueAsNumber });
     status.textContent = `Snapped to ${part.name} with ${gap.valueAsNumber} mm clearance.`;
   });
+  // Review a move of the committed reference without disturbing a typed placement.
+  const centring = document.createElement("div");
+  const centreReport = document.createElement("p");
+  centreReport.setAttribute("aria-live", "polite");
+  form.append(centring);
+  let centred: { componentId: string; revision: string } | undefined;
+  function clearCentre() {
+    centred = undefined;
+    centreReport.textContent = "";
+    applyCentre.hidden = cancelCentre.hidden = true;
+  }
+  const previewCentre = document.createElement("button");
+  previewCentre.type = "button";
+  previewCentre.textContent = "Preview centre X/Z";
+  centring.append(previewCentre, centreReport);
+  previewCentre.onclick = async () => {
+    if (blocked() || tools.pending) return;
+    clearCentre();
+    clearConstraints();
+    corrections.clear();
+    const componentId = selectedId;
+    const api = new ModellingAPI(editor());
+    const result = await api.place(
+      { type: "centre", componentId },
+      { expectedRevision: api.revision, dryRun: true },
+    );
+    if (selectedId !== componentId || !panel.open) return;
+    if (!result.ok) {
+      centreReport.textContent = result.error.message;
+      return;
+    }
+    const { moves, warnings, hostId } = result.value.placement;
+    const [x, , z] = moves[0].deltaMm;
+    if (!x && !z) {
+      centreReport.textContent = "The applied component envelope is already centred.";
+      return;
+    }
+    centreReport.textContent = `Centre the applied envelope on the ${hostId ? "enclosure" : "origin"}. Move X by ${+x.toFixed(3)} mm and Z by ${+z.toFixed(3)} mm. ${warnings.join(" ")}`;
+    centred = { componentId, revision: result.revision };
+    applyCentre.hidden = cancelCentre.hidden = false;
+  };
+  const applyCentre = button(centring, "Apply centring", async () => {
+    if (!centred || selectedId !== centred.componentId) throw new Error("Preview centring first.");
+    const { componentId, revision } = centred;
+    clearCentre();
+    const result = await new ModellingAPI(editor()).place(
+      { type: "centre", componentId },
+      { expectedRevision: revision },
+    );
+    if (!result.ok) throw new Error(result.error.message);
+    viewportMode(null);
+    status.textContent = ["Centred in X/Z.", ...result.value.placement.warnings].join(" ");
+  });
+  const cancelCentre = document.createElement("button");
+  cancelCentre.type = "button";
+  cancelCentre.textContent = "Cancel centring";
+  cancelCentre.onclick = clearCentre;
+  centring.append(cancelCentre);
+  clearCentre();
+  form.addEventListener("input", clearCentre);
+  const rules = document.createElement("fieldset");
+  rules.innerHTML = "<legend>Board constraints</legend>";
+  form.append(rules);
+  const ruleState = document.createElement("p");
+  rules.append(ruleState);
+  const centreXZ = document.createElement("input");
+  centreXZ.type = "checkbox";
+  field(rules, "Keep centred in X/Z", centreXZ);
+  const floorGap = num(rules, "Floor gap (mm)", 5);
+  const minWall = num(rules, "Minimum side wall (mm)", 2);
+  const ruleReport = document.createElement("p");
+  ruleReport.setAttribute("aria-live", "polite");
+  let staged: { recipe: ConstraintRecipe; revision: string } | undefined;
+  function clearConstraints() {
+    staged = undefined;
+    ruleReport.textContent = "";
+    applyRules.hidden = cancelRules.hidden = true;
+  }
+  async function reviewConstraints(release: boolean) {
+    clearCentre();
+    clearConstraints();
+    corrections.clear();
+    const record = current();
+    if (!record.hostId || tools.hasPreview) throw new Error("Finish the attachment preview first.");
+    tools.editPart(record.hostId);
+    const pair = tools.selectedPair;
+    if (!pair || pair.base !== record.hostId)
+      throw new Error("Attach this board to an enclosure base.");
+    const recipe: ConstraintRecipe = {
+      type: "constrain-component",
+      componentId: record.id,
+      baseId: pair.base,
+      lidId: pair.lid,
+      constraints: release
+        ? null
+        : {
+            centreXZ: centreXZ.checked,
+            gapMm: floorGap.valueAsNumber,
+            minWallMm: minWall.valueAsNumber,
+          },
+    };
+    const api = new ModellingAPI(editor());
+    const revision = api.revision;
+    staged = { recipe, revision };
+    ruleReport.textContent = "Checking board fit…";
+    const result = await api.design(recipe, { expectedRevision: revision, dryRun: true });
+    if (staged?.recipe !== recipe) return;
+    if (editor().modellingRevision !== revision || selectedId !== record.id || !panel.open)
+      return clearConstraints();
+    if (!result.ok) {
+      staged = undefined;
+      ruleReport.textContent = result.error.message;
+      return;
+    }
+    const report = "constraintReport" in result.value ? result.value.constraintReport : undefined;
+    if (report?.envelope.baseClearanceMm) {
+      const [x, , z] = report.envelope.positionMm;
+      const margin = report.envelope.baseClearanceMm;
+      ruleReport.textContent = `Board X ${x.toFixed(2)}, Z ${z.toFixed(2)} mm. Clearances in mm · floor ${margin.floor.toFixed(2)}, wall ${margin.wall.toFixed(2)}, lid ${margin.lidRegion.toFixed(2)}. Side wall ${report.nominalWallMm} mm. Linked features to refit · ${report.refitted.length}.`;
+    } else if (release) {
+      ruleReport.textContent = "Release the board and keep its current position, gap and features.";
+    } else {
+      clearConstraints();
+      throw new Error("Board fit measurements are unavailable.");
+    }
+    applyRules.textContent = release ? "Release constraints" : "Apply constraints";
+    applyRules.hidden = cancelRules.hidden = false;
+  }
+  const previewRules = button(rules, "Preview constraints", () => reviewConstraints(false));
+  const previewRelease = button(rules, "Preview release", () => reviewConstraints(true));
+  rules.append(ruleReport);
+  const applyRules = button(rules, "Apply constraints", async () => {
+    if (
+      !staged ||
+      applyRules.hidden ||
+      selectedId !== staged.recipe.componentId ||
+      tools.hasPreview
+    )
+      throw new Error("Preview the board constraints first.");
+    const { recipe, revision } = staged;
+    clearConstraints();
+    viewportMode(null);
+    const result = await new ModellingAPI(editor()).design(recipe, { expectedRevision: revision });
+    if (!result.ok) throw new Error(result.error.message);
+    status.textContent = recipe.constraints
+      ? "Board constraints applied."
+      : "Board constraints released.";
+  });
+  const cancelRules = button(rules, "Cancel constraint preview", clearConstraints);
+  clearConstraints();
+  form.addEventListener("input", clearConstraints);
+  const corrections = correctionUI(form, tools, blocked, () => {
+    clearCentre();
+    clearConstraints();
+    viewportMode(null);
+  });
   function remove(id: string) {
     const list = records();
     const index = list.findIndex((record) => record.id === id);
     if (blocked() || tools.pending || index < 0) return;
+    if (constrained(list[index])) {
+      status.textContent = "Release the board constraints before deleting this reference.";
+      return;
+    }
     if (!window.confirm(`Delete ${presetFor(list[index].preset).name} reference?`)) return;
     viewportMode(null);
     editor().replaceComponentReferences(list.filter((item) => item.id !== id));
     selectedId = layerSelection = "";
     sync(true);
   }
-  button(form, "Delete reference…", () => remove(selectedId));
+  const removeReference = button(form, "Delete reference…", () => remove(selectedId));
   const mounting = document.createElement("fieldset");
   const legend = document.createElement("legend");
   legend.textContent = "Board mounting posts";
@@ -712,6 +883,7 @@ export function componentUI(
   }
 
   let borePreset: ComponentPreset | undefined;
+  let ruleKey = "";
   function sync(force = false) {
     tools.sync();
     const id = editor().project.id;
@@ -728,6 +900,48 @@ export function componentUI(
     if (!list.some((record) => record.id === selectedId)) selectedId = list[0]?.id ?? "";
     const record = list.find((record) => record.id === selectedId);
     const available = hosts();
+    const intent = available.find(({ id }) => id === record?.hostId)?.assemblyPart?.enclosure;
+    const active = intent?.constraints;
+    const locked = active?.componentId === selectedId;
+    corrections.sync(
+      intent?.role === "base" && record?.preset !== "tactile" ? record : undefined,
+      panel.open,
+    );
+    rules.hidden = intent?.role !== "base" || record?.preset === "tactile" || (!!active && !locked);
+    previewRules.disabled = previewRelease.disabled = tools.pending || tools.hasPreview;
+    previewRelease.hidden = !locked;
+    const nextRuleKey = JSON.stringify([
+      id,
+      selectedId,
+      record?.hostId,
+      record?.gapMm,
+      active,
+      intent?.parameters.wallThicknessMm,
+    ]);
+    if (nextRuleKey !== ruleKey) {
+      ruleKey = nextRuleKey;
+      clearConstraints();
+      centreXZ.checked = active?.centreXZ ?? true;
+      floorGap.value = String(active?.gapMm ?? record?.gapMm ?? 5);
+      minWall.value = String(active?.minWallMm ?? intent?.parameters.wallThicknessMm ?? 2);
+      ruleState.textContent = locked
+        ? "Active. Release to edit placement or delete this board."
+        : "Use the applied board and refit linked posts and openings.";
+    }
+    if (
+      staged &&
+      (staged.revision !== editor().modellingRevision || previewRules.disabled || !panel.open)
+    )
+      clearConstraints();
+    previewCentre.disabled = locked || tools.pending || !record?.visible;
+    if (
+      centred &&
+      (centred.componentId !== selectedId ||
+        centred.revision !== editor().modellingRevision ||
+        tools.pending ||
+        !panel.open)
+    )
+      clearCentre();
     if (openingRecord && (openingRecord !== record || !panel.open)) invalidateOpening();
     if (wallPickRecord && (wallPickRecord !== record || !panel.open || blocked())) cancelWallPick();
     refreshOpeningButtons();
@@ -819,7 +1033,7 @@ export function componentUI(
       if (tools.ownsFeature(mountOwner)) tools.cancel();
       previewOwner = undefined;
     }
-    snap.disabled = !snapHost();
+    snap.disabled = locked || !snapHost();
     preview.disabled = confirm.disabled = cancel.disabled = tools.pending;
     syncPosts(record);
     const ownsPosts = tools.ownsFeature(mountOwner);
@@ -827,7 +1041,12 @@ export function componentUI(
     confirm.textContent = ownsPosts && refitting ? "Apply updated posts" : "Create mounting posts";
     cancel.disabled = !ownsPosts && !(tools.pending && previewOwner);
     insert.disabled = list.length >= COMPONENT_LIMIT;
-    const key = JSON.stringify([list, selectedId, available.map(({ id, name }) => [id, name])]);
+    const key = JSON.stringify([
+      list,
+      selectedId,
+      locked,
+      available.map(({ id, name }) => [id, name]),
+    ]);
     if (!force && key === lastKey) return;
     lastKey = key;
     options(
@@ -879,9 +1098,14 @@ export function componentUI(
     envelopeOpacity.value = String(record.envelopeOpacity ?? 0.65);
     visible.checked = record.visible;
     gap.value = String(record.gapMm ?? 5);
-    snap.disabled = !snapHost();
+    for (const input of [dims, holes, host, ...position, ...rotation, scale, gap, removeReference])
+      input.disabled = locked;
+    placement.textContent = locked ? "Apply display" : "Apply placement";
+    snap.disabled = locked || !snapHost();
     move.disabled = rotate.disabled =
-      !record.visible || (!!record.hostId && !available.some(({ id }) => id === record.hostId));
+      locked ||
+      !record.visible ||
+      (!!record.hostId && !available.some(({ id }) => id === record.hostId));
     mounting.hidden = !["pi4", "pi5", "pcb", "zero2"].includes(record.preset);
     if (borePreset !== record.preset) {
       borePreset = record.preset;
@@ -892,11 +1116,14 @@ export function componentUI(
     if (!panel.open) invalidateOpening();
   });
   host.onchange = () => {
-    snap.disabled = !snapHost();
+    snap.disabled = host.disabled || !snapHost();
   };
   sync();
   return {
     sync,
+    get evaluatingCorrection() {
+      return corrections.evaluating;
+    },
     get pickingWall() {
       return !!wallPickRecord;
     },

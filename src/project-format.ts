@@ -15,12 +15,16 @@ export const MAGIC = [70, 79, 82, 77, 83, 68, 70, 0]; // FORMSDF\0
 export const PROJECT_VERSION = 24;
 /** Compatibility alias for the first analytic format. */
 export const ANALYTIC_PROJECT_VERSION = PROJECT_VERSION;
+export const SEMANTIC_PROJECT_VERSION = 31;
+export const CONSTRAINT_PROJECT_VERSION = 30;
 export const SURFACE_PROJECT_VERSION = 29;
 export const MOUNTING_PROJECT_VERSION = 28;
 export const ADAPTIVE_PROJECT_VERSION = 27;
 export const DETAIL_PROJECT_VERSION = 26;
 export const SPARSE_PROJECT_VERSION = 25;
 export const isCanonicalProjectVersion = (version: number) =>
+  version === SEMANTIC_PROJECT_VERSION ||
+  version === CONSTRAINT_PROJECT_VERSION ||
   version === SURFACE_PROJECT_VERSION ||
   version === MOUNTING_PROJECT_VERSION ||
   version === ADAPTIVE_PROJECT_VERSION ||

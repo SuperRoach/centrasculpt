@@ -3,6 +3,7 @@ import { newId } from "./layers";
 import { ModellingAPI, type ObjectMetadata } from "./modelling-api";
 
 export type AgentChange = {
+  reference?: boolean;
   id: string;
   name: string;
   status: "created" | "modified" | "deleted" | "unchanged";
@@ -27,6 +28,8 @@ const actions: Record<string, string> = {
   apply_changes: "Apply modelling batch",
   apply_approved_proposal: "Apply approved plan",
   create_enclosure: "Create enclosure",
+  apply_placement: "Place components or objects",
+  apply_design_recipe: "Build component design",
   apply_component_feature: "Generate component feature",
   refit_component_features: "Refit linked component features",
   create_sculpt_regions: "Create sculpt detail",
@@ -46,6 +49,7 @@ const commandActions = new Set([
   "object_duplicate",
   "object_delete",
   "object_rename",
+  "object_semantics",
   "object_colour",
   "boolean_create",
   "boolean_update",
@@ -65,8 +69,12 @@ const commandActions = new Set([
   "primitive_update",
   "object_transform",
 ]);
+export function isCorrectionPreview(name: string): boolean {
+  return ["suggest_corrections", "preview_correction", "verify_correction"].includes(name);
+}
 export function supportsAgentTransaction(name: string): boolean {
   return (
+    isCorrectionPreview(name) ||
     ["preview_changes", "dry_run_changes"].includes(name) ||
     (agentTransaction(name, {}) &&
       !["apply_approved_proposal", "undo", "redo", "edit_component"].includes(name))
@@ -89,7 +97,16 @@ export function describeAgentResult(
   revision: string,
   result: unknown,
 ): AgentActivity {
-  const r = result as { ok?: boolean; error?: { code?: string; message?: string } };
+  const r = result as {
+    ok?: boolean;
+    error?: { code?: string; message?: string };
+    value?: {
+      placement?: { basis: string };
+      component?: { id: string };
+      constraintReport?: { constraints: { componentId: string } } | null;
+      changes?: { modified: string[] };
+    };
+  };
   const previous = new Map(before.map((o) => [o.id, o]));
   const next = new Map(after.map((o) => [o.id, o]));
   const objects: AgentChange[] = [];
@@ -101,6 +118,13 @@ export function describeAgentResult(
     }
     for (const o of before)
       if (!next.has(o.id)) objects.push({ id: o.id, name: o.name, status: "deleted" });
+    for (const id of r.value?.changes?.modified ?? [])
+      if (
+        r.value?.placement?.basis === "component_envelope" ||
+        r.value?.component?.id === id ||
+        r.value?.constraintReport?.constraints.componentId === id
+      )
+        objects.push({ id, name: "Component reference", reference: true, status: "modified" });
   }
   return {
     id: newId(),

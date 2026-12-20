@@ -62,7 +62,9 @@ export class AgentFeedback {
     this.clear();
     if (entry.outcome !== "committed") return;
     this.highlightObjects(
-      entry.objects.filter((object) => object.status !== "deleted").map((object) => object.id),
+      entry.objects
+        .filter((object) => !object.reference && object.status !== "deleted")
+        .map((object) => object.id),
     );
   }
   private highlightObjects(ids: readonly string[]): void {

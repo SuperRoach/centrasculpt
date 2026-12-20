@@ -4,6 +4,7 @@ export {
   ADAPTIVE_PROJECT_VERSION,
   ANALYTIC_PROJECT_VERSION,
   assertLayerCapacity,
+  CONSTRAINT_PROJECT_VERSION,
   cameraForProjectSave,
   isCanonicalProjectVersion,
   layerCapacity,
@@ -17,6 +18,7 @@ export {
   PROJECT_VERSION,
   type ProjectSettings,
   type SculptSettings,
+  SEMANTIC_PROJECT_VERSION,
   SPARSE_PROJECT_VERSION,
   SURFACE_PROJECT_VERSION,
 } from "./project-format";

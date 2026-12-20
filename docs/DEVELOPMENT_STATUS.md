@@ -1,5 +1,451 @@
 # Centra Sculpt development status
 
+## 20 December 2026 · Phase 15.12 — Desktop and WebXR visual inspection
+
+### 1. What changed
+
+Open **Build → Assembly → Visual inspection** on desktop or **World → Visual
+inspection** in WebXR to measure a wall, sample clearance, see overlaps
+or inspect an axis-aligned section. Select an enclosure issue in the
+list or with a ray. Preview a proposed correction against the current
+geometry, then dismiss it or approve one undoable transaction. A new
+project still opens in Sculpt. The brush and controller gestures remain
+available immediately after dismissal.
+
+### 2. Architectural decisions
+
+The [shared sampler and session](PHASE_15_INTELLIGENT_MODELLING.md#1512--desktop-and-webxr-visual-inspection)
+load on request. The sampler uses existing SDF fields, crossing grids,
+projection and pair analysis. A new material boundary check prevents a
+fully subtracted face from reporting an artificial minimum gap. The
+read-only `inspect_visual` MCP result includes coordinates, dimensions,
+counts, sampling limits and uncertainty.
+
+Only the host owns temporary Three.js graphics. Desktop and XR share
+the ray conversion, issue IDs, preview state and approval checks. Source
+ghosts use project calibration and isolated draft metadata. A revision
+change invalidates a preview after any active modelling lease ends.
+No new project format, provider, service or ongoing scan is required.
+
+### 3. Build and test results
+
+`npm run test:quick` passed all 21 tests. Focused tests cover empty and
+sparse fields, Boolean cancellation, contact, penetration, transformed
+rays, section planes, marker disposal, correction approval, interruption,
+Undo and Redo. A simulated controller drove the real inspection menu and
+Pi 4 correction path. Tests with either Tool hand also exercised held
+triggers, tracking loss and return to the same brush.
+
+The production inspection test verified pixels on the rendered map,
+cleanup on close, Subtract strokes and Undo, retained brush settings,
+on-demand module loading and a byte-identical native file after dismissal
+and after Undo. The manufacturing browser test and the real local MCP
+stdio test passed. The latter read a section of the USB housing and
+repeated proposal approval, verification and history checks. The
+production JavaScript contains no `inspect_visual` tool name.
+
+Desktop and MCP both reported 218 occupied cells at Y = 0 mm on the
+fixture with a pitch of about 2.409 mm. The existing component browser
+test also passed placement, interrupted gestures, native reopen, constraint
+refitting, ranked corrections, model and STL verification, layer metadata
+and Undo.
+
+`npm run check` passed formatting, lint, strict TypeScript, production
+build and **2,176 tests across 183 files** with no skips. The full test
+stage took 138.53 seconds with four concurrent files. Biome reported the
+same 846 warnings as 15.11. Vite retained the dependency annotation and
+large chunk warnings.
+
+After integrating the current desktop menus and offline workspace,
+`npm run check` passed all 2,225 tests in 191 files without skips.
+The browser checks passed for the new Build navigation, return to Sculpt,
+visual inspection, manufacturing profiles, component editing, local MCP
+and offline startup, editing and saving. The Build workspace pauses the
+brush until the user selects Sculpt.
+
+### 4. Benchmarks and regressions
+
+The [desktop comparison](../scripts/benchmark-inspection-idle.mjs)
+alternated the saved 15.11 and 15.12 production builds in disposable
+Chromium contexts at 1440 × 1024. Each build ran 12 measured Subtract
+strokes with Undo, after warmup. Neither requested inspection modules.
+
+| Measurement with inspection closed | 15.11 | 15.12 |
+| --- | ---: | ---: |
+| Frame intervals sampled during drags | 1,003 | 1,005 |
+| Median frame interval | 16.7 ms | 16.7 ms |
+| 95th percentile frame interval | 33.3 ms | 33.4 ms |
+| Median pointer down to next frame callback | 22.2 ms | 21.5 ms |
+
+This small host comparison measures browser scheduling. It cannot
+establish input-to-display latency on a headset.
+
+### 5. Known limitations and blockers
+
+The maps are bounded samples and can miss small features. Section cells
+show occupancy inside the primary bounds. Several red samples can refer
+to one overlap. An issue with no witness uses a source centre. PCB ghosts
+represent the oriented board substrate. Model checks do not establish
+printed fit. Physical Quest validation remains outstanding.
+
+### 6. Next recommendations
+
+Repeat the [creative workflow checks](ROADMAP.md#architectural-requirement--creative-workflow-preservation)
+on a Quest in Studio and Passthrough. Inspect the same bore, verify the
+ghost and Undo, interrupt tracking and check the return to sculpting.
+Compare section samples with a slicer and measure a printed enclosure.
+Keep the optional assistant deferred pending that validation.
+
+## 20 December 2026 · Phase 15.11 — Manufacturing profiles
+
+### 1. What changed
+
+**Export → Manufacturing profiles** compares one or two profiles on demand.
+Start from FDM, resin or custom limits for walls, features, clearance,
+diameter compensation, bridge length and overhang angle. Select a build
+direction, optionally a second part and screw size, and review the
+measurements behind changed outcomes. Download and load profile JSON
+independently of project files. A calibration hole supplies a signed
+diameter allowance and a separate measurement can test that allowance.
+
+### 2. Architectural decisions
+
+The [shared read-only operation](PHASE_15_INTELLIGENT_MODELLING.md#1511--manufacturing-profiles)
+uses one evaluated SDF grid per inspection. Support checks run before the
+connectivity pass reuses the grid. Lid sections, spatial pairs and linked
+post probes use existing measurement engines. Both profiles see identical
+evidence. The MCP adapter uses `inspect_manufacturing` with a read grant.
+Profile code loads on demand, with no additions to the sculpting render
+loop, controller bindings or native format. Inspections never change
+geometry, export scale, history or project settings.
+
+### 3. Build and test results
+
+The quick suite passed 21 tests. All 124 Phase 15 tests across 16 files
+passed, including 23 new tests for profiles, support and fit. The local
+and stdio MCP runs produced identical messages for all six differences.
+The production Chromium tests passed real strokes and Undo before and
+after inspection, retained brush settings and Redo, on-demand loading,
+profile file round trips, calibration errors and cancellation. Opening
+Export alone requested no profile modules. The existing high quality STL
+export test passed blur, interruption, cancellation and history checks.
+
+`npm run check` passed formatting, lint, strict TypeScript, production
+build and all 2,150 tests in 179 files with no skips. The test stage took
+120.46 seconds with four concurrent files. Biome reported the existing
+846 warnings. Vite reported dependency annotations and large chunks.
+The production JavaScript contained no development MCP endpoint or
+`inspect_manufacturing` tool name.
+
+### 4. Benchmarks and regressions
+
+The saved Pi 4 housing used 218,889 grid samples at 1.093 mm spacing.
+The 15.22 mm bridge exceeded only the resin example limit. The 0.300 mm
+lid gap and four predicted radial screw clearances missed only the FDM
+example threshold. The sampled lid span and overhang disappeared when
+the build direction changed from +Y to −Y. The model stayed in place.
+
+`node scripts/manufacturing-coupon.mjs` produced a closed 5,442-triangle
+STL at 0.2 mm grid spacing. The 25 × 10 × 4 mm plate has 2, 3 and 4 mm
+through holes. Across 48 sampled diameters the largest absolute deviation
+was 0.01013 mm. The generator also verifies through access and mesh topology.
+
+### 5. Known limitations and blockers
+
+Example profiles are illustrative. Measured printer calibration remains
+open. The automated coupon inputs exercise the calculation with synthetic
+measurements. Only the mesh has been measured. Support checks can miss
+diagonal anchors and fine geometry. No slicer paths are simulated. Bore
+predictions cover linked mounting posts and assume a constant diameter
+bias. Whole-grid checks still exclude adaptive local detail. Sustained
+headset performance and physical assembly fit remain unverified.
+
+### 6. Next recommendations
+
+Print and measure independent calibration and validation holes for each
+printer, material and orientation. Continue with [15.12](ROADMAP.md),
+keeping overlays and probes optional. Compare stroke latency and frame
+times on the same desktop and Quest hardware.
+
+## 20 December 2026 · Phase 15.10 — Semantic model
+
+### 1. What changed
+
+Select a layer and open **Layer role and purpose** to trace a mounting
+post to its PCB, hole and base or an opening to its connector. Review
+linked objects, hole dimensions, editing routes and stale links. Layers
+support an optional custom role and purpose with Undo, Redo and clearing.
+The same operations are available through the
+[shared API and MCP](PHASE_15_INTELLIGENT_MODELLING.md#1510--semantic-model).
+
+### 2. Architectural decisions
+
+Build the report from the project hierarchy, recipes, features, component
+references, constraints and Boolean operations on demand. The feature
+validator also checks for stale geometry during design inspection.
+Reviewable annotations use the normal command and proposal system and
+cannot establish attachments or grant edit rights. Only annotated projects
+require [native v31](NATIVE_PROJECT_FORMAT.md#version-31-layer-intent).
+Opening older files leaves their format unchanged until an edit needs a
+newer version. No backend or AI provider participates.
+
+### 3. Build and test results
+
+The 21 quick tests and all 101 tests across the 13 Phase 15 files passed.
+`npm run check` passed formatting, lint, strict TypeScript, production
+build and all 2,127 tests across 176 files with no skips. The full test
+stage took 206.13 seconds at four concurrent files. A follow-up format
+and lint check covered the corrected browser fixture. The production
+JavaScript contains no development bridge route or MCP tool names for
+semantic inspection and editing.
+
+Coverage includes a read-only host, failed batch rollback, reviewed MCP
+edits, undoable metadata, worker recovery, Library duplication, constrained
+refits, stale attachments, sliding lids and two measured ports with the
+same name. Two-piece and captive buttons have tests for displaced shafts,
+disabled operations and invalid part references.
+
+The full production Chromium test passed on the reopened multi-component
+assembly, including button parts, correction previews, annotation edits
+and component deletion. The development Chromium and stdio MCP run
+passed five separate approvals and five Undos. It verified the four
+post-to-hole links after bore correction, displayed the proposed purpose
+and restored the previous post metadata. The corrected assembly reported
+25 nodes and 68 relationships without warnings.
+
+### 4. Benchmarks and regressions
+
+`node scripts/example-semantics.mjs` produced a 19,407-byte native project
+with 24 nodes, 57 current relationships and no warnings. All four posts
+resolved to the expected holes and the USB opening retained its annotation
+after reopening and Library duplication. On this host, 100 in-process
+reads after 10 warmups took a median 0.557 ms for the whole example
+and 0.418 ms for a focused post. The respective 95th percentiles were
+1.501 ms and 0.924 ms during concurrent tests. Revision and Undo depth
+were unchanged. These measurements exclude rendering and transport.
+
+The desktop smoke initially looked up a layer by its pre-import ID.
+Library import correctly generated new IDs. The fixture now selects the
+visible layer by its distinct name and checks its role and connections.
+The focused production browser run passed on the reopened USB housing,
+including stale draft recovery, Undo, Redo and clearing an annotation.
+
+### 5. Known limitations and blockers
+
+Hole identity is scoped to the component and ordered mounting slot. A
+reordered pattern requires review. Identical enclosure parameters can make
+lid pairing ambiguous, in which case the report warns and omits that link.
+An independently duplicated cutter or mounting pattern keeps its structure
+and custom purpose but has no live board association. Older readers need an
+upgrade for annotated projects. Physical printing and Quest interaction
+remain unverified. Biome reports 846 existing warnings. Vite reports
+dependency annotations and large bundles.
+
+### 6. Next recommendations
+
+Continue with [15.11 manufacturing profiles](ROADMAP.md). Compare the
+same housing under different process limits and calibrate hole compensation
+with printed coupons. Use semantic links for issue selection in the
+planned desktop and WebXR overlays in 15.12.
+
+## 20 December 2026 · Phase 15.9 — Intelligent corrective actions
+
+### 1. What changed
+
+An attached board now has **Review corrections** under **3D Components**.
+Inspect the assembly and choose a ranked correction for bore clearance,
+post wall or seating, board placement, side walls, headroom or connector
+alignment. Review the dimensions and remaining findings, optionally check
+post sections in the STL, then apply or cancel. A single Undo restores the
+previous construction. Four new MCP tools expose inspection, suggestions,
+preview and verification. The existing browser approval flow commits plans.
+
+### 2. Architectural decisions
+
+The [shared API](PHASE_15_INTELLIGENT_MODELLING.md#159--intelligent-corrective-actions)
+derives operations from source IDs, saved relationships and measurable
+thresholds. Alternatives run through the existing assembly transaction on
+isolated drafts. Validation repeats on the staged sources before commit.
+Reject plans that introduce or worsen a finding, lose coverage or break
+constraints. Report unsupported issues for manual review. Verification can
+repeat on a reopened project. No native format change, network service or
+model provider is needed.
+
+### 3. Build and test results
+
+The quick suite passed 21 tests. The ten Phase 15 files passed 80 tests.
+`npm run check` passed formatting, lint, strict TypeScript, production build
+and 2,106 tests across 173 files without skips. Tests cover stable ranking,
+blocked placements, disabled Boolean cutters, altered source dimensions,
+insufficient evidence, interrupted transactions, receipt replay and native
+reopening. The original checkout and independent changes on main are outside
+the worktree based on `c45e40b`. The Chromium and stdio MCP run passed
+four separate browser approvals and four Undo operations. It captured
+the draft, retrieved a retained receipt and matched the reopened example's
+post measurements. The production JavaScript excludes the local connector.
+The production desktop smoke passed native reopening, cancellation, stale
+review refusal, a rejected 2.2 mm STL preview, a successful 2.4 mm post
+check and explicit application with the separate screw obstruction still
+visible.
+
+### 4. Benchmarks and regressions
+
+The full test stage took 155.40 seconds at four concurrent files alongside
+browser checks. With desktop rendering paused during evaluation, the MCP
+run took about 9 seconds to suggest alternatives, 15 seconds for the STL
+preview and 13 seconds for post-commit verification. These are individual
+host timings and vary with concurrent load.
+
+The 1.8 mm shank requires 0.2 mm radial clearance in the fixture.
+The nominal 2.2 mm bore met the model threshold but the fast STL left
+0.139 mm. The 2.3 mm trial left 0.185 mm. The selected 2.4 mm trial left
+0.238 mm and retained a 1.792 mm minimum post wall across 64 sections.
+Probing radially at the bore entrance avoids reporting a Boolean cutter
+end cap as a physical restriction. A separate regression detects keep-outs
+under a board that interfere with a post despite ample enclosure clearance.
+The multi-board test keeps a blocked screw path visible after a separate
+bore-size issue is fixed. The board above that screw still needs to move.
+
+### 5. Known limitations and blockers
+
+Synchronous mesh checks can exceed a bridge request. For longer work use
+`transactionId` with `waitForApply: false` and poll `get_transaction`.
+The fast mesh still carries dimensional warnings for the bores, USB opening
+and sub-grid lid clearance. The sampled result covers these post sections
+and the stated model checks only. Local wall defects, arbitrary islands
+and unsupported obstructions need manual review. Printer tolerances, physical
+fit and headset interaction remain unverified. Biome reports 846 project
+warnings. Vite reports dependency annotations and large bundles.
+
+### 6. Next recommendations
+
+Continue with [15.10](ROADMAP.md), retaining each hole, supporting post,
+board and host relationship through duplication and recovery. Measure
+printed bore coupons before choosing manufacturing profile defaults. Keep
+correction preview and approval separate from any future planner.
+
+## 20 December 2026 · Phase 15.6–15.8 — Precision, constraints and assembly
+
+### 1. What changed
+
+[Phase 15](PHASE_15_INTELLIGENT_MODELLING.md) adds local measurements of
+faces, regions, bores, openings and friction-fit lids. Desktop users can
+preview, apply and release persistent board constraints in **3D Components**.
+Resizing a constrained enclosure refits its linked posts and openings.
+Assembly checks cover board insertion and removal, screw and screwdriver
+access, plug and cable travel, lid motion and component keep-outs.
+
+### 2. Architectural decisions
+
+The shared API reads the evaluated field and optionally compares local
+sections with encoded STL triangles. It reports numerical uncertainty and
+separates rim contact from side clearance. One constrained board per base
+drives its pose and linked features within a single assembly checkpoint.
+[Native v30](NATIVE_PROJECT_FORMAT.md) stores opt-in constraints. Unconstrained
+projects retain their compatible versions. The MCP bridge extends
+`inspect_spatial` and `apply_design_recipe` and adds read-only
+`inspect_assembly_access`. The existing proposal and approval flow applies.
+All operations run locally without a provider.
+
+### 3. Build and test results
+
+In the isolated worktree based on `c45e40b`, the quick suite passed 21 tests
+and the seven Phase 15 files passed 51 tests. `npm run check` passed
+formatting, lint, strict TypeScript, production build and 2,077 tests in 170
+files without skips. Desktop Chromium covered invalid dimensions, preview
+cancellation, stale review, applying and releasing constraints, locked
+placement, feature refits and native reopening. The stdio MCP browser run
+verified three independent approvals, receipt replay, structured inspections
+and three independent Undo operations. The example reopened 14 editable
+sources and verified the linked board, posts and USB opening.
+
+### 4. Benchmarks and regressions
+
+The full test stage took 107.38 seconds on the first pass and 129.21 seconds
+on the final pass alongside browser checks. Both ran four concurrent files.
+The twelve lid side sections measured 0.300 mm with
+0.000625 mm local numerical uncertainty. The four axial sections resolved
+rim contact. The fast 192 STL used a 0.566845 mm grid and agreed on those
+side sections within 0.000003 mm. The first nominal 2 mm bore measured
+1.993 × 1.967 mm in the centred example, compared with 1.956 × 1.920 mm
+in the off-centre test fixture. Both triggered a mesh mismatch. Tests also
+cover shifted lids, tight cavities, nominal wall violations, revoked edits,
+rollback, archive remapping, recovery and neighbouring connector obstacles.
+
+### 5. Known limitations and blockers
+
+All four example screw paths have 0.1 mm nominal radial margin, below the
+0.2 mm target. The 4 mm driver, 10 × 8 × 20 mm plug and 4 mm cable cleared
+the sampled paths. These checks can miss local obstacles. They exclude
+thread engagement, screw heads, cable bends, loose objects and lid-mounted
+references. Field-only probes cannot inspect adaptive sculpt meshes.
+Biome reports 844 project warnings. Vite reports dependency annotations
+and large bundles. The hardware, physical fit and headset frame times are
+unverified. Changes made independently on main after `c45e40b` were outside
+this test run.
+
+### 6. Next recommendations
+
+Compare the bore sections against a finer export and measure a printed
+post, USB and lid coupon. Follow the [roadmap](ROADMAP.md) for corrective
+proposals, semantic relationships, manufacturing profiles and interactive
+desktop and headset inspection.
+
+## 20 December 2026 · Phase 15.1–15.5 — Intelligent modelling
+
+### 1. What changed
+
+The [local modelling API](PHASE_15_INTELLIGENT_MODELLING.md) measures separation,
+overlap, surface direction and wall thickness. It screens printable parts, aligns
+and distributes components, and builds or refits an enclosure with linked posts
+and connector openings. Desktop users can preview, apply or cancel X/Z centring.
+Five MCP tools expose measurements, placement, recipes and proposal review.
+
+### 2. Architectural decisions
+
+Analysis evaluates the existing dense and sparse fields, transforms and Boolean
+stacks. Results carry units, sampling limits and evidence. Desktop, WebXR and
+agent callers share the revision and edit policy of the active editor. Each
+recipe uses one assembly transaction and the existing v28 feature links.
+The planner interface accepts detached evidence. Execution and approval stay
+with the host. There is no provider dependency, chat interface or new XR menu.
+
+### 3. Build and test results
+
+On the isolated worktree based on `c45e40b`, all 21 quick tests and 28 focused
+Phase 15 tests passed. `npm run check` passed formatting, lint, strict TypeScript,
+the production build and 2,054 tests across 167 files with no skips. The
+production browser smoke covered centring, cancellation, component manipulation,
+linked features and native reopen. The real stdio MCP browser smoke verified
+two separate approvals, a housing X-ray, structured inspections and one Undo
+per approved change. A separate native round trip retained the board and all
+14 editable sources.
+
+### 4. Benchmarks and regressions
+
+The full test stage took 107.36 seconds with four concurrent files. The Pi 4
+base scan used 218,889 samples at 1.093 mm spacing. It found one connected body
+and approximately 2 mm post walls and bores. A surface probe measured the
+3 mm floor. The right-wall USB opening measured 15.22 × 17.40 mm in the plan.
+Regression coverage includes reserved slide-on lid space, unrelated object
+reporting, stale plans and Undo with a full history.
+
+### 5. Known limitations and blockers
+
+The lid meets the rim. The minimum whole-part distance there cannot establish
+the nominal 0.3 mm side gap. The pair scan spacing was 3.3125 mm. Small or
+oblique features can escape sampling. Adaptive mesh detail requires separate
+inspection. Biome reported 844 warnings across the project. Vite reported
+third-party annotation and bundle size warnings. Hardware and printed fit
+remain unverified.
+
+### 6. Next recommendations
+
+Compare local clearance probes with fine exported meshes, then measure the
+lid, post fit and USB plug on printed parts. Profile the API on Quest before
+adding more controller interactions. Track follow-up work in the
+[roadmap](ROADMAP.md).
+
 ## 20 December 2026 · Phase 11.1 desktop tool menus
 
 ### 1. What changed

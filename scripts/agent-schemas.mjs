@@ -197,6 +197,29 @@ export const commandFields = {
   "object.delete": { id },
   "object.colour": { id, colour: z.string().regex(/^#[0-9a-fA-F]{6}$/) },
   "object.rename": { id, name },
+  "object.semantics": {
+    id,
+    semantics: z
+      .strictObject({
+        role: z.enum([
+          "structure",
+          "support",
+          "fastener",
+          "opening",
+          "connector",
+          "clearance",
+          "detail",
+          "other",
+        ]),
+        purpose: z
+          .string()
+          .refine((text) => !/\p{Cc}/u.test(text))
+          .trim()
+          .min(1)
+          .max(240),
+      })
+      .nullable(),
+  },
   "boolean.create": { id, sourceId: id, operation },
   "boolean.update": { id, modifiers: z.array(modifier).max(64) },
   "boolean.remove": { id, modifierId: id },
@@ -503,6 +526,8 @@ for (const [tool, type] of Object.entries(commandTools))
     schema: z.object({ ...revision, ...commandFields[type] }).strict(),
     description: `Apply ${type} through the authoritative engine. Use apply_changes for several commands and one Undo, or propose_changes for a separately reviewed plan. Requires browser editing permission; Bake is explicit only.`,
   };
+tools.object_semantics.description =
+  "Set a source layer's custom role and purpose or clear them with semantics:null. Does not change construction relationships or permissions. Use propose_changes with object.semantics for explicit review.";
 for (const [tool, type] of Object.entries(queryTools))
   tools[tool] = {
     schema: z
@@ -743,6 +768,287 @@ const componentRefitTarget = {
     .max(10)
     .refine((ids) => new Set(ids).size === ids.length, "Choose distinct component IDs"),
 };
+const connectorMeasurements = {
+  x: componentCoordinate.optional(),
+  y: componentCoordinate,
+  z: componentCoordinate.optional(),
+  shape: z.enum(["rectangle", "round"]),
+  width: componentLength.optional(),
+  height: componentLength.optional(),
+  horizontal: componentLength,
+  vertical: componentLength,
+  cable: componentLength,
+};
+tools.inspect_spatial = {
+  schema: z.strictObject({
+    ...revision,
+    request: z.discriminatedUnion("type", [
+      z.strictObject({
+        type: z.literal("spatial.pair"),
+        id,
+        otherId: id,
+        clearanceMM: componentLength.optional(),
+      }),
+      z.strictObject({
+        type: z.literal("spatial.surface"),
+        id,
+        originMM: vector,
+        direction,
+        alignTo: direction.optional(),
+      }),
+      z.strictObject({
+        type: z.literal("spatial.precision"),
+        id,
+        otherId: id.optional(),
+        clearanceMM: componentLength.optional(),
+        toleranceMM: number.min(0.001).max(1).optional(),
+        crossCheckSTL: z.boolean().optional(),
+        scope: z.discriminatedUnion("kind", [
+          z.strictObject({ kind: z.literal("lid") }),
+          z.strictObject({
+            kind: z.literal("face"),
+            face: z.enum(["+X", "-X", "+Y", "-Y", "+Z", "-Z"]),
+          }),
+          z.strictObject({
+            kind: z.literal("region"),
+            centreMM: vector,
+            normal: direction,
+            radiusMM: positive.max(1000),
+          }),
+          z.strictObject({ kind: z.literal("feature"), sourceId: id }),
+        ]),
+      }),
+    ]),
+  }),
+  description:
+    "Read evaluated objects in sculpture-world mm. spatial.pair screens for intersection and separation. spatial.surface measures normal, alignment and wall thickness. spatial.precision refines a face, region, linked feature or friction-fit lid. For lid use id=base, otherId=lid and optional clearanceMM. Use crossCheckSTL for a slower printable mesh comparison. Check uncertainty and warnings.",
+};
+const accessLength = positive.max(1000).optional();
+tools.inspect_assembly_access = {
+  schema: z.strictObject({
+    ...revision,
+    baseId: id,
+    lidId: id,
+    componentId: id,
+    featureId: id.optional(),
+    clearanceMM: componentLength.optional(),
+    screwDiameterMM: accessLength,
+    screwdriverDiameterMM: accessLength,
+    plugDepthMM: accessLength,
+    plugWidthMM: accessLength,
+    plugHeightMM: accessLength,
+    cableDiameterMM: accessLength,
+  }),
+  description:
+    "Read-only. Screen straight PCB, screw, driver, plug, cable and lid paths and board keep-outs. Supply measured diameters and plug dimensions in mm. Select a linked port by featureId. Inspect unknowns and sampling limits before relying on fit.",
+};
+tools.inspect_printability = {
+  schema: z.strictObject({
+    ...revision,
+    id,
+    otherId: id.optional(),
+    minWallMM: positive,
+    minFeatureMM: positive,
+    minClearanceMM: positive.max(1000),
+  }),
+  description:
+    "Read-only sampled SDF check for thin walls, disconnected geometry, small features and short gaps using explicit mm thresholds. Include otherId to check an assembly gap. Inspect sample spacing and warnings before relying on a result. Use inspect_print_mesh separately for mesh topology.",
+};
+const couponDiameter = positive.max(1000);
+const couponFields = { nominalDiameterMM: couponDiameter, measuredDiameterMM: couponDiameter };
+const manufacturingProfile = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .refine((s) => !/\p{Cc}/u.test(s)),
+  process: z.enum(["fdm", "resin", "other"]),
+  minWallMM: positive,
+  minFeatureMM: positive,
+  minClearanceMM: couponDiameter,
+  holeCompensationMM: number.min(-10).max(10),
+  maxBridgeMM: number.min(0).max(10000),
+  maxOverhangDeg: number.min(0).max(90),
+  coupon: z
+    .strictObject(couponFields)
+    .refine((c) => Math.abs(c.nominalDiameterMM - c.measuredDiameterMM) <= 10)
+    .optional(),
+  validationCoupon: z.strictObject({ ...couponFields, toleranceMM: positive.max(10) }).optional(),
+});
+tools.inspect_visual = {
+  schema: z.strictObject({
+    ...revision,
+    id,
+    otherId: id.optional(),
+    mode: z.enum(["thickness", "clearance", "section"]),
+    thresholdMM: number.min(0).max(1000),
+    axis: z.enum(["x", "y", "z"]).optional(),
+    position: number.min(0).max(1).optional(),
+  }),
+  description:
+    "Read-only. Sample wall thickness, clearance to otherId or a planar section. Supply thresholdMM for highlighting. Only sections take axis and fractional position (0 to 1). Collision indicates shared interior. Touching alone gives zero distance. Check spacing, unknowns and warnings.",
+};
+tools.inspect_manufacturing = {
+  schema: z.strictObject({
+    ...revision,
+    id,
+    otherId: id.optional(),
+    screwDiameterMM: couponDiameter.optional(),
+    buildAxis: z.enum(["+X", "-X", "+Y", "-Y", "+Z", "-Z"]).optional(),
+    profiles: z
+      .array(z.union([z.enum(["fdm", "resin"]), manufacturingProfile]))
+      .min(1)
+      .max(2),
+  }),
+  description:
+    "Read-only. Compare one or two manufacturing profiles on the same model at 1:1 scale. Supply ['fdm','resin'] for illustrative examples or complete settings. Build axis points away from the bed (default +Y), overhang is degrees from vertical. Positive hole compensation is undersize on the diameter in mm. A measured coupon overrides it and validationCoupon independently tests it. Use otherId for part or lid fit and screwDiameterMM for linked PCB bores. Inspect differences, unknowns and sampling limits. No export or project settings change.",
+};
+const placementAxis = z.enum(["x", "y", "z"]);
+const placementAnchor = z.enum(["min", "centre", "max"]);
+const placementTarget = { componentId: id, targetId: id.optional() };
+const placement = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("centre"),
+    ...placementTarget,
+    axes: z.array(placementAxis).min(1).max(3).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("align"),
+    ...placementTarget,
+    axis: placementAxis,
+    anchor: placementAnchor,
+    targetAnchor: placementAnchor.optional(),
+    offsetMm: number.min(-10000).max(10000).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("distribute"),
+    kind: z.enum(["component", "object"]),
+    ids: z.array(id).min(2).max(25),
+    axis: placementAxis,
+    intervalMm: positive,
+  }),
+]);
+const componentDesign = {
+  componentId: id,
+  mounting: z
+    .strictObject({ outerDiameterMm: positive.max(1000), boreDiameterMm: positive.max(1000) })
+    .optional(),
+  openings: z
+    .array(
+      z.strictObject({
+        featureId: id,
+        facing: z.enum(["+X", "-X", "+Z", "-Z"]).optional(),
+        measurements: z.strictObject(connectorMeasurements),
+      }),
+    )
+    .max(10)
+    .optional(),
+};
+const designs = [
+  z.strictObject({
+    type: z.literal("house-component"),
+    ...componentDesign,
+    parameters,
+    gapMm: componentLength,
+  }),
+  z.strictObject({ type: z.literal("mount-component"), ...componentDesign, baseId: id, lidId: id }),
+  z.strictObject({
+    type: z.literal("constrain-component"),
+    baseId: id,
+    lidId: id,
+    componentId: id,
+    constraints: z
+      .strictObject({
+        centreXZ: z.boolean(),
+        gapMm: componentLength,
+        minWallMm: number.min(0.05).max(1000),
+      })
+      .nullable(),
+    parameters: parameters.optional(),
+    positionXZMm: z.array(number.min(-10000).max(10000)).length(2).optional(),
+    rotationYDegrees: number.min(-360).max(360).optional(),
+  }),
+];
+tools.apply_placement = {
+  schema: z.strictObject({ ...revision, request: placement, dryRun: z.boolean().optional() }),
+  description:
+    "Align or centre a component envelope on another in the same frame, its enclosure or the origin. Centre defaults to X/Z. Distribute up to 12 references or 25 independent objects at centre intervals in mm, keeping the first fixed in input order. Preview with dryRun:true before applying one Undo. For browser review use propose_modelling with recipe {type:'placement',request}. Refit linked features separately after moving.",
+};
+tools.apply_design_recipe = {
+  schema: z.strictObject({
+    ...revision,
+    recipe: z.discriminatedUnion("type", designs),
+    dryRun: z.boolean().optional(),
+  }),
+  description:
+    "Build a housing (house-component) or refit posts and ports (mount-component). Use inspect_components for holes and featureId. Supply missing connector dimensions, board-local XYZ and per-side allowances in mm. constrain-component saves centreXZ, gapMm and minWallMm on an existing base, refits linked features and optionally resizes the enclosure. Use positionXZMm only when centreXZ is false. Set constraints to null to release. One Undo. Use dryRun:true or propose_modelling for review.",
+};
+const inspection = z.strictObject({
+  baseId: id,
+  lidId: id,
+  componentId: id,
+  featureId: id.optional(),
+  screwDiameterMM: positive.max(1000).optional(),
+  clearanceMM: componentLength,
+  minWallMM: positive.max(1000),
+  minPostWallMM: positive.max(1000),
+});
+const correction = z.strictObject({
+  type: z.literal("correction"),
+  input: inspection,
+  candidateId: z.string().min(1).max(256),
+});
+const inspectDesign = z.strictObject({ ...revision, input: inspection });
+const checkCorrection = z.strictObject({
+  ...revision,
+  recipe: correction,
+  crossCheckSTL: z.boolean().optional(),
+});
+tools.inspect_semantics = {
+  schema: z.strictObject({
+    ...revision,
+    focus: z.strictObject({ kind: z.enum(["layer", "component", "group"]), id }).optional(),
+  }),
+  description:
+    "Read-only. Get construction roles, purpose, editability and relationships at expectedRevision. Optionally focus on one layer, group or component by kind and id. Join from/to to node keys. Inspect status before relying on a post, hole or opening link. Custom intent is descriptive only.",
+};
+tools.inspect_design_issues = {
+  schema: inspectDesign,
+  description:
+    "Read-only checks of the attached board, housing, linked posts, openings, wall sections and connectivity. Specify clearanceMM per side, minPostWallMM, minWallMM and optional screwDiameterMM. Use issue IDs to compare repeated inspections.",
+};
+tools.suggest_corrections = {
+  schema: inspectDesign,
+  description:
+    "Evaluate and rank bounded parametric alternatives on isolated drafts at this revision. Requires editing for dry runs. Returns before, candidates and rejected reasons. Choose a candidate recipe for preview_correction. Never applies changes.",
+};
+tools.preview_correction = {
+  schema: checkCorrection,
+  description:
+    "Preview a candidate recipe returned by suggest_corrections and check its staged model. Use crossCheckSTL with waitForApply:false for measured post sections on the fast export. Requires editing. Submit the exact recipe to propose_modelling for separate browser approval.",
+};
+tools.verify_correction = {
+  schema: checkCorrection,
+  description:
+    "Read-only. Recheck the current model using the correction's original thresholds and current expectedRevision. Set crossCheckSTL with waitForApply:false for bore clearance and remaining post wall on the encoded fast STL. Check residual issues, status and measurement coverage.",
+};
+tools.propose_modelling = {
+  schema: z.strictObject({
+    ...revision,
+    title: z.string().trim().min(1).max(120),
+    description: z.string().trim().min(1).max(2000),
+    waitForPreview: z.boolean().optional(),
+    recipe: z.discriminatedUnion("type", [
+      z.strictObject({ type: z.literal("placement"), request: placement }),
+      correction,
+      ...designs,
+    ]),
+  }),
+  description:
+    "Stage a placement, design or correction recipe at the exact revision. Review get_proposal. Use capture_enclosure_preview by proposalId for housing, mounting or correction proposals. Wait for explicit browser approval before apply_approved_proposal. Use waitForPreview:false for long previews.",
+};
+
 tools.propose_component_feature = {
   schema: z.strictObject({
     ...revision,
@@ -771,15 +1077,7 @@ tools.propose_component_feature = {
           ])
           .optional(),
         measurements: z.strictObject({
-          x: componentCoordinate.optional(),
-          y: componentCoordinate,
-          z: componentCoordinate.optional(),
-          shape: z.enum(["rectangle", "round"]),
-          width: componentLength.optional(),
-          height: componentLength.optional(),
-          horizontal: componentLength,
-          vertical: componentLength,
-          cable: componentLength,
+          ...connectorMeasurements,
           travel: componentLength.optional(),
           usableDepth: componentLength.optional(),
           plunger: z
@@ -991,6 +1289,11 @@ export const asyncModellingTools = [
   "edit_enclosure_opening",
   "create_connector",
   "apply_component_feature",
+  "apply_placement",
+  "apply_design_recipe",
+  "suggest_corrections",
+  "preview_correction",
+  "verify_correction",
   "refit_component_features",
   "create_sculpt_regions",
 ];
@@ -1026,7 +1329,16 @@ export const capabilityRegistry = {
     desktopMode: "set_enclosure_preview_mode",
     modes: ["solid", "xray", "technical"],
     pending: "scene_summary.enclosurePreview",
-    proposalTypes: ["create", "update", "feature-set", "feature-remove"],
+    proposalTypes: [
+      "create",
+      "update",
+      "feature-set",
+      "feature-remove",
+      "house-component",
+      "mount-component",
+      "constrain-component",
+      "correction",
+    ],
     afterApply: ["inspect_enclosure", "capture_enclosure_preview", "inspect_parts"],
     directCreate: "create_enclosure",
     maxFeatures: 10,
@@ -1076,6 +1388,36 @@ export const capabilityRegistry = {
   arrays: ["linear", "radial"],
   batchCommands: Object.values(commandTools),
   batchLimits: { minCommands: 1, maxCommands: 64, oneUndo: true, aliases: true },
+  intelligentModelling: {
+    semantics: { inspect: "inspect_semantics", annotate: "object_semantics", version: 1 },
+    spatial: "inspect_spatial",
+    assemblyAccess: "inspect_assembly_access",
+    issues: "inspect_design_issues",
+    corrections: {
+      suggest: "suggest_corrections",
+      preview: "preview_correction",
+      proposal: "propose_modelling",
+      apply: "apply_approved_proposal",
+      verify: "verify_correction",
+      requiresApproval: true,
+    },
+    spatialTypes: ["spatial.pair", "spatial.surface", "spatial.precision"],
+    printability: "inspect_printability",
+    visual: "inspect_visual",
+    manufacturing: {
+      inspect: "inspect_manufacturing",
+      presets: ["fdm", "resin"],
+      maxProfiles: 2,
+      defaultBuildAxis: "+Y",
+    },
+    placement: "apply_placement",
+    design: "apply_design_recipe",
+    proposal: "propose_modelling",
+    placementTypes: ["centre", "align", "distribute"],
+    designTypes: ["house-component", "mount-component", "constrain-component"],
+    units: "mm",
+    approximateAnalysis: true,
+  },
   componentReferences: {
     inspect: "inspect_components",
     suggestHousing: "suggest_enclosure",
@@ -1165,6 +1507,14 @@ export const isWrite = (name) =>
     "get_diagnostics_job",
     "cancel_diagnostics_job",
     "inspect_component_fit",
+    "inspect_spatial",
+    "inspect_assembly_access",
+    "inspect_design_issues",
+    "inspect_semantics",
+    "verify_correction",
+    "inspect_printability",
+    "inspect_visual",
+    "inspect_manufacturing",
     "inspect_parts",
     ...Object.keys(queryTools),
   ].includes(name);
