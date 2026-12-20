@@ -127,6 +127,7 @@ try {
     // At this viewport the layer tools can be hidden. Use the brush workspace shortcut.
     await page.keyboard.press("b");
     await page.locator("#add").click();
+    await page.locator("#fit-options").click();
     await page.locator("#frame-selected").click();
     const canvas = page.locator("#viewport canvas").first();
     await canvas.scrollIntoViewIfNeeded();

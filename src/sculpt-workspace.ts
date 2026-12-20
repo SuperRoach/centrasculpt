@@ -1,21 +1,25 @@
 import { desktopGuide, headsetGuide, type sculptTarget, selectionAdvice } from "./sculpt-guide";
+import { mountToolPanels } from "./tool-panels";
 
-export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, flip: () => void) {
+type Workspace = "sculpt" | "build" | "studio";
+
+export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) {
   const sidebar = document.querySelector<HTMLElement>("main > aside")!;
   const brush = document.querySelector<HTMLDetailsElement>("#sculpt-brush")!;
-  const tools = document.getElementById("sidebar-tools")!;
+  mountToolPanels(sidebar);
   const panel = document.createElement("div");
   panel.className = "workspace-panel";
   panel.innerHTML = `<div class="workspace-tabs" role="group" aria-label="Workspace">
-    <button type="button" id="sculpt-layout">Sculpt</button>
-    <button type="button" id="build-layout">Build</button>
+    <button type="button" id="sculpt-layout" aria-controls="sculpt-tools">Sculpt</button>
+    <button type="button" id="build-layout" aria-controls="sidebar-tools">Build</button>
+    <button type="button" id="studio-layout" aria-controls="studio-tools">Settings</button>
   </div>
-  <div class="first-strokes" hidden><div><strong></strong><button type="button" aria-label="Dismiss sculpting tips">×</button></div><p role="status"></p><button type="button" id="guide-sphere" hidden>New project with a sphere…</button></div>
-  <div class="canvas-actions"><button type="button" id="frame-all">Frame sculpture</button><button type="button" id="flip-view">Flip view</button><button type="button" id="toggle-layers" aria-expanded="true">Layers</button></div>`;
+  <div class="first-strokes" hidden><div><strong></strong><span></span><button type="button" aria-label="Dismiss sculpting tips">×</button></div><p role="status"></p><button type="button" id="guide-sphere" hidden>New project with a sphere…</button></div>`;
   sidebar.querySelector("h1")!.replaceWith(panel);
   const tips = panel.querySelector<HTMLElement>(".first-strokes")!;
   let target: ReturnType<typeof sculptTarget> = "clay";
   let brushActive = true;
+  let adding = true;
   const sphere = panel.querySelector<HTMLButtonElement>("#guide-sphere")!;
   sphere.onclick = () => document.getElementById("new-project")!.click();
   let sweep: Animation | undefined;
@@ -25,18 +29,22 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
     if (finishTimer !== undefined) return;
     tips.hidden = !desktopGuide.text;
     if (tips.hidden) return;
-    tips.querySelector("strong")!.textContent =
-      `Getting started · ${desktopGuide.count + 1} of ${desktopGuide.total}`;
     const advice = selectionAdvice(target);
+    const first = desktopGuide.action === "add" && target === "clay" && brushActive;
+    tips.querySelector("strong")!.textContent = first ? "Make two eyes" : "Getting started";
+    tips.querySelector("span")!.textContent = `${desktopGuide.count + 1} / ${desktopGuide.total}`;
     sphere.hidden = !advice;
     tips.querySelector("p")!.textContent =
       !advice && !brushActive
         ? "Choose Sculpt to return to your brush."
-        : desktopGuide.prompt(target);
+        : first && !adding
+          ? "Choose Add. Hold on the sphere for one eye, then repeat beside it."
+          : desktopGuide.prompt(target);
   }
   desktopGuide.changed = (advanced) => {
     window.clearTimeout(finishTimer);
     finishTimer = undefined;
+    if (!desktopGuide.action) finishStarter();
     if (!advanced) {
       if (!desktopGuide.count || !desktopGuide.action) sweep?.cancel();
       paintGuide();
@@ -44,6 +52,7 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
     }
     if (!desktopGuide.action) {
       tips.querySelector("strong")!.textContent = "Getting started · Complete";
+      tips.querySelector("span")!.textContent = "";
       tips.querySelector("p")!.textContent = `You finished all ${desktopGuide.total} steps!`;
       sphere.hidden = true;
       finishTimer = window.setTimeout(() => {
@@ -65,30 +74,62 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
   };
   const sculpt = panel.querySelector<HTMLButtonElement>("#sculpt-layout")!;
   const build = panel.querySelector<HTMLButtonElement>("#build-layout")!;
-  const layers = panel.querySelector<HTMLButtonElement>("#toggle-layers")!;
+  const studio = panel.querySelector<HTMLButtonElement>("#studio-layout")!;
+  const tabs = { sculpt, build, studio };
+  function controls(button: HTMLButtonElement) {
+    const id = button.getAttribute("aria-controls");
+    const stack = id && document.getElementById(id);
+    if (!stack) throw new Error(`Missing tool group for ${button.id}`);
+    return stack;
+  }
+  let current: Workspace = "sculpt";
+  const layers = document.querySelector<HTMLButtonElement>("#toggle-layers")!;
+  const closeLayers = document.getElementById("close-layers")!;
+  const mobile = window.matchMedia("(max-width: 760px)");
   function showLayers(open: boolean) {
     layers.setAttribute("aria-expanded", String(open));
+    layers.dataset.hint = open ? "Hide Layers" : "Show Layers";
     document.body.classList.toggle("canvas-wide", !open);
   }
   const compact = window.matchMedia("(max-width: 1080px)");
-  let autoLayers = true;
-  showLayers(!compact.matches);
-  compact.addEventListener("change", () => {
-    if (autoLayers && !document.body.classList.contains("build-layout"))
-      showLayers(!compact.matches);
-  });
-  layers.onclick = () => {
-    autoLayers = false;
+  // Build often needs the layer hierarchy. Remember that choice separately so
+  // a trip to Build never changes the user's canvas width back in Sculpt.
+  let starter = !!desktopGuide.action;
+  const layerChoice: { build?: boolean; canvas?: boolean } = {};
+  function layoutLayers() {
+    showLayers(
+      current === "build"
+        ? (layerChoice.build ?? true)
+        : (layerChoice.canvas ?? (!starter && !compact.matches)),
+    );
+  }
+  function finishStarter() {
+    if (!starter) return;
+    starter = false;
+    layoutLayers();
+  }
+  compact.addEventListener("change", layoutLayers);
+  function toggleLayers() {
     const open = layers.getAttribute("aria-expanded") !== "true";
+    layerChoice[current === "build" ? "build" : "canvas"] = open;
     showLayers(open);
-    if (open && window.matchMedia("(max-width: 760px)").matches)
-      document.querySelector<HTMLElement>(".layers-panel")!.scrollIntoView({ block: "start" });
-  };
-  panel.querySelector<HTMLButtonElement>("#flip-view")!.onclick = flip;
-  panel.querySelector<HTMLButtonElement>("#frame-all")!.onclick = frameAll;
-  const history = document.querySelector<HTMLElement>(".history-buttons")!;
-  history.classList.add("workspace-history");
-  panel.append(history);
+    if (!mobile.matches) return;
+    document.getElementById(open ? "layers-panel" : "viewport")!.scrollIntoView({ block: "start" });
+    (open ? closeLayers : layers).focus({ preventScroll: true });
+  }
+  layers.onclick = closeLayers.onclick = toggleLayers;
+
+  const history = document.querySelector<HTMLElement>(".workspace-history")!;
+  const narrowHeader = window.matchMedia("(max-width: 920px)");
+  function placeHistory() {
+    const focused = document.activeElement;
+    if (narrowHeader.matches) tips.before(history);
+    else document.getElementById("xr-entry-slot")!.before(history);
+    if (focused instanceof HTMLElement && history.contains(focused))
+      focused.focus({ preventScroll: true });
+  }
+  narrowHeader.addEventListener("change", placeHistory);
+  placeHistory();
   const modes = brush.querySelector<HTMLElement>(".modes")!;
   const more = document.createElement("button");
   more.type = "button";
@@ -101,61 +142,62 @@ export function mountWorkspace(returnToBrush: () => void, frameAll: () => void, 
   more.onclick = () => expand(modes.classList.contains("compact-brushes"));
   expand(false);
   modes.after(more);
-  const shortcuts = document.createElement("div");
-  shortcuts.className = "build-shortcuts";
-  for (const [name, selector] of [
-    ["Enclosure", ".enclosure-panel"],
-    ["Components", "#component-panel"],
-    ["Primitives", ":scope > .primitive-panel"],
-    ["Assembly", ".assembly-panel:not(.enclosure-panel)"],
-  ]) {
-    const target = tools.querySelector<HTMLDetailsElement>(selector);
-    if (!target) continue;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = name;
-    button.onclick = () => {
-      const parent = target.parentElement?.closest("details");
-      if (parent) parent.open = true;
-      target.open = true;
-      target.querySelector("summary")?.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "start" });
-    };
-    shortcuts.append(button);
+  function show(next: Workspace) {
+    if (next === current) return;
+    // A hidden preview can still claim the pointer. Close its disclosure so
+    // the tool's normal toggle handler can release the viewport.
+    const leaving = controls(tabs[current]);
+    const restoreFocus = leaving.contains(document.activeElement);
+    for (const tool of leaving.querySelectorAll<HTMLDetailsElement>(
+      ".primitive-panel, .enclosure-panel, #component-panel, #shape-library, #sculpt-regions, .lighting-panel",
+    ))
+      tool.open = false;
+    current = next;
+    layout();
+    onSwitch();
+    if (restoreFocus) tabs[current].focus({ preventScroll: true });
   }
-  panel.append(shortcuts);
-  function layout(building: boolean) {
+  function layout() {
     sidebar.scrollTop = 0;
-    document.body.classList.toggle("build-layout", building);
-    sculpt.setAttribute("aria-pressed", String(!building));
-    build.setAttribute("aria-pressed", String(building));
-    if (building) {
-      document.getElementById("shape-library-slot")!.after(tools, brush);
-      showLayers(true);
-    } else {
-      panel.after(brush);
-      document.getElementById("shape-library-slot")!.after(tools);
-      brush.open = true;
+    for (const [name, button] of Object.entries(tabs)) {
+      button.setAttribute("aria-pressed", String(name === current));
+      controls(button).hidden = name !== current;
     }
+    panel.classList.toggle("show-guide", current === "sculpt");
+    layoutLayers();
+    if (current === "sculpt") brush.open = true;
   }
-  build.onclick = () => layout(true);
-  sculpt.onclick = () => {
-    layout(false);
+  build.onclick = () => show("build");
+  studio.onclick = () => show("studio");
+  function activateSculpt() {
+    show("sculpt");
+    sidebar.scrollTop = 0;
+    brush.open = true;
     returnToBrush();
-  };
-  layout(false);
+  }
+  sculpt.onclick = activateSculpt;
+  layout();
   document.getElementById("replay-guide")!.onclick = () => {
     desktopGuide.reset();
     headsetGuide.reset();
-    layout(false);
+    activateSculpt();
     sculpt.focus();
-    returnToBrush();
   };
   document.querySelector("#radius")!.addEventListener("input", () => desktopGuide.mark("size"));
-  return (next: typeof target, active: boolean) => {
-    if (next === target && active === brushActive) return;
+  function updateGuide(next: typeof target, active: boolean, add: boolean) {
+    if (next === target && active === brushActive && add === adding) return;
+    adding = add;
     target = next;
     brushActive = active;
+    brush.classList.toggle("inactive", !active);
     paintGuide();
+  }
+  return {
+    show,
+    updateGuide,
+    finishStarter,
+    get sculpting() {
+      return current === "sculpt";
+    },
   };
 }

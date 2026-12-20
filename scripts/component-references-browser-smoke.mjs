@@ -80,12 +80,10 @@ try {
   }
   await open(page, native);
   assert(await page.locator("#component-layers").isHidden());
-  const references = page.locator("#reference-panel");
+  await page.click("#build-layout");
   const panel = page.locator("#component-panel");
-  for (const details of [references, panel]) {
-    if (!(await details.evaluate((el) => el.open)))
-      await details.locator(":scope > summary").click();
-  }
+  await panel.locator(":scope > summary").click();
+  assert.equal(await page.locator("#reference-panel").evaluate((el) => el.open), false);
   const button = (name) => panel.getByRole("button", { name, exact: true });
   await button("Insert component").click();
   const canvas = page.locator("#viewport > canvas");
@@ -377,6 +375,7 @@ try {
   const sculptLayers = reopened.locator(".hierarchy-palette [data-node-id]");
   const sculptCount = await sculptLayers.count();
   await switchRow.click();
+  assert.equal(await reopened.getAttribute("#build-layout", "aria-pressed"), "true");
   assert.equal(await switchRow.getAttribute("aria-pressed"), "true");
   assert(await reopenedComponents.locator(".reference-card.is-selected").isVisible());
   assert.equal(

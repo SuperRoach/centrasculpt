@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const tool = (p, name) => button(p.locator(".build-shortcuts"), name).click();
+const tool = async (p, name) => {
+  await p.click("#build-layout");
+  await expand(p.locator("#sidebar-tools > details").filter({ has: p.getByText(name, { exact: true }) }));
+};
 const menu = async (p, name) => {
   await p.click("#project-menu-toggle");
   await button(p.locator("#project-menu"), name).click();
@@ -60,18 +63,19 @@ async function reopen(p, name, controls) {
 }
 
 async function face(p, { overview, controls, model }) {
+  await overview();
   await start(p, "Smiley", "sphere");
   const tip = text => p.locator(".first-strokes").filter({ hasText: text }).waitFor();
   await tip("two eyes");
-  await overview();
   await p.click("#project-menu-toggle");
   await controls("project-menu", "The Centra Sculpt menu with project and backup commands.", "#project-menu-toggle", "#project-menu");
   await p.keyboard.press("Escape");
   await controls("brushes", "Add, Subtract and Smooth in the Sculpt Brush panel.", "#sculpt-brush > summary", "#sculpt-brush .modes", "#more-brushes");
   const box = await p.locator("#viewport canvas").first().boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await expand(p.locator("#tool-settings"));
   for (let i = 0; i < 4; i++) await p.locator("#hardness").press("PageUp");
-  await controls("hardness", "Brush Hardness at 40% for two well-defined eyes.", p.locator('label[for="hardness"]').locator(".."), "#hardness");
+  await controls("hardness", "Hardness at 40% for two well-defined eyes.", p.locator('label[for="hardness"]').locator(".."), "#hardness");
   for (const dx of [-92, 92]) {
     await p.mouse.move(x + dx, y - 93);
     await p.mouse.down();
@@ -105,7 +109,7 @@ async function face(p, { overview, controls, model }) {
     await p.waitForTimeout(40);
   }
   await p.mouse.up();
-  await tip("Adjust Brush Radius");
+  await tip("Adjust Brush size");
   await ready(p);
   await p.locator("#radius").press("ArrowLeft");
   await tip("Right-drag");
@@ -116,7 +120,7 @@ async function face(p, { overview, controls, model }) {
   await tip("Save in this browser");
   await p.click("#redo");
   await ready(p);
-  await controls("undo", "Flip view, Undo and Redo above the brushes.", ".canvas-actions", ".workspace-history");
+  await controls("undo", "Undo and Redo in the header, with the camera controls below.", ".camera-bar", ".workspace-history");
   await save(p, controls);
   await tip("Open from Library");
   await reopen(p, "Smiley", controls);
@@ -128,7 +132,7 @@ async function face(p, { overview, controls, model }) {
 
 export const lessons = { face };
 
-const primitive = p => p.locator("#sidebar-tools > .primitive-panel").filter({ has: p.getByText("Primitives", { exact: true }) }).first();
+const primitive = p => p.locator("#sidebar-tools > .primitive-panel");
 async function expand(panel) {
   if (!await panel.evaluate(el => el.open)) await panel.locator(":scope > summary").click();
 }
@@ -259,6 +263,7 @@ async function holder(p, { controls, model }) {
   await p.keyboard.press("b");
   await evaluateModel(p);
   await controls("surface", "Boolean selected under Surface View.", "#surface-view-label", "#composition-mode", "#composite-info");
+  await p.click("#fit-options");
   await p.click("#frame-selected");
   await model("holder-result", "The connected base and all three slot openings.", 746, 472);
   await save(p);
@@ -268,7 +273,7 @@ lessons.holder = holder;
 
 async function housing(p, name, controls) {
   await start(p, name);
-  if (controls) await controls("build", "The Build workspace shortcuts.", ".build-shortcuts");
+  if (controls) await controls("build", "Six tools in Build, from Primitives to References.", "#sidebar-tools");
   await tool(p, "Enclosure");
   const panel = p.locator(".enclosure-panel");
   await button(panel, "New enclosure").click();
@@ -362,6 +367,7 @@ async function label(p, { controls, model }) {
   await evaluateModel(p);
   console.log("Lettering preview ready");
   const lighting = p.locator("details.lighting-panel").filter({hasText: "Three-Point Lighting"}).first();
+  await p.click("#studio-layout");
   await expand(lighting);
   await lighting.getByLabel("Three-Point Lighting", { exact: true }).check();
   const key = lighting.locator("details").filter({ hasText: "Key Light" }).first();
@@ -389,6 +395,7 @@ async function label(p, { controls, model }) {
   await button(panel, "Edit selected").click();
   assert.equal(await text.inputValue(), "FORM");
   await panel.locator(":scope > summary").click();
+  await p.click("#studio-layout");
   await expand(lighting);
   assert(await shadows.isChecked());
   await lighting.locator(":scope > summary").click();

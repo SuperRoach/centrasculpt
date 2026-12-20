@@ -10,7 +10,7 @@ export function worldSettingsUI(
   const panel = document.createElement("details");
   panel.className = "lighting-panel";
   const summary = document.createElement("summary");
-  summary.textContent = "Studio Background";
+  summary.textContent = "Background";
   const headingSwatch = document.createElement("span");
   headingSwatch.className = "studio-background-heading-swatch";
   headingSwatch.setAttribute("aria-hidden", "true");

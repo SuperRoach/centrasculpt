@@ -33,7 +33,7 @@ function fixture() {
   };
   return anchor;
 }
-test("history follows report, starts collapsed and uses native keyboard disclosure", () => {
+test("history follows its anchor, starts collapsed and uses native keyboard disclosure", () => {
   const anchor = fixture(),
     panel = mountWhatsNew(anchor, "### Recent\n- New");
   assert.equal(anchor.next, panel);
@@ -63,7 +63,7 @@ test("build imports one Markdown history in newest-first phase order", () => {
   const source = readFileSync("src/main.ts", "utf8"),
     history = readFileSync("WHATS_NEW.md", "utf8");
   assert.match(source, /import whatsNew from ["']\.\.\/WHATS_NEW.md\?raw["']/);
-  assert.match(source, /append\(printPanel\);\s*mountWhatsNew\(printPanel,\s*whatsNew\);/);
+  assert.match(source, /mountWhatsNew\(document.getElementById\("xr-tips-slot"\)!,\s*whatsNew\);/);
   assert.ok(history.indexOf("Phase 5.4") < history.indexOf("Phase 5.3"));
   assert.ok(history.indexOf("Phase 5.3") < history.indexOf("Phase 5.2"));
   const rendered = mountWhatsNew(fixture(), history).children[1];

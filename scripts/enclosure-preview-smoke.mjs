@@ -37,7 +37,7 @@ try {
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await page.locator("#sculpt-layout").waitFor();
   await page.click("#build-layout");
-  await page.locator(".build-shortcuts").getByText("Enclosure").click();
+  await page.locator(".enclosure-panel > summary").click();
   const panel = page.locator(".enclosure-panel");
   const status = panel.locator(".enclosure-status");
   const width = panel.locator('[data-enclosure-field="innerWidthMm"]');

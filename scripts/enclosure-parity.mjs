@@ -143,7 +143,7 @@ export async function desktopParity({ page, output, openNative, save, scenario, 
       await openNative(file);
       initial = await checkpoint("initial");
       await page.click("#build-layout");
-      await page.locator(".build-shortcuts").getByText("Enclosure").click();
+      await page.locator(".enclosure-panel > summary").click();
       await panel.getByText("Guide me through an enclosure").click();
       await panel.getByText("Size from components", { exact: true }).click();
       const suggest = async () => {
@@ -202,7 +202,7 @@ export async function desktopParity({ page, output, openNative, save, scenario, 
   await scenario(
     "Desktop refits posts, three openings and captured button, then reopens",
     async () => {
-      await page.locator(".build-shortcuts").getByText("Components").click();
+      await page.locator("#component-panel > summary").click();
       const components = page.locator("#component-panel");
       const action = (name) => components.getByRole("button", { name, exact: true });
       const notice = (hasText) =>
@@ -332,7 +332,7 @@ export async function agentParity({
     async () => {
       await closeAgent();
       await page.click("#build-layout");
-      await page.locator(".build-shortcuts").getByText("Enclosure").click();
+      await page.locator(".enclosure-panel > summary").click();
       const panel = page.locator(".enclosure-panel");
       const width = panel.locator('[data-enclosure-field="innerWidthMm"]');
       await width.fill("102");

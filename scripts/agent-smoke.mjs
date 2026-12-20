@@ -1115,6 +1115,7 @@ smoke: try {
     assert.equal(result.structuredContent.value.fitVerified, false);
     return result.structuredContent.value;
   };
+  await page.click("#build-layout");
   await page.locator(".enclosure-panel > summary").click();
   await page.getByRole("button", { name: "Edit selected enclosure", exact: true }).click();
   await page.getByText("Cutouts & mounting", { exact: true }).click();

@@ -72,7 +72,8 @@ try {
     );
   });
   const lighting = page.locator(".lighting-panel").nth(1);
-  await page.getByText("World Settings · Lighting", { exact: true }).click();
+  await page.click("#studio-layout");
+  await lighting.locator(":scope > summary").click();
   assert.match(await lighting.textContent(), /Key Light · main light · casts shadows/);
   assert.match(await lighting.textContent(), /Fill Light · softens shadows/);
   assert.match(await lighting.textContent(), /Rim Light · edge light/);
@@ -82,6 +83,8 @@ try {
   );
   await lighting.locator("details").first().locator(":scope > summary").click();
   assert.equal(await page.getByLabel("Key shadows · Cast shadows").count(), 1);
+  await page.click("#build-layout");
+  await panel.locator(":scope > summary").click();
   const textInput = () => page.getByLabel("Text", { exact: true });
   await textInput().waitFor();
   assert.equal(await textInput().inputValue(), "LUCAS");

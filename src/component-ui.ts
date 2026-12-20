@@ -30,6 +30,7 @@ export function componentUI(
   layerList: Element,
   blocked: () => boolean,
   viewportMode: (mode: "translate" | "rotate" | null) => void,
+  showBuild: () => void,
 ) {
   const panel = document.createElement("details");
   panel.className = "precision-settings";
@@ -668,7 +669,7 @@ export function componentUI(
 
   function selectComponent(id: string) {
     selectedId = layerSelection = id;
-    if (parent instanceof HTMLDetailsElement) parent.open = true;
+    showBuild();
     panel.open = true;
     sync(true);
   }
@@ -727,21 +728,8 @@ export function componentUI(
     if (!list.some((record) => record.id === selectedId)) selectedId = list[0]?.id ?? "";
     const record = list.find((record) => record.id === selectedId);
     const available = hosts();
-    if (
-      openingRecord &&
-      (openingRecord !== record ||
-        !panel.open ||
-        (parent instanceof HTMLDetailsElement && !parent.open))
-    )
-      invalidateOpening();
-    if (
-      wallPickRecord &&
-      (wallPickRecord !== record ||
-        !panel.open ||
-        (parent instanceof HTMLDetailsElement && !parent.open) ||
-        blocked())
-    )
-      cancelWallPick();
+    if (openingRecord && (openingRecord !== record || !panel.open)) invalidateOpening();
+    if (wallPickRecord && (wallPickRecord !== record || !panel.open || blocked())) cancelWallPick();
     refreshOpeningButtons();
     const openingKey = JSON.stringify([id, record?.id, record?.preset]);
     if (openingKey !== openingSelection) {
@@ -903,10 +891,6 @@ export function componentUI(
   panel.addEventListener("toggle", () => {
     if (!panel.open) invalidateOpening();
   });
-  if (parent instanceof HTMLDetailsElement)
-    parent.addEventListener("toggle", () => {
-      if (!parent.open) invalidateOpening();
-    });
   host.onchange = () => {
     snap.disabled = !snapHost();
   };

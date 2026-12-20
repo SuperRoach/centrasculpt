@@ -1,0 +1,154 @@
+/* Primary tools. The padding belongs to the panel so even unwrapped controls
+   align with the header. The summary itself remains a full-width hit target. */
+.tool-stack {
+  --edge: #d5e0d7;
+  --ink: #23443c;
+  --inset: 12px;
+  flex: none;
+  min-width: 0;
+  margin-bottom: 14px;
+}
+.tool-stack:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+#studio-view, #xr-diagnostics-slot, #xr-tips-slot, #shape-library-slot { display: contents; }
+#app .tool-panel {
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--inset);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+}
+#app .tool-panel[open] {
+  padding-bottom: var(--inset);
+  border-color: #afc7b9;
+  box-shadow: 0 2px 6px #183f3308;
+}
+#app .tool-panel > summary {
+  min-height: 50px;
+  margin: 0 calc(-1 * var(--inset));
+  padding: 8px var(--inset);
+  gap: 10px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  border: 0;
+  border-radius: 11px;
+  user-select: none;
+}
+#app .tool-panel[open] > summary {
+  background: #e8f1ea;
+  border-radius: 11px 11px 0 0;
+  margin-bottom: 12px;
+}
+#app .tool-panel > summary:hover { background: #edf4ed; }
+#app .tool-panel > summary:focus-visible { outline: 2px solid #246454; outline-offset: 2px; }
+#app .tool-panel > summary::after { color: #567369; }
+#app .tool-symbol {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  padding: 6px;
+  background: #edf3ed;
+  border-radius: 9px;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  fill: none;
+  color: #487362;
+}
+.tool-label { min-width: 0; overflow-wrap: anywhere; }
+.tool-label small:not([hidden]) { display: block; margin-top: 2px; color: #5e746b; font-size: 11px; font-weight: 400; }
+#app .tool-panel[open] > summary .tool-symbol { color: white; background: #2d564c; }
+#app aside details:not(.tool-panel) > summary {
+  min-height: 34px;
+  padding: 5px 2px;
+  color: #344f45;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+#app aside details:not(.tool-panel) > summary:hover { color: #11604b; background: #47795f0d; }
+#app .tool-panel > :is(.sculpt-brush-body, .primitive-body, .enclosure-body, .shape-library-body) {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.tool-panel > p { margin: 10px 0; font-size: 12px; line-height: 1.5; }
+.tool-panel > p:empty { margin: 0; }
+.tool-panel > label:first-of-type { margin-top: 0; }
+#sculpt-brush .modes button { flex-direction: column; gap: 2px; font-size: 12px; padding: 6px 2px; }
+#sculpt-brush .modes b { line-height: 1; font-size: 19px; }
+#sculpt-brush .modes button.active { color: #fff; background: #2d564c; border-color: #2d564c; }
+:is(#sculpt-brush, #brush-options) .range-label { gap: 4px; }
+:is(#sculpt-brush, #brush-options) .range-label label { letter-spacing: 0; font-size: 12px; }
+:is(#sculpt-brush, #brush-options) .range-label output { color: #25443e; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; }
+:is(#sculpt-brush, #brush-options) input[type=range] { display: block; margin: 8px 0 4px; accent-color: #2c6958; }
+:is(#sculpt-brush, #brush-options) .range-ends { gap: 4px; color: #64766c; }
+:is(#sculpt-brush, #brush-options) .range-ends > :last-child { text-align: right; }
+:is(#sculpt-brush, #brush-options) .strength-label { margin-top: 14px; }
+#diameter-mm { margin: 0; padding: 5px 8px; font-size: 13px; }
+#sculpt-brush[open] #brush-readout, #tool-settings[open] .tool-label small,
+#brush-options.no-hardness :is(.strength-label, #hardness, .range-ends) { display: none; }
+#app #sculpt-brush:not([open], .inactive) .tool-symbol { color: white; background: #2d564c; }
+#resolution-tools > button { width: 100%; margin-top: 6px; }
+.shape-library-actions { display: flex; gap: 8px; }
+.shape-library-actions button { flex: 1; min-height: 40px; padding: 6px; font-weight: 600; }
+#app .tool-panel.instructions { display: block; }
+#sculpt-sounds select { font: inherit; width: 100%; margin: 5px 0 10px; padding: 7px; }
+#sculpt-sounds input[type=checkbox], .xr-diagnostics input[type=checkbox] { width: auto; margin: 0 4px 0 0; }
+#measurement-precision button, #reference-panel > button, #component-panel > button {
+  width: 100%;
+  min-height: 34px;
+  margin: 3px 0;
+  padding: 7px;
+  font-size: 12px;
+}
+.tool-stack :is(input[type=number],input[type=text],select) {
+  min-width: 0;
+  max-width: 100%;
+  color: #29443b;
+  background-color: #fbfcf9;
+  border: 1px solid #cbd8cb;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 6px;
+  letter-spacing: normal;
+}
+#component-panel label { letter-spacing: normal; font-weight: 500; }
+#component-panel > label { grid-template-columns: 1fr; gap: 4px; }
+#component-panel :is(input[type=number],select) { margin: 0; width: 100%; }
+#component-panel .reference-card { padding: 8px; }
+#component-panel :is(label,button) { overflow-wrap: anywhere; }
+#component-panel fieldset { padding-inline: 6px; }
+#component-panel .reference-card label { grid-template-columns: minmax(0, 1fr) minmax(58px, 1fr); }
+#component-panel .reference-card :is(select,input[type=text]) { grid-column: 1 / -1; }
+#app .workspace-tabs { gap: 2px; }
+.actions .project-buttons { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+.actions .project-buttons button { margin: 0; min-height: 36px; }
+.actions #open-export { background: #2d564c; color: white; border-color: #2d564c; }
+.actions #open-export:hover { background: #25443e; }
+#app main > aside:not(.layers-panel) .actions { padding-top: 6px; }
+#app #history-info { margin: 0 0 8px; }
+#app #history-info:empty { display: none; }
+#app .workspace-tabs button { padding-inline: 4px; font-size: 13px; }
+.workspace-tabs button[aria-pressed=false]:hover { background: #ffffff85; }
+@media (min-width: 761px) and (max-width: 1100px), (max-height: 540px) {
+  .tool-stack { --inset: 9px; }
+  #app .tool-panel > summary { gap: 7px; }
+  #sculpt-brush .modes button { font-size: 11px; }
+  #app .tool-symbol { width: 26px; height: 26px; flex-basis: 26px; padding: 4px; }
+}
+@media (max-width: 760px) {
+  .workspace-panel { grid-template-columns: 3fr 2fr; }
+  #app .workspace-tabs button { font-size: 12px; padding-inline: 1px; }
+}
+@media (pointer: coarse) {
+  #app aside details:not(.tool-panel) > summary, .shape-library-actions button { min-height: 44px; }
+  :is(#sculpt-brush, #brush-options) input[type=range] { margin-block: 0; }
+}

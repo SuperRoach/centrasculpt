@@ -25,23 +25,23 @@
     "name": "assemblies",
     "caption": "Check fit in the Assembly panel.",
     "kind": "controls",
-    "width": 516,
-    "height": 200,
+    "width": 512,
+    "height": 276,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 65,
-      "width": 258,
-      "height": 100
+      "x": 13,
+      "y": 402,
+      "width": 256,
+      "height": 138
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:06:53.502Z"
+    "build": "/assets/editor-CvHmPn-S.js",
+    "url": "http://127.0.0.1:59834/",
+    "captured": "2026-12-20T06:35:01.528Z"
   },
   {
     "name": "booleans",
@@ -70,7 +70,7 @@
     "caption": "Add, Subtract and Smooth in the Sculpt Brush panel.",
     "kind": "controls",
     "width": 512,
-    "height": 346,
+    "height": 348,
     "task": "face",
     "viewport": {
       "width": 1366,
@@ -78,21 +78,21 @@
     },
     "clip": {
       "x": 13,
-      "y": 297,
+      "y": 231,
       "width": 256,
-      "height": 173
+      "height": 174
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:24.248Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:15.479Z"
   },
   {
     "name": "build",
-    "caption": "The Build workspace shortcuts.",
+    "caption": "Six tools in Build, from Primitives to References.",
     "kind": "controls",
     "width": 516,
-    "height": 188,
+    "height": 750,
     "task": "enclosure",
     "viewport": {
       "width": 1366,
@@ -100,14 +100,14 @@
     },
     "clip": {
       "x": 12,
-      "y": 214,
+      "y": 220,
       "width": 258,
-      "height": 94
+      "height": 375
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:54828/",
-    "captured": "2026-12-18T15:04:03.687Z"
+    "build": "/assets/editor-CvHmPn-S.js",
+    "url": "http://127.0.0.1:59834/",
+    "captured": "2026-12-20T06:35:01.318Z"
   },
   {
     "name": "clay-after",
@@ -127,9 +127,9 @@
       "height": 486
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:40.523Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:26.595Z"
   },
   {
     "name": "clay-before",
@@ -149,9 +149,9 @@
       "height": 486
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:28.323Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:18.877Z"
   },
   {
     "name": "create-case",
@@ -309,10 +309,10 @@
   },
   {
     "name": "hardness",
-    "caption": "Brush Hardness at 40% for two well-defined eyes.",
+    "caption": "Hardness at 40% for two well-defined eyes.",
     "kind": "controls",
     "width": 464,
-    "height": 126,
+    "height": 122,
     "task": "face",
     "viewport": {
       "width": 1366,
@@ -320,14 +320,14 @@
     },
     "clip": {
       "x": 25,
-      "y": 683,
+      "y": 651,
       "width": 232,
-      "height": 63
+      "height": 61
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:24.713Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:15.808Z"
   },
   {
     "name": "holder-body",
@@ -479,9 +479,9 @@
       "height": 127
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:37.788Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:24.363Z"
   },
   {
     "name": "lid",
@@ -510,7 +510,7 @@
     "caption": "Cast shadows enabled under Key Light.",
     "kind": "controls",
     "width": 464,
-    "height": 174,
+    "height": 184,
     "task": "label",
     "viewport": {
       "width": 1366,
@@ -518,14 +518,14 @@
     },
     "clip": {
       "x": 25,
-      "y": 396,
+      "y": 663,
       "width": 232,
-      "height": 87
+      "height": 92
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56929/",
-    "captured": "2026-12-18T15:15:59.844Z"
+    "build": "/assets/editor-CvHmPn-S.js",
+    "url": "http://127.0.0.1:59834/",
+    "captured": "2026-12-20T06:35:02.827Z"
   },
   {
     "name": "marked",
@@ -554,7 +554,7 @@
     "caption": "Paint Colour and Mask Paint in the expanded brush list.",
     "kind": "controls",
     "width": 464,
-    "height": 420,
+    "height": 416,
     "task": "face",
     "viewport": {
       "width": 1366,
@@ -562,14 +562,14 @@
     },
     "clip": {
       "x": 25,
-      "y": 286,
+      "y": 203,
       "width": 232,
-      "height": 210
+      "height": 208
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:40.919Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:26.773Z"
   },
   {
     "name": "parts",
@@ -677,15 +677,15 @@
       "height": 392
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:23.707Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:15.181Z"
   },
   {
     "name": "save",
     "caption": "Saved in browser beside the disk button.",
     "kind": "controls",
-    "width": 478,
+    "width": 562,
     "height": 130,
     "task": "face",
     "viewport": {
@@ -693,15 +693,15 @@
       "height": 850
     },
     "clip": {
-      "x": 1109,
+      "x": 1067,
       "y": 5,
-      "width": 239,
+      "width": 281,
       "height": 65
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:37.179Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:24.117Z"
   },
   {
     "name": "scopes",
@@ -793,29 +793,29 @@
   },
   {
     "name": "undo",
-    "caption": "Flip view, Undo and Redo above the brushes.",
+    "caption": "Undo and Redo in the header, with the camera controls below.",
     "kind": "controls",
-    "width": 516,
-    "height": 190,
+    "width": 494,
+    "height": 282,
     "task": "face",
     "viewport": {
       "width": 1366,
       "height": 850
     },
     "clip": {
-      "x": 12,
-      "y": 248,
-      "width": 258,
-      "height": 95
+      "x": 258,
+      "y": 9,
+      "width": 247,
+      "height": 141
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:36.114Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:23.619Z"
   },
   {
     "name": "workspace",
-    "caption": "Sculpt and Build on the left, the viewport in the middle and Layers on the right.",
+    "caption": "The starter sphere with Sculpt, Build and Settings on the left.",
     "kind": "overview",
     "width": 2732,
     "height": 1700,
@@ -831,8 +831,8 @@
       "height": 850
     },
     "scale": 2,
-    "build": "/assets/editor-hHGhsDLI.js",
-    "url": "http://127.0.0.1:56550/",
-    "captured": "2026-12-18T15:13:22.978Z"
+    "build": "/assets/editor-D1QZ9F6l.js",
+    "url": "http://127.0.0.1:54401/",
+    "captured": "2026-12-20T08:06:14.204Z"
   }
 ]

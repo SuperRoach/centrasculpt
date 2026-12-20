@@ -114,9 +114,9 @@ try {
   // A large box contains the starter sphere: unified output is a densely sampled cube.
   // Create it only in this disposable profile, then compare actual worker files.
   await page.locator("#close-export").click();
-  const primitivePanel = page.locator("details.primitive-panel");
+  const primitivePanel = page.locator("#sidebar-tools > .primitive-panel");
   await page.click("#build-layout");
-  await page.locator(".build-shortcuts").getByText("Primitives").click();
+  await primitivePanel.locator(":scope > summary").click();
   await primitivePanel.getByRole("button", { name: "Create new", exact: true }).click();
   await primitivePanel.getByRole("button", { name: "Box", exact: true }).click();
   for (const dimension of ["width", "height", "depth"]) {

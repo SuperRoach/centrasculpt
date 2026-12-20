@@ -1,5 +1,82 @@
 # Centra Sculpt development status
 
+## 20 December 2026 · Phase 11.1 desktop tool menus
+
+### 1. What changed
+
+The [first five minutes](PHASE_11_1_FIRST_FIVE_MINUTES.md) start with a sphere
+and Layers closed. The desktop workspace tabs stay in view as the sidebar
+scrolls. Sculpt starts with Add, Subtract, Smooth, brush size in millimetres
+and strength. Exact diameter and hardness are under Tool settings. Collapsing
+Sculpt Brush keeps the name, diameter and strength visible.
+
+Build opens six tools directly, including separate entries for 3D Components
+and References. Settings groups background, lighting, sound, shortcuts,
+controller tips, release notes and XR settings. Studio remains the name of
+the environment. The viewport shows the active tool or preview, including
+when the brush is paused.
+
+The [camera toolbar](../src/view-controls.ts) groups view angles, shading,
+Fit all, Fit selected and Flip view. The Layers toggle sits over the right
+edge of the viewport and becomes the panel heading on desktop. Undo and
+Redo move from the header to the workspace tabs on narrow screens.
+[Flip view](../src/desktop-navigation.ts) preserves camera height around
+the current target and swaps Top and Bottom for vertical views.
+
+### 2. Architectural decisions
+
+Each group mounts once. Switching groups hides the others and closes panels
+that control previews. The [shared headers](../src/tool-panels.ts) use native
+details and summary elements with a [common style](../src/tool-panels.css).
+Nested options and Layers use the same right-hand arrow with smaller headings.
+The brush shortcut, layer editors and browser handoffs open the relevant group.
+
+[Workspace selection](../src/sculpt-workspace.ts) gates desktop clay strokes,
+cursor previews, stamps and tube input. Build retains its own picking,
+measurement and transform actions. Switching back via Sculpt or B resumes
+the current brush. Build maintains a separate Layers preference for the
+session. Dismissing or completing the guide, or adopting a project, restores
+the normal width-based default unless the user has toggled Layers.
+
+### 3. Build and test results
+
+The quick suite passed 21 tests. `npm run check` passed formatting, lint,
+strict TypeScript, the production build and all 2,035 tests across 165 files
+with no skips. The production Chromium workspace, text, component and sparse
+stamp walkthroughs passed. The guide passed nine tests and its browser checks
+across 29 routes. The starter tutorial and its screenshots were updated.
+
+### 4. Benchmarks and regressions
+
+The starter walkthrough completed eight tips and reopened all 262,144 samples
+unchanged. Before the overlay merge, Enter and Space opened and closed all
+17 starter tool rows at 1366, 800, 390 and 320 CSS pixels without horizontal
+sidebar overflow. The merged editor also shows Sculpt overlay on the starter
+sphere. The overlay walkthrough verified cancellation on leaving Sculpt and
+reopened a converted STL with a carved overlay. The workspace test now computes free
+slots from the 25-layer project limit. Guide references to the limit match it.
+
+At 1280 × 720, the starter canvas measured 997 CSS pixels wide with Layers
+collapsed and 749 with it open. In Chromium all twelve brushes survived a
+round trip through both other tabs. Clicks in Build and Settings left Undo
+unchanged. The production test checks a Subtract drag, hidden guide progress,
+exact diameter, hardness, pinned tabs and preview feedback. It also checks
+angle selection, vertical flips, shading, keyboard focus and the clearance
+between the Layers heading and Surface View. The Fit selected walkthrough
+verified a subsequent clay stroke with background meshing enabled.
+
+### 5. Known limitations and blockers
+
+Biome reported 894 warnings and Vite flagged large bundles. Automated axe
+checks found no violations in the workspace controls, camera menus, Layers
+toggle and visible tool groups. First-time users, screen readers and physical Quest devices were not
+tested.
+
+### 6. Next recommendations
+
+In an uncoached session, ask a new user to sculpt a face, add a component
+and change the lighting. Observe whether they find Build and Settings unaided.
+
 ## 19 December 2026 · Phase 11.6b and local agent integration
 
 ### 1. What changed

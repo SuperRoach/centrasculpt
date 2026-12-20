@@ -97,7 +97,7 @@ try {
           y: Math.round(box.y + (box.height - height) / 2 + dy), width, height,
         });
       }
-      const overview = () => capture("workspace", "Sculpt and Build on the left, the viewport in the middle and Layers on the right.", "overview", { x: 0, y: 0, ...viewport });
+      const overview = () => capture("workspace", "The starter sphere with Sculpt, Build and Settings on the left.", "overview", { x: 0, y: 0, ...viewport });
       await lessons[task](page, { overview, controls, model });
       assert.deepEqual(errors, []);
       // Keep the previous screenshots intact if a lesson fails halfway through.

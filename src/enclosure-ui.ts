@@ -17,11 +17,6 @@ export function enclosureUI(
   title.textContent = "Enclosure";
   title.title =
     "Create a box with a removable lid. Set the inside size and wall thickness, then adjust the lid clearance on each side.";
-  const info = document.createElement("span");
-  info.className = "enclosure-info";
-  info.textContent = "ⓘ";
-  info.setAttribute("aria-hidden", "true");
-  title.append(info);
   panel.append(title);
   host.append(panel);
   const body = document.createElement("div");

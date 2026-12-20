@@ -53,11 +53,13 @@ try {
         .click();
     });
   await page.goto(`${origin}/?adaptiveDetail=0`);
+  await loc("#resolution-tools > summary").click();
   await loc("#refine-copy").waitFor({ state: "attached" });
   assert(await loc("#adaptive-detail").isHidden());
   await page.goto(origin);
   const before = await project();
   await page.keyboard.press("b");
+  await loc("#resolution-tools > summary").click();
   const button = loc("#adaptive-detail"),
     canvas = loc("#viewport > canvas");
   const mainCanvas = await canvas.elementHandle();
@@ -164,6 +166,7 @@ try {
   }
   await loc("#close-export").click();
   await page.keyboard.press("b");
+  await loc("#resolution-tools > summary").click();
   await button.filter({ hasText: "Edit local" }).click();
   await status.filter({ hasText: "Detail loaded" }).waitFor();
   assert.equal((await stats.textContent()).split(" triangles")[0], edited.split(" triangles")[0]);
@@ -185,6 +188,7 @@ try {
   await message.filter({ hasText: /^Opened / }).waitFor();
   assert.deepEqual(detail(await project()), expected);
   await page.keyboard.press("b");
+  await loc("#resolution-tools > summary").click();
   await button.filter({ hasText: "Edit local" }).click();
   await status.filter({ hasText: "Detail loaded" }).waitFor();
   // Changing keyboard focus from palette to canvas must not cancel input.

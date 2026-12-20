@@ -19,7 +19,12 @@ import { clayCreationOptions, newClayVolume } from "./clay-volume";
 import { ComponentTransformTool } from "./component-transform";
 import { componentUI } from "./component-ui";
 import { ComponentView } from "./component-view";
-import { frameAgentBounds } from "./desktop-navigation";
+import {
+  type CameraView,
+  flipDesktopView,
+  frameAgentBounds,
+  setDesktopView,
+} from "./desktop-navigation";
 import { DesktopPreviewPerformance } from "./desktop-preview-performance";
 import { bindDesktopSavePress } from "./desktop-save-press";
 import { inspectRegion } from "./detail-inspection-ui";
@@ -50,6 +55,7 @@ import { PrimitiveDraftPreview } from "./primitive-preview";
 import { primitiveUI } from "./primitive-ui";
 import { renderProjectLibrary } from "./project-library-ui";
 import { TransformPreview } from "./transform-preview";
+import { mountCameraBar } from "./view-controls";
 import { mountWhatsNew } from "./whats-new";
 
 Object.assign(window, { centraPerformance: questCapture });
@@ -185,6 +191,7 @@ let recovery: RecoveryController | undefined;
 const stabilityMetrics = new StabilityMetrics();
 let stabilityText = "";
 let precision: PrecisionTools | undefined;
+let detailTarget: string | undefined;
 let primitivesUI: ReturnType<typeof primitiveUI> | undefined;
 let primitivePreview: PrimitiveDraftPreview | undefined;
 let enclosureControlsUI: ReturnType<typeof enclosureUI> | undefined;
@@ -277,6 +284,15 @@ renderer.domElement.setAttribute(
   "aria-label",
   "Sculpture. Tap or drag to brush. Right-drag to orbit, or use Flip view.",
 );
+let cameraView: CameraView = "Perspective";
+let flipped = false;
+const syncCameraBar = mountCameraBar({
+  chooseView,
+  fitAll,
+  fitSelected: frameSelected,
+  flip: flipView,
+});
+syncCameraBar(cameraView, flipped);
 function createCameraControls() {
   const orbit = new OrbitControls(camera, renderer.domElement);
   orbit.enableDamping = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -287,11 +303,26 @@ function createCameraControls() {
     MIDDLE: THREE.MOUSE.PAN,
     RIGHT: THREE.MOUSE.ROTATE,
   };
+  // Panning and zooming leave the angle (and the Flip back action) intact.
+  let startDirection: THREE.Vector3 | undefined;
   orbit.addEventListener("start", () => {
-    if (cameraView !== 0) {
-      cameraView = 0;
-      updateCameraViewLabel();
-    }
+    if (cameraView !== "Perspective" || flipped)
+      startDirection = camera.position.clone().sub(orbit.target).normalize();
+  });
+  orbit.addEventListener("change", () => {
+    if (
+      !startDirection ||
+      camera.position.clone().sub(orbit.target).normalize().distanceToSquared(startDirection) <
+        1e-10
+    )
+      return;
+    startDirection = undefined;
+    cameraView = "Perspective";
+    flipped = false;
+    syncCameraBar(cameraView, flipped);
+  });
+  orbit.addEventListener("end", () => {
+    startDirection = undefined;
   });
   return orbit;
 }
@@ -329,45 +360,49 @@ function frameSelected() {
     ui.toast(message(error));
   }
 }
-document.getElementById("frame-selected")!.addEventListener("click", frameSelected);
 
-const cameraViews = ["Perspective", "Top", "Side", "Bottom"] as const;
-let cameraView = 0;
-const cameraViewButton = document.querySelector<HTMLButtonElement>("#cycle-camera-view")!;
-function updateCameraViewLabel() {
-  document.getElementById("camera-view-label")!.textContent = cameraViews[cameraView];
-  cameraViewButton.setAttribute(
-    "aria-label",
-    `Camera view: ${cameraViews[cameraView]}. Switch to ${cameraViews[(cameraView + 1) % cameraViews.length]}`,
-  );
+function fitAll() {
+  if (loadingProject || ui.modalOpen || xrBlocked() || !input.cameraEnabled || desktopStroke.active)
+    return;
+  const bounds = xrRig.visibleBounds();
+  if (bounds.isEmpty()) {
+    ui.toast("Show a layer to fit your sculpture.");
+    return;
+  }
+  xrRig.sculptureRoot.updateWorldMatrix(true, false);
+  frameAgentBounds(camera, controls, bounds.applyMatrix4(xrRig.sculptureRoot.matrixWorld));
 }
-cameraViewButton.addEventListener("click", () => {
-  if (xrBlocked() || loadingProject || desktopStroke.active) return;
-  const target = controls.target.clone(),
-    distance = camera.position.distanceTo(target),
-    enabled = controls.enabled;
+
+// OrbitControls caches the up axis and residual damping. Rebuild it after changing direction,
+// keeping any zoom limits extended by fitting a very small or very large object.
+function resetOrbit() {
+  const { target, enabled, minDistance, maxDistance } = controls;
   controls.dispose();
-  cameraView = (cameraView + 1) % cameraViews.length;
-  const direction =
-    cameraView === 1
-      ? new THREE.Vector3(0, 1, 0)
-      : cameraView === 2
-        ? new THREE.Vector3(1, 0, 0)
-        : cameraView === 3
-          ? new THREE.Vector3(0, -1, 0)
-          : new THREE.Vector3(2.4, 1.7, 3.3).normalize();
-  camera.up.set(
-    0,
-    cameraView === 1 || cameraView === 3 ? 0 : 1,
-    cameraView === 1 ? -1 : cameraView === 3 ? 1 : 0,
-  );
-  camera.position.copy(target).addScaledVector(direction, distance);
   controls = createCameraControls();
   controls.target.copy(target);
   controls.enabled = enabled;
+  controls.minDistance = minDistance;
+  controls.maxDistance = maxDistance;
   controls.update();
-  updateCameraViewLabel();
-});
+  syncCameraBar(cameraView, flipped);
+}
+function chooseView(view: CameraView) {
+  if (xrBlocked() || loadingProject || ui.modalOpen || desktopStroke.active) return;
+  cameraView = view;
+  flipped = false;
+  setDesktopView(camera, controls.target, view);
+  resetOrbit();
+  ui.status(view + " view");
+}
+function flipView() {
+  if (loadingProject || ui.modalOpen || xrBlocked() || !controls.enabled || desktopStroke.active)
+    return;
+  cameraView = flipDesktopView(camera, controls.target, cameraView);
+  flipped = !flipped;
+  resetOrbit();
+  desktopGuide.mark("inspect");
+  ui.status(flipped ? "Opposite view" : "Original side");
+}
 const ambient = new THREE.HemisphereLight(0xffffff, 0x687267, 2.7);
 scene.add(ambient);
 const light = new THREE.DirectionalLight(0xfff4df, 3.4);
@@ -443,15 +478,16 @@ function syncSparseStats() {
     `Sparse · ${sparse.pages} pages · Δ ${sparse.spacing.toPrecision(3)} model units · ${(sparse.trackedBytes / 1024 ** 2).toFixed(1)} MiB tracked · queue ${sparse.pending} / ${sparse.oldestMs.toFixed(0)} ms · brush ${sparse.brushMs.toFixed(1)} ms · mesh ${sparse.meshMs.toFixed(1)} ms`,
   );
 }
-let updateGuide: ReturnType<typeof mountWorkspace> | undefined;
+let workspace: ReturnType<typeof mountWorkspace> | undefined;
 function syncStats() {
-  updateGuide?.(
+  workspace?.updateGuide(
     sculptTarget(layers),
     input.mode === "sculpt" &&
       !shapeGhost.model.enabled &&
       !input.referenceEditing &&
       editorTools?.active !== "tube" &&
       editorTools?.active !== "edit-spline",
+    ui.mode === "add",
   );
   const runtime = layers.active;
   const triangles = layers.project.layerStack.layers.reduce(
@@ -498,7 +534,7 @@ function syncTransformUI() {
   ui.transformState(
     layers.transformNode.transform,
     layers.transformNode.editable,
-    mode,
+    mode === "sculpt" && workspace && !workspace.sculpting ? null : mode,
     input.space,
     loadingProject || xrBlocked() || layers.modellingBusy,
     display.precision.millimetresPerUnit,
@@ -880,6 +916,14 @@ function selectedEnclosureLid() {
   const node = owner ? stack.get(owner) : undefined;
   return node?.assemblyPart?.enclosure?.role === "lid" ? node : undefined;
 }
+function viewportActivity() {
+  if (input.referenceEditing) return "Reference";
+  if (precision?.active) return "Measure";
+  if (precision?.primitives.assembly.ownsPointer) return "Assembly";
+  if (precision?.primitives.placing) return "Place shape";
+  if (precision?.primitives.enclosure.desktopLive) return "Enclosure preview";
+  if (detailTarget) return "Place detail sphere";
+}
 function syncViewportTools(): void {
   const lid = selectedEnclosureLid();
   if (lidAction) {
@@ -895,6 +939,11 @@ function syncViewportTools(): void {
     if (lidAction.nextElementSibling!.textContent !== label)
       lidAction.nextElementSibling!.textContent = label;
   }
+  const mode = primitivePreview?.active ? primitivePreview.mode : input.mode;
+  const paused = workspace !== undefined && !workspace.sculpting;
+  const brush = ui.brushReadout(layers.display.precision.millimetresPerUnit);
+  const draft = primitivePreview?.active ? precision?.primitives.draft : undefined;
+  const preview = draft?.kind === "cylinder" && draft.topDiameter === 0 ? "cone" : draft?.kind;
   viewportTools?.sync(
     editorTools?.active === "tube" || editorTools?.active === "edit-spline"
       ? "tube"
@@ -905,14 +954,25 @@ function syncViewportTools(): void {
           : ui.mode === "paint" || ui.mode === "paint-erase"
             ? "paint"
             : "brush",
-    primitivePreview?.active ? primitivePreview.mode : input.mode,
+    mode,
     layers.active.layer.editable,
     loadingProject || ui.modalOpen || xrBlocked(),
-    { colour: layers.paintColour, radius: ui.radius, strength: ui.strength },
+    {
+      colour: layers.paintColour,
+      radius: ui.radius,
+      strength: ui.strength,
+      brush: brush.name,
+      size: brush.size,
+      layer: layers.transformNode.name,
+      paused,
+      preview,
+      activity: viewportActivity(),
+    },
   );
 }
-function chooseWorkspace(tool: WorkspaceTool, fromXR = false): void {
+function chooseWorkspace(tool: WorkspaceTool | "resume", fromXR = false): void {
   if (loadingProject || ui.modalOpen || (xrBlocked() && !fromXR)) return;
+  if (!fromXR) workspace?.show("sculpt");
   componentsUI?.deselect();
   precision?.start(0);
   editorTools?.clearMoveSelection();
@@ -924,15 +984,11 @@ function chooseWorkspace(tool: WorkspaceTool, fromXR = false): void {
     return;
   }
   if (tool === "paint") ui.setSettings({ ...ui.settings, mode: "paint" });
-  else if (tool !== "boolean") ui.selectBrushTool(tool);
+  else if (tool !== "boolean" && tool !== "resume") ui.selectBrushTool(tool);
   transformTools!.setMode("sculpt");
   syncTransformUI();
   cursor.visible = false;
-  ui.status(
-    tool === "boolean"
-      ? "Boolean shapes · position and click once to stamp"
-      : `${tool === "smooth" ? "Smooth" : tool === "paint" ? "Paint" : "Brush"} tool · ${layers.active.layer.name}`,
-  );
+  ui.status(tool === "boolean" ? "Boolean shapes · position and click once to stamp" : "");
 }
 function chooseLayerMode(mode: EditorMode, fromXR = false): void {
   if (loadingProject || ui.modalOpen || (xrBlocked() && !fromXR)) return;
@@ -1039,7 +1095,6 @@ renderer.domElement.addEventListener("pointerleave", () => {
   snapArrow.visible = false;
 });
 const placeDetail = document.querySelector<HTMLButtonElement>("#place-detail")!;
-let detailTarget: string | undefined;
 function cancelDetail() {
   detailTarget = undefined;
   placeDetail.setAttribute("aria-pressed", "false");
@@ -1101,12 +1156,12 @@ async function addDetail(point: THREE.Vector3) {
 }
 renderer.domElement.addEventListener("pointerdown", (e) => {
   if (!e.isPrimary || activePointer !== null) return;
-  if (e.button === 0 && regionsUI?.placing) {
+  if (workspace?.sculpting && e.button === 0 && regionsUI?.placing) {
     updatePointer(e);
     raycaster.setFromCamera(pointer, camera);
     if (regionsUI.pick(raycaster)) return;
   }
-  if (detailTarget && e.button === 0) {
+  if (workspace?.sculpting && detailTarget && e.button === 0) {
     const target = detailTarget;
     cancelDetail();
     if (
@@ -1136,7 +1191,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     }
     return;
   }
-  if (input.referenceEditing) return;
+  if (input.referenceEditing || !workspace?.sculpting) return;
   if (shapeGhost.model.enabled) {
     if (shapeGhost.model.manipulating) {
       stampClick.cancel();
@@ -1211,6 +1266,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
       desktopStroke.sample(layers.active.surface.group.worldToLocal(hit.point.clone()), pressed);
     else desktopStroke.pauseSurface(pressed);
     activePointer = e.pointerId;
+    ui.status("");
     controls.enabled = input.cameraEnabled;
     renderer.domElement.setPointerCapture(e.pointerId);
   } catch (error) {
@@ -1344,8 +1400,7 @@ window.addEventListener("keydown", (event) => {
   }
   if (event.key === "Escape" && shapeGhost.model.enabled && !loadingProject) {
     stop();
-    shapeGhost.clear();
-    shapeLibraryUI.refresh();
+    shapeLibraryUI.setOpen(false);
     transformTools?.sync();
     ui.status("Ghost hidden — sculpting available");
     return;
@@ -1485,7 +1540,7 @@ window.addEventListener("keydown", (event) => {
     !loadingProject
   ) {
     event.preventDefault();
-    chooseWorkspace("brush");
+    chooseWorkspace(workspace?.sculpting ? "brush" : "resume");
     return;
   }
   if (!event.metaKey && !event.ctrlKey && !event.altKey && !input.transforming) {
@@ -1557,16 +1612,13 @@ function setRenderStyle(style: RenderStyle): void {
     `${style === "normal" ? "Normal clay" : style === "matte" ? "Matte soft reflections" : "Glossy surface inspection"} · viewport only`,
   );
 }
-document.getElementById("render-style")!.addEventListener("click", (event) => {
-  const button = (event.target as Element).closest<HTMLButtonElement>("[data-render-style]");
-  if (button) setRenderStyle(validateRenderStyle(button.dataset.renderStyle));
-});
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-render-style]"))
+  button.onclick = () => setRenderStyle(validateRenderStyle(button.dataset.renderStyle));
 function cycleRenderStyle(): void {
   setRenderStyle(
     RENDER_STYLES[(RENDER_STYLES.indexOf(display.renderStyle) + 1) % RENDER_STYLES.length],
   );
 }
-document.getElementById("cycle-render-style")!.addEventListener("click", cycleRenderStyle);
 const paint = () =>
   new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -1603,7 +1655,7 @@ ui.onTransformAction((action) => {
   stop();
   try {
     if (action.type === "mode") {
-      if (action.mode === "sculpt") chooseWorkspace("brush");
+      if (action.mode === "sculpt") chooseWorkspace(workspace?.sculpting ? "brush" : "resume");
       else chooseLayerMode(action.mode);
     } else if (action.type === "space") transformTools!.setSpace(action.space);
     else if (action.type === "reset") layers.setActiveTransform(identityTransform());
@@ -2314,12 +2366,14 @@ async function openProjectFile(
     syncView();
     document.querySelector<HTMLInputElement>("#radius")!.max = "0.5";
     ui.setMinimumRadius(0.12);
+    workspace?.finishStarter();
     ui.setSettings(project.settings);
     editorTools?.restorePreferences(project.toolPreferences);
     controls.dispose();
     camera.up.set(0, 1, 0);
-    cameraView = 0;
-    updateCameraViewLabel();
+    cameraView = "Perspective";
+    flipped = false;
+    syncCameraBar(cameraView, flipped);
     camera.position.fromArray(project.settings.camera.position);
     controls = createCameraControls();
     controls.target.fromArray(project.settings.camera.target);
@@ -2978,7 +3032,7 @@ printReport.style.whiteSpace = "pre-wrap";
 printReport.setAttribute("role", "status");
 printPanel.append(printReport);
 document.getElementById("export-boolean")!.parentElement!.append(printPanel);
-mountWhatsNew(printPanel, whatsNew);
+mountWhatsNew(document.getElementById("xr-tips-slot")!, whatsNew);
 mountExportDialog(
   exportEstimate,
   () => loadingProject || xrBlocked(),
@@ -3085,6 +3139,7 @@ desktopLayers = new DesktopLayerPalette(
   },
   () => enclosureControlsUI?.followLayerSelection(),
   (editor) => {
+    workspace?.show("build");
     if (editor === "text") primitivesUI?.openSelectedText();
     else enclosureControlsUI?.openSelected(editor !== "enclosure");
   },
@@ -3104,38 +3159,44 @@ document.querySelector(".layers-panel")!.addEventListener(
   true,
 );
 desktopLayers.render();
-const precisionPanel = document.createElement("details");
-precisionPanel.className = "precision-settings";
-const precisionTitle = document.createElement("summary");
-precisionTitle.textContent = "PRECISION · SHARED TOOL SETTINGS";
-const precisionOptions = document.createElement("div");
-precisionOptions.className = "precision-options";
-precisionPanel.append(precisionTitle, precisionOptions);
-document.querySelector("#sculpt-brush .sculpt-brush-body")!.append(precisionPanel);
+const precisionPanel = document.querySelector<HTMLDetailsElement>("#tool-settings")!;
+const precisionTitle = precisionPanel.querySelector("summary")!;
+const precisionOptions = precisionPanel.querySelector<HTMLElement>(".precision-options")!;
+const brushOptions = document.getElementById("brush-options")!;
 const sidebarTools = document.getElementById("sidebar-tools")!;
+const studioView = document.getElementById("studio-view")!;
+const tube = document.createElement("button");
+tube.type = "button";
+tube.textContent = "Draw tube";
+tube.onclick = () => {
+  try {
+    chooseWorkspace("tube");
+    precisionTitle.scrollIntoView({ block: "nearest" });
+  } catch (error) {
+    ui.status(message(error));
+  }
+};
+document.querySelector(".shape-library-actions")!.append(tube);
 let precisionKey = "";
-const tubeToolButtons = document.createElement("div");
-for (const [tool, label] of [["tube", "Tube · draw & edit"]] as const) {
-  const button = document.createElement("button");
-  button.textContent = label;
-  button.onclick = () => {
-    try {
-      editorTools!.select(tool);
-      precisionPanel.open = true;
-    } catch (error) {
-      ui.status(message(error));
-    }
-  };
-  tubeToolButtons.append(button);
-}
-precisionPanel.before(tubeToolButtons);
 function syncPrecisionOptions() {
   const options = editorTools!.options(),
     key = JSON.stringify(options);
   if (key === precisionKey) return;
   precisionKey = key;
   precisionOptions.replaceChildren();
+  // The desktop has direct controls for these fields. Leave the shared XR
+  // options intact, including tools with their own sizing such as Tube.
+  const hasBrush = options.some((o) => o.id === "strength");
+  brushOptions.hidden = !hasBrush;
+  const hasHardness = options.some((o) => o.id === "hardness");
+  brushOptions.classList.toggle("no-hardness", !hasHardness);
+  const hint = precisionTitle.querySelector("small");
+  if (hint) {
+    hint.hidden = !hasBrush;
+    hint.textContent = hasHardness ? "Diameter and hardness" : "Diameter and symmetry";
+  }
   for (const o of options) {
+    if (hasBrush && ["radius", "strength", "hardness", "operation"].includes(o.id)) continue;
     if (
       editorTools!.active === "tube" &&
       !layers.active.layer.procedural &&
@@ -3237,6 +3298,7 @@ ui.onBrushSelection((mode) => {
             : mode,
     );
     ui.setSettings({ ...ui.settings, mode });
+    syncStats();
     if (mode === "paint" || mode === "paint-erase") precisionPanel.open = true;
   } catch (error) {
     ui.status(message(error));
@@ -3271,6 +3333,7 @@ const desktopTube = new DesktopTubeTool(
     !precision?.primitives.placing &&
     !primitivePreview?.active &&
     !precision?.primitives.assembly.ownsPointer &&
+    !!workspace?.sculpting &&
     input.mode === "sculpt",
   () => refresh(),
 );
@@ -3365,13 +3428,13 @@ synchronizeShadows = (boundsChanged = false) => {
 };
 const worldUI = worldSettingsUI(
   () => display,
-  sidebarTools,
+  studioView,
   () => loadingProject || ui.modalOpen || xrBlocked(),
 );
 const lightUI = lightingUI(
   () => display,
   lighting,
-  sidebarTools,
+  studioView,
   () => loadingProject || ui.modalOpen || xrBlocked(),
   () => {
     lighting.sync();
@@ -3623,6 +3686,7 @@ primitivesUI = primitiveUI(
       if (state === primitivePanelState) return;
       primitivePanelState = state;
       if (open) {
+        workspace?.show("build");
         stop();
         precision!.start(0);
         shapeGhost.clear();
@@ -3631,6 +3695,7 @@ primitivesUI = primitiveUI(
       primitivePreview!.setOpen(open);
       if (open && editing && precision!.primitives.source) transformTools!.setMode("scale");
       transformTools?.sync();
+      syncTransformUI();
     },
     source: () => transformTools?.primitivePreview,
   },
@@ -3959,20 +4024,19 @@ const componentEnclosure = new EnclosureControls(
   () => refresh(),
 );
 const componentsUI = componentUI(
-  referencesUI.panel,
+  sidebarTools,
   () => layers,
   componentEnclosure,
   document.getElementById("layer-list")!,
   () => loadingProject || ui.modalOpen || xrBlocked() || !!componentTransform?.draft,
   (mode) => componentTransform?.setMode(mode),
+  () => workspace?.show("build"),
 );
 referencesUI.panel.addEventListener(
   "click",
-  (event) => {
-    if (event.target instanceof Element && !event.target.closest("#component-panel")) {
-      componentTransform?.setMode(null);
-      componentsUI.deselect();
-    }
+  () => {
+    componentTransform?.setMode(null);
+    componentsUI.deselect();
   },
   true,
 );
@@ -4233,6 +4297,7 @@ xrExperience = new XRExperience(
               exportFormat.value = action === "print" ? "stl" : "glb";
               syncExportFormat();
             }
+            if (action === "shapes") workspace?.show("sculpt");
             if (action === "recover") {
               updateRecoveryUI();
               (recoveryAvailable as HTMLDetailsElement).open = true;
@@ -4263,7 +4328,8 @@ xrExperience = new XRExperience(
         xrExperience!.session,
         () => !loadingProject && !ui.modalOpen && layers.recoveryReady,
         () => {
-          ui.projectMessage("Use Import references in the browser panel, then re-enter VR.");
+          workspace?.show("build");
+          ui.projectMessage("Choose Import image or STL, then re-enter VR.");
           const panel = document.getElementById("reference-panel") as HTMLDetailsElement | null;
           if (panel) {
             panel.open = true;
@@ -4389,7 +4455,7 @@ xrExperience = new XRExperience(
 void xrExperience.check();
 const recoveryPanel = document.getElementById("recovery-slot")!;
 recoveryPanel.innerHTML =
-  '<section class="recovery-panel"><label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE · RECOVERY ONLY</label><p id="recovery-status" role="status">Checking local recovery…</p><details id="recovery-available" hidden><summary>RECOVERY CHECKPOINTS <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary><select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select><div class="recovery-actions"><button id="discard-recovery" type="button" aria-label="Discard all recovery checkpoints" title="Discard all recovery checkpoints"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button><button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 4v6h6m2-2v5l3 2"/></svg></button></div><div id="recovery-confirm" hidden><p id="recovery-confirm-text"></p><div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div></div></details></section>';
+  '<section class="recovery-panel"><label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE · RECOVERY ONLY</label><p id="recovery-status" role="status">Checking local recovery…</p><details id="recovery-available" hidden><summary>Recovery checkpoints <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary><select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select><div class="recovery-actions"><button id="discard-recovery" type="button" aria-label="Discard all recovery checkpoints" title="Discard all recovery checkpoints"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button><button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 4v6h6m2-2v5l3 2"/></svg></button></div><div id="recovery-confirm" hidden><p id="recovery-confirm-text"></p><div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div></div></details></section>';
 const recoveryStatus = document.getElementById("recovery-status")!,
   recoveryAvailable = document.getElementById("recovery-available")!,
   recoverySelect = document.querySelector<HTMLSelectElement>("#recovery-selection")!,
@@ -4824,6 +4890,7 @@ regionsUI = mountRegions(
   () => loadingProject || xrBlocked() || ui.modalOpen || layers.modellingBusy,
   (size) => {
     chooseWorkspace("brush");
+    document.querySelector<HTMLDetailsElement>("#resolution-tools")!.open = true;
     updateSpacing();
     ui.setSettings({
       ...ui.settings,
@@ -4842,39 +4909,20 @@ regionsUI = mountRegions(
   },
   () => chooseWorkspace("brush"),
 );
-updateGuide = mountWorkspace(
-  () => chooseWorkspace("brush"),
+workspace = mountWorkspace(
+  () => chooseWorkspace("resume"),
   () => {
-    if (
-      loadingProject ||
-      ui.modalOpen ||
-      xrBlocked() ||
-      !input.cameraEnabled ||
-      desktopStroke.active
-    )
-      return;
-    const bounds = xrRig.visibleBounds();
-    if (bounds.isEmpty()) {
-      ui.toast("Show a layer to frame your sculpture.");
-      return;
+    // Stop captured gestures as well as new strokes when leaving Sculpt.
+    if (!workspace?.sculpting) {
+      if (activePointer !== null) stopSculpt();
+      regionsUI?.cancelPick();
+      if (detailTarget) cancelDetail();
+      stampClick.cancel();
+      desktopTube.cancel();
+      cursor.visible = false;
     }
-    xrRig.sculptureRoot.updateWorldMatrix(true, false);
-    frameAgentBounds(camera, controls, bounds.applyMatrix4(xrRig.sculptureRoot.matrixWorld));
-  },
-  () => {
-    if (loadingProject || ui.modalOpen || xrBlocked() || !controls.enabled || desktopStroke.active)
-      return;
-    const target = controls.target.clone();
-    controls.dispose();
-    camera.position.sub(target).negate().add(target);
-    cameraView = 0;
-    camera.up.set(0, 1, 0);
-    controls = createCameraControls();
-    controls.target.copy(target);
-    controls.update();
-    updateCameraViewLabel();
-    desktopGuide.mark("inspect");
-    ui.status("Opposite view · Flip again to return");
+    ui.status("");
+    syncTransformUI();
   },
 );
 let orbitStart: THREE.Vector3 | undefined;
@@ -5068,6 +5116,7 @@ renderer.setAnimationLoop((now, frame) => {
     }
   if (
     pointerInside &&
+    workspace?.sculpting &&
     !precision?.active &&
     !precision?.primitives.placing &&
     !primitivePreview?.active &&
@@ -5102,7 +5151,6 @@ renderer.setAnimationLoop((now, frame) => {
       if (desktopStroke.phase === "drawing") {
         try {
           samplePointer(hit, false);
-          ui.status(`${ui.mode} · ${runtime.layer.name} · ${Math.round(ui.strength * 100)}%`);
         } catch (error) {
           desktopStroke.cancel();
           stop();
@@ -5111,7 +5159,7 @@ renderer.setAnimationLoop((now, frame) => {
       }
     } else if (desktopStroke.phase === "drawing") {
       samplePointer(undefined, false);
-      ui.status("Drag on visible clay to sculpt. Use Frame selected to find the layer.");
+      ui.status("Drag on visible clay to sculpt. Use Fit selected to find the layer.");
     } else layers.breakStrokePath();
     if (layers.drawing && now - lastRebuild >= 1000 / 30) {
       runtime.rebuildLive();
@@ -5280,6 +5328,7 @@ installPersonalShapes(
       throw new Error(
         "Personal stamp preview exceeds the memory safety limit; master detail was kept.",
       );
+    workspace?.show("sculpt");
     editorTools!.select("stamp");
     const size = personalStampSource(personal).size;
     shapeGhost.model.set(
