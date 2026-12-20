@@ -25,6 +25,7 @@ import {
 } from "./bake";
 import { CLAY_MESH_BUDGET_MS } from "./clay-stroke-session";
 import { type ClayBackend, DEFAULT_CLAY_BACKEND, newClayVolume } from "./clay-volume";
+import { checkComponentConstraints, constrainedSource } from "./component-constraints";
 import { type ComponentReference, validateComponents } from "./component-references";
 import { BooleanComposite, prepareCompositeColour } from "./compositor";
 import type { MoveProgress } from "./deformation-reconstruction";
@@ -106,6 +107,7 @@ import {
 } from "./sculpt-paint";
 import type { Bounds, BrushMode, MirrorPlane, Point3 } from "./sdf";
 import { reflectPoint, SDFVolume, validateMirrorPlane } from "./sdf";
+import { type SemanticIntent, semanticIntentSchema } from "./semantic-intent";
 import { prepareShape } from "./shape-library";
 import { prepareStampSteps } from "./shape-stamp";
 import { validateShapeDefinition } from "./shapes";
@@ -433,6 +435,7 @@ type TimelineEntry =
       selectedAfter: string | null;
     }
   | { kind: "assembly"; layerId: string; before?: AssemblyPart; after?: AssemblyPart }
+  | { kind: "semantics"; layerId: string; before?: SemanticIntent; after?: SemanticIntent }
   | {
       kind: "boolean";
       layerId: string;
@@ -2507,6 +2510,11 @@ export class IndependentLayers {
     this.assertAvailable();
     const node = this.transformNode;
     node.assertEditable();
+    if (!this.assemblyTransaction) {
+      const role = constrainedSource(this, node.id);
+      if (role === "linked" || role === "cavity")
+        throw new Error("Edit the board constraints to move this linked feature.");
+    }
     this.transformSession = {
       layerId: node.id,
       before: copyTransform(node.transform),
@@ -2528,6 +2536,12 @@ export class IndependentLayers {
     const node = this.transformNode;
     node.assertEditable();
     const next = validateTransformEdit(value, this.transformSession.before);
+    if (
+      !this.assemblyTransaction &&
+      next.scale.some((v) => Math.abs(v - 1) > 1e-8) &&
+      constrainedSource(this, node.id) === "base"
+    )
+      throw new Error("Resize the enclosure through its parameters to preserve board constraints.");
     if (this.transformSession.featureMove) {
       this.placeEnclosureFeature(this.transformSession.featureMove, next.position);
       return;
@@ -2625,11 +2639,17 @@ export class IndependentLayers {
   replaceComponentReferences(records: ComponentReference[]): void {
     this.assertAvailable();
     const after = validateComponents(records);
+    if (!this.assemblyTransaction) checkComponentConstraints(this, after);
     const before = structuredClone(this.display.components);
     if (JSON.stringify(before) === JSON.stringify(after)) return;
     this.discardFuture();
     this.past.push({ kind: "components", layerId: "", before, after });
-    if (this.past.filter((entry) => entry.kind === "components").length > 100)
+    // A batch owns a checkpoint into past. Removing an older entry here would
+    // shift it and leave the first command outside Undo or rollback.
+    if (
+      !this.assemblyTransaction &&
+      this.past.filter((entry) => entry.kind === "components").length > 100
+    )
       this.past.splice(
         this.past.findIndex((entry) => entry.kind === "components"),
         1,
@@ -2783,6 +2803,8 @@ export class IndependentLayers {
       this.composite.invalidate();
     } else if (entry.kind === "assembly") {
       layer.assemblyPart = structuredClone(redo ? entry.after : entry.before);
+    } else if (entry.kind === "semantics") {
+      layer.semantics = structuredClone(redo ? entry.after : entry.before);
     } else if (entry.kind === "array") {
       layer.assertEditable();
       layer.array = structuredClone(redo ? entry.after : entry.before);
@@ -4013,7 +4035,7 @@ export class IndependentLayers {
   private recordMetadata(
     entry: Extract<
       TimelineEntry,
-      { kind: "operation" | "order" | "boolean" | "array" | "assembly" }
+      { kind: "operation" | "order" | "boolean" | "array" | "assembly" | "semantics" }
     >,
   ): void {
     this.discardFuture();
@@ -4025,6 +4047,7 @@ export class IndependentLayers {
             e.kind === "order" ||
             e.kind === "boolean" ||
             e.kind === "array" ||
+            e.kind === "semantics" ||
             e.kind === "assembly") &&
           e.layerId === entry.layerId,
       ).length - 100;
@@ -4034,6 +4057,7 @@ export class IndependentLayers {
           e.kind === "order" ||
           e.kind === "boolean" ||
           e.kind === "array" ||
+          e.kind === "semantics" ||
           e.kind === "assembly") &&
         e.layerId === entry.layerId &&
         excess > 0 &&
@@ -4174,6 +4198,22 @@ export class IndependentLayers {
     this.past.push({ kind: "colour", layerId: id, before, after });
     this.committedRevision++;
     this.syncPresentation();
+  }
+  setLayerSemantics(id: string, value: SemanticIntent | null): void {
+    this.assertAvailable();
+    const layer = this.project.layerStack.get(id);
+    layer.assertEditable(true);
+    const before = layer.semantics;
+    const after = value === null ? undefined : semanticIntentSchema.parse(value);
+    if (before?.role === after?.role && before?.purpose === after?.purpose) return;
+    this.recordMetadata({
+      kind: "semantics",
+      layerId: id,
+      before: structuredClone(before),
+      after: structuredClone(after),
+    });
+    layer.semantics = after;
+    this.committedRevision++;
   }
   setAssemblyPart(id: string, value: unknown): void {
     this.assertAvailable();
@@ -4809,6 +4849,8 @@ export class IndependentLayers {
     coalesceMeshYields = false,
     progress?: (fraction: number) => void,
   ): Promise<SdfLayer> {
+    if (id && !this.assemblyTransaction && constrainedSource(this, id))
+      throw new Error("Use the enclosure or board constraint controls to resize this source.");
     return this.regenerateSource(
       value,
       id,
@@ -4838,6 +4880,11 @@ export class IndependentLayers {
     if (!owner) return this.regeneratePrimitive(source, id, signal);
 
     const { base, part, intent, features, feature, featureIndex } = owner;
+    if (
+      intent.constraints &&
+      intent.constraints.componentId === feature.definition.association?.componentId
+    )
+      throw new Error("Release board constraints before scaling a linked feature.");
     const stack = this.project.layerStack;
     const selected = stack.get(id);
     if (this.selectedGroupId || this.project.activeLayerId !== id || !selected.primitive)

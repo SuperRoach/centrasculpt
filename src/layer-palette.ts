@@ -5,6 +5,7 @@ import type { IndependentLayers } from "./independent-layers";
 import { LayerGroup, validateHierarchy } from "./layer-hierarchy";
 import { newId } from "./layers";
 import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
+import { semanticUI } from "./semantic-ui";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 
 const PAGE = 4;
@@ -761,6 +762,7 @@ export class LayerPaletteModel {
 /** Desktop companion: native inputs for names/parents, shared atomic layer commands. */
 export class DesktopLayerPalette {
   private readonly booleans: ReturnType<typeof booleanUI>;
+  private readonly semantics: ReturnType<typeof semanticUI>;
   private readonly host = document.createElement("div");
   private dragged: string | null = null;
   private resample: { id: string; from: number; to: number } | null = null;
@@ -781,9 +783,11 @@ export class DesktopLayerPalette {
     this.host.className = "hierarchy-palette";
     legacy.hidden = true;
     this.booleans = booleanUI(this.layers, document.createElement("div"), this.busy, this.changed);
+    this.semantics = semanticUI(this.layers, this.busy, this.beforeAction, this.changed);
   }
   render(): void {
     this.booleans.sync();
+    this.semantics.sync();
     const l = this.layers();
     const stack = l.project.layerStack;
     const h = stack.hierarchy;
@@ -1024,7 +1028,7 @@ export class DesktopLayerPalette {
         }
       });
       card.append(name);
-      if (!row.group) card.append(this.booleans.element);
+      if (!row.group) card.append(this.semantics.element, this.booleans.element);
 
       const parentActions = document.createElement("details"),
         parentSummary = document.createElement("summary");

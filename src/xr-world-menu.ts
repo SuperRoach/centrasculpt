@@ -15,8 +15,10 @@ import type { Turntable } from "./turntable";
 import { mirrorGuideSettings, STUDIO_BACKGROUNDS, turntableSettings } from "./world-settings";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 import type { XRSessionController } from "./xr-session";
+import { inspectionContent, type XRInspectionPort } from "./xr-visual-inspection";
 export type ProjectAction = "new" | "open" | "save" | "export" | "print" | "recover" | "shapes";
 export type WorldSection =
+  | "visual"
   | "precision"
   | "project"
   | "ambient"
@@ -39,6 +41,7 @@ export type WorldSection =
   | "reference-delete"
   | "reference-more";
 export interface XRWorldMenuPort {
+  inspection?: XRInspectionPort;
   precision?: PrecisionTools;
   projectBrowser?: import("./project-browser").ProjectBrowser;
   projectAction?: (action: ProjectAction) => Promise<void>;
@@ -57,6 +60,7 @@ export interface XRWorldMenuPort {
 /** Dedicated world navigation reuses the existing menu canvas, scale, ray and trigger owner. */
 export class XRWorldMenu {
   section: WorldSection = "home";
+  private inspectionPage = 0;
   private light: LightId = "key";
   private projectError = "";
   private personalLibraryPending = false;
@@ -81,7 +85,20 @@ export class XRWorldMenu {
   stopPrecision(): void {
     this.port?.precision?.start(0);
   }
+  get inspection(): XRInspectionPort | undefined {
+    return this.section === "visual" ? this.port?.inspection : undefined;
+  }
+  closeInspection(): void {
+    const inspection = this.inspection;
+    if (!inspection) return;
+    this.section = "home";
+    if (inspection.active) inspection.close();
+  }
   content(): MenuContent {
+    const inspection = this.inspection;
+    if (inspection?.active)
+      return inspectionContent(inspection.controls(), this.inspectionPage, this.tools.busy);
+    if (inspection) this.closeInspection();
     if (this.section === "precision" && this.port?.precision) return this.port.precision.content();
     const layers = this.tools.port.layers(),
       world = layers.display.world,
@@ -234,7 +251,24 @@ export class XRWorldMenu {
         label: "Project Library",
         rect: { x: 300, y: 140, width: 222, height: 74 },
       });
-      add("world:environment", "Environment", 244, "Studio or Passthrough");
+      if (this.port?.inspection) {
+        buttons.push(
+          {
+            id: "world:environment",
+            label: "Environment",
+            detail: "Studio or Passthrough",
+            disabled: busy,
+            rect: { x: 40, y: 244, width: 524, height: 136 },
+          },
+          {
+            id: "world:visual",
+            label: "Visual inspection",
+            detail: "Thickness · clearance · fit",
+            disabled: busy,
+            rect: { x: 588, y: 244, width: 524, height: 136 },
+          },
+        );
+      } else add("world:environment", "Environment", 244, "Studio or Passthrough");
       add("world:background", "Studio Background", 394, "Skybox · colour swatches · ground grid");
       buttons.push(
         {
@@ -931,6 +965,32 @@ export class XRWorldMenu {
     };
   }
   activate(id: string): boolean {
+    if (id === "world:visual") {
+      const port = this.port?.inspection;
+      if (port && !this.tools.busy) {
+        port.open();
+        if (port.active) {
+          this.inspectionPage = 0;
+          this.section = "visual";
+        }
+      }
+      return true;
+    }
+    const inspection = this.inspection;
+    if (inspection) {
+      if (id === "world:home") this.closeInspection();
+      else if (id.startsWith("visual-page:"))
+        this.inspectionPage = Number(id.slice("visual-page:".length));
+      else if (id.startsWith("visual-action:")) {
+        // A menu texture can be up to 100 ms old. Recheck the live action before dispatch.
+        if (inspection.active && !this.tools.busy) {
+          const actionId = id.slice("visual-action:".length);
+          const action = inspection.controls().actions.find((item) => item.id === actionId);
+          if (action && !action.disabled) inspection.activate(action.id);
+        }
+      } else return false;
+      return true;
+    }
     if (id === "world-sculpt-tips") {
       headsetGuide.reset(!!headsetGuide.action);
       return true;

@@ -1,9 +1,30 @@
 # Phase 7.3 — optional local MCP access
 
-Development proof of concept, 2026-11-06. Uses the official `@modelcontextprotocol/sdk`
-stdio server and Zod schemas. Phase 7.0 `ModellingAPI` and Phase 7.1 enclosure recipes
-remain the only modelling implementation. Phase 7.2 now supplies bounded associative wall cutouts, explicit floor mounting
-patterns and named frames; see [feature tools and limits](PHASE_7_2_FEATURES.md).
+[Phase 15 MCP measurements, placements, component designs and reviewed corrections](PHASE_15_INTELLIGENT_MODELLING.md#153--mcp-and-review)
+
+Use [`inspect_semantics`](PHASE_15_INTELLIGENT_MODELLING.md#1510--semantic-model)
+with the current revision to trace attachments and check editability.
+For a reviewed layer annotation, put `object.semantics` in `propose_changes`.
+
+[`inspect_manufacturing`](PHASE_15_INTELLIGENT_MODELLING.md#1511--manufacturing-profiles)
+takes a read grant, the current revision, an object ID and one or two
+profiles. Include `otherId` for part fit or `screwDiameterMM` for linked
+post clearance. Review unresolved checks and the limits of sampling.
+
+[`inspect_visual`](PHASE_15_INTELLIGENT_MODELLING.md#1512--desktop-and-webxr-visual-inspection)
+returns the same sampled measurements used by desktop and WebXR. Pass
+`expectedRevision`, `id`, `mode` and `thresholdMM`. Clearance requires a
+second object. A section accepts an optional second object, axis and
+fractional position. The read grant allows this query without changing
+the viewport. Use `inspect_spatial` for a single pointing ray and
+`inspect_design_issues` for stable issue IDs. Corrections still require
+separate proposal review.
+
+The development bridge uses the official `@modelcontextprotocol/sdk` stdio
+server and Zod schemas. It delegates operations to the same `ModellingAPI`,
+enclosure recipes and component helpers as the editor. See
+[feature tools and limits](PHASE_7_2_FEATURES.md) for associative wall
+cutouts, explicit floor mounting patterns and named frames.
 
 ## Enclosure previews for MCP clients
 

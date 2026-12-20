@@ -17,6 +17,7 @@ import { descriptor as adaptiveDescriptor } from "./project-adaptive";
 import {
   ADAPTIVE_PROJECT_VERSION,
   assertLayerCapacity,
+  CONSTRAINT_PROJECT_VERSION,
   DETAIL_PROJECT_VERSION,
   MAGIC,
   MAX_ANALYTIC_SAMPLES,
@@ -29,6 +30,7 @@ import {
   MOUNTING_PROJECT_VERSION,
   PROJECT_VERSION,
   type ProjectSettings,
+  SEMANTIC_PROJECT_VERSION,
   SPARSE_PROJECT_VERSION,
   SURFACE_PROJECT_VERSION,
   validateSettings,
@@ -37,6 +39,7 @@ import { SDF_PAGE_WORDS, sparseDescriptor, writeSparsePages } from "./project-sp
 import {
   nativeDetailTriangles,
   projectTriangleBudgetError,
+  validateConstraintLinks,
   validateSparseVoxels,
   validateVoxels,
 } from "./project-validation";
@@ -46,6 +49,26 @@ import type { SDFVolume } from "./sdf";
 import { SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
 import { validateToolPreferences } from "./tool-preferences";
 import { requireLegacyCubicGrid, volumeSampleCount } from "./volume-store";
+
+/** Write the oldest canonical version that can preserve every editable feature. */
+function nativeVersion(layers: readonly SdfLayer[], hasAdaptive: boolean) {
+  if (layers.some((l) => l.semantics !== undefined)) return SEMANTIC_PROJECT_VERSION;
+  if (layers.some((l) => l.assemblyPart?.enclosure?.constraints)) return CONSTRAINT_PROJECT_VERSION;
+  if (layers.some((l) => l.detail?.normal)) return SURFACE_PROJECT_VERSION;
+  if (
+    layers.some((l) =>
+      l.assemblyPart?.enclosure?.features?.some(
+        ({ definition: d }) => d.kind === "mounting" && d.association,
+      ),
+    )
+  )
+    return MOUNTING_PROJECT_VERSION;
+  if (hasAdaptive) return ADAPTIVE_PROJECT_VERSION;
+  if (layers.some((l) => l.detail)) return DETAIL_PROJECT_VERSION;
+  if (layers.some(({ volume }) => volume instanceof SparseSDFVolume)) return SPARSE_PROJECT_VERSION;
+  return PROJECT_VERSION;
+}
+
 /** Write the canonical native format with exact stored or reconstructed voxel fields. */
 export function saveSculptProject(
   project: SculptProject,
@@ -63,21 +86,7 @@ export function saveSculptProject(
   const hasDetail = layers.some((l) => l.adaptive);
   if (hasDetail && maxArchiveBytes < nativeScratch)
     throw Error("Native archive exceeds the available memory budget.");
-  const version = layers.some((l) => l.detail?.normal)
-    ? SURFACE_PROJECT_VERSION
-    : layers.some((l) =>
-          l.assemblyPart?.enclosure?.features?.some(
-            ({ definition: d }) => d.kind === "mounting" && d.association,
-          ),
-        )
-      ? MOUNTING_PROJECT_VERSION
-      : hasDetail
-        ? ADAPTIVE_PROJECT_VERSION
-        : layers.some((l) => l.detail)
-          ? DETAIL_PROJECT_VERSION
-          : layers.some(({ volume }) => volume instanceof SparseSDFVolume)
-            ? SPARSE_PROJECT_VERSION
-            : PROJECT_VERSION;
+  const version = nativeVersion(layers, hasDetail);
   let sparseBytes = 0;
   let offset = 0,
     totalSamples = 0,
@@ -187,6 +196,7 @@ export function saveSculptProject(
           display,
           layers.map((layer) => layer.id),
         );
+  validateConstraintLinks(layers, displayPreferences);
   const assets = displayPreferences?.references ?? [];
   let assetOffset = 0;
   const references = assets.map(({ bytes, ...record }) => {

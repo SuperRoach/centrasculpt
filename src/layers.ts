@@ -6,6 +6,7 @@ import { type ArrayDefinition, validateArrayDefinition } from "./object-array";
 import { type PrimitiveSource, validatePrimitive } from "./parametric-primitive";
 import { type TubeSource, validateTube } from "./procedural-tube";
 import type { ProjectSettings } from "./project";
+import { type SemanticIntent, semanticIntentSchema } from "./semantic-intent";
 import type { ToolPreferences } from "./tool-preferences";
 import type { VolumeTransform } from "./transform";
 import { identityTransform, type Vec3, validateTransform, validateVector } from "./transform";
@@ -36,6 +37,7 @@ function validateDetail(value: unknown): DetailLink {
 }
 export type LayerMetadata = {
   detail?: DetailLink;
+  semantics?: SemanticIntent;
   assemblyPart?: AssemblyPart;
   array?: ArrayDefinition;
   booleanModifiers?: BooleanModifier[];
@@ -97,6 +99,7 @@ export function validateLayerMetadata(value: unknown): LayerMetadata {
   )
     throw new Error("Original primitive parameters must match the source type.");
   return {
+    ...(m.semantics === undefined ? {} : { semantics: semanticIntentSchema.parse(m.semantics) }),
     ...(m.detail === undefined ? {} : { detail: validateDetail(m.detail) }),
     assemblyPart: m.assemblyPart === undefined ? undefined : validateAssemblyPart(m.assemblyPart),
     array: m.array === undefined ? undefined : validateArrayDefinition(m.array),
@@ -122,6 +125,7 @@ export class SdfLayer {
   // Derived only for evaluation. Keep the exact links out of the native payload.
   detailContext?: { host: SdfLayer; openings: { layer: SdfLayer; axis: 1 | 2 }[] };
   detail?: DetailLink;
+  semantics?: SemanticIntent;
   assemblyPart?: AssemblyPart;
   array?: ArrayDefinition;
   booleanModifiers?: BooleanModifier[];
@@ -186,6 +190,7 @@ export class SdfLayer {
     this.booleanModifiers = m.booleanModifiers;
     this.array = m.array;
     this.detail = m.detail;
+    this.semantics = m.semantics;
     this.assemblyPart = m.assemblyPart;
     this.primitiveOriginal = m.primitiveOriginal;
     this.primitive = m.primitive;
@@ -219,6 +224,7 @@ export class SdfLayer {
     return validateLayerMetadata({
       array: this.array,
       detail: this.detail,
+      semantics: this.semantics,
       assemblyPart: this.assemblyPart,
       ...(this.booleanModifiers === undefined ? {} : { booleanModifiers: this.booleanModifiers }),
       primitiveOriginal: this.primitiveOriginal,

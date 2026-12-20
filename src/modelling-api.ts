@@ -1,5 +1,6 @@
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
 import { type FitReport, partMembers, partOwner } from "./assembly";
+import { type AssemblyRequest, analyseAssembly } from "./assembly-analysis";
 import {
   type ConnectorOptions,
   exportPartSTL,
@@ -10,12 +11,28 @@ import {
   mateParts,
   partBounds,
 } from "./assembly-tools";
+import { constrainedSource } from "./component-constraints";
+import type { ComponentReference } from "./component-references";
+import {
+  type CorrectionOptions,
+  type CorrectionRecipe,
+  type CorrectionResult,
+  correctionSchema,
+  reviewCorrection,
+  suggestDesignCorrections,
+  verifyDesign,
+} from "./design-corrections";
+import { type DesignInspection, inspectDesignIssues } from "./design-issues";
+import { buildDesign, type DesignRecipe } from "./design-recipes";
 import { type EnclosureIntent, EnclosureRecipes } from "./enclosure-recipe";
 import type { ExportProgress } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
+import type { InspectionRequest } from "./inspection-samples";
+import { type PlacementRequest, place } from "./intelligent-placement";
 import { LayerGroup } from "./layer-hierarchy";
 import { LayerStack, newId, SculptProject, SdfLayer, validateAssemblyPart } from "./layers";
 import { type BooleanModifier, validateModifiers } from "./live-boolean";
+import type { ManufacturingRequest } from "./manufacturing";
 import { evaluateMeshScope, measuredMeshBounds } from "./mesh-inspection";
 import { type ArrayDefinition, validateArrayDefinition } from "./object-array";
 import { objectDimensions } from "./object-dimensions";
@@ -26,12 +43,22 @@ import {
   validatePrimitive,
 } from "./parametric-primitive";
 import { type PhysicalUnit, unitMM } from "./physical-units";
+import { analysePrecision, type PrecisionRequest } from "./precision-analysis";
+import { inspectPrintability, type PrintabilityRequest } from "./printability-analysis";
 import {
   layerCapacity,
   MAX_DETAIL_LAYERS,
   MAX_PROJECT_LAYERS,
   MAX_PROJECT_TRIANGLES,
 } from "./project";
+import { type SemanticIntent, semanticIntentSchema } from "./semantic-intent";
+import {
+  inspectSemanticModel,
+  type SemanticFocus,
+  type SemanticModel,
+  semanticFocusSchema,
+} from "./semantic-model";
+import { inspectSpatial, type SpatialRequest } from "./spatial-analysis";
 import { type Vec3, type VolumeTransform, validateTransform } from "./transform";
 
 /** Dimensions are local, translations are sculpture-world coordinates, rotations XYZ radians.
@@ -72,6 +99,7 @@ export type ModellingCommand =
   | { type: "object.transform"; id: string; unit: PhysicalUnit; transform: VolumeTransform }
   | { type: "object.colour"; id: string; colour: string }
   | { type: "object.rename"; id: string; name: string }
+  | { type: "object.semantics"; id: string; semantics: SemanticIntent | null }
   | { type: "primitive.bake"; id: string }
   | { type: "object.delete"; id: string };
 export type ModellingQuery =
@@ -166,6 +194,15 @@ export type QueryValue<Q extends ModellingQuery> = Q extends { type: "enclosure.
                           : ObjectMetadata;
 /** `$alias` references resolve only to earlier results in this ordered batch. */
 export type ModellingStep = { command: ModellingCommand; as?: string };
+export type AnalysisRequest =
+  | SpatialRequest
+  | InspectionRequest
+  | ManufacturingRequest
+  | PrecisionRequest
+  | AssemblyRequest
+  | ({ type: "printability" } & PrintabilityRequest);
+export type BaseAttachment = { componentId: string; gapMm: number };
+type BoardUpdate = BaseAttachment | { record: ComponentReference; reposition?: boolean };
 export type BatchOptions = {
   expectedRevision: string;
   signal?: AbortSignal;
@@ -178,6 +215,8 @@ export type BatchOptions = {
   onStageProgress?: (progress: ExportProgress) => void;
   /** Internal presentation hook. Only called on an isolated, validated dry run. */
   inspectDraft?: (stack: LayerStack, bytes: number) => void;
+  /** Verify the staged sources in isolation before publishing an assembly. A failure rolls back the batch. */
+  validateDraft?: (snapshot: IndependentLayers) => Promise<void>;
 };
 export type BatchReport = {
   dryRun: boolean;
@@ -198,6 +237,45 @@ class CommandError extends Error {
     super(message);
   }
 }
+
+/** Independent runtimes and metadata. The transaction only reads existing fields
+ * and replaces generated primitive sources, so no voxel copy is required. */
+function draftEditor(editor: IndependentLayers) {
+  if (editor.trackedBytes > 128 * 1024 ** 2)
+    throw new CommandError(
+      "operation_failed",
+      "Dry-run staging exceeds its 128 MiB source budget.",
+    );
+  const original = editor.project;
+  const stack = new LayerStack(
+    original.layerStack.layers.map((l) => new SdfLayer(l.volume, l.metadata())),
+    original.activeLayerId,
+  );
+  stack.hierarchy.restore(structuredClone(original.layerStack.hierarchy.snapshot()));
+  const project = new SculptProject(
+    stack,
+    structuredClone(original.settings),
+    original.name,
+    original.id,
+  );
+  project.displayPreferences = structuredClone(editor.display.snapshot(project.id, stack.layers));
+  const draft = new IndependentLayers(project);
+  draft.selectedGroupId = editor.selectedGroupId;
+  return draft;
+}
+export function convertSource(source: PrimitiveInput, factor: number): PrimitiveSource {
+  const convert = (value: unknown, key = ""): unknown => {
+    if (typeof value === "number") return key === "tyre" ? value : value * factor;
+    if (Array.isArray(value)) return value.map((item) => convert(item));
+    if (value && typeof value === "object")
+      return Object.fromEntries(
+        Object.entries(value).map(([childKey, child]) => [childKey, convert(child, childKey)]),
+      );
+    return value;
+  };
+  return convert(source) as PrimitiveSource;
+}
+
 /** Local adapter over the authoritative editor. No DOM, XR, transport or voxel ownership.
  * execute() applies one operation; batch() explicitly groups ordered operations. */
 export class ModellingAPI {
@@ -212,6 +290,195 @@ export class ModellingAPI {
   // Editor-lifetime revision observes existing UI operations as well as commands.
   get revision(): string {
     return this.layers.modellingRevision;
+  }
+  inspectSemantics(options: {
+    expectedRevision: string;
+    focus?: SemanticFocus;
+    signal?: AbortSignal;
+  }): ModellingResult<SemanticModel> {
+    try {
+      if (options.signal?.aborted) this.fail("cancelled", "Inspection cancelled.");
+      if (this.pending || this.layers.modellingBusy || !this.layers.recoveryReady)
+        this.fail("busy", "Finish editing before inspecting the model.");
+      const revision = this.revision;
+      if (revision !== options.expectedRevision)
+        this.fail("revision_conflict", "Scene changed. Inspect the current revision.");
+      const focus = semanticFocusSchema.optional().safeParse(options.focus);
+      if (!focus.success) this.fail("invalid_input", "Choose a layer, group or component ID.");
+      const value = inspectSemanticModel(this.layers, this.enclosure, focus.data);
+      if (focus.data && !value.nodes.length) this.fail("not_found", "No such semantic target.");
+      return { ok: true, revision, value };
+    } catch (error) {
+      return this.error(error);
+    }
+  }
+  /** Read-only, even with a host policy that denies all edits. */
+  async analyse(
+    request: AnalysisRequest,
+    options: Pick<BatchOptions, "expectedRevision" | "signal" | "onStageProgress">,
+  ) {
+    const { expectedRevision, signal } = options;
+    try {
+      if (this.pending || this.layers.modellingBusy || !this.layers.recoveryReady)
+        this.fail("busy", "Editor has an active operation.");
+      if (expectedRevision !== this.revision) this.fail("revision_conflict", "Scene changed.");
+      if (signal?.aborted) this.fail("cancelled", "Inspection cancelled.");
+      const input = structuredClone(request);
+      if (input.type === "assembly") {
+        this.node(input.baseId);
+        this.node(input.lidId);
+      } else this.node(input.id);
+      if ("otherId" in input && input.otherId !== undefined) this.node(input.otherId);
+      const assertCurrent = () => {
+        if (this.revision !== expectedRevision)
+          this.fail("revision_conflict", "Scene changed during inspection.");
+        if (this.pending || this.layers.modellingBusy || !this.layers.recoveryReady)
+          this.fail("busy", "Editor has an active operation.");
+      };
+      const run = async () => {
+        switch (input.type) {
+          case "visual": {
+            const { inspectSamples } = await import("./inspection-samples");
+            assertCurrent();
+            return inspectSamples(this.layers, input, signal, options.onStageProgress);
+          }
+          case "manufacturing": {
+            const { analyseManufacturing } = await import("./manufacturing");
+            assertCurrent();
+            return analyseManufacturing(
+              this.layers,
+              input,
+              signal,
+              options.onStageProgress,
+              assertCurrent,
+            );
+          }
+          case "assembly":
+            return analyseAssembly(this.layers, input, signal, assertCurrent);
+          case "spatial.precision":
+            return analysePrecision(this.layers, input, signal, assertCurrent);
+          case "printability":
+            return {
+              ...(await inspectPrintability(this.layers, input, signal, options.onStageProgress)),
+              type: "printability" as const,
+            };
+          default:
+            return inspectSpatial(this.layers, input, signal, options.onStageProgress);
+        }
+      };
+      const value = await run();
+      if (signal?.aborted) this.fail("cancelled", "Inspection cancelled.");
+      if (expectedRevision !== this.revision)
+        this.fail("revision_conflict", "Scene changed during inspection.");
+      return { ok: true as const, revision: expectedRevision, value };
+    } catch (e) {
+      if (signal?.aborted)
+        return this.error(new CommandError("cancelled", "Inspection cancelled."));
+      if (expectedRevision !== this.revision)
+        return this.error(
+          new CommandError("revision_conflict", "Scene changed during inspection."),
+        );
+      return this.error(
+        e instanceof CommandError
+          ? e
+          : new CommandError(
+              "invalid_input",
+              e instanceof Error ? e.message : "Invalid inspection.",
+            ),
+      );
+    }
+  }
+  place(request: PlacementRequest, options: BatchOptions) {
+    if (this.pending)
+      return Promise.resolve(
+        this.error(new CommandError("busy", "Editor has an active operation.")),
+      );
+    return place(this.layers, this, request, options, this.canEdit);
+  }
+  private async correctionRun<T>(
+    options: CorrectionOptions,
+    editing: boolean,
+    run: (check: () => void) => Promise<ModellingResult<T>>,
+  ): Promise<ModellingResult<T>> {
+    const check = () => {
+      if (options.signal?.aborted) this.fail("cancelled", "Correction cancelled.");
+      if (editing && !this.canEdit()) this.fail("permission_denied", "Editing is not permitted.");
+      if (this.pending || this.layers.modellingBusy || !this.layers.recoveryReady)
+        this.fail("busy", "Finish the active operation.");
+      if (this.revision !== options.expectedRevision)
+        this.fail("revision_conflict", "Scene changed. Inspect again.");
+    };
+    try {
+      check();
+      const result = await run(check);
+      if (!editing || options.dryRun) check();
+      return result;
+    } catch (error) {
+      if (options.signal?.aborted)
+        return this.error(new CommandError("cancelled", "Correction cancelled."));
+      return this.error(
+        error instanceof CommandError
+          ? error
+          : new CommandError(
+              "invalid_input",
+              error instanceof Error ? error.message : "Invalid correction.",
+            ),
+      );
+    }
+  }
+  inspectDesign(input: DesignInspection, options: BatchOptions) {
+    options = { ...options };
+    return this.correctionRun(options, false, async (check) => ({
+      ok: true as const,
+      revision: options.expectedRevision,
+      value: await inspectDesignIssues(this.layers, input, options.signal, check),
+    }));
+  }
+  suggestCorrections(input: DesignInspection, options: BatchOptions) {
+    options = { ...options };
+    return this.correctionRun({ ...options, dryRun: true }, true, async (check) => ({
+      ok: true as const,
+      revision: options.expectedRevision,
+      value: await suggestDesignCorrections(this.layers, this, input, options, check),
+    }));
+  }
+  previewCorrection(recipe: CorrectionRecipe, options: CorrectionOptions) {
+    options = { ...options };
+    return this.correctionRun<CorrectionResult>({ ...options, dryRun: true }, true, (check) =>
+      reviewCorrection(this.layers, this, recipe, options, true, check),
+    );
+  }
+  applyCorrection(recipe: CorrectionRecipe, options: CorrectionOptions) {
+    options = { ...options };
+    if (options.dryRun) return this.previewCorrection(recipe, options);
+    return this.correctionRun<CorrectionResult>(options, true, (check) =>
+      reviewCorrection(this.layers, this, recipe, options, false, check),
+    );
+  }
+  verifyCorrection(recipe: CorrectionRecipe, options: CorrectionOptions) {
+    options = { ...options };
+    return this.correctionRun(options, false, async (check) => ({
+      ok: true as const,
+      revision: options.expectedRevision,
+      value: await verifyDesign(this.layers, correctionSchema.parse(recipe).input, options, check),
+    }));
+  }
+  async design(recipe: DesignRecipe, options: BatchOptions) {
+    try {
+      if (!this.canEdit()) this.fail("permission_denied", "Editing is not permitted.");
+      if (this.pending || this.layers.modellingBusy || !this.layers.recoveryReady)
+        this.fail("busy", "Editor has an active operation.");
+      if (this.revision !== options.expectedRevision)
+        this.fail("revision_conflict", "Scene changed.");
+      if (options.signal?.aborted) this.fail("cancelled", "Design cancelled.");
+      return await buildDesign(this.layers, this, structuredClone(recipe), { ...options });
+    } catch (e) {
+      return this.error(
+        e instanceof CommandError
+          ? e
+          : new CommandError("invalid_input", e instanceof Error ? e.message : "Invalid design."),
+      );
+    }
   }
   private fail(code: ErrorCode, message: string): never {
     throw new CommandError(code, message);
@@ -234,6 +501,7 @@ export class ModellingAPI {
     const layer = group ? undefined : this.layers.runtime(id).layer;
     return {
       id,
+      ...(layer?.semantics && { semantics: structuredClone(layer.semantics) }),
       ...(layer?.detail
         ? {
             sculptRegion: {
@@ -246,6 +514,9 @@ export class ModellingAPI {
           }
         : {}),
       partId: partOwner(this.layers.project.layerStack, id),
+      ...(layer?.assemblyPart?.enclosure?.constraints && {
+        constraints: structuredClone(layer.assemblyPart.enclosure.constraints),
+      }),
       array: layer?.array ? this.externalArray(layer.array) : null,
       arrayUnit: "mm" as const,
       booleanModifiers: structuredClone(layer?.booleanModifiers ?? []),
@@ -273,7 +544,7 @@ export class ModellingAPI {
       localVisible: n.localVisible,
       localLocked: n.localLocked,
       primitiveUnit: "mm" as const,
-      primitive: layer?.primitive ? this.convertSource(layer.primitive, mm) : null,
+      primitive: layer?.primitive ? convertSource(layer.primitive, mm) : null,
       geometry: group
         ? null
         : {
@@ -283,18 +554,6 @@ export class ModellingAPI {
           },
       status: this.layers.recoveryReady ? "ready" : "busy",
     };
-  }
-  private convertSource(source: PrimitiveInput, factor: number): PrimitiveSource {
-    const convert = (value: unknown, key = ""): unknown => {
-      if (typeof value === "number") return key === "tyre" ? value : value * factor;
-      if (Array.isArray(value)) return value.map((item) => convert(item));
-      if (value && typeof value === "object")
-        return Object.fromEntries(
-          Object.entries(value).map(([childKey, child]) => [childKey, convert(child, childKey)]),
-        );
-      return value;
-    };
-    return convert(source) as PrimitiveSource;
   }
   private factor(unit: PhysicalUnit): number {
     if (!Object.hasOwn(unitMM, unit))
@@ -439,6 +698,7 @@ export class ModellingAPI {
     steps: readonly ModellingStep[],
     options: BatchOptions,
     replaceEnclosureSourceIds: readonly string[] = [],
+    attach?: BoardUpdate,
   ): Promise<ModellingResult<BatchReport>> {
     let occupied = layerCapacity(this.layers.project.layerStack.layers).layers;
     for (const { command } of steps) {
@@ -452,13 +712,14 @@ export class ModellingAPI {
           ),
         );
     }
-    return this.runBatch(steps, options, 256, replaceEnclosureSourceIds);
+    return this.runBatch(steps, options, 256, replaceEnclosureSourceIds, attach);
   }
   private async runBatch(
     steps: readonly ModellingStep[],
     options: BatchOptions,
     maxCommands: number,
-    replaceEnclosureSourceIds: readonly string[] = [],
+    replaceEnclosureSourceIds?: readonly string[],
+    attach?: BoardUpdate,
   ): Promise<ModellingResult<BatchReport>> {
     const profile = agentPerformanceEnabled();
     const profileStarted = profile ? performance.now() : 0;
@@ -517,6 +778,7 @@ export class ModellingAPI {
             "primitive.update",
             "object.transform",
             "object.rename",
+            "object.semantics",
             "object.colour",
             "primitive.bake",
             "object.delete",
@@ -529,26 +791,8 @@ export class ModellingAPI {
       admitted = true;
       let target = this.layers;
       if (options.dryRun) {
-        if (this.layers.trackedBytes > 128 * 1024 ** 2)
-          this.fail("operation_failed", "Dry-run staging exceeds its 128 MiB source budget.");
         const stagingStarted = performance.now();
-        const original = this.layers.project,
-          stack = new LayerStack(
-            original.layerStack.layers.map((l) => new SdfLayer(l.volume, l.metadata())),
-            original.activeLayerId,
-          );
-        stack.hierarchy.restore(structuredClone(original.layerStack.hierarchy.snapshot()));
-        const project = new SculptProject(
-          stack,
-          structuredClone(original.settings),
-          original.name,
-          original.id,
-        );
-        project.displayPreferences = structuredClone(
-          this.layers.display.snapshot(project.id, stack.layers),
-        );
-        temporary = new IndependentLayers(project);
-        temporary.selectedGroupId = this.layers.selectedGroupId;
+        temporary = draftEditor(this.layers);
         target = temporary;
         if (profile)
           recordAgentPerformance("batch.dry-run-clone", performance.now() - stagingStarted, {
@@ -562,7 +806,7 @@ export class ModellingAPI {
       const calibration = target.display.precision.millimetresPerUnit;
       const beforeObjects = new Map(
         [...target.project.layerStack.layers, ...target.project.layerStack.hierarchy.groups].map(
-          (n) => [n.id, JSON.stringify(api.objectMetadata(n.id))],
+          (n) => [n.id, api.objectMetadata(n.id)],
         ),
       );
       owner = target.acquireModellingLease();
@@ -621,6 +865,44 @@ export class ModellingAPI {
         if (step.as) aliases[step.as] = result.value.id;
         options.onProgress?.(results.length, input.length);
       }
+      // Bind the reference after resolving the new base, inside the same Undo
+      // checkpoint. A preview operates only on the cloned editor.
+      if (attach && "record" in attach) {
+        const next = attach.record;
+        const records = target.display.components;
+        const previous = records.find((r) => r.id === next.id);
+        const intent = next.hostId
+          ? target.project.layerStack.get(next.hostId).assemblyPart?.enclosure
+          : undefined;
+        if (
+          !previous ||
+          !next.hostId ||
+          previous.hostId !== next.hostId ||
+          intent?.role !== "base" ||
+          (intent.constraints?.componentId !== next.id &&
+            !(attach.reposition && !intent.constraints))
+        )
+          this.fail("invalid_input", "The constraint no longer belongs to this board and base.");
+        target.withModellingLease(owner, () =>
+          target.replaceComponentReferences(records.map((r) => (r === previous ? next : r))),
+        );
+      } else if (attach) {
+        const hostId = aliases.base;
+        const records = target.display.components;
+        const board = records.find((r) => r.id === attach.componentId);
+        if (
+          !board ||
+          board.hostId ||
+          !hostId ||
+          target.project.layerStack.get(hostId).assemblyPart?.enclosure?.role !== "base"
+        )
+          this.fail("invalid_input", "Choose an unattached reference and a new enclosure base.");
+        target.withModellingLease(owner, () =>
+          target.replaceComponentReferences(
+            records.map((r) => (r === board ? { ...r, hostId, gapMm: attach.gapMm } : r)),
+          ),
+        );
+      }
       let evaluatedBounds: BatchReport["evaluatedBounds"];
       if (options.measureBounds !== undefined && !options.dryRun) {
         const id = resolve(options.measureBounds, "id") as string;
@@ -644,6 +926,16 @@ export class ModellingAPI {
         }
       }
       if (options.signal?.aborted) this.fail("cancelled", "Operation cancelled.");
+      if (options.validateDraft) {
+        const snapshot = draftEditor(target);
+        try {
+          await options.validateDraft(snapshot);
+        } finally {
+          snapshot.dispose();
+        }
+        if (target.display.precision.millimetresPerUnit !== calibration)
+          this.fail("revision_conflict", "Physical calibration changed during verification.");
+      }
       if (options.dryRun && this.revision !== options.expectedRevision)
         this.fail("revision_conflict", "Scene changed during dry-run.");
       const objects = target.withModellingLease(owner, () =>
@@ -687,9 +979,21 @@ export class ModellingAPI {
           changes: {
             created: objects.filter((o) => !beforeObjects.has(o.id)).map((o) => o.id),
             modified: objects
-              .filter(
-                (o) => beforeObjects.has(o.id) && beforeObjects.get(o.id) !== JSON.stringify(o),
-              )
+              .filter((o) => {
+                const before = beforeObjects.get(o.id);
+                if (!before) return false;
+                // Pending draft meshes affect readiness and derived bounds of every
+                // layer, even when no command touched the layer.
+                const after =
+                  o.status === "busy"
+                    ? {
+                        ...o,
+                        status: before.status,
+                        dimensionsMM: o.dimensionsMM ?? before.dimensionsMM,
+                      }
+                    : o;
+                return JSON.stringify(before) !== JSON.stringify(after);
+              })
               .map((o) => o.id),
             deleted: [...beforeObjects.keys()].filter((id) => !objects.some((o) => o.id === id)),
           },
@@ -901,7 +1205,7 @@ export class ModellingAPI {
       signal?: AbortSignal;
       progress?: (progress: ExportProgress) => void;
     },
-    replaceEnclosureSourceIds: readonly string[] = [],
+    replaceEnclosureSourceIds?: readonly string[],
     skipSourceMeshing = false,
     coalesceSourceMeshYields = false,
   ): Promise<ModellingResult<{ id: string; fit?: FitReport }>> {
@@ -938,6 +1242,7 @@ export class ModellingAPI {
           "primitive.update",
           "object.transform",
           "object.rename",
+          "object.semantics",
           "object.colour",
           "primitive.bake",
           "object.delete",
@@ -969,8 +1274,10 @@ export class ModellingAPI {
         arrayDefinition: ArrayDefinition | undefined;
       try {
         if (command.type === "primitive.create" || command.type === "primitive.update")
-          source = validatePrimitive(this.convertSource(command.source, this.factor(command.unit)));
+          source = validatePrimitive(convertSource(command.source, this.factor(command.unit)));
         if (command.type === "boolean.update") validateModifiers(command.modifiers);
+        if (command.type === "object.semantics" && command.semantics !== null)
+          semanticIntentSchema.parse(command.semantics);
         if (
           command.type === "boolean.create" &&
           !["union", "difference", "intersect"].includes(command.operation)
@@ -1030,6 +1337,8 @@ export class ModellingAPI {
           this.fail("permission_denied", "Part or ancestor is hidden or locked.");
       if ("id" in command) {
         const node = this.node(command.id);
+        if (command.type === "object.semantics" && node instanceof LayerGroup)
+          this.fail("unsupported", "Choose a source layer to annotate.");
         const flagRecovery =
           command.type === "object.flag" &&
           !this.layers.project.layerStack.hierarchy.parentsLocked(command.id) &&
@@ -1043,9 +1352,34 @@ export class ModellingAPI {
         )
           this.fail("unsupported", "Object is not an editable primitive.");
       }
+      // Only an enclosure recipe supplies the replacement list and rebuilds the
+      // entire dependent graph. A standalone command or plain batch cannot.
+      if (!replaceEnclosureSourceIds) {
+        if (command.type === "part.define" && command.enclosure?.constraints)
+          this.fail("invalid_input", "Use constrain-component to bind a board.");
+        const id = "id" in command ? command.id : partEditIds[0];
+        const role = id && constrainedSource(this.layers, id);
+        const harmless = [
+          "object.rename",
+          "object.semantics",
+          "object.colour",
+          "object.flag",
+          "part.clearance",
+        ].includes(command.type);
+        const rigid =
+          role === "base" &&
+          (command.type === "part.mate" ||
+            (command.type === "object.transform" &&
+              transform?.scale.every((v) => Math.abs(v - 1) < 1e-8)));
+        if (role && !harmless && !rigid)
+          this.fail(
+            "invalid_input",
+            "Use an enclosure recipe or release the board constraints before editing this source.",
+          );
+      }
       if (
         command.type === "primitive.update" &&
-        !replaceEnclosureSourceIds.includes(command.id) &&
+        !replaceEnclosureSourceIds?.includes(command.id) &&
         source?.kind !== this.layers.runtime(command.id).layer.primitive?.kind
       )
         this.fail("unsupported", "Changing primitive type requires creating a new source.");
@@ -1245,6 +1579,9 @@ export class ModellingAPI {
           break;
         case "object.rename":
           this.layers.renameNode(id, command.name);
+          break;
+        case "object.semantics":
+          this.layers.setLayerSemantics(id, command.semantics);
           break;
         case "object.delete":
           this.layers.deleteObject(id);

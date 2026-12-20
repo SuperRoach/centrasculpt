@@ -6,6 +6,7 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
+  Object3D,
   PlaneGeometry,
   Quaternion,
   Raycaster,
@@ -219,11 +220,18 @@ export class XRMenuView implements XRMenuInteraction {
     this.head.set(orientation.x, orientation.y, orientation.z, orientation.w);
     this.hasPose = true;
   }
-  private anchor(): void {
+  private anchor(toolHand?: XRHandedness): void {
     this.forward.set(0, 0, -1).applyQuaternion(this.head);
     this.forward.y = 0;
     if (this.forward.lengthSq() < 0.001) this.forward.set(0, 0, -1);
     this.forward.normalize();
+    // Keep the centre of the workspace clear for model probes. The panel stays
+    // at its entry pose until dismissal, even when the user turns to read it.
+    if (this.model.world.inspection)
+      this.forward.applyAxisAngle(
+        Object3D.DEFAULT_UP,
+        toolHand === "left" ? Math.PI / 5 : -Math.PI / 5,
+      );
     this.mesh.position.copy(this.eye).addScaledVector(this.forward, 1.05);
     this.mesh.position.y -= 0.12;
     this.mesh.lookAt(this.eye);
@@ -279,6 +287,13 @@ export class XRMenuView implements XRMenuInteraction {
     if (!this.mesh.visible && this.hasPose) this.anchor();
     this.mesh.visible = this.hasPose;
     if (!this.mesh.visible) return null;
+    const inspection = this.model.world.inspection;
+    if (inspection?.active) inspection.sync();
+    if (inspection && !inspection.active) {
+      this.model.world.closeInspection();
+      this.ready = false;
+      this.lastRefresh = -Infinity;
+    }
     if (time - this.lastRefresh >= 100 || !this.content) {
       this.content = this.menuContent();
       this.lastRefresh = time;
@@ -304,6 +319,7 @@ export class XRMenuView implements XRMenuInteraction {
       Math.abs(pose.determinant()) > 1e-10
     ) {
       if (tool.connectionId !== this.owner) {
+        if (this.owner) this.model.world.closeInspection();
         this.scrollOffset = 0;
         this.scrollTime = null;
         this.model.palette.dragged = null;
@@ -402,6 +418,17 @@ export class XRMenuView implements XRMenuInteraction {
           else this.model.activate(this.model.hover, this.content);
           this.content = this.menuContent();
           this.lastRefresh = time;
+        } else if (!hit && inspection?.active && !this.model.tools.busy) {
+          // The whole panel (including labels, gutters and disabled actions)
+          // takes priority. Reuse the menu's release gate and tracked world ray.
+          try {
+            inspection.point(this.raycaster.ray.clone());
+            this.model.feedback = "";
+          } catch (error) {
+            this.model.feedback = error instanceof Error ? error.message : "Probe unavailable";
+          }
+          this.content = this.menuContent();
+          this.lastRefresh = time;
         }
       }
       if (this.slider && tool.buttons.trigger.pressed && hit?.uv) {
@@ -415,12 +442,20 @@ export class XRMenuView implements XRMenuInteraction {
         }
       }
     } else {
+      this.model.world.closeInspection();
       this.scrollOffset = 0;
       this.scrollTime = null;
       this.model.palette.dragged = null;
       this.slider = null;
       this.ready = false;
       this.owner = 0;
+    }
+    if (inspection !== this.model.world.inspection) {
+      this.anchor(tool?.handedness);
+      this.model.hover = null;
+      this.cursor.visible = false;
+      this.content = this.menuContent();
+      this.lastRefresh = time;
     }
     if (this.model.palette.dragged && distance !== null) {
       const drop = this.model.palette.dropPreview(this.model.hover);

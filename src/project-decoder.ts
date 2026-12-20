@@ -19,6 +19,7 @@ import {
   ADAPTIVE_PROJECT_VERSION,
   ANALYTIC_ENCODING,
   assertLayerCapacity,
+  CONSTRAINT_PROJECT_VERSION,
   DETAIL_PROJECT_VERSION,
   MAGIC,
   MAX_ANALYTIC_SAMPLES,
@@ -34,6 +35,7 @@ import {
   object,
   PROJECT_VERSION,
   type ProjectSettings,
+  SEMANTIC_PROJECT_VERSION,
   SPARSE_PAGE_BYTES,
   SPARSE_PAGE_SAMPLES,
   SPARSE_PROJECT_VERSION,
@@ -42,7 +44,12 @@ import {
 } from "./project-format";
 import { openLegacyProject, validateLegacyLayerVersion } from "./project-legacy";
 import { parseSparseDescriptor, readSparsePages, SDF_PAGE_WORDS } from "./project-sparse-pages";
-import { nativeDetailTriangles, validateSparseVoxels, validateVoxels } from "./project-validation";
+import {
+  nativeDetailTriangles,
+  validateConstraintLinks,
+  validateSparseVoxels,
+  validateVoxels,
+} from "./project-validation";
 import { REFERENCE_LIMITS } from "./reference-images";
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
@@ -67,8 +74,10 @@ export function openSculptProject(
     const legacy = openLegacyProject(buffer);
     return createBaseProject(legacy.volume, legacy.settings, true);
   }
-  if (version < 3 || version > SURFACE_PROJECT_VERSION)
-    throw new Error("Unsupported project version. This app supports versions 1–29.");
+  if (version < 3 || version > SEMANTIC_PROJECT_VERSION)
+    throw new Error(
+      `Unsupported project version. This app supports versions 1–${SEMANTIC_PROJECT_VERSION}.`,
+    );
   const length = view.getUint32(12, true);
   if (length < 2 || length > MAX_METADATA_BYTES || 16 + length > buffer.byteLength)
     throw new Error("Invalid project metadata length.");
@@ -100,6 +109,10 @@ export function openSculptProject(
   const records = metadata.layers.map((value) => {
     const record = object(value);
     const layer = validateLayerMetadata(record);
+    if (layer.semantics && version < SEMANTIC_PROJECT_VERSION)
+      throw new Error("Layer semantics require project version 31.");
+    if (layer.assemblyPart?.enclosure?.constraints && version < CONSTRAINT_PROJECT_VERSION)
+      throw new Error("Enclosure constraints require project version 30.");
     if (
       version < MOUNTING_PROJECT_VERSION &&
       layer.assemblyPart?.enclosure?.features?.some(
@@ -114,6 +127,13 @@ export function openSculptProject(
     if (version < PROJECT_VERSION) validateLegacyLayerVersion(layer, version);
     return { record, layer };
   });
+  if (version === SEMANTIC_PROJECT_VERSION && !records.some(({ layer }) => layer.semantics))
+    throw new Error("Missing layer semantics in project version 31.");
+  if (
+    version === CONSTRAINT_PROJECT_VERSION &&
+    !records.some(({ layer }) => layer.assemblyPart?.enclosure?.constraints)
+  )
+    throw new Error("Missing enclosure constraints in project version 30.");
   assertLayerCapacity(records.map((r) => r.layer));
   const plans = records.map(({ record, layer }) => {
     const grid = object(record.grid),
@@ -403,6 +423,7 @@ export function openSculptProject(
           metadata.displayPreferences,
           layers.map((layer) => layer.id),
         );
+  validateConstraintLinks(layers, display);
   if (
     version >= PROJECT_VERSION &&
     buffer.byteLength -

@@ -5,7 +5,7 @@ export function assemblyUI(
   host: HTMLElement,
   busy: () => boolean,
   viewport?: HTMLElement,
-): { sync: () => void } {
+): { sync: () => void; inspection: HTMLDetailsElement } {
   const panel = document.createElement("details");
   panel.className = "assembly-panel";
   const title = document.createElement("summary");
@@ -31,6 +31,10 @@ export function assemblyUI(
   const checkFit = action(panel, "Check fit", "pick-fit");
   checkFit.className = "assembly-primary";
   const preview = action(panel, "Show assembly preview", "preview");
+  const inspection = document.createElement("details");
+  inspection.id = "visual-inspection";
+  inspection.innerHTML = "<summary>Visual inspection</summary>";
+  panel.append(inspection);
   preview.onclick = () => {
     void tools.run(tools.layers().assemblyPreviewActive ? "end-preview" : "preview").then(sync);
     sync();
@@ -270,5 +274,5 @@ export function assemblyUI(
     if (document.activeElement !== quality) quality.value = tools.exportQuality;
   }
   sync();
-  return { sync };
+  return { sync, inspection };
 }

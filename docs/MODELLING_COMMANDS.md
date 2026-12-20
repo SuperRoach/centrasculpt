@@ -1,5 +1,20 @@
 # Phase 6.2.1 — Agent-ready modelling commands
 
+[Phase 15 placement, recipes, constraints, precision, assembly analysis and corrections](PHASE_15_INTELLIGENT_MODELLING.md)
+
+Use [semantic inspection](PHASE_15_INTELLIGENT_MODELLING.md#1510--semantic-model)
+to trace construction links by ID. `object.semantics` sets or clears a
+source layer's optional descriptive role and purpose in one Undo.
+
+Use [manufacturing analysis](PHASE_15_INTELLIGENT_MODELLING.md#1511--manufacturing-profiles)
+to compare one or two process profiles at the same model revision. It is
+read-only and independent of export settings.
+
+Use [visual inspection](PHASE_15_INTELLIGENT_MODELLING.md#1512--desktop-and-webxr-visual-inspection)
+to sample wall thickness, clearance and planar sections with `api.analyse`.
+This returns the same calibrated points and warnings used by the optional
+desktop and WebXR overlays. A caller can inspect the data without a renderer.
+
 Implemented 2026-11-04. This is a local TypeScript adapter, not a transport or an agent service. Import `ModellingAPI` from `src/modelling-api.ts` and construct it with the current `IndependentLayers`. Create a replacement adapter when the editor is replaced. No XR session, DOM, event simulation, network listener, provider or MCP server is required or installed.
 
 ```ts

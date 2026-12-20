@@ -71,6 +71,7 @@ import { exportGlbAsync } from "./export-client";
 import type { ExportQuality, ExportSource } from "./export-mesh";
 import { exportMemoryBudget } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
+import { createInspectionPort } from "./inspection-port";
 import type { EditorMode } from "./interaction";
 import { handleLayerDeleteShortcut, InputOwnership } from "./interaction";
 import { DesktopLayerPalette } from "./layer-palette";
@@ -188,7 +189,8 @@ let precision: PrecisionTools | undefined;
 let primitivesUI: ReturnType<typeof primitiveUI> | undefined;
 let primitivePreview: PrimitiveDraftPreview | undefined;
 let enclosureControlsUI: ReturnType<typeof enclosureUI> | undefined;
-let assemblyControlsUI: { sync: () => void } | undefined;
+let assemblyControlsUI: ReturnType<typeof assemblyUI> | undefined;
+let inspection: ReturnType<typeof createInspectionPort> | undefined;
 let measurementUI: { sync: () => void } | undefined;
 let xrExperience: XRExperience | undefined;
 const xrBlocked = () => xrExperience?.blocking ?? false;
@@ -2287,6 +2289,7 @@ async function openProjectFile(
     checkStaging();
     references.clear();
     referenceEditor?.finish();
+    inspection?.close();
     xrExperience!.rig.sculptureRoot.remove(layers.group, layers.composite.group);
     layers.dispose();
     layers = candidate;
@@ -2977,6 +2980,27 @@ mountExportDialog(
   () => loadingProject || xrBlocked(),
   () => layers.project.layerStack.layers.some((l) => l.assemblyPart),
 );
+const manufacturing = document.createElement("details");
+manufacturing.id = "manufacturing-profiles";
+manufacturing.innerHTML = "<summary>Manufacturing profiles</summary>";
+document.getElementById("export-scopes")?.before(manufacturing);
+manufacturing.ontoggle = async function loadProfiles() {
+  if (!manufacturing.open) return;
+  manufacturing.ontoggle = null;
+  try {
+    const { mountManufacturing } = await import("./manufacturing-ui");
+    mountManufacturing(
+      manufacturing,
+      () => layers,
+      () => loadingProject || xrBlocked(),
+      download,
+    );
+  } catch {
+    manufacturing.open = false;
+    manufacturing.ontoggle = loadProfiles;
+    exportMessage("Unable to load manufacturing profiles. Open the panel to retry.", true);
+  }
+};
 const refinePartEdges = document.querySelector<HTMLInputElement>("#export-refinement")!;
 const slotControl = document.querySelector<HTMLInputElement>("#export-slots")!;
 const slotFaceControl = document.querySelector<HTMLInputElement>("#export-slot-faces")!;
@@ -3786,6 +3810,42 @@ assemblyControlsUI = assemblyUI(
   () => loadingProject || ui.modalOpen || xrBlocked(),
   ui.viewport,
 );
+inspection = createInspectionPort({
+  panel: assemblyControlsUI.inspection,
+  root: xrRig.sculptureRoot,
+  viewport: ui.viewport,
+  canvas: renderer.domElement,
+  layers: () => layers,
+  ray: (event) => {
+    updatePointer(event);
+    raycaster.setFromCamera(pointer, camera);
+    return raycaster.ray.clone();
+  },
+  blocked: (desktop) =>
+    loadingProject ||
+    ui.modalOpen ||
+    layers.modellingBusy ||
+    !layers.recoveryReady ||
+    !!precision?.primitives.assembly.ownsPointer ||
+    !!precision?.primitives.assembly.pending ||
+    !!precision?.primitives.enclosure.hasPreview ||
+    !!precision?.primitives.enclosure.pending ||
+    (desktop &&
+      (xrBlocked() ||
+        desktopStroke.active ||
+        !!precision?.active ||
+        !!precision?.primitives.placing ||
+        !!primitivePreview?.active ||
+        !!componentTransform?.draft ||
+        input.referenceEditing ||
+        shapeGhost.model.enabled ||
+        !!detailTarget)),
+  changed: () => {
+    refresh();
+    xrExperience?.refreshSculptureInfo();
+  },
+  message: (status) => ui.status(status),
+});
 enclosureControlsUI = enclosureUI(
   precision.primitives.enclosure,
   sidebarTools,
@@ -3964,6 +4024,7 @@ componentTransform = new ComponentTransformTool(
       if (!record?.visible) return;
       const host = layers.project.layerStack.layers.find((layer) => layer.id === record.hostId);
       if (record.hostId && !host?.assemblyPart?.enclosure) return;
+      if (host?.assemblyPart?.enclosure?.constraints?.componentId === record.id) return;
       const frame = componentView.group;
       frame.updateWorldMatrix(true, false);
       const world = frame.matrixWorld.clone();
@@ -4181,6 +4242,7 @@ xrExperience = new XRExperience(
   xrRig,
   {
     precision,
+    inspection,
     projectBrowser,
     projectStatus: () =>
       `${layers.project.layerStack.layers.length} layers · ${projectBrowser.saving ? "Saving…" : document.getElementById("header-save")!.dataset.state === "saved" ? "Manual save current" : "Save changes before replacing"}`,
@@ -4302,6 +4364,7 @@ xrExperience = new XRExperience(
       if (blocked === desktopLocked) return;
       desktopLocked = blocked;
       if (blocked) {
+        inspection?.close();
         lighting.desktopVisible = false;
         recovery?.cancelJob();
         layers.project.settings = {
@@ -4948,6 +5011,7 @@ renderer.setAnimationLoop((now, frame) => {
   if (primitivePreview?.active) transformTools?.sync();
   transformTools?.updateFaceGuide();
   if (!desktopLocked && now - lastAssemblyUISync > 150) {
+    if (inspection?.desktop) inspection.sync();
     assemblyControlsUI?.sync();
     enclosureControlsUI?.sync();
     lastAssemblyUISync = now;
@@ -5041,6 +5105,7 @@ renderer.setAnimationLoop((now, frame) => {
     }
   if (
     pointerInside &&
+    !inspection?.desktop &&
     !precision?.active &&
     !precision?.primitives.placing &&
     !primitivePreview?.active &&
@@ -5178,8 +5243,13 @@ renderer.setAnimationLoop((now, frame) => {
   syncViewportTools();
   transformPreview.sync(layers, !xrBlocked());
   layers.updateMaskOverlays();
-  // Mesh-heavy MCP work holds the last desktop frame while input and state sync continue.
-  if (!agentEvaluatingMesh && !renderAgentFeedback?.()) {
+  // Hold the last desktop frame during expensive evaluations. Input and
+  // state sync continue, including cancellation and revision invalidation.
+  if (
+    !agentEvaluatingMesh &&
+    (frame || !componentsUI.evaluatingCorrection) &&
+    !renderAgentFeedback?.()
+  ) {
     const enclosure = precision.primitives.enclosure;
     enclosureViewportGuide.syncDimensions(
       enclosure.view === "Technical" && enclosure.preview.parent ? enclosure.preview : undefined,

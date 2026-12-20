@@ -1,6 +1,5 @@
 import {
   componentOpening,
-  type OpeningMeasurements,
   openingIsStale,
   type Plunger,
   suggestedOpeningWall,
@@ -13,7 +12,6 @@ import {
   componentHoles,
   functionalFeatures,
   presetFor,
-  validateComponents,
 } from "./component-references";
 import {
   componentEnvelope,
@@ -21,6 +19,7 @@ import {
   mountingIsStale,
   refitMounting,
 } from "./component-view";
+import { type MeasuredOpening, measuredOpening } from "./design-recipes";
 import type { EnclosureFeatureChange, WallAnchor } from "./enclosure-features";
 import type { IndependentLayers } from "./independent-layers";
 import { newId } from "./layers";
@@ -41,14 +40,7 @@ export type ComponentRecipe =
       lidId: string;
       featureId: string;
       wall?: WallAnchor;
-      measurements: Omit<OpeningMeasurements, "centre" | "width" | "height" | "plunger"> & {
-        x?: number;
-        y: number;
-        z?: number;
-        width?: number;
-        height?: number;
-        plunger?: Omit<NonNullable<OpeningMeasurements["plunger"]>, "length"> & { length?: number };
-      };
+      measurements: MeasuredOpening;
     }
   | {
       type: "component-update";
@@ -89,8 +81,12 @@ export function inspectComponents(editor: IndependentLayers, componentId?: strin
       .filter(({ id }) => !componentId || id === componentId)
       .map((record) => {
         const host = stack.layers.find(({ id }) => record.hostId === id);
+        const constraints = host?.assemblyPart?.enclosure?.constraints;
         return {
           ...record,
+          ...(constraints?.componentId === record.id && {
+            constraints: structuredClone(constraints),
+          }),
           holes: componentHoles(record),
           envelope: componentEnvelope(record, host),
           features: functionalFeatures(record.preset).map((feature) => ({
@@ -280,21 +276,7 @@ export function planComponentFeature(editor: IndependentLayers, recipe: Componen
   }
   const feature = features.find(({ id }) => id === recipe.featureId);
   if (!feature) throw new Error("Unknown functional feature for this component preset.");
-  const m = recipe.measurements;
-  const nominal = feature.measurements;
-  const fit = componentOpening(
-    record,
-    host,
-    feature,
-    {
-      ...m,
-      centre: [m.x ?? nominal?.centre[0] ?? NaN, m.y, m.z ?? nominal?.centre[2] ?? NaN],
-      width: m.width ?? nominal?.width ?? NaN,
-      height: m.height ?? nominal?.height ?? NaN,
-      plunger: m.plunger && { ...m.plunger, length: m.plunger.length ?? NaN },
-    },
-    recipe.wall,
-  );
+  const fit = measuredOpening(record, host, feature, recipe.measurements, recipe.wall);
   return { definition: fit.opening, plunger: fit.plunger, fit };
 }
 

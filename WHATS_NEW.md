@@ -1,3 +1,39 @@
+### Visual inspection — Phase 15.12 · 20 December 2026
+
+- Open **Assembly → Visual inspection** on desktop or **World → Visual inspection** in VR. Point at a surface to measure a wall, or run a thickness map, clearance check or cross-section.
+- In **Design issues**, select an enclosure base, lid and board. Pick a marker, preview a correction in cyan against the original gold outline, then dismiss it or apply it with one Undo.
+- Close the panel or release the Support stick to return to your brush. Samples are approximate and run only on request.
+
+### Manufacturing profiles — Phase 15.11 · 20 December 2026
+
+- Open **Export → Manufacturing profiles** and choose **Inspect model** to compare FDM, resin or custom limits at project scale. Checks run only when requested.
+- Check walls, features, fit, bridge spans and overhangs. Choose a build direction and optionally enter a screw diameter for linked PCB posts.
+- Save profiles as JSON and calibrate the hole allowance with printed measurements. Example values need testing on your printer. Inspection leaves your sculpt and export settings unchanged.
+
+### Layer roles and purpose — Phase 15.10 · 20 December 2026
+
+- Open **Layer role and purpose** in Layers to see which board, hole and base a mounting post supports. Check linked objects for stale connections after moving parts.
+- Add a custom role and purpose to an editable layer. Undo, Redo, recovery and Library copies retain the annotation. Projects with custom annotations use native format v31.
+- Local agents can inspect the same links and submit annotations for review. Custom descriptions leave dimensions, attachments and edit permissions unchanged.
+
+### Review enclosure corrections — Phase 15.9 · 20 December 2026
+
+- In 3D Components, inspect an attached board and compare suggested fixes for mounting posts, connector openings, enclosure dimensions and board position. Preview one change, then apply it with a single Undo or cancel.
+- Check screw clearance and remaining post walls against sections of the exported STL. A bore that fits in the model can come out smaller in the mesh. Always allow for your printer and hardware.
+- Local agents can report problems and propose a correction for browser approval. They can recheck the result after you apply it.
+
+### Enclosure fit and assembly — Phase 15.6–15.8 · 20 December 2026
+
+- Set board constraints in 3D Components. Preview centring, floor gap and minimum side wall together. Linked posts and connector openings follow the board when you apply changes or resize the enclosure.
+- Projects with saved constraints use native format v30. Release the constraints to edit the board freely again.
+- Local tools can compare lid side gaps with rim contact, measure selected sections against exported STL geometry and check access for the PCB, screws, driver, USB plug, cable and lid. Small obstacles can fall between samples. Confirm physical fit before printing the full assembly.
+
+### Intelligent modelling — Phase 15 · 20 December 2026
+
+- In 3D Components, preview an X/Z centring move on the applied reference. Check the offsets, then apply or cancel. Refit linked features after moving the board.
+- Local agents can align and distribute objects, preview a housing with linked posts and connector openings, and apply it in one Undo. Review before applying also covers these plans.
+- Inspect sampled separation, surface direction, wall thickness and printability. Check the reported resolution before relying on a small clearance. Confirm fit with the physical parts.
+
 ### Enclosure sizing and local agent editing — Phase 11.6b · 19 December 2026
 
 - Size an enclosure from selected components and keep any inside dimensions you set. Preview updated mounting posts and openings when a board moves.

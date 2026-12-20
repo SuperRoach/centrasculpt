@@ -1,9 +1,34 @@
 import { analyticRecord } from "./analytic-cache";
+import type { ProjectDisplayPreferences } from "./display-preferences";
 import type { SdfLayer } from "./layers";
 import { detailTriangleDelta } from "./project-adaptive";
 import { MAX_PROJECT_TRIANGLES } from "./project-format";
 
 import { SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
+
+/** Only a complete archive has both the assembly and the live component snapshot. */
+export function validateConstraintLinks(
+  layers: readonly SdfLayer[],
+  display?: ProjectDisplayPreferences,
+) {
+  for (const layer of layers) {
+    const constraints = layer.assemblyPart?.enclosure?.constraints;
+    if (!constraints) continue;
+    const component = display?.components?.find(({ id }) => id === constraints.componentId);
+    if (component?.hostId !== layer.id)
+      throw new Error("A constrained enclosure requires its attached component in the project.");
+    if (
+      component.preset === "tactile" ||
+      component.scale !== 1 ||
+      component.rotation[0] !== 0 ||
+      component.rotation[2] !== 0 ||
+      component.gapMm !== constraints.gapMm
+    )
+      throw new Error(
+        "The saved board must be upright, full-size and snapped at the constrained gap.",
+      );
+  }
+}
 
 const TET_MASKS = [0b01100011, 0b01000111, 0b01001101, 0b11001001, 0b11010001, 0b01110001];
 const POPCOUNT = Array.from(
