@@ -46,8 +46,7 @@
 }
 
 #xr-screen button:is(:hover, :active) { background: #ffffff20; }
-#xr-screen button[aria-pressed="true"] { background: #d8f1bf; color: #17352a; }
-#xr-screen button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+#xr-screen button[aria-pressed="true"] { background: #d8f1bf; color: #17352a; text-decoration: underline; text-underline-offset: 4px; }
 #xr-screen button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
 #xr-screen output {
   padding: 7px 12px;
@@ -55,4 +54,36 @@
   text-align: center;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+#xr-screen .xr-move-options[hidden] { display: none; }
+#xr-screen .xr-move-options {
+  align-items: stretch;
+  flex-direction: column;
+  border-radius: 24px;
+}
+#xr-screen .xr-move-options label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: normal;
+}
+#xr-screen .xr-move-options input {
+  height: 40px;
+  margin: 0;
+  accent-color: #d8f1bf;
+}
+@media (max-height: 500px) and (min-width: 540px) {
+  #xr-screen .xr-move-options { flex-direction: row; align-items: center; }
+  #xr-screen .xr-move-options input { width: 100px; }
+  #xr-screen .xr-screen-tools { gap: 4px; }
+}
+@media (max-height: 500px) and (min-width: 740px) {
+  #xr-screen .xr-screen-tools { grid-template-columns: auto auto; }
+  #xr-screen .xr-screen-tools output { grid-column: 1 / -1; }
+  #xr-screen .xr-screen-tools button { padding: 0 11px; }
 }

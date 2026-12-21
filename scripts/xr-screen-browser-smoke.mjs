@@ -136,13 +136,40 @@ try {
   await touch("touchMove", [195, 422]);
   await touch("touchEnd");
   assert.match(await status.innerText(), /Drag to rotate/);
+  await press("Recenter");
+  await press("Move");
+  await screen.getByRole("slider", { name: "Move brush size" }).fill("0.35");
+  await page.touchscreen.tap(195, 422);
+  await press("Undo");
+  assert.equal(await status.innerText(), "Nothing to undo");
+  for (const variant of ["Drag", "Depth", "Elastic", "Twist"]) {
+    await press(variant);
+    await touch("touchStart", [220, 425]);
+    await touch("touchMove", [243, 397]);
+    await touch("touchEnd");
+    await screen.getByRole("button", { name: "Undo", exact: true }).waitFor();
+    assert.match(
+      await status.innerText(),
+      /Clay moved/,
+      variant + " · " + (await status.innerText()),
+    );
+    await press("Undo");
+    assert.equal(await status.innerText(), "Undone");
+    await press("Undo");
+    assert.equal(await status.innerText(), "Nothing to undo");
+  }
   for (const [width, height] of [
     [320, 650],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
-    const bar = await screen.locator(".xr-screen-tools .xr-screen-bar").boundingBox();
-    assert.ok(bar && bar.x >= 0 && bar.x + bar.width <= width && bar.y + bar.height <= height);
+    for (const element of await screen.locator(".xr-screen-bar").all()) {
+      const bar = await element.boundingBox();
+      assert.ok(
+        bar && bar.x >= 0 && bar.x + bar.width <= width && bar.y + bar.height <= height,
+        JSON.stringify(bar),
+      );
+    }
   }
   await press("Exit AR");
   await screen.waitFor({ state: "hidden" });

@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from "three";
+import { BRUSH_RADIUS_LIMITS } from "./brush-settings";
 import { ClayPathControls } from "./clay-path";
 import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS, ClayStrokeSession } from "./clay-stroke-session";
 import type { EditorToolState } from "./editor-tool-state";
@@ -6,8 +7,9 @@ import { visibleLayerHit } from "./layer-picking";
 import { sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { projectHistoryShortcuts } from "./xr-history-shortcuts";
 import type { XRSceneRig } from "./xr-scene";
+import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
 
-type Mode = "inspect" | "add" | "subtract";
+type Mode = "inspect" | "add" | "subtract" | "move";
 const inspectHint = "Tap to select · Drag to rotate · Pinch to zoom";
 
 /** A handheld AR view has no grip pose. Use the runtime's actual projection
@@ -22,6 +24,10 @@ export class XRScreenInput {
   private readonly path = new ClayPathControls();
   private readonly status = document.createElement("output");
   private mode: Mode = "inspect";
+  private moveMode: ScreenMoveMode = "drag";
+  private move?: XRScreenMove;
+  private moveDisplay?: ScreenMovePreview;
+  private readonly size = document.createElement("input");
   private session?: XRSession;
   private tracked = false;
   private placed = false;
@@ -34,7 +40,7 @@ export class XRScreenInput {
     private readonly rig: XRSceneRig,
     private readonly tools: EditorToolState,
     private readonly reference: () => XRReferenceSpace | null,
-    changed: (reason?: "brush") => void,
+    private readonly changed: (reason?: "brush") => void,
     exit: () => void,
   ) {
     const layers = () => tools.port.layers();
@@ -44,17 +50,33 @@ export class XRScreenInput {
     this.root.hidden = true;
     this.root.innerHTML = `
       <div class="xr-screen-bar" role="group" aria-label="Passthrough view">
+        <button type="button" data-action="undo">Undo</button>
         <button type="button" data-action="reset">Recenter</button>
         <button type="button" data-action="exit">Exit AR</button>
       </div>
       <div class="xr-screen-tools">
+        <div class="xr-screen-bar xr-move-options" role="group" aria-label="Move brush" hidden>
+          <div>
+            <button type="button" data-move="drag">Drag</button>
+            <button type="button" data-move="depth">Depth</button>
+            <button type="button" data-move="elastic">Elastic</button>
+            <button type="button" data-move="twist">Twist</button>
+          </div>
+          <label>Size</label>
+        </div>
         <div class="xr-screen-bar" role="group" aria-label="Touch tools">
           <button type="button" data-mode="inspect">Inspect</button>
           <button type="button" data-mode="add">Add</button>
           <button type="button" data-mode="subtract">Subtract</button>
-          <button type="button" data-action="undo">Undo</button>
+          <button type="button" data-mode="move">Move</button>
         </div>
       </div>`;
+    this.size.type = "range";
+    this.size.min = String(BRUSH_RADIUS_LIMITS.min);
+    this.size.max = String(BRUSH_RADIUS_LIMITS.max);
+    this.size.step = "0.005";
+    this.size.setAttribute("aria-label", "Move brush size");
+    this.root.querySelector(".xr-move-options label")?.append(this.size);
     this.status.setAttribute("aria-live", "polite");
     this.root.querySelector(".xr-screen-tools")?.prepend(this.status);
     this.root.addEventListener("beforexrselect", (event) => {
@@ -69,11 +91,19 @@ export class XRScreenInput {
         this.session?.visibilityState !== "visible"
       )
         return;
-      const { mode, action } = button.dataset;
+      const { mode, action, move } = button.dataset;
+      if (this.move?.processing && action !== "exit") {
+        if (action === "undo") this.cancel();
+        return;
+      }
       if (action === "exit") exit();
       else if (action === "reset") this.placed = false;
       else if (action === "undo") this.status.textContent = history.undo().message;
-      else if (mode === "inspect" || mode === "add" || mode === "subtract") this.setMode(mode);
+      else if (move === "drag" || move === "depth" || move === "elastic" || move === "twist") {
+        this.moveMode = move;
+        this.setMode("move");
+      } else if (mode === "inspect" || mode === "add" || mode === "subtract" || mode === "move")
+        this.setMode(mode);
     });
     for (const type of ["pointerdown", "pointermove", "pointerup"] as const)
       this.root.addEventListener(type, (event) => this.guard(() => this.pointer(event)));
@@ -91,8 +121,11 @@ export class XRScreenInput {
     if (this.session === session) return;
     this.session = session;
     this.root.hidden = !this.overlay;
-    if (this.overlay) this.setMode("inspect");
-    else session.addEventListener("select", this.select);
+    if (this.overlay) {
+      this.moveMode = "drag";
+      this.size.value = String(this.tools.move.radius);
+      this.setMode("inspect");
+    } else session.addEventListener("select", this.select);
   }
   stop() {
     this.session?.removeEventListener("select", this.select);
@@ -100,6 +133,8 @@ export class XRScreenInput {
     this.root.hidden = true;
     this.placed = false;
     this.suspend();
+    this.moveDisplay?.dispose();
+    this.moveDisplay = undefined;
   }
   suspend() {
     this.tracked = false;
@@ -108,6 +143,7 @@ export class XRScreenInput {
   }
   private cancel() {
     this.pointers.clear();
+    this.releaseMove("Move cancelled");
     if (this.stroke.active) {
       this.stroke.cancel();
       this.status.textContent = "Stroke cancelled";
@@ -126,11 +162,22 @@ export class XRScreenInput {
     this.outlineUntil = 0;
     for (const button of this.root.querySelectorAll("button[data-mode]"))
       button.setAttribute("aria-pressed", String(button.getAttribute("data-mode") === mode));
+    const options = this.root.querySelector<HTMLElement>(".xr-move-options");
+    if (options) options.hidden = mode !== "move";
+    for (const button of this.root.querySelectorAll("button[data-move]"))
+      button.setAttribute(
+        "aria-pressed",
+        String(mode === "move" && button.getAttribute("data-move") === this.moveMode),
+      );
     this.hint();
   }
   private hint() {
     this.status.textContent =
-      this.mode === "inspect" ? inspectHint : "Tap or drag on the selected clay";
+      this.mode === "inspect"
+        ? inspectHint
+        : this.mode === "move"
+          ? moveHints[this.moveMode]
+          : "Tap or drag on the selected clay";
   }
 
   // Without a DOM overlay, even a tap wholly between frames has a target ray.
@@ -221,6 +268,34 @@ export class XRScreenInput {
     this.status.textContent = `Selected ${layer.name}${layer.locked ? " · Locked" : ""}`;
   }
 
+  private releaseMove(message: string) {
+    if (!this.move) return;
+    this.move.cancel();
+    this.move = undefined;
+    this.size.disabled = false;
+    const undo = this.root.querySelector('[data-action="undo"]');
+    if (undo) undo.textContent = "Undo";
+    this.status.textContent = message;
+  }
+
+  private async finishMove(move: XRScreenMove) {
+    try {
+      const result = move.finish();
+      if (move.processing) {
+        this.status.textContent = "Applying move…";
+        const undo = this.root.querySelector('[data-action="undo"]');
+        if (undo) undo.textContent = "Cancel";
+      }
+      const committed = await result;
+      if (this.move !== move) return;
+      this.releaseMove(committed ? "Clay moved · Undo available" : moveHints[this.moveMode]);
+      if (committed) this.changed("brush");
+    } catch (error) {
+      if (this.move === move)
+        this.releaseMove(error instanceof Error ? error.message : "Move cancelled");
+    }
+  }
+
   private paint(point: Vector2) {
     if (this.mode === "inspect") return;
     const layers = this.tools.port.layers();
@@ -237,6 +312,26 @@ export class XRScreenInput {
         target.id !== layers.project.activeLayerId
       ) {
         this.status.textContent = advice || "Use Inspect to select the clay first";
+        return;
+      }
+      if (this.mode === "move") {
+        if (layers.active.mesher.pendingChunks) {
+          this.status.textContent = "Wait for the clay surface to finish updating";
+          return;
+        }
+        this.moveDisplay ??= new ScreenMovePreview(this.rig.trackingOrigin);
+        this.move = new XRScreenMove(
+          this.tools,
+          this.moveMode,
+          this.moveDisplay,
+          target.hit.point,
+          this.camera,
+          this.root.clientWidth,
+          this.root.clientHeight,
+          Number(this.size.value),
+        );
+        this.size.disabled = true;
+        this.hint();
         return;
       }
       this.lastSample = this.clock = now;
@@ -260,10 +355,17 @@ export class XRScreenInput {
     const id = event.pointerId,
       point = new Vector2(event.clientX, event.clientY);
     if (event.type === "pointerdown") {
-      if (event.target !== this.root || event.button !== 0 || this.pointers.size >= 2) return;
+      if (
+        this.move?.processing ||
+        event.target !== this.root ||
+        event.button !== 0 ||
+        this.pointers.size >= 2
+      )
+        return;
       this.root.setPointerCapture(id);
       this.pointers.set(id, point);
       if (this.pointers.size === 2) {
+        this.releaseMove("Move cancelled");
         if (this.stroke.active) this.stroke.cancel();
         this.dragged = true;
         this.status.textContent = "Pinch to zoom · Slide to move";
@@ -287,6 +389,9 @@ export class XRScreenInput {
         this.aim(point);
         this.pick();
       }
+    } else if (this.move) {
+      this.move.update(this.pressPoint, point);
+      if (end) void this.finishMove(this.move);
     } else if (this.stroke.active) {
       if (!previous.equals(point)) this.paint(point);
       if (end) {

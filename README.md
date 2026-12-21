@@ -139,6 +139,12 @@ in front of the phone. **Recenter** brings it back into the current view.
   Drag with one finger to rotate the view. Pinch to zoom or slide two fingers to move it.
 - Choose **Add** or **Subtract** and tap or drag on the selected editable clay.
   Each stroke uses the current brush size and strength. **Undo** uses the project history.
+- Choose **Move** to reshape the selected clay. Set **Size** to control how much clay
+  the brush grabs. **Drag** pulls sideways, **Depth** pulls toward you on an upward
+  swipe and pushes away on a downward swipe, **Elastic** gives a softer pull, and
+  **Twist** turns the area as you drag left or right. Lift to apply one undoable edit.
+  A second finger cancels the preview and starts view navigation. While the change
+  is being applied, **Cancel** stops it.
 - **Exit AR** restores the desktop view and keeps your edits. Save as usual.
 
 Browsers that provide only WebXR screen rays support tap selection without the toolbar.

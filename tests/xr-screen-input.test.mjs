@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Matrix4, PerspectiveCamera, Scene, Vector3 } from "three";
+import { EditorToolState } from "../work/test-build/editor-tool-state.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
@@ -47,10 +48,13 @@ function fixture(t, overlay) {
     inputSources: [],
     domOverlayState: overlay ? { type: "screen" } : undefined,
   });
-  const tools = {
-    port: { layers: () => layers, settings: () => settings },
-    selectLayer: (id) => layers.select(id),
-  };
+  const tools = new EditorToolState({
+    layers: () => layers,
+    settings: () => settings,
+    busy: () => false,
+    shape: { sync() {} },
+    changed() {},
+  });
   globalThis.document = { createElement: () => new Element(), body: { append() {} } };
   const screen = new XRScreenInput(
     rig,
@@ -71,7 +75,11 @@ function fixture(t, overlay) {
     screen.root.dispatchEvent(
       Object.assign(new Event(type), { pointerId: id, clientX: x, clientY: y, button: 0 }),
     );
-  return { screen, session, space, rig, layers, a, b, pointer };
+  const press = (dataset) => {
+    screen.root.closest = () => ({ dataset });
+    screen.root.dispatchEvent(new Event("click"));
+  };
+  return { screen, session, space, rig, layers, a, b, pointer, press, tools };
 }
 
 test("native screen select uses the event pose without a gamepad and releases its listener on exit", (t) => {
@@ -147,4 +155,81 @@ test("AR touch picks through the current projection and rotates and scales only 
   screen.frame(view);
   pointer("pointerup", 200);
   assert.equal(layers.active.layer.id, a.id);
+});
+
+function moving(t) {
+  const f = fixture(t, true);
+  f.layers.select(f.b.id);
+  const view = {
+    transform: { matrix: new Matrix4().makeRotationX(0.47).setPosition(1, 2, 3).elements },
+    projectionMatrix: new PerspectiveCamera(65, 0.5).projectionMatrix.elements,
+  };
+  f.screen.frame(view);
+  f.press({ mode: "move" });
+  return { ...f, view };
+}
+
+test("Move pulls only the selected clay, never the layer or the workspace, and supports Undo", async (t) => {
+  const { pointer, layers, b, rig, tools, press, screen, view } = moving(t);
+  const old = b.volume.values.slice(),
+    transform = structuredClone(b.transform);
+  const matrix = rig.workspaceRoot.matrix.clone();
+  press({ move: "depth" });
+  pointer("pointerdown", 200);
+  assert.ok(layers.previewing);
+  pointer("pointermove", 200, 378);
+  assert.deepEqual(b.volume.values, old);
+  screen.frame({
+    ...view,
+    transform: { matrix: new Matrix4().makeTranslation(0.1, 0, 0).elements },
+  });
+  pointer("pointerup", 200, 378);
+  await Promise.resolve();
+  for (let i = 0; i < 500 && layers.previewing; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(layers.previewing, false);
+  assert.equal(tools.busy, false);
+  assert.equal(layers.undoCount, 1);
+  assert.deepEqual(b.transform, transform);
+  assert.ok(rig.workspaceRoot.matrix.equals(matrix));
+  assert.notDeepEqual(b.volume.values, old);
+  assert.ok(b.volume.sampleLocal({ x: 0, y: 0, z: 0.89 }) < 0);
+  press({ action: "undo" });
+  assert.equal(layers.undoCount, 0);
+  assert.ok(b.volume.sampleLocal({ x: 0, y: 0, z: 0.89 }) > 0);
+});
+
+test("Move taps, pinch takeover, interruptions and cancelled reconstruction leave no edit", async (t) => {
+  const { screen, pointer, press, layers, b, view, tools } = moving(t);
+  const old = b.volume.values.slice();
+  for (const action of ["tap", "pinch", "pointercancel", "tracking", "cancel", "exit"]) {
+    screen.frame(view);
+    pointer("pointerdown", 200);
+    assert.equal(layers.previewing, true);
+    if (action !== "tap") pointer("pointermove", 215);
+    if (action === "pinch") pointer("pointerdown", 300, 400, 2);
+    if (action === "tracking") screen.frame(undefined);
+    if (action === "pointercancel") pointer("pointercancel", 215);
+    if (action === "exit") screen.stop();
+    pointer("pointerup", action === "tap" ? 202 : 215);
+    if (action === "pinch") pointer("pointerup", 300, 400, 2);
+    if (action === "cancel") press({ action: "undo" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(layers.previewing, false, action);
+    assert.equal(tools.busy, false, action);
+    assert.deepEqual(b.volume.values, old);
+    assert.equal(layers.undoCount, 0);
+  }
+});
+
+test("Move refuses locked clay and occluded selections", (t) => {
+  const { layers, a, b, pointer } = moving(t);
+  layers.select(a.id);
+  pointer("pointerdown", 200);
+  assert.equal(layers.previewing, false);
+  pointer("pointerup", 220);
+  layers.select(b.id);
+  layers.setNodeFlag(b.id, "locked", true);
+  pointer("pointerdown", 200);
+  assert.equal(layers.previewing, false);
 });

@@ -262,6 +262,7 @@ for (const name of [
   "xr-scene",
   "xr-session",
   "xr-screen-input",
+  "xr-screen-move",
   "xr-controller-roles",
   "xr-input",
   "xr-controllers",
