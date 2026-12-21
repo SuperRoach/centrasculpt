@@ -94,6 +94,75 @@ try {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
+  // The Android fullscreen notice sits above the DOM overlay. Its bottom
+  // 80px must be clear even before the user has touched the scene.
+  const checkLayout = async (clearance = 12) => {
+    const layout = await screen.evaluate((root) => {
+      const buttons = Array.from(root.querySelectorAll("button")).filter((b) => b.offsetWidth);
+      const targets = buttons.map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return {
+          label: button.innerText,
+          x,
+          y,
+          width,
+          height,
+          tappable: hit?.closest("button") === button,
+        };
+      });
+      return {
+        targets,
+        centerClear: document.elementFromPoint(innerWidth / 2, innerHeight / 2) === root,
+        primary: root.querySelectorAll(".fluid-control .fluid-caption").length,
+      };
+    });
+    const { width, height } = page.viewportSize();
+    assert.equal(layout.primary, 7);
+    assert.ok(layout.centerClear, `Clay obscured at ${width}x${height}`);
+    for (const button of layout.targets) {
+      const { x, y, width: w, height: h } = button;
+      assert.ok(
+        button.tappable &&
+          w >= 44 &&
+          h >= 44 &&
+          x >= 0 &&
+          y >= 0 &&
+          x + w <= width &&
+          y + h <= height - clearance,
+        JSON.stringify(button),
+      );
+    }
+  };
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, ...points) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  await checkLayout(80);
+  const tools = screen.locator(".xr-tools");
+  const initial = await tools.boundingBox();
+  const symbol = await tools.locator(".fluid-symbol").first().boundingBox();
+  // Hold the bridge between the icon and its caption.
+  await touch("touchStart", [symbol.x + symbol.width / 2, symbol.y + symbol.height + 1]);
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector("#xr-screen")).animationPlayState === "paused",
+  );
+  await touch("touchCancel");
+  await page.waitForFunction(() =>
+    document
+      .querySelector("#xr-screen")
+      .getAnimations({ subtree: true })
+      .every((a) => a.playState === "finished"),
+  );
+  const settled = await tools.boundingBox();
+  assert.ok(settled.y - initial.y >= 64);
+  assert.equal(
+    await status.locator("span").evaluate((hint) => getComputedStyle(hint).opacity),
+    "0",
+  );
+  await checkLayout();
   await page.touchscreen.tap(195, 422);
   assert.match(await status.innerText(), /Selected/);
   await press("Undo");
@@ -106,12 +175,6 @@ try {
     await press("Undo");
     assert.equal(await status.innerText(), "Nothing to undo");
   }
-  const client = await page.context().newCDPSession(page);
-  const touch = (type, ...points) =>
-    client.send("Input.dispatchTouchEvent", {
-      type,
-      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-    });
   for (const end of ["touchEnd", "touchCancel"]) {
     await touch("touchStart", [195, 422]);
     await touch("touchMove", [210, 430]);
@@ -158,24 +221,40 @@ try {
     await press("Undo");
     assert.equal(await status.innerText(), "Nothing to undo");
   }
+  await page.emulateMedia({ reducedMotion: "reduce" });
   for (const [width, height] of [
+    [320, 568],
     [320, 650],
+    [393, 854],
+    [568, 320],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
-    for (const element of await screen.locator(".xr-screen-bar").all()) {
-      const bar = await element.boundingBox();
-      assert.ok(
-        bar && bar.x >= 0 && bar.x + bar.width <= width && bar.y + bar.height <= height,
-        JSON.stringify(bar),
-      );
-    }
+    await press("Inspect");
+    await checkLayout();
+    const move = screen.getByRole("button", { name: "Move", exact: true });
+    const before = await move.boundingBox();
+    await press("Move");
+    await screen.getByRole("slider").waitFor();
+    await checkLayout();
+    assert.deepEqual(await move.boundingBox(), before);
+    assert.ok(
+      await screen.evaluate((root) =>
+        root
+          .getAnimations({ subtree: true })
+          .every((animation) => animation.effect.getComputedTiming().duration === 0),
+      ),
+    );
   }
   await press("Exit AR");
   await screen.waitFor({ state: "hidden" });
   await page.locator("#enter-vr").click();
   await screen.waitFor();
-  assert.equal(await screen.locator('[aria-pressed="true"]').innerText(), "Inspect");
+  await checkLayout(80);
+  assert.equal(
+    await screen.getByRole("button", { name: "Inspect", exact: true }).getAttribute("aria-pressed"),
+    "true",
+  );
   await press("Exit AR");
   await screen.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);

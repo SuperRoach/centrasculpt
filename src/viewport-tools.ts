@@ -17,7 +17,8 @@ const icons: Record<string, string> = {
   rotate: '<path d="M20 7A9 9 0 1 0 21 15 M20 2v6h-6"/>',
   scale: '<path d="M9 3H3v6 M15 21h6v-6 M3 3l7 7 M21 21l-7-7"/>',
 };
-const svg = (name: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
+export const toolIcon = (name: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
 /** Scene-independent UI. Buttons live beside, never inside, the WebGL canvas. */
 export function createViewportTools(
   host: HTMLElement,
@@ -80,7 +81,7 @@ export function createViewportTools(
       </button>
       <div class="wheel-menu" id="${id}-wheel-menu" role="group" aria-label="${title}" hidden>
         <div class="wheel-heading">${title}</div>
-        ${options.map((option) => `<button type="button" class="wheel-option" data-wheel-option="${option.id}" aria-label="${option.label}${id === "layer" ? " layer" : ""}" aria-pressed="false">${svg(option.icon)}${option.label}${option.shortcut ? `<kbd>${option.shortcut}</kbd>` : ""}</button>`).join("")}
+        ${options.map((option) => `<button type="button" class="wheel-option" data-wheel-option="${option.id}" aria-label="${option.label}${id === "layer" ? " layer" : ""}" aria-pressed="false">${toolIcon(option.icon)}${option.label}${option.shortcut ? `<kbd>${option.shortcut}</kbd>` : ""}</button>`).join("")}
       </div>`;
     root.append(wheel);
     if (id === "workspace") {
@@ -232,7 +233,7 @@ export function createViewportTools(
       const symbol = wheel.querySelector<HTMLElement>(".wheel-icon")!;
       if (symbol.dataset.icon !== selected) {
         symbol.dataset.icon = selected;
-        symbol.innerHTML = svg(selected);
+        symbol.innerHTML = toolIcon(selected);
       }
       setFluidCaption(toggle.querySelector<HTMLElement>(".wheel-caption")!, label);
       wheel.querySelector<HTMLElement>(".wheel-menu")!.hidden = !open || contextual;

@@ -3,13 +3,22 @@ import { BRUSH_RADIUS_LIMITS } from "./brush-settings";
 import { ClayPathControls } from "./clay-path";
 import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS, ClayStrokeSession } from "./clay-stroke-session";
 import type { EditorToolState } from "./editor-tool-state";
+import { setFluidCaption } from "./fluid-interface";
 import { visibleLayerHit } from "./layer-picking";
 import { sculptTarget, selectionAdvice } from "./sculpt-guide";
+import { viewIcon } from "./view-controls";
+import { toolIcon } from "./viewport-tools";
 import { projectHistoryShortcuts } from "./xr-history-shortcuts";
 import type { XRSceneRig } from "./xr-scene";
 import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
 
 type Mode = "inspect" | "add" | "subtract" | "move";
+// Keep each symbol, bridge and caption inside one stationary touch target.
+const control = (key: "mode" | "action", id: string, label: string, icon: string) =>
+  `<button type="button" class="fluid-control" data-${key}="${id}">
+    <span class="fluid-symbol">${icon}</span>
+    <span class="fluid-caption"><span class="fluid-text">${label}</span></span>
+  </button>`;
 const inspectHint = "Tap to select · Drag to rotate · Pinch to zoom";
 
 /** A handheld AR view has no grip pose. Use the runtime's actual projection
@@ -19,6 +28,7 @@ export class XRScreenInput {
   private readonly camera = new PerspectiveCamera();
   private readonly ray = new Raycaster();
   private readonly pointers = new Map<number, Vector2>();
+  private readonly contacts = new Set<number>();
   private readonly pressPoint = new Vector2();
   private readonly stroke: ClayStrokeSession;
   private readonly path = new ClayPathControls();
@@ -49,10 +59,10 @@ export class XRScreenInput {
     this.root.id = "xr-screen";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="xr-screen-bar" role="group" aria-label="Passthrough view">
-        <button type="button" data-action="undo">Undo</button>
-        <button type="button" data-action="reset">Recenter</button>
-        <button type="button" data-action="exit">Exit AR</button>
+      <div class="xr-screen-bar xr-actions" role="group" aria-label="Passthrough view">
+        ${control("action", "undo", "Undo", viewIcon("undo"))}
+        ${control("action", "reset", "Recenter", viewIcon("selected"))}
+        ${control("action", "exit", "Exit AR", viewIcon("close"))}
       </div>
       <div class="xr-screen-tools">
         <div class="xr-screen-bar xr-move-options" role="group" aria-label="Move brush" hidden>
@@ -64,11 +74,11 @@ export class XRScreenInput {
           </div>
           <label>Size</label>
         </div>
-        <div class="xr-screen-bar" role="group" aria-label="Touch tools">
-          <button type="button" data-mode="inspect">Inspect</button>
-          <button type="button" data-mode="add">Add</button>
-          <button type="button" data-mode="subtract">Subtract</button>
-          <button type="button" data-mode="move">Move</button>
+        <div class="xr-screen-bar xr-tools" role="group" aria-label="Touch tools">
+          ${control("mode", "inspect", "Inspect", viewIcon("view"))}
+          ${control("mode", "add", "Add", toolIcon("add"))}
+          ${control("mode", "subtract", "Subtract", toolIcon("subtract"))}
+          ${control("mode", "move", "Move", toolIcon("translate"))}
         </div>
       </div>`;
     this.size.type = "range";
@@ -78,10 +88,18 @@ export class XRScreenInput {
     this.size.setAttribute("aria-label", "Move brush size");
     this.root.querySelector(".xr-move-options label")?.append(this.size);
     this.status.setAttribute("aria-live", "polite");
-    this.root.querySelector(".xr-screen-tools")?.prepend(this.status);
+    this.root.querySelector(".xr-actions")?.after(this.status);
     this.root.addEventListener("beforexrselect", (event) => {
       if (this.overlay) event.preventDefault();
     });
+    // Include touches on controls and the slider, which never enter the clay
+    // gesture map. Mobile browsers may delay :active until a tap is released.
+    for (const type of ["pointerdown", "pointerup", "pointercancel"] as const)
+      this.root.addEventListener(type, (event) => {
+        if (type === "pointerdown") this.contacts.add(event.pointerId);
+        else this.contacts.delete(event.pointerId);
+        this.root.setAttribute("data-touching", String(this.contacts.size > 0));
+      });
     this.root.addEventListener("click", (event) => {
       const button = (event.target as Element).closest("button");
       if (
@@ -137,6 +155,10 @@ export class XRScreenInput {
     this.moveDisplay = undefined;
   }
   suspend() {
+    if (this.contacts.size) {
+      this.contacts.clear();
+      this.root.setAttribute("data-touching", "false");
+    }
     this.tracked = false;
     this.outlineUntil = 0;
     this.cancel();
@@ -172,12 +194,14 @@ export class XRScreenInput {
     this.hint();
   }
   private hint() {
-    this.status.textContent =
+    const hint =
       this.mode === "inspect"
         ? inspectHint
         : this.mode === "move"
           ? moveHints[this.moveMode]
           : "Tap or drag on the selected clay";
+    // Only these fixed gesture hints fade. Feedback and errors stay visible.
+    this.status.innerHTML = `<span>${hint}</span>`;
   }
 
   // Without a DOM overlay, even a tap wholly between frames has a target ray.
@@ -258,7 +282,7 @@ export class XRScreenInput {
     }
     const target = visibleLayerHit(this.ray, layers);
     if (!target) {
-      this.status.textContent = inspectHint;
+      this.hint();
       return;
     }
     if (layers.selectedGroupId || target.id !== layers.project.activeLayerId)
@@ -268,13 +292,23 @@ export class XRScreenInput {
     this.status.textContent = `Selected ${layer.name}${layer.locked ? " · Locked" : ""}`;
   }
 
+  private setCancelling(available: boolean) {
+    const button = this.root.querySelector<HTMLButtonElement>('[data-action="undo"]');
+    const caption = button?.querySelector<HTMLElement>(".fluid-caption");
+    const symbol = button?.querySelector(".fluid-symbol");
+    if (!button || !caption || !symbol) return;
+    const label = available ? "Cancel" : "Undo";
+    if (caption.textContent === label) return;
+    symbol.innerHTML = viewIcon(available ? "close" : "undo");
+    setFluidCaption(caption, label);
+  }
+
   private releaseMove(message: string) {
     if (!this.move) return;
     this.move.cancel();
     this.move = undefined;
     this.size.disabled = false;
-    const undo = this.root.querySelector('[data-action="undo"]');
-    if (undo) undo.textContent = "Undo";
+    this.setCancelling(false);
     this.status.textContent = message;
   }
 
@@ -283,8 +317,7 @@ export class XRScreenInput {
       const result = move.finish();
       if (move.processing) {
         this.status.textContent = "Applying move…";
-        const undo = this.root.querySelector('[data-action="undo"]');
-        if (undo) undo.textContent = "Cancel";
+        this.setCancelling(true);
       }
       const committed = await result;
       if (this.move !== move) return;

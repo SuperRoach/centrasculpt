@@ -1,10 +1,10 @@
-const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+const motion = globalThis.matchMedia?.("(prefers-reduced-motion: no-preference)");
 const animations = new WeakMap<HTMLElement, Animation>();
 
 /** Measure only on content changes. A second selection starts at the visible width,
  * even if the previous animation hasn't settled. Leave sizing to CSS afterwards. */
 export function resizeFluidLabel(surface: HTMLElement, update: () => void) {
-  const start = motion.matches && surface.textContent ? surface.getBoundingClientRect().width : 0;
+  const start = motion?.matches && surface.textContent ? surface.getBoundingClientRect().width : 0;
   animations.get(surface)?.cancel();
   update();
   if (!start) return 0;

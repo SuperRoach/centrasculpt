@@ -1,66 +1,172 @@
-/* The transparent area receives WebXR overlay touches outside the desktop lock. */
+/* The browser draws its fullscreen notice above the overlay without reporting
+   dismissal. Leave room briefly on entry, then reclaim the bottom of the view. */
+@keyframes xr-settle {
+  from { padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 76px)); }
+}
+@keyframes xr-hide-hint {
+  to { opacity: 0; }
+}
 #xr-screen:not([hidden]) {
+  --ink: #152e2b;
+  --active: #d8f1bf;
+  animation: xr-settle .32s ease-out 4s backwards;
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   align-items: center;
-  padding: max(12px, env(safe-area-inset-top)) 8px max(16px, env(safe-area-inset-bottom));
+  gap: 12px;
+  padding: max(16px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(14px, calc(env(safe-area-inset-bottom) + 8px)) max(8px, env(safe-area-inset-left));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   background: transparent;
   color: #fff;
 }
+#xr-screen:not([hidden])[data-touching="true"] { animation-play-state: paused; }
 
 #xr-screen .xr-screen-tools {
   display: grid;
-  gap: 8px;
+  gap: 12px;
+  margin-top: auto;
   justify-items: center;
-  max-width: 100%;
+  width: 100%;
   pointer-events: none;
-}
-
-#xr-screen .xr-screen-bar,
-#xr-screen output {
-  border: 1px solid #ffffff40;
-  background: #152e2beb;
-  border-radius: 28px;
-  box-shadow: 0 2px 12px #091e1b42;
 }
 
 #xr-screen .xr-screen-bar {
   display: flex;
-  padding: 4px;
-  pointer-events: auto;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
 }
-
 #xr-screen button {
-  border: none;
-  border-radius: 22px;
+  border: 0;
   min-height: 44px;
-  padding: 0 clamp(8px, 3vw, 18px);
+  padding: 0;
   font-size: 14px;
   font-weight: 600;
+  pointer-events: auto;
+}
+#xr-screen button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--ink);
+}
+#xr-screen .fluid-control {
+  --fluid-surface: var(--ink);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  border-radius: 24px;
+  background: transparent;
+  touch-action: none;
+}
+#xr-screen .fluid-symbol,
+#xr-screen .fluid-caption {
+  display: grid;
+  place-items: center;
+}
+#xr-screen .fluid-symbol { width: 44px; height: 44px; }
+#xr-screen .fluid-caption {
+  height: 34px;
+  padding: 0 10px;
+  letter-spacing: -.2px;
+}
+#xr-screen .fluid-symbol svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#xr-screen .xr-actions .fluid-control { width: 116px; }
+#xr-screen .xr-actions [data-action="reset"] { width: 128px; }
+#xr-screen .xr-tools .fluid-control { width: clamp(71px, 22vw, 88px); }
+#xr-screen .xr-tools .fluid-symbol { width: 50px; height: 50px; }
+#xr-screen .xr-tools .fluid-symbol svg { width: 25px; height: 25px; }
+#xr-screen .fluid-control:active { --fluid-surface: #2b5549; }
+#xr-screen .fluid-control[aria-pressed="true"] {
+  --fluid-surface: var(--active);
+  color: var(--ink);
+}
+#xr-screen .fluid-control[aria-pressed="true"] .fluid-symbol::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -1px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--active);
+  background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='m4.5 9 3 3 6-6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-#xr-screen button:is(:hover, :active) { background: #ffffff20; }
-#xr-screen button[aria-pressed="true"] { background: #d8f1bf; color: #17352a; text-decoration: underline; text-underline-offset: 4px; }
-#xr-screen button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
-#xr-screen output {
+/* Use the same vertical soft join as the canvas tool wheels. */
+@media (orientation: portrait), (min-height: 501px) {
+  #xr-screen .xr-tools .fluid-control { flex-direction: column; }
+  #xr-screen .xr-tools .fluid-caption {
+    --pull: translateY(-3px);
+    --widen: 1.15 1;
+    min-width: 48px;
+    height: 27px;
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  #xr-screen .xr-tools .fluid-caption::before {
+    top: -15px;
+    left: calc(50% - 22px);
+    width: 44px;
+    height: 24px;
+    transform: none;
+    clip-path: path("M6 0 C11 6 11 9 11 12 C11 16 4 15 4 22 L40 22 C40 15 33 16 33 12 C33 9 33 6 38 0Z");
+  }
+}
+#xr-screen output:not(:has(span)),
+#xr-screen output span,
+#xr-screen .xr-move-options {
+  background: #152e2bf5;
+  border-radius: 24px;
+  box-shadow: 0 2px 12px #091e1b42;
+}
+#xr-screen output:not(:has(span)),
+#xr-screen output span {
   padding: 7px 12px;
+}
+#xr-screen output span {
+  display: block;
+  animation: xr-hide-hint .2s ease-out 4s forwards;
+}
+#xr-screen output {
   font-size: 13px;
   text-align: center;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  pointer-events: none;
 }
-
 #xr-screen .xr-move-options[hidden] { display: none; }
 #xr-screen .xr-move-options {
-  align-items: stretch;
   flex-direction: column;
-  border-radius: 24px;
+  gap: 0;
+  padding: 4px;
+  width: min(100%, 324px);
+  pointer-events: auto;
+}
+#xr-screen .xr-move-options > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+#xr-screen .xr-move-options button { border-radius: 22px; }
+#xr-screen .xr-move-options button:is(:hover, :active) { background: #ffffff20; }
+#xr-screen .xr-move-options button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 #xr-screen .xr-move-options label {
   display: flex;
@@ -73,17 +179,54 @@
   letter-spacing: normal;
 }
 #xr-screen .xr-move-options input {
-  height: 40px;
+  height: 44px;
   margin: 0;
-  accent-color: #d8f1bf;
+  accent-color: var(--active);
 }
-@media (max-height: 500px) and (min-width: 540px) {
-  #xr-screen .xr-move-options { flex-direction: row; align-items: center; }
-  #xr-screen .xr-move-options input { width: 100px; }
-  #xr-screen .xr-screen-tools { gap: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  #xr-screen .xr-move-options { animation: fluid-rise .18s cubic-bezier(.2,.8,.25,1.15); }
 }
-@media (max-height: 500px) and (min-width: 740px) {
-  #xr-screen .xr-screen-tools { grid-template-columns: auto auto; }
-  #xr-screen .xr-screen-tools output { grid-column: 1 / -1; }
-  #xr-screen .xr-screen-tools button { padding: 0 11px; }
+@media (prefers-reduced-motion: reduce) {
+  #xr-screen:not([hidden]), #xr-screen output span { animation-duration: 0s; }
+  #xr-screen button { transition: none; }
+}
+@media (max-width: 389px) {
+  #xr-screen .xr-actions .fluid-control { width: 96px; }
+  #xr-screen .xr-actions [data-action="reset"] { width: 104px; }
+  #xr-screen .xr-actions .fluid-caption { padding: 0 6px; font-size: 12px; }
+  #xr-screen .xr-actions .fluid-symbol { width: 38px; height: 38px; }
+  #xr-screen .xr-tools .fluid-caption { padding: 0 7px; }
+}
+
+/* On shorter screens, group the brush settings with the hint above the clay. */
+@media (max-height: 810px) {
+  #xr-screen .xr-screen-tools { display: contents; }
+  #xr-screen .xr-tools { margin-top: auto; }
+}
+
+/* In landscape, keep the middle of the camera view clear between the rails. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #xr-screen:not([hidden]) {
+    display: grid;
+    grid-template-columns: 124px minmax(0,1fr) 124px;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 6px;
+  }
+  #xr-screen .xr-actions,
+  #xr-screen .xr-tools {
+    grid-row: 1 / -1;
+    flex-direction: column;
+    align-items: start;
+  }
+  #xr-screen .xr-actions { grid-column: 1; }
+  #xr-screen .xr-tools { grid-column: 3; margin-top: 0; }
+  #xr-screen .xr-tools .fluid-control,
+  #xr-screen .xr-actions .fluid-control { justify-content: start; width: 100%; }
+  #xr-screen .xr-tools .fluid-symbol { width: 44px; height: 44px; }
+  #xr-screen .fluid-caption { font-size: 13px; padding: 0 8px; }
+  #xr-screen output,
+  #xr-screen .xr-move-options { grid-column: 2; justify-self: center; }
+  #xr-screen .xr-move-options { grid-row: 1; }
+  #xr-screen:has(.xr-move-options:not([hidden])) output { grid-row: 2; align-self: end; }
 }
