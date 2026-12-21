@@ -1,0 +1,58 @@
+/* The transparent area receives WebXR overlay touches outside the desktop lock. */
+#xr-screen:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 8px max(16px, env(safe-area-inset-bottom));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: transparent;
+  color: #fff;
+}
+
+#xr-screen .xr-screen-tools {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+#xr-screen .xr-screen-bar,
+#xr-screen output {
+  border: 1px solid #ffffff40;
+  background: #152e2beb;
+  border-radius: 28px;
+  box-shadow: 0 2px 12px #091e1b42;
+}
+
+#xr-screen .xr-screen-bar {
+  display: flex;
+  padding: 4px;
+  pointer-events: auto;
+}
+
+#xr-screen button {
+  border: none;
+  border-radius: 22px;
+  min-height: 44px;
+  padding: 0 clamp(8px, 3vw, 18px);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#xr-screen button:is(:hover, :active) { background: #ffffff20; }
+#xr-screen button[aria-pressed="true"] { background: #d8f1bf; color: #17352a; }
+#xr-screen button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+#xr-screen button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+#xr-screen output {
+  padding: 7px 12px;
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

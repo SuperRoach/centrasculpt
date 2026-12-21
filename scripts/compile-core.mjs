@@ -261,6 +261,7 @@ for (const name of [
   "render-style",
   "xr-scene",
   "xr-session",
+  "xr-screen-input",
   "xr-controller-roles",
   "xr-input",
   "xr-controllers",

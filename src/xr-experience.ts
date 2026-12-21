@@ -25,6 +25,8 @@ import { XRMoveTool } from "./xr-move-tool";
 import type { XREditMetrics, XRSculptureInfo } from "./xr-performance";
 import { XRPerformancePanel } from "./xr-performance";
 import type { XRSceneRig } from "./xr-scene";
+import { XRScreenInput } from "./xr-screen-input";
+import "./xr-screen.css";
 import { XRFrameStats, XRSessionController } from "./xr-session";
 import { XRShapeStamp, XRToolInteraction } from "./xr-shape-stamp";
 import { XRShortcutView } from "./xr-shortcut-view";
@@ -62,6 +64,7 @@ export type XRExperienceHooks = {
 /** Existing renderer/session bridge. Layer editing uses the existing metadata transaction boundary. */
 export class XRExperience {
   readonly session: XRSessionController;
+  readonly screen?: XRScreenInput;
   private readonly grabRotation = new Quaternion();
   readonly roles = new XRControllerRoles();
   readonly controllers: XRControllers;
@@ -98,6 +101,7 @@ export class XRExperience {
   private statsSession: XRSession | null = null;
   private readonly pauseFrames = () => {
     if (this.statsSession?.visibilityState !== "visible") {
+      this.screen?.suspend();
       quietClay();
       this.stats.pause();
     }
@@ -316,7 +320,19 @@ export class XRExperience {
     this.metrics = document.querySelector("#xr-metrics")!;
     this.sourceInfo = document.querySelector("#xr-input-sources")!;
     this.renderMetrics = document.querySelector("#xr-render-metrics")!;
+    if (hooks.tools && hooks.layers)
+      this.screen = new XRScreenInput(
+        rig,
+        hooks.tools,
+        () => renderer.xr.getReferenceSpace(),
+        (reason) => {
+          hooks.historyChanged?.(reason);
+          this.refreshSculptureInfo();
+        },
+        () => void this.session.exit(),
+      );
     this.session = new XRSessionController(renderer.xr, {
+      screenOverlay: navigator.maxTouchPoints > 0 ? this.screen?.root : undefined,
       prepare: () => {
         this.statsSession = this.session.session;
         this.statsSession?.addEventListener("visibilitychange", this.pauseFrames);
@@ -345,6 +361,7 @@ export class XRExperience {
         this.menus?.stop();
         this.shortcutView.stop();
         this.performancePanel.stop();
+        this.screen?.stop();
         this.controllers.stop();
         hooks.lighting?.stop();
         hooks.references?.clear();
@@ -464,7 +481,10 @@ export class XRExperience {
   }
   private update(): void {
     const s = this.session;
-    if (s.state === "presenting" && s.session) this.controllers.start(s.session);
+    if (s.state === "presenting" && s.session) {
+      if (s.activeEnvironment === "passthrough") this.screen?.start(s.session);
+      if (!this.screen?.overlay) this.controllers.start(s.session);
+    }
     const name = s.environment === "passthrough" ? "Passthrough" : "Studio",
       select = document.querySelector<HTMLSelectElement>("#xr-environment")!;
     select.value = s.environment;
@@ -509,6 +529,14 @@ export class XRExperience {
     this.applyUIScale();
     const reference = this.renderer.xr.getReferenceSpace(),
       pose = reference ? frame.getViewerPose(reference) : null;
+    if (this.screen?.overlay) {
+      this.screen.frame(pose?.views[0]);
+      this.rig.controllerTracking.visible = !!pose && performance.now() < this.screen.outlineUntil;
+      if (this.rig.controllerTracking.visible) this.selection?.showScreenSelection();
+      if (pose) this.stats.frame(time);
+      else this.stats.pause();
+      return;
+    }
     if (pose) {
       this.rig.placeFirstView(pose.transform.position, pose.transform.orientation);
       this.controllers.placePanel(pose.transform.position, pose.transform.orientation);
@@ -524,6 +552,8 @@ export class XRExperience {
         ? this.grabRotation.copy(rotation)
         : null;
     this.controllers.update(time);
+    if (this.screen && performance.now() < this.screen.outlineUntil)
+      this.selection?.showScreenSelection();
     const feedback = this.hooks.precision?.primitives.placing
       ? this.hooks.precision.primitives.feedback
       : this.hooks.precision?.active

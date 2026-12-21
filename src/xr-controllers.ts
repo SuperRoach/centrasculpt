@@ -268,10 +268,13 @@ export class XRControllers {
       root.add(ray, grip);
       rayVisual.visible = gripVisual.visible = false;
       const connected = (event: { data: XRInputSource }) => {
+          // Transient screen touches have no grip and must never interrupt a controller gesture.
+          if (event.data.targetRayMode === "screen") return;
           this.input.connect(index, event.data);
           if (this.session) this.options.models?.connect(index, event.data, grip);
         },
         disconnected = () => {
+          if (!this.input.states[index].connected) return;
           this.suspendBoolean(true);
           this.options.lighting?.cancel();
           this.restoreMenuModels();

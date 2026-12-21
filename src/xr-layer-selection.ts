@@ -187,6 +187,12 @@ export class XRLayerSelection {
     this.visualMs = performance.now() - start;
     return distance;
   }
+  /** Briefly outline a layer picked by a screen ray without emulating a controller. */
+  showScreenSelection(): void {
+    const layers = this.layers();
+    this.group.visible = true;
+    this.draw(this.selected, layers.active, layers.active.layer.visible);
+  }
   private bounds(runtime: LayerRuntime): { revision: number; box: Box3 } {
     const surface = runtime.surface;
     let cached = this.cache.get(surface);

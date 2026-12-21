@@ -2247,6 +2247,7 @@ async function openProjectFile(
     return false;
   evictEncodedRecords();
   recovery?.cancelJob();
+  xrExperience?.screen?.suspend();
   xrExperience?.controllers.suspend();
   precision?.start(0);
   editorTools?.clearMoveSelection();
@@ -5083,6 +5084,7 @@ function interruptSession(reason: string): void {
   if (interruption) exportAbort?.abort(interruption);
   stampAbort?.abort();
   bakeAbort?.abort();
+  xrExperience?.screen?.suspend();
   xrExperience?.controllers.suspend();
   desktopStroke.cancel();
   layers.cancelStroke();
@@ -5147,6 +5149,8 @@ import.meta.hot?.dispose(() => {
   exportAbort?.abort(new Error("The editor was updated or disposed."));
   stampAbort?.abort();
   bakeAbort?.abort();
+  xrExperience?.screen?.stop();
+  xrExperience?.screen?.root.remove();
   xrExperience?.controllers.suspend();
 });
 function resizeDesktop() {

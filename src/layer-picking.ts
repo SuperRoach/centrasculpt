@@ -23,18 +23,18 @@ export function pickEditableLayer(ray: Raycaster, layers: IndependentLayers) {
 
 /** Inspection may read locked layers; source visibility still follows the hierarchy. */
 export function pickVisibleLayer(ray: Raycaster, layers: IndependentLayers): string | null {
-  let nearest = Infinity,
-    id: string | null = null;
+  return visibleLayerHit(ray, layers)?.id ?? null;
+}
+
+export function visibleLayerHit(ray: Raycaster, layers: IndependentLayers) {
+  let nearest: { id: string; hit: import("three").Intersection } | null = null;
   for (const layer of layers.project.layerStack.layers) {
     if (!layer.visible) continue;
     const surface = layers.runtime(layer.id).surface.group;
     if (!surface.visible) continue;
     surface.updateWorldMatrix(true, true);
     const hit = ray.intersectObject(surface, true).find((hit) => hit.object.visible);
-    if (hit && hit.distance < nearest) {
-      nearest = hit.distance;
-      id = layer.id;
-    }
+    if (hit && (!nearest || hit.distance < nearest.hit.distance)) nearest = { id: layer.id, hit };
   }
-  return id;
+  return nearest;
 }

@@ -47,7 +47,12 @@ export type XRSessionState =
   | "requesting"
   | "presenting"
   | "ending";
-export type XRSessionHooks = { prepare: () => void; restore: () => void; changed: () => void };
+export type XRSessionHooks = {
+  screenOverlay?: HTMLElement;
+  prepare: () => void;
+  restore: () => void;
+  changed: () => void;
+};
 /** User gesture requests a session immediately; scene hooks never own sculpture data. */
 export class XRSessionController {
   environment: XREnvironment = "studio";
@@ -110,9 +115,12 @@ export class XRSessionController {
     let session: XRSession | undefined;
     try {
       // requestSession must stay directly in the trusted click path, before any await/preparation.
-      const request = this.xr.requestSession(environmentMode(this.environment), {
-        optionalFeatures: ["local-floor"],
-      });
+      const options: XRSessionInit = { optionalFeatures: ["local-floor"] };
+      if (this.environment === "passthrough" && this.hooks.screenOverlay) {
+        options.optionalFeatures = ["local-floor", "dom-overlay"];
+        options.domOverlay = { root: this.hooks.screenOverlay };
+      }
+      const request = this.xr.requestSession(environmentMode(this.environment), options);
       session = await request;
       if (this.disposed) {
         try {
@@ -137,7 +145,10 @@ export class XRSessionController {
       await this.manager.setSession(session);
       if (this.session !== session) return;
       this.state = "presenting";
-      this.reason = `${this.activeEnvironment === "passthrough" ? "Passthrough" : "Studio"} active · use headset controls to exit, then select an environment and click Enter.`;
+      this.reason =
+        session.domOverlayState?.type === "screen"
+          ? "Passthrough active · tap a layer to select it, drag to rotate or pinch to zoom."
+          : `${this.activeEnvironment === "passthrough" ? "Passthrough" : "Studio"} active · use headset controls to exit, then select an environment and click Enter.`;
       this.hooks.changed();
     } catch (error) {
       if (session) {

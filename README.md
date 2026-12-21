@@ -129,6 +129,22 @@ npm run dev:https
 
 This uses port **5174** and requires the TLS configuration described in the guides. The headset must trust the certificate issuer; trusting it on your computer alone is insufficient.
 
+### Phone passthrough
+
+On a phone with immersive WebXR AR, open the HTTPS site, choose **Separate Layers**,
+then **Passthrough → Enter Passthrough**. With screen overlay support, the model starts
+in front of the phone. **Recenter** brings it back into the current view.
+
+- **Inspect** starts selected. Tap a visible part to select and briefly outline its layer.
+  Drag with one finger to rotate the view. Pinch to zoom or slide two fingers to move it.
+- Choose **Add** or **Subtract** and tap or drag on the selected editable clay.
+  Each stroke uses the current brush size and strength. **Undo** uses the project history.
+- **Exit AR** restores the desktop view and keeps your edits. Save as usual.
+
+Browsers that provide only WebXR screen rays support tap selection without the toolbar.
+To test the toolbar with simulated AR, run `npm run build` followed by
+`node scripts/xr-screen-browser-smoke.mjs` with Playwright Chromium installed.
+
 ## Saves, exports and deployment
 
 Native `.form` saves preserve editable project data. The Project Library uses browser storage, so download project files you want to keep independently of that browser profile. GLB is useful for moving meshes into other 3D software; STL and print diagnostics support printing workflows. See the [printing guide](docs/PHASE_5_3_PRINTING.md).
