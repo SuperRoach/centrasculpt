@@ -306,7 +306,7 @@ export function installPersonalShapes(
         const url = URL.createObjectURL(blob),
           a = document.createElement("a");
         a.href = url;
-        a.download = "centra-shapes.cshapes";
+        a.download = "pliant-shapes.cshapes";
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
         status.textContent = "Backup download requested. Keep the file somewhere safe.";

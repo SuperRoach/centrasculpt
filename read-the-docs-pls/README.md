@@ -1,4 +1,4 @@
-# Pliant Sculpt field guide
+# Pliant field guide
 
 The public guide has 31 stable routes and four illustrated desktop projects. Start each update with [the latest review](REVIEW_LOG.md) and [the ranked backlog](BACKLOG.md). Follow [the editorial guide](EDITORIAL_GUIDE.md) to reproduce a task, update the instructions and capture original screenshots. The engineering archive lives in ../docs/.
 
@@ -10,7 +10,7 @@ the normal app deployment process. No separate documentation deployment or accou
 is needed. At a site root the guide is `/read-the-docs/`; a Vite base such as
 `/sculpt/` gives `/sculpt/read-the-docs/`.
 
-Click **Pliant Sculpt → Help ↗** to open it in a new tab and keep the editor open.
+Click **Pliant → Help ↗** to open it in a new tab and keep the editor open.
 The accessible link announces that it opens a new tab. `npm run dev`, `dev:https`
 and `dev:agent` also build/serve this path on the same development server. After
 editing guide sources, rebuild the guide or restart the development server; generated
@@ -51,6 +51,7 @@ needs a web origin. Rebuild and reload after edits; preview does not hot-reload.
 
 - `content.json` holds ordered page records and trusted article HTML. Each tutorial body lives in its matching `tutorials/<id>.html` fragment. Escape literal code examples as HTML.
 - `pages.mjs` loads the articles and screenshot manifest. It fills the four home cards, grouped directory and captioned figures. `build.mjs` creates documents, navigation and section links.
+- The header uses the editor’s `src/pliant-mark.js` and local Space Grotesk font. A guide-only install falls back to system fonts. Each article gets its own sharing metadata and oEmbed response from `scripts/social-head.mjs`.
 - `routes.json`: explicit public route contract. Keep old filenames or supply
   static redirect pages when changing a route. Section IDs are positional; review
   fragment links when changing headings. `tests.mjs` checks every generated link.
@@ -106,4 +107,4 @@ The check seats temporary copies upright and isolates each slicer session so a w
 
 ## Capture and review
 
-After building the app, run `node read-the-docs-pls/capture.mjs` from the repository root. Supply one or more of `face`, `holder`, `enclosure`, `label`, `install`, `plate`, `inspect` and `recovery` to limit the run. The holder and label walkthroughs check the optional edits after measuring the original STL. The [editorial guide](EDITORIAL_GUIDE.md) describes the evidence, manual checks and follow-up process. [SOURCE_AUDIT.md](SOURCE_AUDIT.md) is a historical record. The current findings live in [REVIEW_LOG.md](REVIEW_LOG.md).
+After building the app, run `node read-the-docs-pls/capture.mjs` from the repository root. Supply one or more of `face`, `holder`, `enclosure`, `label`, `install`, `plate`, `inspect` and `recovery` to limit the run. Use `install` to refresh the workspace, project menu and offline status together. The holder and label walkthroughs check the optional edits after measuring the original STL. The [editorial guide](EDITORIAL_GUIDE.md) describes the evidence, manual checks and follow-up process. [SOURCE_AUDIT.md](SOURCE_AUDIT.md) is a historical record. The current findings live in [REVIEW_LOG.md](REVIEW_LOG.md).

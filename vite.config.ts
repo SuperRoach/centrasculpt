@@ -4,7 +4,9 @@ import { docsPlugin } from "./scripts/docs-vite.mjs";
 import { lanHostnames } from "./scripts/hostnames.mjs";
 import { pwaPlugin } from "./scripts/pwa-vite.mjs";
 import { handoffPlugin } from "./scripts/quest-handoff-vite.mjs";
+import { socialPlugin } from "./scripts/social-head.mjs";
 import { loadTlsConfig } from "./scripts/tls-config.mjs";
+import { markSvg } from "./src/pliant-mark.js";
 
 // Benchmarks, tests and generated reports must not reload an unsaved browser sculpture.
 export default defineConfig(async ({ command }) => {
@@ -14,6 +16,11 @@ export default defineConfig(async ({ command }) => {
     base: command === "build" ? process.env.CENTRA_PAGES_BASE : undefined,
     plugins: [
       docsPlugin(),
+      socialPlugin(),
+      {
+        name: "pliant-startup",
+        transformIndexHtml: (html) => html.replace("<!-- pliant-mark -->", markSvg),
+      },
       pwaPlugin(),
       ...(handoff ? [handoffPlugin()] : []),
       ...(agent ? [(await import("./scripts/agent-vite.mjs")).agentPlugin()] : []),

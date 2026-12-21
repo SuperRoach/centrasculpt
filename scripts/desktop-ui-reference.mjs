@@ -1,5 +1,6 @@
 // A dev-only gallery. All example state is local to this page.
 import standard from "../docs/DESKTOP_UI.md?raw";
+import { bindMark, markSvg } from "../src/pliant-mark.js";
 import { decorateToolPanel } from "../src/tool-panels";
 import {
   cameraControls,
@@ -12,6 +13,8 @@ import { createViewportTools } from "../src/viewport-tools";
 import { createWorkspaceTabs } from "../src/workspace-tabs";
 
 const find = (selector) => document.querySelector(selector);
+find("#project-menu-toggle").insertAdjacentHTML("afterbegin", markSvg);
+bindMark(find("#project-menu-toggle .pliant-mark"));
 find("#project-menu").addEventListener("click", () => find("#project-menu").hidePopover());
 const tabs = createWorkspaceTabs();
 find(".workspace-panel").prepend(tabs.element);

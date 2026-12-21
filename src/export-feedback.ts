@@ -1,5 +1,5 @@
-import { activityLogo } from "./activity-logo";
 import type { ExportProgress } from "./export-mesh";
+import { markSvg } from "./pliant-mark";
 
 // Group related substeps so the line stays consistent through each kind of work.
 function exportStepKind(stage: string): string {
@@ -25,7 +25,7 @@ export function createExportFeedback(
   const activity = document.createElement("div");
   activity.className = "export-activity";
   activity.hidden = true;
-  activity.innerHTML = `${activityLogo}<div class="export-activity-detail"><span class="export-elapsed"></span><progress aria-label="Current export stage"></progress></div>`;
+  activity.innerHTML = `${markSvg}<div class="export-activity-detail"><span class="export-elapsed"></span><progress aria-label="Current export stage"></progress></div>`;
   const elapsed = activity.querySelector<HTMLSpanElement>("span")!;
   const bar = activity.querySelector<HTMLProgressElement>("progress")!;
   host.prepend(activity);

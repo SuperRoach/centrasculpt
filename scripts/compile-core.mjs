@@ -84,7 +84,6 @@ for (const name of [
   "mesh-inspection",
   "agent-activity",
   "agent-feedback",
-  "activity-logo",
   "desktop-navigation",
   "desktop-preview-performance",
   "agent-preferences",

@@ -1,0 +1,43 @@
+/* Keep the wordmark and controls available when the editor is offline. */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
+}
+
+.pliant-start {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  color: #254b43;
+  background: #fbfcf8;
+  font: 600 16px 'DM Sans', sans-serif;
+}
+.pliant-start .pliant-mark { width: 76px; height: 76px; }
+.pliant-mark { display: block; flex: none; pointer-events: none; }
+:is(.export-activity, .composite-activity-logo, .library-status) .pliant-mark { width: 28px; height: 28px; }
+:is(.library-list-preview, .library-status) .pliant-mark { --pliant-ink: #d4edb0; --pliant-glint: #254b43; }
+
+/* Scale around the big blob's centre in its own SVG coordinate system. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.pliant-start, .brand[data-busy="true"], .composite-activity[data-busy="true"],
+      .library-status, .export-activity:not([hidden])) .pliant-merge {
+    animation: pliant-knead 1.6s ease-in-out infinite;
+    transform-origin: 0 0;
+  }
+  @keyframes pliant-knead {
+    0%, 100% { transform: scale(1); }
+    44% { transform: rotate(-16deg) scale(.59); }
+    78% { transform: rotate(3deg) scale(1.04); }
+  }
+}

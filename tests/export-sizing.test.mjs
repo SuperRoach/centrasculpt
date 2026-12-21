@@ -38,6 +38,7 @@ test("443 mm fixture retains 1:1 and explicit 200/100 targets agree in actual ST
     const sizing =
       mode === "actual" ? exportSizing(dimensions) : exportSizing(dimensions, mode, target);
     const stl = await encodeSTL(sources, "standard", 256 * 1024 ** 2, sizing.longestMM);
+    assert.match(new TextDecoder().decode(stl.data.slice(0, 80)), /^Pliant \| units=mm/);
     assert.deepEqual(stl.report.blocking, []);
     assert.equal(stl.report.boundaryEdges, 0);
     assert.equal(stl.report.inconsistentEdges, 0);
@@ -52,6 +53,7 @@ test("443 mm fixture retains 1:1 and explicit 200/100 targets agree in actual ST
       256 * 1024 ** 2,
     );
     const parsed = await readGlb(glb.data);
+    assert.equal(parsed.scene.children[0].name, "Pliant");
     const box = new Box3().setFromObject(parsed.scene);
     assert(Math.abs((box.max.x - box.min.x) * 1000 - target) < 0.001);
   }

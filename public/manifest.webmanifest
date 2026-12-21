@@ -1,17 +1,17 @@
 {
   "id": "./",
-  "name": "Pliant Sculpt",
-  "short_name": "Pliant Sculpt",
-  "description": "Sculpt clay and design editable parts for 3D printing.",
+  "name": "Pliant",
+  "short_name": "Pliant",
+  "description": "3D sculpting in your browser and VR. Shape clay and design editable parts for 3D printing.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "theme_color": "#254b43",
   "background_color": "#fbfcf8",
   "icons": [
-    { "src": "icons/centra-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/centra-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icons/centra-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/pliant-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/pliant-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/pliant-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     { "name": "New Project", "url": "./?action=new" },

@@ -61,7 +61,7 @@ export function rebuildAnalyticCache(
   const volume = step.value;
   if (cacheFingerprint(volume.values) !== fingerprint)
     throw new Error(
-      "Analytic cache differs from the saved source. Reopen with a compatible Pliant Sculpt build.",
+      "Analytic cache differs from the saved source. Reopen with a compatible Pliant build.",
     );
   return volume;
 }

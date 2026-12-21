@@ -112,7 +112,7 @@ try {
     return readFile(await (await event).path());
   };
   async function snapshot() {
-    await page.getByRole("button", { name: "Pliant Sculpt project menu" }).click();
+    await page.getByRole("button", { name: "Pliant project menu" }).click();
     return downloads(page.getByRole("button", { name: "Download .form", exact: true }));
   }
 

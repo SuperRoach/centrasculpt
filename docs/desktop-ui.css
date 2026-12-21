@@ -4,8 +4,7 @@ body { background:#f6f8f3; color:#243f37; }
 .mast { background:#fbfcf8; border-bottom:1px solid #d6e0d8; }
 .mast .wrap { display:flex; gap:22px; align-items:center; min-height:74px; }
 .mast .brand { font-size:22px; gap:7px; border:0; padding:5px 6px; min-height:44px; }
-.mast .brand em { color:#526c62; }
-.mast .brand-mark { font-size:31px; }
+.mast .brand .pliant-mark { width:32px; height:32px; }
 .series { padding-left:22px; border-left:1px solid #d5dfd5; font-size:13px; color:#5d7067; }
 .editor-link { color:#244d42; margin-left:auto; font-size:13px; font-weight:600; text-underline-offset:4px; }
 .guide { display:grid; grid-template-columns:186px minmax(0, 1fr); gap:5%; padding:48px 0 74px; }
@@ -116,6 +115,5 @@ body { background:#f6f8f3; color:#243f37; }
   .guide .source > summary { min-height:48px; }
 }
 @media (max-width:580px) {
-  .mast .brand .brand-mark { display:inline; }
   .mast #project-menu-toggle::after { content:"Menu ▾"; }
 }

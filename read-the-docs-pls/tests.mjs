@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { tools } from "../scripts/agent-schemas.mjs";
 const root = dirname(fileURLToPath(import.meta.url));
 import { createHash } from "node:crypto";
-import { pages, shots } from "./pages.mjs";
+import { markSvg } from "../src/pliant-mark.js";
+import { esc, pages, shots } from "./pages.mjs";
 const read = (f) => readFile(resolve(root, f), "utf8");
 const routes = JSON.parse(await read("routes.json"));
 test("stable public routes are unique, intentional and fully generated", async () => {
@@ -17,6 +18,20 @@ test("stable public routes are unique, intentional and fully generated", async (
   assert.equal(new Set(routes).size, routes.length);
   assert.equal(routes.length, 31);
   assert.deepEqual(JSON.parse(await read("dist/routes.json")), routes);
+});
+test("all guide pages share the editor mark and use the article title when shared", async () => {
+  assert.equal(await read("dist/favicon.svg"), await read("../public/favicon.svg"));
+  assert.equal(await read("dist/pliant-mark.js"), await read("../src/pliant-mark.js"));
+  for (const page of pages) {
+    const html = await read(`dist/${page.id}.html`);
+    const title = page.id === "index" ? "Pliant field guide" : `${page.title} · Pliant field guide`;
+    assert.ok(html.includes(`<title>${esc(title)}</title>`), page.id);
+    assert.ok(html.includes(`property="og:title" content="${esc(title)}"`), page.id);
+    const oembed = JSON.parse(await read(`dist/${page.id}.oembed.json`));
+    assert.equal(oembed.title, title);
+    assert.ok(html.includes(markSvg), page.id);
+    assert.doesNotMatch(html, /(?:Centra|Pliant) Sculpt\b|◎/);
+  }
 });
 test("every internal link, fragment, script and stylesheet resolves inside output", async () => {
   for (const route of routes) {
@@ -153,7 +168,7 @@ test("critical topics, commands, format units and limitations are documented", (
       "triangle",
       "memory",
     ],
-    projects: ["Restore selected checkpoint", "Discard and continue", "Open folder", "View versions", "Request persistent storage", "Install Pliant Sculpt", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
+    projects: ["Restore selected checkpoint", "Discard and continue", "Open folder", "View versions", "Request persistent storage", "Install Pliant", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
     agents: [
       "config.toml",
       "mcp.json",

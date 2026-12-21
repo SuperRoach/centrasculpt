@@ -42,6 +42,7 @@ try {
   await source.getByRole("button", { name: "Download Library Backup", exact: true }).click();
   const download = await downloadEvent,
     path = await download.path();
+  assert.equal(download.suggestedFilename(), "pliant-shapes.cshapes");
   await target.locator("#personal-shapes").click();
   async function choose() {
     await target.getByRole("button", { name: "Import Library Backup", exact: true }).click();

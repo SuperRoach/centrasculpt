@@ -1,11 +1,13 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { serve } from "./preview.mjs";
 const server = serve(0);
 await new Promise((resolve) => server.once("listening", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 const evidence = new URL("../work/guide-review/browser/", import.meta.url);
+const screenshotPath = file => fileURLToPath(new URL(file, evidence));
 await mkdir(evidence, { recursive: true });
 let browser;
 try {
@@ -56,12 +58,13 @@ try {
   assert.equal(await page.locator(":focus").textContent(), "Skip to content");
   await page.keyboard.press("Enter");
   assert.equal(await page.locator(":focus").getAttribute("id"), "main");
-  await page.screenshot({ path: new URL("desktop-light.png", evidence).pathname, fullPage: true });
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: screenshotPath("desktop-light.png"), fullPage: true });
   await page.locator("#theme").click();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   await page.reload();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-  await page.screenshot({ path: new URL("desktop-dark.png", evidence).pathname, fullPage: true });
+  await page.screenshot({ path: screenshotPath("desktop-dark.png"), fullPage: true });
   const shortcut = await page.locator(".pf-trigger-btn").getAttribute("aria-keyshortcuts");
   assert.match(shortcut, /^(Meta|Control)\+k$/i);
   const keys = shortcut.toLowerCase().startsWith("meta") ? "Meta+k" : "Control+k";
@@ -86,7 +89,7 @@ try {
     ).violations.map((v) => v.id),
     [],
   );
-  await page.screenshot({ path: new URL("search.png", evidence).pathname });
+  await page.screenshot({ path: screenshotPath("search.png") });
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(":focus").evaluate((el) => el.matches(".pf-trigger-btn")), true);
   await page.keyboard.press(keys);
@@ -134,13 +137,13 @@ try {
       [],
     );
     await page.screenshot({
-      path: new URL(`mobile-${width}-navigation.png`, evidence).pathname,
+      path: screenshotPath(`mobile-${width}-navigation.png`),
       fullPage: true,
     });
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#menu").getAttribute("aria-expanded"), "false");
     await page.screenshot({
-      path: new URL(`mobile-${width}.png`, evidence).pathname,
+      path: screenshotPath(`mobile-${width}.png`),
       fullPage: true,
     });
   }
@@ -153,9 +156,24 @@ try {
     });
     assert.ok(fits, "Header overlap at " + width);
   }
+  await page.goto(base + "/nested-guide/install.html");
+  const logo = page.getByRole("link", { name: /^Pliant field guide$/i });
+  const mark = logo.locator(".pliant-mark");
+  const rest = await mark.innerHTML();
+  await mark.hover();
+  await page.waitForFunction(html => document.querySelector(".pliant-mark").innerHTML !== html, rest);
+  await page.mouse.move(400, 400);
+  await page.waitForFunction(html => document.querySelector(".pliant-mark").innerHTML === html, rest);
+  await logo.click();
+  assert.equal(page.url(), base + "/nested-guide/index.html");
+  await page.locator(".pf-trigger-btn").click();
+  await page.locator("pagefind-modal dialog input").fill("PWA");
+  const result = page.locator(".pf-result-link").first();
+  assert.ok((await result.evaluate(link => link.href)).startsWith(base + "/nested-guide/"));
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(base + "/export.html");
-  await page.screenshot({ path: new URL("export-guide.png", evidence).pathname, fullPage: true });
+  await page.screenshot({ path: screenshotPath("export-guide.png"), fullPage: true });
   await page.locator("#theme").click();
   await page.addScriptTag({ content: axe });
   assert.deepEqual(
@@ -175,7 +193,7 @@ try {
   await page.locator('.pagination a').first().click();
   assert.ok(page.url().endsWith('/index.html'));
   await page.goto(base + "/tool-wheel.html");
-  await page.screenshot({path:new URL('tool-wheel-final.png',evidence).pathname,fullPage:true});
+  await page.screenshot({path:screenshotPath('tool-wheel-final.png'),fullPage:true});
   const wheel = page.locator('[data-wheel]');
   assert.equal(await wheel.count(), 9);
   await wheel.first().focus();
@@ -225,6 +243,7 @@ try {
   }
   await plain.goto(base + "/quick-start.html");
   assert.ok(await plain.locator("#sidebar").isVisible());
+  assert.ok(await plain.locator(".brand .pliant-mark").isVisible());
   await plain.locator("[data-zoom]").first().click();
   assert.ok(plain.url().endsWith("/screenshots/clay-after.png"));
   await plain.close();
@@ -245,7 +264,7 @@ try {
     ),
   );
   console.log(
-    `PASS: ${routes.length} routes, axe WCAG A/AA, real Pagefind search, themes, keyboard and 390/320px layouts. Evidence ${evidence.pathname}`,
+    `PASS: ${routes.length} routes, axe WCAG A/AA, real Pagefind search, themes, keyboard and 390/320px layouts. Evidence ${fileURLToPath(evidence)}`,
   );
 } finally {
   await browser?.close();

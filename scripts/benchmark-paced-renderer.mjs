@@ -65,8 +65,8 @@ vr.onclick = () => launch(true);`,
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(
   output,
-  `<!doctype html><meta charset="utf-8"><title>Centra paced renderer</title>
-<h1>Centra paced renderer</h1><button id="start">Run paced comparison</button>
+  `<!doctype html><meta charset="utf-8"><title>Pliant paced renderer</title>
+<h1>Pliant paced renderer</h1><button id="start">Run paced comparison</button>
 <button id="vr" disabled>Enter VR and run</button>
 <a id="download" download="${reportName}.json" hidden>Download JSON</a>
 <pre id="status">Ready</pre><canvas style="width:min(100%,900px);height:auto"></canvas>

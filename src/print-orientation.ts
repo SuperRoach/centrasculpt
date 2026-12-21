@@ -107,7 +107,7 @@ function candidates(
 }
 
 /**
- * Analyse a part's final binary STL in Centra coordinates. A returned normal
+ * Analyse a part's final binary STL in Pliant coordinates. A returned normal
  * is the outward direction to rotate down onto the bed. Area is in mm².
  * Interior ledges and recessed faces cannot support the model, even when
  * their combined area is larger than the outside of the part.
@@ -140,7 +140,7 @@ export function analysePrintFaces(
       }
     }
   }
-  // Centra centres the Float32 STL. Allow only roundoff at the part scale,
+  // Pliant centres the Float32 STL. Allow only roundoff at the part scale,
   // never a slicer layer height that would hide a real protrusion.
   const tolerance = span * 4e-6;
   triangles(view, (a, b, c, cross, area) => {

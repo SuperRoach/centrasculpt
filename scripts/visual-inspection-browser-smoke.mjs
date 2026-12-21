@@ -155,7 +155,7 @@ async function enclosure() {
     .filter({ hasText: /^Opened / })
     .waitFor({ timeout: 190000 });
   async function snapshot() {
-    await page.getByRole("button", { name: "Pliant Sculpt project menu" }).click();
+    await page.getByRole("button", { name: "Pliant project menu" }).click();
     const event = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download .form", exact: true }).click();
     return readFile(await (await event).path());

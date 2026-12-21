@@ -31,7 +31,7 @@ export async function encodeExport(
     stats: ExportMeshStats[] = [];
   let geometryBytes = 0,
     optimiserMs = 0;
-  group.name = "Pliant Sculpt";
+  group.name = "Pliant";
   try {
     for (let i = 0; i < sources.length; i++) {
       const optimiseStart = performance.now();

@@ -32,8 +32,8 @@ const script = entry.outputFiles[0].text;
 if (process.argv[3] === "--html") {
   writeFileSync(
     output,
-    `<!doctype html><meta charset="utf-8"><title>Centra sparse halo fixture</title>
-<h1>Centra sparse halo fixture</h1><pre id="status">Running the compact replay…</pre>
+    `<!doctype html><meta charset="utf-8"><title>Pliant sparse halo fixture</title>
+<h1>Pliant sparse halo fixture</h1><pre id="status">Running the compact replay…</pre>
 <script>${script.replaceAll("</script", "<\\/script")}</script>
 <script>
   const statusElement = document.querySelector("#status");

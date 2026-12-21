@@ -486,7 +486,9 @@ try {
   await dismiss.waitFor();
   assert.equal(await touch.locator("#workspace-help").getAttribute("href"), "/read-the-docs/");
   assert.equal(
-    await touch.locator(".brand-pulse").evaluate((e) => getComputedStyle(e).animationName),
+    await touch
+      .locator("#project-menu-toggle .pliant-merge")
+      .evaluate((e) => getComputedStyle(e).animationName),
     "none",
   );
   await touch.tap("#toggle-mesh-details");
@@ -803,7 +805,7 @@ try {
   await failedOpen
     .filter({
       hasText:
-        /invalid|header|format|project file|signature|native|unsupported|not a Pliant Sculpt project/i,
+        /invalid|header|format|project file|signature|native|unsupported|not a Pliant project/i,
     })
     .waitFor();
   assert.equal(await guideState(), pending);

@@ -28,6 +28,7 @@ jobs:
       - name: Validate source, build for Pages and run all tests
         env:
           CENTRA_PAGES_BASE: "${{ steps.pages.outputs.base_path }}/"
+          PLIANT_SITE_URL: "${{ steps.pages.outputs.base_url }}"
         run: npm run check
       - uses: actions/upload-pages-artifact@v3
         with:

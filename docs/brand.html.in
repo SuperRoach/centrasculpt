@@ -1,0 +1,236 @@
+<!doctype html>
+<!-- Generated from docs/brand.html.in by npm run brand. Open this file directly, even offline. -->
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pliant · Brand guide</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>/* PLIANT_CSS */</style>
+  <style>
+    :root {
+      --paper:#fbfcf8; --forest:#254b43; --ink:#233c3a; --clay:#f58a50; --sprout:#d4edb0;
+      --line:#d7e0d7; --muted:#536962; --display:'Space Grotesk',sans-serif;
+      font:16px/1.5 'DM Sans',sans-serif; background:var(--paper); color:var(--ink);
+    }
+    * { box-sizing:border-box }
+    body,h1,h2,h3,p,figure { margin:0 }
+    .wrap { width:min(1112px,91%); margin:auto }
+    h1,h2,h3,.brand { font-family:var(--display); font-weight:700; line-height:1.08; letter-spacing:-.045em }
+    h1 { font-size:clamp(38px,5vw,60px) }
+    h2 { font-size:clamp(29px,4vw,38px) }
+    h3 { font-size:23px; letter-spacing:-.025em }
+    p { max-width:56ch; color:var(--muted) }
+    a,button { color:inherit; text-underline-offset:4px }
+    button { cursor:pointer; background:none; font:inherit; border:0; padding:0 }
+    :focus-visible { outline:3px solid #b25920; outline-offset:4px }
+    header,.bar,nav,.tools,.brand,figcaption,.downloads { display:flex; align-items:center; gap:16px }
+    header,.bar,figcaption { justify-content:space-between }
+    header { padding:16px 0; border-bottom:1px solid var(--line) }
+    nav { gap:clamp(14px,3vw,36px) }
+    nav a,.downloads a,figcaption a { font-size:14px; font-weight:600; padding:12px 0; text-decoration:none }
+    a:hover { text-decoration:underline }
+    .brand { color:var(--ink); gap:.2em; font-size:26px; letter-spacing:-.055em }
+    .brand .pliant-mark { width:1.15em; height:1.15em }
+    .bar { flex-wrap:wrap; margin-bottom:22px; align-items:flex-end }
+    section { margin:clamp(44px,5vw,74px) 0; scroll-margin:24px }
+    section + section { border-top:1px solid var(--line); padding-top:42px }
+    .tools { gap:12px; flex-wrap:wrap }
+    .group { display:flex; padding:4px; border-radius:12px; background:#e8eee6; gap:4px }
+    .group button { border-radius:9px; font-size:14px; padding:10px 16px; min-height:44px; font-weight:600 }
+    .group button[aria-pressed=true] { background:var(--forest); color:var(--paper) }
+    .group button:enabled:hover { box-shadow:inset 0 0 0 1px #96ac9c }
+    @media (prefers-reduced-motion:reduce) {
+      /* Preview the compressed pose while keeping the symbol still. */
+      .stage .brand[data-busy=true] .pliant-merge { transform:rotate(-16deg) scale(.59); transform-origin:0 0 }
+    }
+    #reverse { min-height:44px; font-size:14px; font-weight:600; display:flex; align-items:center; gap:8px; padding:0 8px }
+    #reverse::before { content:""; width:18px; height:18px; border-radius:50%; border:2px solid var(--forest);
+      background:linear-gradient(90deg,var(--forest) 50%,transparent 50%) }
+    #reverse[aria-pressed=true]::before { transform:rotate(180deg) }
+    .stage {
+      display:grid; place-content:center; justify-items:center; position:relative;
+      height:clamp(265px,35vw,425px); border:1px solid var(--line); border-radius:22px;
+      background:radial-gradient(#254b4318 .85px, transparent 1px) center/20px 20px,#f1f5ed;
+    }
+    .stage.dark { --ink:var(--paper); --pliant-ink:var(--sprout); --pliant-glint:var(--forest);
+      background:radial-gradient(#fbfcf825 .85px, transparent 1px) center/20px 20px,var(--forest) }
+    .stage .brand { font-size:clamp(48px,14vw,148px); user-select:none }
+    .stage p { font-size:clamp(14px,2.2vw,24px); font-weight:500; margin-top:1em; letter-spacing:-.025em; color:var(--ink) }
+    figcaption { flex-wrap:wrap; gap:0 12px; margin-top:10px; font-size:14px }
+    figcaption a,.downloads a { color:var(--forest); text-decoration:underline }
+    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(20px,4vw,54px); margin-top:32px }
+    .grid p { font-size:15px; margin-top:10px }
+    .colours { display:grid; grid-template-columns:repeat(5,1fr); gap:12px }
+    .swatch { text-align:left; font-weight:600; font-size:16px; border-radius:13px; padding-bottom:3px }
+    .swatch::before { display:block; content:""; background:var(--colour); height:clamp(80px,11vw,136px);
+      border-radius:13px; box-shadow:inset 0 0 0 1px #233c3a18; margin-bottom:12px }
+    .swatch:hover::before { box-shadow:inset 0 0 0 3px var(--muted) }
+    .swatch span { display:block; color:var(--muted); font:14px/1.8 ui-monospace,monospace }
+    .specimen,.assets { display:grid; grid-template-columns:1fr 1fr; gap:26px; align-items:center }
+    .specimen { padding:30px 0; border-bottom:1px solid var(--line) }
+    .specimen:last-child { border-bottom:0; padding-bottom:0 }
+    .specimen small { color:var(--muted); font-size:15px; display:block; margin-top:8px }
+    .display { font:700 clamp(38px,5vw,56px)/1 var(--display); letter-spacing:-.05em }
+    .body-copy { font-size:clamp(19px,2.4vw,26px); letter-spacing:-.02em; color:var(--ink) }
+    .assets img { display:block; width:100%; border-radius:16px }
+    .downloads { gap:8px 22px; flex-wrap:wrap }
+    .icons { display:flex; align-items:center; gap:22px; margin-bottom:24px }
+    .icons img { width:clamp(64px,8vw,90px); border-radius:0 }
+    .icons img:last-child { width:32px }
+    .assets p { margin:12px 0 }
+    footer { padding:18px 0 36px; color:var(--muted); font-size:14px; border-top:1px solid var(--line) }
+    @media(max-width:720px) {
+      header { gap:10px; flex-wrap:wrap }
+      .stage .brand { font-size:18vw }
+      .group button { font-size:13px; padding:8px 12px }
+      .tools { gap:6px }
+      .grid,.specimen,.assets { grid-template-columns:1fr }
+      .specimen { gap:18px }
+      .colours { grid-template-columns:repeat(2,1fr) }
+      .swatch:last-child { grid-column:span 2 }
+      .swatch::before { margin-bottom:6px }
+      .bar { margin-bottom:16px }
+    }
+  </style>
+</head>
+<body id="top">
+<div class="wrap">
+  <header>
+    <div class="brand">Pliant</div>
+    <nav aria-label="Brand guide">
+      <a href="#logo">Logo</a><a href="#colour">Colour</a><a href="#type">Type</a><a href="#assets">Assets</a>
+    </nav>
+  </header>
+  <main>
+    <section id="logo">
+      <div class="bar">
+        <h1>Brand guide</h1>
+        <div class="tools">
+          <div class="group" role="group" aria-label="Preview motion">
+            <button aria-pressed="true" id="follow">Interactive</button>
+            <button aria-pressed="false" id="load">Loading</button>
+          </div>
+          <button id="reverse" aria-pressed="false">Dark background</button>
+        </div>
+      </div>
+      <figure>
+        <div class="stage">
+          <div class="brand" data-busy="false">Pliant</div>
+          <p>3D sculpting in your browser and VR</p>
+        </div>
+        <figcaption>
+          <p id="hint" role="status"></p>
+          <div class="downloads">
+            <a id="download" href="/icons/pliant-mark.svg" download="pliant-mark.svg">Symbol SVG ↓</a>
+            <a id="wordmark" href="/pliant-logo.png" download="pliant-logo.png">Full logo PNG ↓</a>
+          </div>
+        </figcaption>
+      </figure>
+      <div class="grid">
+        <div><h3>Two blobs of clay</h3><p>Keep the larger blob still. The smaller one follows the pointer, stretching the join. As the pointer leaves, it springs back to the upper right.</p></div>
+        <div><h3>Room to move</h3><p>Leave a quarter of the symbol’s width clear on each side. In the editor, use a 36 px symbol next to the name and keep the whole menu button at least 44 px high.</p></div>
+        <div><h3>When Pliant is busy</h3><p>The blobs merge and release every 1.6 seconds. Keep the status in words too. Touch skips the pointer effect and reduced motion holds the logo still.</p></div>
+      </div>
+    </section>
+    <section id="colour">
+      <div class="bar">
+        <h2>Colour</h2>
+        <p id="copy-state" role="status">Choose a swatch to copy its hex value.</p>
+      </div>
+      <div class="colours">
+        <button class="swatch" style="--colour:var(--ink)">Ink<span>#233C3A</span></button>
+        <button class="swatch" style="--colour:var(--forest)">Forest<span>#254B43</span></button>
+        <button class="swatch" style="--colour:var(--sprout)">Sprout<span>#D4EDB0</span></button>
+        <button class="swatch" style="--colour:var(--clay)">Clay<span>#F58A50</span></button>
+        <button class="swatch" style="--colour:var(--paper)">Paper<span>#FBFCF8</span></button>
+      </div>
+      <div class="grid">
+        <p>Use Ink on Paper for the name, headings and body text. Forest anchors the symbol and primary actions.</p>
+        <p>On Forest, switch the large blob to Sprout and the name to Paper. Keep the orange tip in both versions.</p>
+        <p>Reserve Clay for the playful detail. Use a label or an icon with colour to show a change of state.</p>
+      </div>
+    </section>
+    <section id="type">
+      <h2>Typography</h2>
+      <div class="specimen">
+        <div><h3>Space Grotesk</h3><small>Wordmark · 700 · −0.055 em tracking<br>Headings · 600–700</small></div>
+        <div class="display">Make room<br>for an idea.</div>
+      </div>
+      <div class="specimen">
+        <div><h3>DM Sans</h3><small>Editor controls · 500–700<br>Instructions · 400–500</small></div>
+        <p class="body-copy">Drag to add clay. Choose Smooth to soften the surface.</p>
+      </div>
+    </section>
+    <section id="assets">
+      <div class="bar"><h2>Icons &amp; sharing</h2></div>
+      <div class="assets">
+        <div>
+          <div class="icons">
+            <img src="/icons/pliant.svg" alt="Pliant app icon">
+            <img src="/icons/form.svg" alt="Pliant project file">
+            <img src="/favicon.svg" alt="Browser favicon">
+          </div>
+          <h3>From tab to home screen</h3>
+          <p>Use the square tile for the app and the folded corner for .form projects. Share the full name and description with the landscape card.</p>
+          <div class="downloads">
+            <a href="/icons/pliant.svg" download="pliant.svg">App SVG ↓</a>
+            <a href="/icons/pliant-512.png" download="pliant-512.png">512 px PNG ↓</a>
+            <a href="/pliant-share.png" download="pliant-share.png">Social card ↓</a>
+          </div>
+        </div>
+        <img src="/pliant-share.png" alt="Pliant — 3D sculpting in your browser and VR">
+      </div>
+    </section>
+  </main>
+  <footer>Pliant · Brand guide</footer>
+</div>
+<script type="module">
+  /* PLIANT_MARK */
+  const get = (id) => document.getElementById(id);
+  const stage = document.querySelector(".stage");
+  const logo = stage.querySelector(".brand");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const hover = matchMedia("(any-hover: hover)");
+  for (const slot of document.querySelectorAll(".brand")) slot.insertAdjacentHTML("afterbegin", markSvg);
+  bindMark(logo.querySelector("svg"));
+  function showMode(busy) {
+    logo.dataset.busy = String(busy);
+    get("load").setAttribute("aria-pressed", String(busy));
+    get("follow").setAttribute("aria-pressed", String(!busy));
+    get("hint").textContent = reduced.matches
+      ? busy ? "Reduced motion is on. This shows the merged frame of the loading animation."
+             : "Reduced motion is on. Choose Loading to see the merged frame."
+      : busy ? "Loading preview. Choose Interactive to try the pointer effect."
+      : hover.matches ? "Move your pointer around the symbol, then pull away."
+      : "Choose Loading to see the blobs move on a touch screen.";
+  }
+  showMode(false);
+  reduced.onchange = () => showMode(logo.dataset.busy === "true");
+  get("follow").onclick = () => showMode(false);
+  get("load").onclick = () => showMode(true);
+  const symbols = ["/icons/pliant-mark.svg", "/icons/pliant-mark-light.svg"];
+  const logos = ["/pliant-logo.png", "/pliant-logo-light.png"];
+  get("reverse").onclick = () => {
+    const dark = stage.classList.toggle("dark");
+    get("reverse").setAttribute("aria-pressed",String(dark));
+    get("wordmark").href = logos[Number(dark)];
+    get("wordmark").download = dark ? "pliant-logo-light.png" : "pliant-logo.png";
+    get("download").href = symbols[Number(dark)];
+    get("download").download = dark ? "pliant-mark-light.svg" : "pliant-mark.svg";
+  };
+  for (const swatch of document.querySelectorAll(".swatch")) {
+    swatch.onclick = async () => {
+      const code = swatch.querySelector("span");
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        get("copy-state").textContent = code.textContent + " copied";
+      } catch {
+        getSelection().selectAllChildren(code);
+        get("copy-state").textContent = "Hex value selected. Press ⌘C or Ctrl+C to copy.";
+      }
+    };
+  }
+</script>
+</body>
+</html>

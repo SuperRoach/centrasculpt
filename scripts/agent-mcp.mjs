@@ -37,13 +37,12 @@ const post = async (path, body, signal, session = lastSession) => {
   });
   return { response, session };
 };
-const server = new McpServer(
-  { name: "centra-sculpt-local", version: buildVersion },
-  {
-    instructions:
-      "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId, waitForApply:false and get_transaction for long modelling operations; list_agent_jobs discovers active/recent transactions, proposals, diagnostics and artifacts, even while busy. Update enclosure dimensions and multiple features in one update_enclosure; after moving component references, refit_component_features recalculates all their linked attachments in one Undo. For long previews, native saves and exports use start_preview_job, start_save_job or start_export_job and poll get_artifact_job. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
-  },
-);
+// Preserve the adapter ID for existing client configurations.
+const serverInfo = { name: "centra-sculpt-local", title: "Pliant", version: buildVersion };
+const server = new McpServer(serverInfo, {
+  instructions:
+    "Start with get_connection_status, get_capabilities and scene_summary. If enclosurePreview.pending, let the user finish the desktop draft before model edits. When editing is enabled, create_enclosure accepts a complete recipe and features in one Undo. Use capture_enclosure_preview with parameters and features for independent preview, or choose propose_enclosure for requested human review or when reviewRequired is true; an actual proposal requires separate browser approval. Use transactionId, waitForApply:false and get_transaction for long modelling operations; list_agent_jobs discovers active/recent transactions, proposals, diagnostics and artifacts, even while busy. Update enclosure dimensions and multiple features in one update_enclosure; after moving component references, refit_component_features recalculates all their linked attachments in one Undo. For long previews, native saves and exports use start_preview_job, start_save_job or start_export_job and poll get_artifact_job. After applying, inspect_enclosure and capture the committed baseId and lidId at the new revision. Use inspect_parts for fit. set_enclosure_preview_mode only changes an existing desktop view.",
+});
 for (const [name, tool] of Object.entries(tools)) {
   server.registerTool(
     name,
@@ -141,12 +140,11 @@ for (const [name, tool] of Object.entries(tools)) {
             batchCommandTypes: Object.values(commandTools),
             featureAvailability: capabilityRegistry,
             adapter: {
-              name: "centra-sculpt-local",
+              ...serverInfo,
               checkout,
               protocols,
               protocol,
               bridge: sessionInfo(session),
-              version: buildVersion,
               buildVersion: session.buildVersion ?? buildVersion,
               sessionId: session.sessionId ?? "unknown",
               schemaFingerprint,

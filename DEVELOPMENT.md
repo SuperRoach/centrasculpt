@@ -2,7 +2,7 @@
 
 ## Desktop UI
 
-Use the [Centra Desktop UI Standard](docs/DESKTOP_UI.md) for placement, navigation, tool headings, icon buttons and menus. Run `npm run dev` and open `/docs/desktop-ui.html` to try the controls and copy examples. Run `npm run test:ui` to check the examples in Chromium.
+Use the [Pliant Desktop UI Standard](docs/DESKTOP_UI.md) for placement, navigation, tool headings, icon buttons and menus. Run `npm run dev` and open `/docs/desktop-ui.html` to try the controls and copy examples. Run `npm run test:ui` to check the examples in Chromium.
 
 ## Agent validation commands
 

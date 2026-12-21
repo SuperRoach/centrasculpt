@@ -47,7 +47,7 @@ export class IncomingProject {
     )
       throw Error("Unexpected handoff data.");
     if (!this.bytes && !MAGIC.every((value, i) => new Uint8Array(data)[i] === value))
-      throw Error("This file is not a Pliant Sculpt project.");
+      throw Error("This file is not a Pliant project.");
     this.chunks.push(data);
     this.bytes += data.byteLength;
     if (this.bytes === size) {

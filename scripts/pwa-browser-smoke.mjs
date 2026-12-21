@@ -9,6 +9,8 @@ import { SDFVolume } from "../work/test-build/sdf.mjs";
 const base = process.env.CENTRA_PAGES_BASE || "/";
 const outDir = process.env.PWA_OUT_DIR || "dist";
 const manifest = JSON.parse(await readFile(outDir + "/manifest.webmanifest", "utf8"));
+assert.equal(manifest.name, "Pliant");
+assert.equal(manifest.short_name, "Pliant");
 assert.deepEqual(manifest.file_handlers[0].accept, { "application/x-centra-sculpt": [".form"] });
 assert.deepEqual(
   manifest.file_handlers.map((handler) => handler.action),
@@ -76,7 +78,7 @@ try {
   const message = async (value) =>
     page.locator("#project-message").filter({ hasText: value }).waitFor({ state: "attached" });
   const opened = async (name) =>
-    page.waitForFunction((n) => document.title === n + " — Pliant Sculpt", name);
+    page.waitForFunction((n) => document.title === n + " — Pliant", name);
   const bytes = async (name) =>
     page.evaluate(async (n) => {
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(n);
@@ -194,7 +196,7 @@ try {
   const help = await context.newPage();
   const docs = await help.goto(origin + "read-the-docs/", { waitUntil: "domcontentloaded" });
   assert(docs.fromServiceWorker());
-  assert((await help.title()).includes("Pliant Sculpt"));
+  assert.equal(await help.title(), "Pliant field guide");
   await help.locator('article a[href="install.html"]').click();
   await help.locator("#offline").waitFor();
   await help
@@ -273,7 +275,7 @@ try {
   await page.locator("#project-workspace").screenshot({ path: output + "/folders.png" });
   await page.click("#folder-files button");
   await message("Version opened");
-  assert.equal(await page.title(), "Pliant Sculpt");
+  assert.equal(await page.title(), "Pliant");
   assert.equal(await folderBytes("Prototype.form"), latest);
   await menu("workspace");
   await page.click("#clear-recent");

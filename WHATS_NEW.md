@@ -1,17 +1,19 @@
-### Pliant Sculpt is now at pliantsculpt.com · 21 December 2026
+### Pliant is now at pliantsculpt.com · 21 December 2026
 
-- Your existing .form files still open in Pliant Sculpt. Choose Open .form… or drop a file onto the editor.
+- Look for the two merging blobs in the top left. Select the logo to open the project menu for files, Help and installation.
+- The smaller blob follows your pointer and moves while projects load. Reduced motion keeps it still.
+- Your existing .form files still open in Pliant. Choose Open .form… or drop a file onto the editor.
 - Each site has its own browser library. If you have an old tab or offline installation, use Download .form there to bring projects across. Keep the original app and its site data until you have checked your copies.
 
-### Install Pliant Sculpt and take your projects with you · 20 December 2026
+### Install Pliant and take your projects with you · 20 December 2026
 
-- Open the Pliant Sculpt menu and choose Install Pliant Sculpt to launch the editor in its own window. On supported desktops, open .form projects from your file manager and right-click the app icon for shortcuts.
+- Open the Pliant menu and choose Install Pliant to launch the editor in its own window. On supported desktops, open .form projects from your file manager and right-click the app icon for shortcuts.
 - Wait for Ready offline in the menu before you disconnect. You can sculpt, save, export and read Help offline, even if you use a browser tab.
 - Drop a .form project onto the editor. Use Cmd/Ctrl + S to update a linked file or Cmd/Ctrl + Shift + S to save a copy. Drop an STL or image to add a reference, or a .cshapes backup to review its contents.
 - Choose Project folders & recent files… to keep earlier saves in Versions, reopen recent projects and save exports alongside your work.
 - Use Detach panels… to keep Layers or a reference image on another screen. With pairing enabled, Quest handoff… sends an editable copy in either direction.
 - Export a 3MF print plate to take a case and lid into Bambu Studio together. Check the face touching the bed for each part. Printer… can upload sliced G-code to OctoPrint or Moonraker.
-- Open Help and choose Install Pliant Sculpt under Start here for the full walkthrough.
+- Open Help and choose Install Pliant under Start here for the full walkthrough.
 
 ### Visual inspection — Phase 15.12 · 20 December 2026
 
@@ -165,7 +167,7 @@
 
 ### Project menu and layer shortcuts (2026-11-18)
 
-- Open the Pliant Sculpt menu to save in this browser, download a portable
+- Open the Pliant menu to save in this browser, download a portable
   `.form`, open the Library, or import a project file.
 - Use **Edit Text**, **Edit Enclosure**, **Edit Cutout**, or **Edit Mounting
   Posts** on the selected layer to open its settings. Keyboard focus follows
@@ -262,7 +264,7 @@
 
 ### Help on the same site (2026-11-10)
 
-- **Pliant Sculpt → Help ↗** opens the field guide in a new tab while your editor stays open.
+- **Pliant → Help ↗** opens the field guide in a new tab while your editor stays open.
 - The normal app build now includes the documentation and search at `read-the-docs/`. The same path also works on the development server.
 
 ### A guide from first sculpt to printable parts — Phase 7.6 (2026-11-10)

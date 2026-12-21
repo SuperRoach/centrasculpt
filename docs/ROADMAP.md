@@ -1,4 +1,4 @@
-# Centra Sculpt roadmap
+# Pliant roadmap
 
 ## Architectural requirement — Creative workflow preservation
 

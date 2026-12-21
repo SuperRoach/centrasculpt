@@ -1,10 +1,18 @@
-# Centra Desktop UI Standard
+# Pliant Desktop UI Standard
 
-Use this name in a brief or code review. For example, “Follow the Centra Desktop UI Standard. Put the new tool in Build and use a tool panel with a nested Advanced section.”
+Use this name in a brief or code review. For example, “Follow the Pliant Desktop UI Standard. Put the new tool in Build and use a tool panel with a nested Advanced section.”
 
 **[Interactive examples](desktop-ui.html)** · Run `npm run dev` and open `/docs/desktop-ui.html` on the URL Vite prints. The examples use the editor’s components and styles. They run without opening a project. Use an anchor such as `#navigation`, `#panels` or `#menus` to share a pattern.
 
 [![Desktop editor showing workspace navigation, camera toolbar, Layers and current tool](../read-the-docs-pls/screenshots/workspace.png)](../read-the-docs-pls/screenshots/workspace.png)
+
+## Brand and activity
+
+Open the [Pliant brand guide](brand.html) directly in your browser to try the logo, switch backgrounds, test loading and download artwork. The product name is **Pliant**. Use **3D sculpting in your browser and VR** as the short description.
+
+Use `markSvg` from [pliant-mark.js](../src/pliant-mark.js) for the symbol. Call `bindMark(svg)` once on a persistent, interactive mark. Keep the text, pointer target and dropdown indicator still. The project menu stays a native button named “Pliant project menu” even when only the symbol and arrow fit. For progress, reuse the [existing CSS](../src/pliant.css) and keep a text status alongside the animation. Reduced motion disables both pointer response and loading motion.
+
+Edit the [guide template](brand.html.in) and run `npm run brand` with Playwright Chromium installed. This regenerates the tracked `docs/brand.html`, icons and sharing image. The standalone guide includes the fonts, motion code and downloads. The same command creates `work/Pliant Brand Guide.html` and `work/Pliant Brand Kit.zip` for sharing. Run `npm run test:brand:browser` after a production build to check the project menu and both the served and offline guide.
 
 ## Where does it go?
 

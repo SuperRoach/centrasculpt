@@ -161,7 +161,7 @@ try {
     },
     (await fixture()).toString("base64"),
   );
-  await page.waitForFunction(() => document.title === "Controls.form — Pliant Sculpt");
+  await page.waitForFunction(() => document.title === "Controls.form — Pliant");
   const history = await page.textContent("#history-info");
   const snapshot = async () => {
     await page.click("#project-menu-toggle");

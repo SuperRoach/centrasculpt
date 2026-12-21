@@ -31,7 +31,7 @@ export function negotiate(session) {
   );
   if (!version)
     throw new Error(
-      "No shared Centra bridge protocol. Restart dev:agent and MCP from the same checkout.",
+      "No shared Pliant bridge protocol. Restart dev:agent and MCP from the same checkout.",
     );
   return version;
 }

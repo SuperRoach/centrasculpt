@@ -1,4 +1,4 @@
-# Centra Sculpt export topology and performance
+# Pliant export topology and performance
 
 For the current desktop default, see [Curved surface reduction in High STL](EXPERIMENTAL_CURVED_DETAIL.md). The measurements here cover the earlier High path. To reproduce those files in the dialog, turn off **Advanced settings → Reduce curved surfaces**. Calibrated printable parts already bypass the additional step.
 

@@ -1,5 +1,5 @@
-import { activityLogo } from "./activity-logo";
 import { NEW_CLAY_CONTENTS, type NewClayContents } from "./clay-volume";
+import { markSvg } from "./pliant-mark";
 import type { ProjectBrowser } from "./project-browser";
 import { libraryModifiedLabel } from "./project-library";
 import type { MenuButton } from "./xr-menu-model";
@@ -287,7 +287,7 @@ export function renderProjectLibrary(dialog: HTMLDialogElement, browser: Project
         });
         thumbnail.addEventListener("blur", hidePreview);
       } else {
-        preview.textContent = "◎";
+        preview.innerHTML = markSvg;
         preview.setAttribute("aria-hidden", "true");
       }
       const text = document.createElement("span");
@@ -326,7 +326,7 @@ export function renderProjectLibrary(dialog: HTMLDialogElement, browser: Project
   status.setAttribute("aria-busy", String(browser.busy));
   if (browser.busy) {
     const indicator = document.createElement("span");
-    indicator.innerHTML = activityLogo;
+    indicator.innerHTML = markSvg;
     status.append(indicator);
   }
   status.append(content.footer);

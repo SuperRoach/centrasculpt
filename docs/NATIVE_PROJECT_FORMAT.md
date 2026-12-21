@@ -1,6 +1,6 @@
 # Native project format
 
-Centra Sculpt reads `.form` versions 1–31. Versions 1–2 store one sculpt
+Pliant reads `.form` versions 1–31. Versions 1–2 store one sculpt
 volume. Versions 3–23 add independent layers and successive metadata
 features. Version 9 introduced STL reference assets. Version 10 introduced
 layer parenting. The Phase 8.8e electronics enclosure uses version 19 for
@@ -99,7 +99,7 @@ to avoid interpreting clay as a standalone part or a global cutter.
 
 ## Version 24 native storage
 
-Without the newer features above, Centra Sculpt writes version 24 when every
+Without the newer features above, Pliant writes version 24 when every
 layer uses dense or analytic storage and version 25 when any layer uses sparse
 storage. New sculpt projects default to
 sparse clay and offer explicit dense creation. Opening a file keeps its
@@ -227,7 +227,7 @@ Undo history.
 
 ### Migrating versions 1–23
 
-Update Centra Sculpt and open the old file normally. The importer validates
+Update Pliant and open the old file normally. The importer validates
 its full voxel payload and metadata. A regular save writes v24. Library file
 import validates and verifies the conversion before creating an independent
 Library entry. Existing legacy Library projects remain readable. The first

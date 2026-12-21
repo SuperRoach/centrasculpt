@@ -12,7 +12,7 @@
 2. Right-drag to orbit. Use **Frame sculpture** if the work moves out of view. Toggle **Layers** to make room. Try **Undo** and **Redo**.
 3. Save with the header button. **Saved in browser** means the Library has a local copy. A recovery checkpoint is separate. Download a portable `.form` backup for another browser or device.
 4. **Build** brings the layer panel back and links to Enclosure, Components, Primitives and Assembly. **Sculpt** returns to the brush. Switching layouts keeps the same project and history.
-5. Dismiss tips with × or restart them from **Centra Sculpt → Replay sculpting tips**. Progress follows actions in any order, including actual clay commits. Desktop and headset progress are separate in local storage. Replay resets both.
+5. Dismiss tips with × or restart them from **Pliant → Replay sculpting tips**. Progress follows actions in any order, including actual clay commits. Desktop and headset progress are separate in local storage. Replay resets both.
 
 In VR, use the Tool trigger on the clay. With the opposite alternate selected, hold the Support trigger while adding to carve instead. Try Smooth, resize with the Tool stick, move the workspace with Support grip and try Undo with the Support stick left. Save through Project. Hints use controller roles and yield to active feedback. Hidden hints stay hidden. The layout buttons and new detail actions are desktop controls.
 

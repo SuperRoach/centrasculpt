@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#254b43"/>
+  <svg xmlns="http://www.w3.org/2000/svg" class="pliant-mark" viewBox="0 0 100 100" width="400" height="400" x="56" y="56" fill="#d4edb0" aria-hidden="true">
+  <g transform="translate(34 66)">
+    <circle r="30"/>
+    <g class="pliant-merge"><g transform="rotate(-45) scale(1)">
+      <path d="M14 -26.53 C30.28 -17.93 33.12 -7.92 49.4 -17.32 A20 20 0 1 1 49.4 17.32 C33.12 7.92 30.28 17.93 14 26.53 L0 0Z"/>
+      <path fill="#f58a50" d="M49.4 -17.32 A20 20 0 1 1 49.4 17.32 C33.12 7.92 30.28 17.93 14 26.53 C30.28 17.93 33.12 -7.92 49.4 -17.32Z"/>
+    </g></g>
+    <path d="M-15 7 A16.55 16.55 0 0 1 -5 -15.8" fill="none" stroke="#254b43" stroke-width="6.5" stroke-linecap="round"/>
+  </g>
+</svg>
+</svg>

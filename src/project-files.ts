@@ -25,7 +25,7 @@ export function projectFile(file: File, key: string, handle?: ProjectHandle): Pr
   return { name, size, lastModified, key, handle };
 }
 export function assertProjectName(name: string) {
-  if (!/\.form$/i.test(name)) throw new Error("Choose a Pliant Sculpt project ending in .form.");
+  if (!/\.form$/i.test(name)) throw new Error("Choose a Pliant project ending in .form.");
 }
 export function suggestedProjectName(name: string) {
   const safe = name

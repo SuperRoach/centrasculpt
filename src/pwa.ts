@@ -71,7 +71,7 @@ export function mountInstall() {
         .then((reg) => {
           const refresh = () => {
             if (reg.waiting && reg.active)
-              status.textContent = "Update ready · close all Pliant Sculpt windows to apply";
+              status.textContent = "Update ready · close all Pliant windows to apply";
             else if (reg.active?.state === "activated")
               status.textContent = navigator.onLine ? "Ready offline" : "Working offline";
           };

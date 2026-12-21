@@ -190,7 +190,7 @@ async function download(trigger, file, timeout = 120000) {
 }
 async function nativeRoundTrip(file, reopen = true) {
   await closeAgent();
-  await button("Pliant Sculpt project menu").click();
+  await button("Pliant project menu").click();
   const saveStarted = performance.now();
   await download(() => button("Download .form").click(), file, 45000).catch(async (error) => {
     throw new Error(`Native download: ${await page.locator("#project-message").textContent()}`, {

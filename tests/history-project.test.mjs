@@ -186,7 +186,7 @@ test("malformed, truncated, oversized and future-version project files are rejec
   assert.throws(() => openProject(new ArrayBuffer(MAX_PROJECT_BYTES + 1)), /size/);
   const wrong = valid.slice(0);
   new Uint8Array(wrong)[0] = 0;
-  assert.throws(() => openProject(wrong), /not a Pliant Sculpt/);
+  assert.throws(() => openProject(wrong), /not a Pliant project/);
   const future = valid.slice(0);
   new DataView(future).setUint32(8, 99, true);
   assert.throws(() => openProject(future), /version/);

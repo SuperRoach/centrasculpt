@@ -430,6 +430,8 @@ test("official stdio MCP drives the active editor and closing one client preserv
   const second = new Client({ name: "centra-test-second", version: "1" });
   try {
     await client.connect(transport);
+    assert.equal(client.getServerVersion().title, "Pliant");
+    assert.equal(client.getServerVersion().name, "centra-sculpt-local");
     const listed = (await client.listTools()).tools;
     assert.equal(listed.length, Object.keys(tools).length);
     assert.equal(toolCatalogFingerprint(listed), schemaFingerprint);

@@ -62,8 +62,7 @@ async function reopen(p, name, controls) {
   assert.match(await p.locator("#history-info").innerText(), /^0 undo/);
 }
 
-async function face(p, { overview, controls, model }) {
-  await overview();
+async function face(p, { controls, model }) {
   await start(p, "Smiley", "sphere");
   const tip = text => p.locator(".first-strokes").filter({ hasText: text }).waitFor();
   await tip("two eyes");
@@ -137,12 +136,13 @@ async function face(p, { overview, controls, model }) {
   await controls("paint", "Paint Colour and Mask Paint in the expanded brush list.", "#sculpt-brush .modes");
 }
 
-async function install(p, { controls }) {
+async function install(p, { controls, overview }) {
   await p.locator("#offline-status").filter({ hasText: "Ready offline" }).waitFor({ state: "attached" });
+  await overview();
   await p.click("#project-menu-toggle");
   await p.locator("#install-app").waitFor();
-  await controls("install-offline", "Install Pliant Sculpt with Ready offline just below it.", "#install-app", "#offline-status");
-  await controls("project-menu", "The Pliant Sculpt menu with Install Pliant Sculpt and Ready offline below Printer.", "#project-menu-toggle", "#project-menu");
+  await controls("install-offline", "Install Pliant with Ready offline just below it.", "#install-app", "#offline-status");
+  await controls("project-menu", "The Pliant menu with Install Pliant and Ready offline below Printer.", "#project-menu-toggle", "#project-menu");
 }
 
 export const lessons = { face, install };

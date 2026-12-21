@@ -199,6 +199,6 @@ export class UndoXRReplay {
     }
     const report = { frameRate: session.frameRate ?? null, results };
     this.output.textContent = JSON.stringify(report, null, 2);
-    console.info("Centra Undo XR replay", report);
+    console.info("Pliant Undo XR replay", report);
   }
 }

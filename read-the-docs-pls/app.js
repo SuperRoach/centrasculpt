@@ -1,3 +1,7 @@
+import { bindMark } from "./pliant-mark.js";
+
+bindMark(document.querySelector(".brand .pliant-mark"));
+
 const menu = document.querySelector("#menu");
 menu.addEventListener("click", () => {
   const expanded = menu.getAttribute("aria-expanded") !== "true";

@@ -7,6 +7,7 @@
     "prepare": "node scripts/install-hooks.mjs",
     "dev": "vite --host 0.0.0.0",
     "dev:https": "node scripts/dev-https.mjs",
+    "brand": "node scripts/render-brand.mjs",
     "build": "npm run check:types && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node scripts/test.mjs",
@@ -17,6 +18,7 @@
     "benchmark:studio": "node scripts/benchmark-studio.mjs",
     "benchmark:vr-clay": "node scripts/benchmark-vr-clay.mjs",
     "benchmark:vr-move": "node scripts/benchmark-vr-move.mjs",
+    "test:brand:browser": "node scripts/brand-browser-smoke.mjs",
     "test:ui": "node scripts/desktop-ui-smoke.mjs",
     "test:plate:browser": "node scripts/print-plate-browser-smoke.mjs",
     "test:pwa:browser": "node scripts/compile-core.mjs && node scripts/pwa-browser-smoke.mjs",
@@ -57,6 +59,8 @@
     "benchmark:studio:compare": "node scripts/compare-studio.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1",
     "fflate": "0.8.3",
     "meshoptimizer": "0.22.0",
     "three": "^0.187.0"

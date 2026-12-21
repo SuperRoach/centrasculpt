@@ -148,7 +148,7 @@ test("handoff rejects invalid project headers, bad signatures and truncated or e
     assert.throws(() => projectHeader(JSON.stringify({ name, size })));
   const input = new IncomingProject(projectHeader(JSON.stringify({ name, size: CHUNK + 30 })));
   assert.throws(() => input.append(new ArrayBuffer(4)));
-  assert.throws(() => input.append(new ArrayBuffer(CHUNK)), /Pliant Sculpt/);
+  assert.throws(() => input.append(new ArrayBuffer(CHUNK)), /Pliant project/);
   const bytes = new Uint8Array(CHUNK + 30).fill(7);
   bytes.set(MAGIC);
   assert.equal(input.append(bytes.slice(0, CHUNK).buffer), undefined);

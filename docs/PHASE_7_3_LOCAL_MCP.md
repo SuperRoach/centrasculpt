@@ -65,16 +65,18 @@ network. Approve only a browser session you control and stop the server when fin
 
 ## Codex
 
-Add this to your user `~/.codex/config.toml`, replacing the repository path:
+The examples use `pliant` as the local server label. If you already configured the adapter under a different label, keep that entry.
+
+For a new connection, edit `~/.codex/config.toml` and replace the repository path in this example.
 
 ```toml
-[mcp_servers.centra_sculpt]
+[mcp_servers.pliant]
 command = "node"
 args = ["/ABS/REPO/scripts/agent-mcp.mjs"]
 tool_timeout_sec = 20
 ```
 
-Alternatively: `codex mcp add centra_sculpt -- node /ABS/REPO/scripts/agent-mcp.mjs`.
+You can also run `codex mcp add pliant -- node /ABS/REPO/scripts/agent-mcp.mjs`.
 Use an absolute Node executable if the app cannot find `node` on PATH. Refresh or
 restart the client's MCP connection after changing its configuration. No Codex
 configuration or permissions are modified automatically by this repository.
@@ -88,7 +90,7 @@ Add to your local `.cursor/mcp.json` or user `~/.cursor/mcp.json` (use a local c
 ```json
 {
   "mcpServers": {
-    "centra_sculpt": {
+    "pliant": {
       "command": "node",
       "args": ["/ABS/REPO/scripts/agent-mcp.mjs"]
     }

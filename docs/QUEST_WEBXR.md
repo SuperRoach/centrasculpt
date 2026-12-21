@@ -4,7 +4,7 @@ For Move, Clay and rendering options, see [Quest sculpting switches and hands-on
 
 Phase 1.12b adds tracking, input and in-headset debug controls. See [VR_CONTROLLERS.md](VR_CONTROLLERS.md) for current features and physical verification; the connection instructions below remain valid.
 
-# Pliant Sculpt — Quest 3 development and verification
+# Pliant — Quest 3 development and verification
 
 For PC-connected headsets, see [PCVR testing instructions](PCVR_WEBXR.md). The user has since reported successful physical Quest 3 testing of the original foundation; the historical agent verification below describes the earlier run.
 

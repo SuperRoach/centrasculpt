@@ -1,6 +1,8 @@
-# Pliant Sculpt
+# Pliant
 
-[Open Pliant Sculpt](https://pliantsculpt.com/) · [Field guide](https://pliantsculpt.com/read-the-docs/)
+3D sculpting in your browser and VR
+
+[Open Pliant](https://pliantsculpt.com/) · [Field guide](https://pliantsculpt.com/read-the-docs/)
 
 [Intelligent modelling, enclosure corrections and assembly checks](docs/PHASE_15_INTELLIGENT_MODELLING.md)
 
@@ -33,18 +35,18 @@ and a verified STL. Both examples write to `work/phase-15/manufacturing/`.
 
 ## Help and user guide
 
-Click **Pliant Sculpt → Help ↗** to open the guide in a new tab. Choose
-**Start here → Install Pliant Sculpt** for file associations, the offline checklist
+Click **Pliant → Help ↗** to open the guide in a new tab. Choose
+**Start here → Install Pliant** for file associations, the offline checklist
 and saving to disk. Under **Make parts**, choose **Inspect a case before printing**
 to follow the visual inspection and profile comparison walkthrough.
-For a quick overview, see [installation and offline use](#install-centra-sculpt-and-work-offline).
+For a quick overview, see [installation and offline use](#install-pliant-and-work-offline).
 The guide is served at
 `read-the-docs/` on the same site in development and included in the normal app
 production build. Deploy the complete `dist/` directory. See the
 [guide README](read-the-docs-pls/README.md) for standalone preview and authoring.
 
 
-Pliant Sculpt is a browser-based 3D sculpting and modelling app for desktop and WebXR. Build with clay brushes, editable primitives and Boolean operations, then save an editable project or export geometry for other tools and 3D printing. It uses TypeScript, Three.js and a signed distance field (SDF) sculpting engine.
+Pliant is a browser-based 3D sculpting and modelling app for desktop and WebXR. Build with clay brushes, editable primitives and Boolean operations, then save an editable project or export geometry for other tools and 3D printing. It uses TypeScript, Three.js and a signed distance field (SDF) sculpting engine.
 
 ## What you can do
 
@@ -99,7 +101,7 @@ For clients using an `mcpServers` configuration:
 ```json
 {
   "mcpServers": {
-    "centra_sculpt": {
+    "pliant": {
       "command": "node",
       "args": ["/absolute/path/to/centrasculpt/scripts/agent-mcp.mjs"]
     }
@@ -168,17 +170,17 @@ The browser build is written to `dist/` and can be served by a static web host. 
 
 Choose **Export… → 3MF → All visible parts**. Each visible printable part becomes a separate named mesh in one millimetre-scale file. Generated enclosure bases and lids are already marked. For other assemblies use **Assembly / Fit** to mark each printable part. Without marked parts, a visible export produces a single object.
 
-Pliant Sculpt measures the flat faces that can touch the bed and favours the outside of an enclosure when contact areas are close. Usually the base stays upright and the lid flips onto its outer face. Override the bed face for each part if the finish, supports or strength need a different orientation. Dark green shows estimated contact. These rotations and translations apply to the export only.
+Pliant measures the flat faces that can touch the bed and favours the outside of an enclosure when contact areas are close. Usually the base stays upright and the lid flips onto its outer face. Override the bed face for each part if the finish, supports or strength need a different orientation. Dark green shows estimated contact. These rotations and translations apply to the export only.
 
-The rectangular bed defaults to 256 × 256 mm. Set the usable width and depth for your printer. Pliant Sculpt keeps 5 mm around the plate and 6 mm between bounding boxes. If it cannot fit the objects, hide some parts or change the orientation. It never shrinks them to fit. Check height, keep-out zones, print supports, material and the first layer in your slicer.
+The rectangular bed defaults to 256 × 256 mm. Set the usable width and depth for your printer. Pliant keeps 5 mm around the plate and 6 mm between bounding boxes. If it cannot fit the objects, hide some parts or change the orientation. It never shrinks them to fit. Check height, keep-out zones, print supports, material and the first layer in your slicer.
 
 Choose **Download 3MF** or save to the project folder. Open the file in Bambu Studio or another 3MF slicer and review the part reports. This is a [3MF Core](https://3mf.io/wp-content/uploads/sites/55/2025/02/3MF_Core_Specification_v1.3.0.pdf) model for slicing. It contains no printer presets or toolpaths. Keep the `.form` for editing.
 
-## Install Pliant Sculpt and work offline
+## Install Pliant and work offline
 
 Installing gives you an app icon and a separate editor window. On supported desktops you also get file associations and shortcuts from the app icon. You can still edit offline, use file and folder tools, detach panels and prepare print plates in a compatible browser tab.
 
-Open the production build over HTTPS or on localhost. Choose **Pliant Sculpt → Install Pliant Sculpt**. On desktop Chrome or Edge, install the app and choose Pliant Sculpt under **Open With** for a `.form` file. You can make it the default in your operating system. On a Mac use **Get Info → Open with → Pliant Sculpt → Change All**. File association support varies by browser and operating system.
+Open the production build over HTTPS or on localhost. Choose **Pliant → Install Pliant**. On desktop Chrome or Edge, install the app and choose Pliant under **Open With** for a `.form` file. You can make it the default in your operating system. On a Mac use **Get Info → Open with → Pliant → Change All**. File association support varies by browser and operating system.
 
 - **Open .form…** or drop one file onto the editor to work on a project directly. The project menu shows the active filename. **Import .form** still adds a separate copy to the browser library.
 - **Save to File** picks a destination for a new project. With an open file, **Cmd/Ctrl+S** and the disk button update it after permission is granted. With no file attached, both keep the existing browser-library behaviour.
@@ -187,13 +189,13 @@ Open the production build over HTTPS or on localhost. Choose **Pliant Sculpt →
 
 ### Desktop workspace and devices
 
-Open the **Pliant Sculpt** menu to find the following tools.
+Open the **Pliant** menu to find the following tools.
 
 | Tool | How to use it |
 | --- | --- |
 | **Project folders & recent files…** | Enter a filename and choose **Save in folder…** or use **Open folder…** and select a project. Cmd/Ctrl+S preserves the previous file in `Versions/` before updating the working `.form`. **View versions** opens an independent copy. Use **Save As…** with a new name to keep that copy. |
 | **Copy preview & references** | Save a rendered thumbnail when available and original image or STL assets under `Previews/` and `References/`. The editable `.form` still embeds the references. |
-| **Export…** | After preparing a model or a printable part, choose **Save in Exports** to write it and any STL print report to the project folder. Without a project folder, **Save to folder…** can target a folder watched by your slicer. Pliant Sculpt numbers duplicate filenames. |
+| **Export…** | After preparing a model or a printable part, choose **Save in Exports** to write it and any STL print report to the project folder. Without a project folder, **Save to folder…** can target a folder watched by your slicer. Pliant numbers duplicate filenames. |
 | **Quest handoff…** | Use a short pairing code to send a copy in either direction before entering immersive VR. Requires the [opt-in pairing service](docs/quest-handoff.md) on a trusted network. On static hosts use a portable file. |
 | **Detach panels…** | Move the live Layers inspector or image viewer to [another window](docs/detachable-windows.md). Closing the window docks the inspector. |
 | **Printer…** | Check the printer state and upload an externally sliced text `.gcode` file to [OctoPrint or Moonraker](docs/printer.md). Start the job at the printer. No printer requests run until you connect. |
@@ -202,11 +204,15 @@ Folder access needs a compatible desktop browser. A plain **Open .form…** or O
 
 Where the installed app supports shortcuts, right-click the app icon for New Project, recent files, Quest handoff or the Library. An STL opens as a reference. A `.cshapes` file opens a backup preview with an explicit import confirmation. Both can be dropped onto the editor along with PNG and JPEG references, one file at a time.
 
-Serve the whole `dist/` directory including `sw.js`, `manifest.webmanifest` and `icons/`. Set `CENTRA_PAGES_BASE=/centrasculpt/` at build time when deploying to that subdirectory. Close all open Pliant Sculpt tabs and app windows to apply a waiting update. The offline worker runs only in production builds so it cannot mask changes on the development server.
+Serve the whole `dist/` directory including `sw.js`, `manifest.webmanifest` and `icons/`. Set `CENTRA_PAGES_BASE=/centrasculpt/` at build time when deploying to that subdirectory. Close all open Pliant tabs and app windows to apply a waiting update. The offline worker runs only in production builds so it cannot mask changes on the development server.
 
 ## Useful development commands
 
-For new editor controls, see the [Centra Desktop UI Standard](docs/DESKTOP_UI.md) and its [interactive examples](docs/desktop-ui.html).
+Open the [Pliant brand guide](docs/brand.html) directly in your browser, even offline. The [editable template](docs/brand.html.in) and shared logo source are in the repository. Run `npm run brand` with Playwright Chromium installed to regenerate the guide, logos, icons and social preview. This also creates `work/Pliant Brand Guide.html` and `work/Pliant Brand Kit.zip`.
+
+The editor and each help page publish Open Graph, Twitter and oEmbed link previews. GitHub Pages supplies the public URL. For another host, set `PLIANT_SITE_URL` to the full public URL including any subdirectory when building. The default is `https://pliantsculpt.com/` with the configured Pages base path.
+
+For new editor controls, see the [Pliant Desktop UI Standard](docs/DESKTOP_UI.md) and its [interactive examples](docs/desktop-ui.html).
 
 | Command | Purpose |
 | --- | --- |

@@ -153,7 +153,7 @@ export function detachableWindows(port: Port) {
       `popup,width=${inspector ? 380 : 720},height=780,resizable,scrollbars`,
     );
     if (!child || child.closed) {
-      warning.textContent = "Window blocked. Allow pop-ups for Pliant Sculpt and try again.";
+      warning.textContent = "Window blocked. Allow pop-ups for Pliant and try again.";
       warning.hidden = false;
       return;
     }
@@ -161,8 +161,15 @@ export function detachableWindows(port: Port) {
     child.opener = null;
     const doc = child.document;
     const name = inspector ? "Layers" : "Reference images";
-    doc.title = `${name} — Pliant Sculpt`;
+    doc.title = `${name} — Pliant`;
     doc.documentElement.lang = document.documentElement.lang;
+    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (icon) {
+      const link = doc.createElement("link");
+      link.rel = "icon";
+      link.href = icon.href;
+      doc.head.append(link);
+    }
     // about:blank does not reliably inherit service worker control. Copy the
     // already-loaded app CSS so no second request is needed while offline.
     for (const sheet of document.styleSheets) {

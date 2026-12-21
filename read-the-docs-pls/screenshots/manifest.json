@@ -485,7 +485,7 @@
   },
   {
     "name": "install-offline",
-    "caption": "Install Pliant Sculpt with Ready offline just below it.",
+    "caption": "Install Pliant with Ready offline just below it.",
     "kind": "controls",
     "width": 556,
     "height": 176,
@@ -501,9 +501,9 @@
       "height": 88
     },
     "scale": 2,
-    "build": "/assets/editor-180TiKyJ.js",
-    "url": "http://127.0.0.1:52188/",
-    "captured": "2026-12-21T04:58:00.987Z"
+    "build": "/assets/editor-OY9NLnlD.js",
+    "url": "http://127.0.0.1:62955/",
+    "captured": "2026-12-21T06:58:51.568Z"
   },
   {
     "name": "label-position",
@@ -793,7 +793,7 @@
   },
   {
     "name": "project-menu",
-    "caption": "The Pliant Sculpt menu with Install Pliant Sculpt and Ready offline below Printer.",
+    "caption": "The Pliant menu with Install Pliant and Ready offline below Printer.",
     "kind": "controls",
     "width": 584,
     "height": 1458,
@@ -809,9 +809,9 @@
       "height": 729
     },
     "scale": 2,
-    "build": "/assets/editor-180TiKyJ.js",
-    "url": "http://127.0.0.1:52188/",
-    "captured": "2026-12-21T04:58:01.164Z"
+    "build": "/assets/editor-OY9NLnlD.js",
+    "url": "http://127.0.0.1:62955/",
+    "captured": "2026-12-21T06:58:51.730Z"
   },
   {
     "name": "restore-checkpoint",
@@ -995,7 +995,7 @@
     "kind": "overview",
     "width": 2732,
     "height": 1700,
-    "task": "face",
+    "task": "install",
     "viewport": {
       "width": 1366,
       "height": 850
@@ -1007,8 +1007,8 @@
       "height": 850
     },
     "scale": 2,
-    "build": "/assets/editor-180TiKyJ.js",
-    "url": "http://127.0.0.1:52188/",
-    "captured": "2026-12-21T04:58:02.082Z"
+    "build": "/assets/editor-OY9NLnlD.js",
+    "url": "http://127.0.0.1:62955/",
+    "captured": "2026-12-21T06:58:51.232Z"
   }
 ]

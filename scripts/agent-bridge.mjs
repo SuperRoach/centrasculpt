@@ -178,7 +178,7 @@ export async function startAgentBridge({
           if (newConnection) editorBusy = false;
           if (newConnection)
             console.info(
-              `[centra-agent] Browser connected from ${req.headers.origin ?? "unknown origin"} (${editing ? "editing enabled" : "read-only"}).`,
+              `[Pliant] Browser connected from ${req.headers.origin ?? "unknown origin"} (${editing ? "editing enabled" : "read-only"}).`,
             );
           if (!editing && pending && isWrite(pending.job.name))
             failPending("Editing permission revoked.");
@@ -247,7 +247,7 @@ export async function startAgentBridge({
         return send(
           409,
           fail(
-            "Incompatible Centra bridge protocol. Restart both processes from the same checkout.",
+            "Incompatible Pliant bridge protocol. Restart both processes from the same checkout.",
           ),
         );
       if (req.url === "/status") {

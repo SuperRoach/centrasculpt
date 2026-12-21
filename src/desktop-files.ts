@@ -11,7 +11,7 @@ import { updateRecents } from "./recent-files";
 import type { ReferenceImage } from "./reference-images";
 
 const types = [
-  { description: "Pliant Sculpt project", accept: { "application/x-centra-sculpt": [".form"] } },
+  { description: "Pliant project", accept: { "application/x-centra-sculpt": [".form"] } },
 ];
 type FileWindow = Window & {
   showOpenFilePicker?(options: { types: typeof types; multiple: false }): Promise<ProjectHandle[]>;

@@ -11,6 +11,8 @@ export function serve(port = 4176) {
     ".json": "application/json",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain",
     ".wasm": "application/wasm",
   };
   const server = createServer(async (req, res) => {
@@ -53,6 +55,6 @@ export function serve(port = 4176) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const server = serve(Number(process.env.PORT || 4176));
   server.on("listening", () =>
-    console.log(`Centra guide: http://127.0.0.1:${server.address().port}`),
+    console.log(`Pliant guide: http://127.0.0.1:${server.address().port}`),
   );
 }

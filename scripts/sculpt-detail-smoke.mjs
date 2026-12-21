@@ -94,7 +94,7 @@ try {
   await inspection.getByText("Back to sculpt").click();
   await inspection.waitFor({ state: "detached" });
   const button = (name) => page.getByRole("button", { name, exact: true });
-  await button("Pliant Sculpt project menu").click();
+  await button("Pliant project menu").click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     button("Download .form").click(),
@@ -175,7 +175,7 @@ try {
   await desktop.locator("#detail-spacing").filter({ hasText: "Add carves" }).waitFor();
   await surface.click();
   await desktop.screenshot({ path: "work/phase-11-5/stl-overlay.png" });
-  await desktop.getByRole("button", { name: "Pliant Sculpt project menu" }).click();
+  await desktop.getByRole("button", { name: "Pliant project menu" }).click();
   const [native] = await Promise.all([
     desktop.waitForEvent("download"),
     desktop.getByRole("button", { name: "Download .form" }).click(),

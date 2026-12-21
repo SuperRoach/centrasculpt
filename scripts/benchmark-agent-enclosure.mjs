@@ -424,7 +424,7 @@ try {
     );
     if (!(await page.locator("#local-agent-panel").evaluate((panel) => panel.hidden)))
       await page.getByRole("button", { name: "Dismiss agent access", exact: true }).click();
-    await page.getByRole("button", { name: "Pliant Sculpt project menu", exact: true }).click();
+    await page.getByRole("button", { name: "Pliant project menu", exact: true }).click();
     const downloaded = page.waitForEvent("download", { timeout: 30000 });
     await page.getByRole("button", { name: "Download .form", exact: true }).click();
     const download = await downloaded;

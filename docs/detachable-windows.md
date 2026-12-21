@@ -1,6 +1,6 @@
 # Workspace windows
 
-On desktop, open the Pliant Sculpt menu and choose **Detach panels…**. Allow pop-ups for the editor if prompted. Each button opens one window. Drag it to another display or resize it beside the canvas. The browser may open a tab depending on its window settings.
+On desktop, open the Pliant menu and choose **Detach panels…**. Allow pop-ups for the editor if prompted. Each button opens one window. Drag it to another display or resize it beside the canvas. The browser may open a tab depending on its window settings.
 
 ## Edit layers on a second screen
 

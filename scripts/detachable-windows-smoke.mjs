@@ -39,6 +39,13 @@ try {
   async function popup(button) {
     const [page] = await Promise.all([context.waitForEvent("page"), button.click()]);
     await page.locator(".window-toolbar").waitFor();
+    assert.match(await page.title(), / — Pliant$/);
+    const icon = (tab) =>
+      tab
+        .locator('link[rel="icon"]')
+        .first()
+        .evaluate((link) => link.href);
+    assert.equal(await icon(page), await icon(editor));
     return page;
   }
   const width = () => editor.locator("#viewport").evaluate((node) => node.offsetWidth);
@@ -98,10 +105,10 @@ try {
   await viewer.getByText(/Import a PNG/).waitFor();
   await editor
     .locator("#reference-panel input[type=file]")
-    .setInputFiles(["public/icons/form-256.png", "public/icons/centra-512.png"]);
+    .setInputFiles(["public/icons/form-256.png", "public/icons/pliant-512.png"]);
   const image = viewer.locator(".reference-window-frame img");
   await image.waitFor();
-  await viewer.getByLabel("Reference image").selectOption({ label: "centra-512.png" });
+  await viewer.getByLabel("Reference image").selectOption({ label: "pliant-512.png" });
   await viewer.waitForFunction(() => document.querySelector("img").naturalWidth === 512);
   assert((await image.boundingBox()).height < 400);
   await viewer.screenshot({ path: "work/pwa/windows-images.png" });

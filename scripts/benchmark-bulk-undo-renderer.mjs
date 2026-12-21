@@ -60,8 +60,8 @@ if (panel) panel.onclick = () => launch("panel");`,
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(
   output,
-  `<!doctype html><meta charset="utf-8"><title>Centra bulk Undo renderer</title>
-<h1>Centra bulk Undo renderer</h1><button id="start">${memoryProfile ? "Enter VR and profile memory" : "Run bulk Undo comparison"}</button>
+  `<!doctype html><meta charset="utf-8"><title>Pliant bulk Undo renderer</title>
+<h1>Pliant bulk Undo renderer</h1><button id="start">${memoryProfile ? "Enter VR and profile memory" : "Run bulk Undo comparison"}</button>
 ${memoryProfile ? '<button id="panel">Profile in Browser panel</button>' : ""}
 <a id="download" download="${memoryProfile ? "quest-bulk-memory" : cacheComparison ? "bulk-undo-cache" : "bulk-undo-renderer"}.json" hidden>Download JSON</a>
 <pre id="status">Ready</pre><canvas style="width:min(100%,900px);height:auto"></canvas>

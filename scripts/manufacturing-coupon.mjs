@@ -69,7 +69,7 @@ async function exportCoupon() {
       undefined,
       256,
     );
-    // Rotate Centra's +Y to slicer +Z, preserving handedness and 1:1 scale.
+    // Rotate Pliant's +Y to slicer +Z, preserving handedness and 1:1 scale.
     // Rotate normals too, translating vertices only to put the bed at Z=0.
     const file = new DataView(data);
     for (let face = 84; face < data.byteLength; face += 50) {

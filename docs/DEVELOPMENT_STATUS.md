@@ -1,4 +1,4 @@
-# Centra Sculpt development status
+# Pliant development status
 
 ## 20 December 2026 · Phase 15.12 — Desktop and WebXR visual inspection
 
@@ -469,7 +469,7 @@ Redo move from the header to the workspace tabs on narrow screens.
 [Flip view](../src/desktop-navigation.ts) preserves camera height around
 the current target and swaps Top and Bottom for vertical views.
 
-The [Centra Desktop UI Standard](DESKTOP_UI.md) describes where new controls
+The [Pliant Desktop UI Standard](DESKTOP_UI.md) describes where new controls
 belong. Its [interactive reference](desktop-ui.html) runs under Vite at
 `/docs/desktop-ui.html`. It is separate from the production editor and guide.
 

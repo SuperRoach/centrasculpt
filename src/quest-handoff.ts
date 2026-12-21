@@ -176,7 +176,7 @@ export function questHandoff(port: Port) {
         .catch(() => {
           if (!check.signal.aborted)
             message(
-              "Open both devices on the same Pliant Sculpt server with CENTRA_HANDOFF=1. Pairing requires a connection to that server. You can also transfer a .form copy manually.",
+              "Open both devices on the same Pliant server with CENTRA_HANDOFF=1. Pairing requires a connection to that server. You can also transfer a .form copy manually.",
             );
         });
     },

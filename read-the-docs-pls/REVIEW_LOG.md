@@ -2,6 +2,12 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+## 21 December 2026 · Pliant field guide
+
+The desktop tour now points out the two blobs that open the project menu. All four tutorials and the installation steps use the name shown in the editor. The `install` walkthrough captured the workspace, project menu and offline status together from `editor-OY9NLnlD` at 2× scale.
+
+All 11 guide tests passed. In Chromium, the mark followed the pointer, settled back and opened the guide home page from a nested path. Search results stayed under that path. The mark also appeared with JavaScript disabled. The 31 routes passed the automated accessibility checks and layout checks at 1440, 390 and 320 px. Each page has a matching title and oEmbed response in the build. Live social previews and operating-system installation prompts still depend on the deployment and device.
+
 <a id="offline-slices"></a>
 
 ## 21 December 2026 · Holder and FORM in Bambu Studio · G04 and G10 closed
