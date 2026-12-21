@@ -76,7 +76,7 @@ try {
   const message = async (value) =>
     page.locator("#project-message").filter({ hasText: value }).waitFor({ state: "attached" });
   const opened = async (name) =>
-    page.waitForFunction((n) => document.title === n + " — Centra Sculpt", name);
+    page.waitForFunction((n) => document.title === n + " — Pliant Sculpt", name);
   const bytes = async (name) =>
     page.evaluate(async (n) => {
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(n);
@@ -194,7 +194,7 @@ try {
   const help = await context.newPage();
   const docs = await help.goto(origin + "read-the-docs/", { waitUntil: "domcontentloaded" });
   assert(docs.fromServiceWorker());
-  assert((await help.title()).includes("Centra"));
+  assert((await help.title()).includes("Pliant Sculpt"));
   await help.locator('article a[href="install.html"]').click();
   await help.locator("#offline").waitFor();
   await help
@@ -273,7 +273,7 @@ try {
   await page.locator("#project-workspace").screenshot({ path: output + "/folders.png" });
   await page.click("#folder-files button");
   await message("Version opened");
-  assert.equal(await page.title(), "Centra Sculpt");
+  assert.equal(await page.title(), "Pliant Sculpt");
   assert.equal(await folderBytes("Prototype.form"), latest);
   await menu("workspace");
   await page.click("#clear-recent");

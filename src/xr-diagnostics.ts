@@ -155,7 +155,7 @@ export class XRDiagnostics {
     paintVRPanel(ctx, 1024, this.expanded ? 640 : 235);
     drawVRText(
       ctx,
-      this.feedback || "CENTRA / CONTROLLERS",
+      this.feedback || "PLIANT / CONTROLLERS",
       { x: 28, y: 14, width: 968, height: 48 },
       34,
       VR_UI.text,

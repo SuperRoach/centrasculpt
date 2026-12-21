@@ -12,7 +12,7 @@ export function printerPanel(port: Port) {
   dialog.setAttribute("aria-labelledby", "printer-title");
   dialog.innerHTML = `
     <h2 id="printer-title">Printer</h2>
-    <p>Export a 3MF or STL and slice it for this printer first. Centra can upload the resulting G-code. Start the print from your printer controls.</p>
+    <p>Export a 3MF or STL and slice it for this printer first. Pliant Sculpt can upload the resulting G-code. Start the print from your printer controls.</p>
     <label>Server
       <select>
         <option value="octoprint">OctoPrint</option>

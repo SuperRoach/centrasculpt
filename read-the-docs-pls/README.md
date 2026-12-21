@@ -1,4 +1,4 @@
-# Centra Sculpt field guide
+# Pliant Sculpt field guide
 
 The public guide has 31 stable routes and four illustrated desktop projects. Start each update with [the latest review](REVIEW_LOG.md) and [the ranked backlog](BACKLOG.md). Follow [the editorial guide](EDITORIAL_GUIDE.md) to reproduce a task, update the instructions and capture original screenshots. The engineering archive lives in ../docs/.
 
@@ -10,7 +10,7 @@ the normal app deployment process. No separate documentation deployment or accou
 is needed. At a site root the guide is `/read-the-docs/`; a Vite base such as
 `/sculpt/` gives `/sculpt/read-the-docs/`.
 
-Click **Centra Sculpt → Help ↗** to open it in a new tab and keep the editor open.
+Click **Pliant Sculpt → Help ↗** to open it in a new tab and keep the editor open.
 The accessible link announces that it opens a new tab. `npm run dev`, `dev:https`
 and `dev:agent` also build/serve this path on the same development server. After
 editing guide sources, rebuild the guide or restart the development server; generated

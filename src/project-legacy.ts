@@ -21,7 +21,7 @@ export function openLegacyProject(buffer: ArrayBuffer): {
     view = new DataView(buffer);
   if (!MAGIC.every((value, i) => bytes[i] === value))
     throw new Error(
-      "This is not a Centra Sculpt project (.form). GLB files cannot be opened as projects.",
+      "This is not a Pliant Sculpt project (.form). GLB files cannot be opened as projects.",
     );
   const version = view.getUint32(8, true);
   if (version !== 1 && version !== 2)

@@ -153,7 +153,7 @@ test("critical topics, commands, format units and limitations are documented", (
       "triangle",
       "memory",
     ],
-    projects: ["Restore selected checkpoint", "Discard and continue", "Open folder", "View versions", "Request persistent storage", "Install Centra Sculpt", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
+    projects: ["Restore selected checkpoint", "Discard and continue", "Open folder", "View versions", "Request persistent storage", "Install Pliant Sculpt", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
     agents: [
       "config.toml",
       "mcp.json",

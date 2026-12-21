@@ -199,7 +199,7 @@ try {
     .filter({ hasText: "Recovery restored." })
     .waitFor({ timeout: 120000 });
   const fullEditorRestoreMs = performance.now() - restoreStarted;
-  await page.getByRole("button", { name: "Centra Sculpt project menu" }).click();
+  await page.getByRole("button", { name: "Pliant Sculpt project menu" }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 45000 }),
     page.getByRole("button", { name: "Download .form", exact: true }).click(),

@@ -2301,7 +2301,7 @@ async function openProjectFile(
         if (bytes <= stagingBudget) return;
       }
       throw new Error(
-        "Opening this project exceeds the editor memory budget. Try opening it from a fresh Centra Sculpt tab.",
+        "Opening this project exceeds the editor memory budget. Try opening it from a fresh Pliant Sculpt tab.",
       );
     };
     if (prepared.nativeBudget)
@@ -4712,7 +4712,7 @@ function updateSaveIndicator(): void {
   if (fileLabel.textContent !== activeName) {
     fileLabel.textContent = activeName;
     fileLabel.title = activeName;
-    document.title = file ? file.name + " — Centra Sculpt" : "Centra Sculpt";
+    document.title = file ? file.name + " — Pliant Sculpt" : "Pliant Sculpt";
   }
   if (button.dataset.state !== state || button.title !== title) {
     button.dataset.state = state;

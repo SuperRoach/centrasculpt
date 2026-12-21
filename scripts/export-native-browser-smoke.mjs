@@ -58,7 +58,7 @@ try {
     .waitFor();
   const history = await page.locator("#history-info").textContent();
   async function nativeSnapshot(label) {
-    await page.getByRole("button", { name: "Centra Sculpt project menu" }).click();
+    await page.getByRole("button", { name: "Pliant Sculpt project menu" }).click();
     const [file] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Download .form", exact: true }).click(),

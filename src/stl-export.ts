@@ -489,7 +489,7 @@ export async function encodeSTL(
   const data = new ArrayBuffer(84 + report.triangles * 50),
     bytes = new Uint8Array(data),
     view = new DataView(data);
-  bytes.set(new TextEncoder().encode("Centra Sculpt | units=mm | inspect companion print report"));
+  bytes.set(new TextEncoder().encode("Pliant Sculpt | units=mm | inspect companion print report"));
   view.setUint32(80, report.triangles, true);
   if (stable.repaired) report.precisionRetriangulations = stable.repaired;
   if (patchDeviation > 0) report.planarPatchDeviationMM = patchDeviation * factor;

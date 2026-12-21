@@ -485,7 +485,7 @@
   },
   {
     "name": "install-offline",
-    "caption": "Install Centra Sculpt with Ready offline just below it.",
+    "caption": "Install Pliant Sculpt with Ready offline just below it.",
     "kind": "controls",
     "width": 556,
     "height": 176,
@@ -501,9 +501,9 @@
       "height": 88
     },
     "scale": 2,
-    "build": "/assets/editor-Diq4uIbz.js",
-    "url": "http://127.0.0.1:51953/",
-    "captured": "2026-12-20T10:28:30.497Z"
+    "build": "/assets/editor-180TiKyJ.js",
+    "url": "http://127.0.0.1:52188/",
+    "captured": "2026-12-21T04:58:00.987Z"
   },
   {
     "name": "label-position",
@@ -793,7 +793,7 @@
   },
   {
     "name": "project-menu",
-    "caption": "The Centra Sculpt menu with Install Centra Sculpt and Ready offline below Printer.",
+    "caption": "The Pliant Sculpt menu with Install Pliant Sculpt and Ready offline below Printer.",
     "kind": "controls",
     "width": 584,
     "height": 1458,
@@ -809,9 +809,9 @@
       "height": 729
     },
     "scale": 2,
-    "build": "/assets/editor-Diq4uIbz.js",
-    "url": "http://127.0.0.1:51953/",
-    "captured": "2026-12-20T10:28:30.656Z"
+    "build": "/assets/editor-180TiKyJ.js",
+    "url": "http://127.0.0.1:52188/",
+    "captured": "2026-12-21T04:58:01.164Z"
   },
   {
     "name": "restore-checkpoint",
@@ -1007,8 +1007,8 @@
       "height": 850
     },
     "scale": 2,
-    "build": "/assets/editor-BdEZXC25.js",
-    "url": "http://127.0.0.1:58830/",
-    "captured": "2026-12-20T11:44:43.439Z"
+    "build": "/assets/editor-180TiKyJ.js",
+    "url": "http://127.0.0.1:52188/",
+    "captured": "2026-12-21T04:58:02.082Z"
   }
 ]

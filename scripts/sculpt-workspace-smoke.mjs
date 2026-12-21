@@ -803,7 +803,7 @@ try {
   await failedOpen
     .filter({
       hasText:
-        /invalid|header|format|project file|signature|native|unsupported|not a Centra Sculpt project/i,
+        /invalid|header|format|project file|signature|native|unsupported|not a Pliant Sculpt project/i,
     })
     .waitFor();
   assert.equal(await guideState(), pending);

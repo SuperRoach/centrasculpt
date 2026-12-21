@@ -141,8 +141,8 @@ async function install(p, { controls }) {
   await p.locator("#offline-status").filter({ hasText: "Ready offline" }).waitFor({ state: "attached" });
   await p.click("#project-menu-toggle");
   await p.locator("#install-app").waitFor();
-  await controls("install-offline", "Install Centra Sculpt with Ready offline just below it.", "#install-app", "#offline-status");
-  await controls("project-menu", "The Centra Sculpt menu with Install Centra Sculpt and Ready offline below Printer.", "#project-menu-toggle", "#project-menu");
+  await controls("install-offline", "Install Pliant Sculpt with Ready offline just below it.", "#install-app", "#offline-status");
+  await controls("project-menu", "The Pliant Sculpt menu with Install Pliant Sculpt and Ready offline below Printer.", "#project-menu-toggle", "#project-menu");
 }
 
 export const lessons = { face, install };

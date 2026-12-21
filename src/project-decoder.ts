@@ -68,7 +68,7 @@ export function openSculptProject(
   const view = new DataView(buffer),
     bytes = new Uint8Array(buffer);
   if (!MAGIC.every((v, i) => bytes[i] === v))
-    throw new Error("This is not a Centra Sculpt project (.form).");
+    throw new Error("This is not a Pliant Sculpt project (.form).");
   const version = view.getUint32(8, true);
   if (version === 1 || version === 2) {
     const legacy = openLegacyProject(buffer);
