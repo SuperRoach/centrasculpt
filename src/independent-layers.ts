@@ -113,7 +113,12 @@ import { type SemanticIntent, semanticIntentSchema } from "./semantic-intent";
 import { prepareShape } from "./shape-library";
 import { prepareStampSteps } from "./shape-stamp";
 import { validateShapeDefinition } from "./shapes";
-import { MAX_SPARSE_AXIS, SDF_PAGE_MEMORY, SparseSDFVolume } from "./sparse-sdf";
+import {
+  MAX_SPARSE_AXIS,
+  SDF_PAGE_MEMORY,
+  type SparseGrowthPurpose,
+  SparseSDFVolume,
+} from "./sparse-sdf";
 import { ClayStroke } from "./stroke";
 import { buildExportMesh, ChunkSurface } from "./surface";
 import type { VolumeTransform } from "./transform";
@@ -1529,6 +1534,7 @@ export class IndependentLayers {
     source: SparseSDFVolume,
     layout: import("./sdf").DenseLatticeLayout,
     options: Partial<DenseGrowthLimits>,
+    purpose: SparseGrowthPurpose,
   ): void {
     if (
       layout.dimensions.some(
@@ -1540,14 +1546,11 @@ export class IndependentLayers {
       throw new Error(
         "Sparse growth exceeds the logical lattice limit. Use a smaller brush or a separate layer. Existing sculpture kept.",
       );
-    // A stamp/Boolean can replace even positive face distances. Such faces have
-    // no defined implicit continuation in this growth policy.
     if (runtime.layer.detail)
       throw new Error("Outside the detail region. Use a smaller brush or add another region.");
-    source.assertGrowthBoundary(layout);
-    // A pending redo could restore a non-default old face after capacity grows.
-    // Reject such history on a moving face, regardless of the live field.
-    runtime.history.assertSparseGrowthBoundary(source, layout);
+    source.assertGrowthBoundary(layout, purpose);
+    // Undo and redo must also leave a valid exterior on every expanding face.
+    runtime.history.assertSparseGrowthBoundary(source, layout, purpose);
   }
   private prepareSparseChannelHistory(
     runtime: LayerRuntime,
@@ -1614,7 +1617,7 @@ export class IndependentLayers {
       options = this.growthLimits;
     const layout = sparseBrushLayout(source, footprint, options);
     if (!layout) return;
-    this.validateSparseGrowth(runtime, source, layout, options);
+    this.validateSparseGrowth(runtime, source, layout, options, "clay");
     // Growth retires this optional cache anyway. Release it before staging
     // so it cannot prevent a valid expansion or shrink the next dab's budget.
     this.undoMesh = undefined;
@@ -5406,7 +5409,7 @@ export class IndependentLayers {
         : planDenseGrowth(source, footprint, limits),
       layout = plan ?? { dimensions: source.dimensions, latticeMin: source.latticeMin },
       samples = layout.dimensions.reduce((n, v) => n * v, 1);
-    if (sparse && plan) this.validateSparseGrowth(runtime, source, layout, limits);
+    if (sparse && plan) this.validateSparseGrowth(runtime, source, layout, limits, "move");
     const chunks = runtime.mesher.allocatedChunks;
     if (!sparse) this.assertCapacity(samples, runtime.layer.id);
     const limit = limits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes,

@@ -1,6 +1,6 @@
 import { assertExactLatticeGrowth } from "./dense-growth";
 import { type Bounds, type DenseLatticeLayout, SDFVolume, type VoxelChangeListener } from "./sdf";
-import { SparseSDFVolume } from "./sparse-sdf";
+import { type SparseGrowthPurpose, SparseSDFVolume } from "./sparse-sdf";
 import { SparseStrokeHistory } from "./sparse-stroke-history";
 import type { VolumeStore } from "./volume-store";
 export type HistoryKind = "stroke" | "reset" | "shape-stamp" | "move";
@@ -138,13 +138,18 @@ export class SculptHistory {
       this.revision++;
     };
   }
-  assertSparseGrowthBoundary(source: SparseSDFVolume, layout: DenseLatticeLayout): void {
+  assertSparseGrowthBoundary(
+    source: SparseSDFVolume,
+    layout: DenseLatticeLayout,
+    purpose: SparseGrowthPurpose = "clay",
+  ): void {
     const dims = source.dimensions,
       origin = source.latticeMin;
     const low = origin.map((v, a) => layout.latticeMin[a] < v);
     const high = origin.map((v, a) => layout.latticeMin[a] + layout.dimensions[a] > v + dims[a]);
     const check = (index: number, before: number, after: number) => {
-      if (before === source.defaultValue && after === source.defaultValue) return;
+      if (source.acceptsGrowthSample(before, purpose) && source.acceptsGrowthSample(after, purpose))
+        return;
       const x = index % dims[0],
         y = Math.floor(index / dims[0]) % dims[1],
         z = Math.floor(index / (dims[0] * dims[1]));
@@ -157,7 +162,9 @@ export class SculptHistory {
         (high[2] && z === dims[2] - 1)
       )
         throw new Error(
-          "Sparse growth is unavailable while history can change an expanding boundary.",
+          purpose === "move"
+            ? "Move cancelled to preserve an earlier edit at the layer edge. Your sculpture is unchanged."
+            : "Sparse growth is unavailable while history can change an expanding boundary.",
         );
     };
     for (const action of [...this.past, ...this.future, ...(this.packed ? [this.packed] : [])]) {

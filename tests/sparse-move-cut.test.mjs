@@ -227,6 +227,84 @@ test("Move grows at fixed spacing, remaps history and refuses without changing s
   }
 });
 
+test("Elastic and touch Drag grow across positive stamp distances and preserve both edits", async () => {
+  for (const mode of ["elastic", "free"]) {
+    const sparse = make(true, undefined, 0.6);
+    const dense = make(false, undefined, 0.6);
+    try {
+      const original = checkpoint(sparse);
+      for (const editor of [sparse, dense]) {
+        assert(
+          editor.stampShape({
+            id: "test-stamp",
+            kind: "box",
+            targetLayerId: editor.project.activeLayerId,
+            operation: "add",
+            dimensions: [0.26, 0.24, 0.26],
+            transform: { position: [0.33, 0.22, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+          }),
+        );
+        drain(editor);
+      }
+      const stamped = checkpoint(sparse);
+      const source = sparse.active.volume;
+      const face = source.readVoxel(source.index(32, 16, 16));
+      assert(face > 0 && face < source.defaultValue);
+      const f = field(mode, 0.28, [0.9, 0, 0], [0.23, 0.04, 0]);
+      if (mode === "free") f.setRotation(new Vector3(0, 0, 1), 0);
+      assert(await move(sparse, f));
+      assert(sparse.lastMoveStats.grew);
+      assert(await move(dense, f));
+      const moved = checkpoint(sparse);
+      assert.deepEqual(moved, checkpoint(dense));
+      assert.notDeepEqual(moved.mesh, stamped.mesh);
+      const reopened = new IndependentLayers(openSculptProject(saveSculptProject(sparse.project)));
+      try {
+        assert.deepEqual(checkpoint(reopened), moved);
+      } finally {
+        reopened.dispose();
+      }
+      assert(sparse.undo());
+      drain(sparse);
+      assert.equal(sparse.active.volume.readVoxel(sparse.active.volume.index(32, 16, 16)), face);
+      assert.deepEqual(checkpoint(sparse).mesh, stamped.mesh);
+      assert(sparse.undo());
+      drain(sparse);
+      assert.deepEqual(checkpoint(sparse).mesh, original.mesh);
+      assert(sparse.undo(true));
+      assert(sparse.undo(true));
+      drain(sparse);
+      assert.deepEqual(checkpoint(sparse), moved);
+    } finally {
+      sparse.dispose();
+      dense.dispose();
+    }
+  }
+});
+
+test("Move rejects an occupied expanding face, including one restored by history", async () => {
+  const editor = make(true, undefined, 0.6);
+  try {
+    const { volume, history } = editor.active;
+    const id = volume.index(32, 16, 16);
+    const face = volume.readVoxel(id);
+    const f = field("elastic", 0.16, [0.9, 0, 0], [0, 0.04, 0]);
+    volume.writeVoxel(id, 0);
+    await assert.rejects(move(editor, f), /edge is not clear/);
+    assert.equal(volume.readVoxel(id), 0);
+    history.begin();
+    history.record(id, 0, face);
+    volume.writeVoxel(id, face);
+    assert(history.commit());
+    const before = checkpoint(editor);
+    await assert.rejects(move(editor, f), /preserve an earlier edit/);
+    assert.equal(editor.active.volume, volume);
+    assert.deepEqual(checkpoint(editor), before);
+  } finally {
+    editor.dispose();
+  }
+});
+
 test("sparse Plane Cut preserves exact positive far field, sidecars, and a recoverable native project", async () => {
   const layout = { dimensions: [49, 33, 33], latticeMin: [-16, 0, 0] };
   const dense = make(false, layout, -1.14),

@@ -14,6 +14,7 @@ export const MAX_SPARSE_AXIS = 1153;
 const KEY_BASE = 4096;
 const KEY_BIAS = KEY_BASE / 2;
 export type ResidentPage = Float32Array | PackedSdfPage;
+export type SparseGrowthPurpose = "clay" | "move";
 function pageValue(page: ResidentPage, offset: number): number {
   return page instanceof Float32Array ? page[offset] : page.read(offset);
 }
@@ -466,8 +467,16 @@ export class SparseSDFVolume extends LatticeVolume {
           }
     }
   }
-  /** Only an implicit-valued boundary can be extended with implicit samples. */
-  assertGrowthBoundary(layout: DenseLatticeLayout): void {
+  /** Move reconstructs the displaced surface on a detached copy, with the same
+   * saturated exterior as dense Move. Positive old samples stay exact and cannot
+   * create a zero crossing with the new positive samples. Live Clay still
+   * requires an implicit boundary for its incremental distance updates. */
+  acceptsGrowthSample(value: number, purpose: SparseGrowthPurpose): boolean {
+    return (
+      value === this.defaultValue || (purpose === "move" && value > 0 && value < this.defaultValue)
+    );
+  }
+  assertGrowthBoundary(layout: DenseLatticeLayout, purpose: SparseGrowthPurpose = "clay"): void {
     this.assertAllResident();
     const low = this.origin.map((v, a) => layout.latticeMin[a] < v);
     const high = this.origin.map(
@@ -481,9 +490,11 @@ export class SparseSDFVolume extends LatticeVolume {
         stride = axis === 0 ? 8 : 1;
       for (let j = 0; j < 8; j++)
         for (let i = 0; i < 8; i++)
-          if (pageValue(page, fixed + j * row + i * stride) !== this.defaultValue)
+          if (!this.acceptsGrowthSample(pageValue(page, fixed + j * row + i * stride), purpose))
             throw new Error(
-              "Sparse growth requires the expanding boundary to retain its default distance.",
+              purpose === "move"
+                ? "Move cancelled because the layer edge is not clear. Your sculpture is unchanged."
+                : "Sparse growth requires the expanding boundary to retain its default distance.",
             );
     };
     const last = this.origin.map((v, a) => v + this.sparseShape[a] - 1);
