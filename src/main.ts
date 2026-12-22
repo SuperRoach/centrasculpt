@@ -579,7 +579,7 @@ function refresh() {
   transformTools?.sync();
 }
 var desktopLayers: DesktopLayerPalette | undefined;
-installSound();
+installSound(renderer.xr);
 const desktopStroke = new ClayStrokeSession(
   () => layers,
   () => refresh(),

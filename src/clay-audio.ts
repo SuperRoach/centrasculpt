@@ -1,3 +1,5 @@
+import type { WebXRManager } from "three";
+
 let context: AudioContext | undefined, master: GainNode | undefined;
 let foam: AudioBuffer | undefined, tup: AudioBuffer | undefined;
 let voice: { source: AudioBufferSourceNode; gain: GainNode } | undefined;
@@ -73,7 +75,7 @@ export function land(kind: Impact = "stamp") {
   source.start();
 }
 // Store device preferences separately from project data. Unlock only on a user gesture.
-export function installSound() {
+export function installSound(xr: WebXRManager) {
   const toggle = document.querySelector<HTMLInputElement>("#sound-enabled")!;
   const volume = document.querySelector<HTMLInputElement>("#sound-volume")!;
   const level = document.querySelector<HTMLOutputElement>("#sound-level")!;
@@ -167,7 +169,28 @@ export function installSound() {
   window.addEventListener("pointerdown", resume, true);
   window.addEventListener("keydown", resume, true);
   window.addEventListener("click", resume, true);
+  bindXRSound(xr, resume);
   window.addEventListener("blur", quietClay);
   window.addEventListener("pagehide", quietClay);
   document.addEventListener("visibilitychange", quietClay);
+}
+
+// Immersive controller actions don't pass through the desktop click handlers.
+export function bindXRSound(xr: WebXRManager, resume: () => void) {
+  let listeners: AbortController | undefined;
+  xr.addEventListener("sessionstart", () => {
+    const session = xr.getSession();
+    if (!session) return;
+    listeners?.abort();
+    listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const resumeVisible = () => {
+      if (session.visibilityState === "visible") resume();
+    };
+    session.addEventListener("visibilitychange", resumeVisible, options);
+    session.addEventListener("selectstart", resumeVisible, options);
+    session.addEventListener("squeezestart", resumeVisible, options);
+    resumeVisible();
+  });
+  xr.addEventListener("sessionend", () => listeners?.abort());
 }
