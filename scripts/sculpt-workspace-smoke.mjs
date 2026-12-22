@@ -482,6 +482,7 @@ try {
   await touch.locator("#frame-all").waitFor();
   assert(await dismiss.isHidden());
   await touch.locator("#project-menu-toggle").press("Enter");
+  await touch.locator("#project-more summary").press("Enter");
   await touch.locator("#replay-guide").press("Enter");
   await dismiss.waitFor();
   assert.equal(await touch.locator("#workspace-help").getAttribute("href"), "/read-the-docs/");

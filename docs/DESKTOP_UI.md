@@ -127,7 +127,7 @@ ui.history(layers.undoCount, layers.redoCount, busy);
 
 ### Actions
 
-Use a verb and a specific object. A primary action has a solid fill. Ordinary buttons handle secondary actions. Reserve `danger` for destructive confirmation. Use an ellipsis when more input follows. Disable unavailable actions and explain the reason nearby. The [project menu](../src/ui.ts) uses a native popover with text commands. The same pattern appears on the logo of the live reference. Use a button to run a command and a link to navigate. Close the popover after a choice. Add commands to the existing project menu and connect them in [main.ts](../src/main.ts). The following shows the structure in isolation.
+Use a verb and a specific object. A primary action has a solid fill. Ordinary buttons handle secondary actions. Reserve `danger` for destructive confirmation. Use an ellipsis when more input follows. Disable unavailable actions and explain the reason nearby. The [project menu](../src/ui.ts) uses a native popover with text commands. The same pattern appears on the logo of the live reference. Use a button to run a command and a link to navigate. Keep opening and saving visible. Put occasional actions inside the native More options disclosure and collapse it each time the menu opens. Close the popover after a choice. Add commands to the existing project menu and connect them in [main.ts](../src/main.ts). The following shows the structure in isolation.
 
 ```html
 <button type="button" popovertarget="project-menu">Project ▾</button>

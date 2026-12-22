@@ -793,10 +793,10 @@
   },
   {
     "name": "project-menu",
-    "caption": "The Pliant menu with Install Pliant and Ready offline below Printer.",
+    "caption": "The Pliant menu with More options below Download .form.",
     "kind": "controls",
     "width": 584,
-    "height": 1458,
+    "height": 1008,
     "task": "install",
     "viewport": {
       "width": 1366,
@@ -806,12 +806,12 @@
       "x": 18,
       "y": 5,
       "width": 292,
-      "height": 729
+      "height": 504
     },
     "scale": 2,
-    "build": "/assets/editor-OY9NLnlD.js",
-    "url": "http://127.0.0.1:62955/",
-    "captured": "2026-12-21T06:58:51.730Z"
+    "build": "/assets/editor-C3AR3AuJ.js",
+    "url": "http://127.0.0.1:56179/",
+    "captured": "2026-12-22T16:33:38.256Z"
   },
   {
     "name": "restore-checkpoint",

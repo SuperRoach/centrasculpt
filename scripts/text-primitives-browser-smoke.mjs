@@ -141,7 +141,7 @@ try {
   await page.locator("#project-menu-toggle").focus();
   await page.keyboard.press("Enter");
   const menu = page.locator("#project-menu");
-  for (const name of ["Save in Browser", "Open from Library", "Import .form"])
+  for (const name of ["Save in Browser", "Open from Library", "Open .form…"])
     assert(await menu.getByRole("button", { name, exact: true }).isVisible());
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -168,6 +168,7 @@ try {
   await page.locator("#project-menu-toggle").click();
   const menuBounds = await menu.boundingBox();
   assert(menuBounds && menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= 390);
+  await menu.locator("summary").click();
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
     menu.getByRole("button", { name: "Import .form", exact: true }).click(),

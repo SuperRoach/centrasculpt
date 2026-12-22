@@ -4406,6 +4406,14 @@ libraryButton.onclick = () => {
 };
 document.getElementById("new-project")!.before(libraryButton);
 const projectMenu = document.getElementById("project-menu")!;
+projectMenu.addEventListener("beforetoggle", (event) => {
+  if ((event as ToggleEvent).newState !== "open") return;
+  projectMenu.querySelector("details")!.open = false;
+  projectMenu.querySelector<HTMLButtonElement>('[data-project-menu="save-file"]')!.hidden =
+    !projectBrowser.file?.handle?.createWritable;
+  projectMenu.scrollTop = 0;
+});
+document.getElementById("project-help")!.onclick = () => projectMenu.hidePopover();
 function saveActive() {
   if (projectBrowser.file) void files.save();
   else document.getElementById("save-project")!.click();

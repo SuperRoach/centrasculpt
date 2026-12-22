@@ -1,3 +1,4 @@
+import { highlightCards } from "./highlights.mjs";
 import { readFile } from "node:fs/promises";
 
 const read = file => readFile(new URL(file, import.meta.url), "utf8");
@@ -25,6 +26,7 @@ function figure(_, name, caption) {
 for (const page of pages) {
   if (page.tutorial) page.body = await read("tutorials/" + page.id + ".html");
   if (page.id === "index") {
+    page.body = page.body.replace('<div data-highlights></div>', highlightCards(byName));
     const cards = pages.filter(p => p.tutorial).map(p => {
       const { name, width, height } = byName.get(p.image);
       return `<a href="${p.id}.html">

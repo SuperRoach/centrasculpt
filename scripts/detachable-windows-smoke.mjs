@@ -31,6 +31,7 @@ try {
   }
   const chooser = async () => {
     await editor.click("#project-menu-toggle");
+    await editor.click("#project-more summary");
     await editor.click('[data-project-menu="windows"]');
     await editor.locator("#detachable-windows[open]").waitFor();
   };

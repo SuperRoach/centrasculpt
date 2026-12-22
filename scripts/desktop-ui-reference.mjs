@@ -15,7 +15,13 @@ import { createWorkspaceTabs } from "../src/workspace-tabs";
 const find = (selector) => document.querySelector(selector);
 find("#project-menu-toggle").insertAdjacentHTML("afterbegin", markSvg);
 bindMark(find("#project-menu-toggle .pliant-mark"));
-find("#project-menu").addEventListener("click", () => find("#project-menu").hidePopover());
+const projectMenu = find("#project-menu");
+projectMenu.addEventListener("beforetoggle", (event) => {
+  if (event.newState === "open") find("#project-menu details").open = false;
+});
+projectMenu.addEventListener("click", (event) => {
+  if (event.target.closest("a")) projectMenu.hidePopover();
+});
 const tabs = createWorkspaceTabs();
 find(".workspace-panel").prepend(tabs.element);
 for (const [name, button] of Object.entries(tabs.buttons)) button.onclick = () => tabs.select(name);

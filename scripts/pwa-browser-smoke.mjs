@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
 import { createBaseProject } from "../work/test-build/layers.mjs";
@@ -36,13 +36,15 @@ const project = createBaseProject(new SDFVolume(32), {
 });
 project.name = "First";
 const data = Buffer.from(saveSculptProject(project)).toString("base64");
-let browser;
+let context, profile;
 try {
   await mkdir(output, { recursive: true });
-  browser = await chromium.launch({
+  // Chrome reports in-incognito for private contexts, even for installable apps.
+  profile = await mkdtemp(output + "/profile-");
+  context = await chromium.launchPersistentContext(profile, {
+    viewport: { width: 1366, height: 850 },
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
   });
-  const context = await browser.newContext({ viewport: { width: 1366, height: 850 } });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => {
@@ -73,6 +75,7 @@ try {
   });
   const menu = async (action) => {
     await page.click("#project-menu-toggle");
+    if (action === "workspace") await page.click("#project-more summary");
     await page.locator('[data-project-menu="' + action + '"]').click();
   };
   const message = async (value) =>
@@ -321,6 +324,7 @@ try {
     "Offline cold navigation, launch handler, edit, direct save, Library and Help passed",
   );
 } finally {
-  await browser?.close();
+  await context?.close();
+  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 3 });
   await server.close();
 }

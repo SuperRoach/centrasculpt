@@ -51,6 +51,7 @@ async function device() {
 }
 async function show(page) {
   await page.click("#project-menu-toggle");
+  await page.click("#project-more summary");
   await page.click('[data-project-menu="quest-handoff"]');
   await page.waitForSelector("#handoff-create");
 }

@@ -261,6 +261,16 @@ test("the four projects can be started from home and each has a result and check
   assert.match(tutorials[3].body, /about <strong>30 × 17 × 27 mm/);
 });
 
+test("home highlights follow search with illustrated links to the guides", () => {
+  const home = pages.find(p => p.id === "index").body;
+  const cards = home.split('<div class="cards highlights">')[1];
+  assert.ok(home.indexOf("Look something up") < home.indexOf('id="highlights"'));
+  assert.equal(cards.match(/<div><a href=/g).length, 8);
+  assert.equal(cards.match(/<svg aria-hidden="true"|<img src=/g).length, 8);
+  for (const link of ["quest.html#headset-passthrough", "quest.html#mobile-passthrough", "paint.html", "export.html"])
+    assert.ok(cards.includes('href="' + link + '"'), link);
+});
+
 test("screenshots match the local capture record and have meaningful captions", async () => {
   const names = new Set(shots.map(s => s.name));
   assert.equal(shots.length, names.size);

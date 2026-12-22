@@ -52,16 +52,21 @@ export function createUI() {
     <span id="project-file-name"></span>
     <button type="button" data-project-menu="new-project">New Project</button>
     <button type="button" data-project-menu="open-file" title="Open a file directly or drop it onto the editor">Open .form…</button>
-    <button type="button" data-project-menu="workspace">Project folders &amp; recent files…</button>
+    <button type="button" data-project-menu="library">Open from Library</button>
     <button type="button" data-project-menu="save-file">Save to File</button>
     <button type="button" data-project-menu="save-file-as">Save As…<kbd aria-hidden="true">${navigator.platform.includes("Mac") ? "⇧⌘S" : "Ctrl+Shift+S"}</kbd></button>
-    <button type="button" data-project-menu="save-project">Save in Browser</button><button type="button" data-project-menu="download-current">Download .form</button><button type="button" data-project-menu="library">Open from Library</button><button type="button" data-project-menu="open-project">Import .form</button>
+    <button type="button" data-project-menu="save-project">Save in Browser</button>
+    <button type="button" data-project-menu="download-current">Download .form</button>
+    <details id="project-more"><summary>More options</summary>
+    <button type="button" data-project-menu="workspace">Project folders &amp; recent files…</button>
+    <button type="button" data-project-menu="open-project">Import .form</button>
     <button type="button" data-project-menu="quest-handoff">Quest handoff…</button>
     <button type="button" data-project-menu="windows">Detach panels…</button>
     <button type="button" data-project-menu="printer">Printer…</button>
+    <button id="replay-guide" type="button">Replay sculpting tips</button></details>
     <button type="button" id="install-app" hidden>Install Pliant</button>
     <span id="offline-status" role="status"></span>
-    <button id="replay-guide" type="button">Replay sculpting tips</button><a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About</button></div><dialog id="file-copy" aria-labelledby="copy-title"><form method="dialog">
+    <a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About Pliant…</button></div><dialog id="file-copy" aria-labelledby="copy-title"><form method="dialog">
     <h2 id="copy-title">Save a .form copy</h2>
     <p>This browser can download a copy. It can’t update the original file in place.</p>
     <label>File name<input type="text" required maxlength="80" autofocus autocomplete="off" /></label>

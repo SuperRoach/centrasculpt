@@ -1,3 +1,8 @@
+### Pliant 0.8 · 22 December 2026
+
+- Open the Pliant menu for your everyday file actions. Choose More options for recent files, import, Quest handoff, detachable panels, printer settings and sculpting tips.
+- At the bottom of Help, use “What can I do with Pliant?” to jump to the guides for each feature.
+
 ### Pliant is now at pliantsculpt.com · 21 December 2026
 
 - Look for the two merging blobs in the top left. Select the logo to open the project menu for files, Help and installation.

@@ -68,7 +68,17 @@ try {
   await expect(lobe).toHaveAttribute("transform", angle);
   await expect(path).toHaveAttribute("d", atRest);
   await menu.press("Enter");
+  const more = page.locator("#project-more summary");
+  const handoff = page.locator('[data-project-menu="quest-handoff"]');
+  await expect(handoff).toBeHidden();
+  await more.press("Enter");
+  await expect(handoff).toBeVisible();
+  await page.keyboard.press("Escape");
+  await menu.press("Enter");
+  await expect(handoff).toBeHidden();
+  await page.locator("#project-menu").screenshot({ path: "work/brand/menu.png" });
   await page.locator('[data-project-menu="about"]').click();
+  await expect(page.locator("#about-version")).toHaveText(/^Version \d+\.\d+\.\d+$/);
   await expect(page.getByRole("heading", { name: "Pliant", exact: true })).toBeVisible();
   await page.locator("#about-dialog").screenshot({ path: "work/brand/about.png" });
   await page.keyboard.press("Escape");

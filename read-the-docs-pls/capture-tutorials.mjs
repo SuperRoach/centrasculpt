@@ -142,7 +142,7 @@ async function install(p, { controls, overview }) {
   await p.click("#project-menu-toggle");
   await p.locator("#install-app").waitFor();
   await controls("install-offline", "Install Pliant with Ready offline just below it.", "#install-app", "#offline-status");
-  await controls("project-menu", "The Pliant menu with Install Pliant and Ready offline below Printer.", "#project-menu-toggle", "#project-menu");
+  await controls("project-menu", "The Pliant menu with More options below Download .form.", "#project-menu-toggle", "#project-menu");
 }
 
 export const lessons = { face, install };
