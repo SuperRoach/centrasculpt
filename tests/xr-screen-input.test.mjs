@@ -169,6 +169,55 @@ function moving(t) {
   return { ...f, view };
 }
 
+for (const mode of ["add", "subtract", "move"]) {
+  test("Empty-space rotation crosses clay and preserves " + mode, (t) => {
+    const { pointer, layers, b, rig, press } = moving(t);
+    press({ mode });
+    if (mode === "move") press({ move: "elastic" });
+    const root = rig.workspaceRoot;
+    const orientation = root.quaternion.clone();
+    const centre = root.localToWorld(rig.turntable.centre.clone());
+    const old = b.volume.values.slice();
+    pointer("pointerdown", 12, 180);
+    pointer("pointermove", 15, 182);
+    assert.ok(root.quaternion.equals(orientation));
+    pointer("pointermove", 200, 400);
+    assert.ok(root.quaternion.angleTo(orientation) > 1);
+    // Turn back enough for the selected front layer to face the camera again.
+    pointer("pointermove", 50, 220);
+    pointer("pointerup", 50, 220);
+    assert.ok(root.quaternion.angleTo(orientation) > 0.3);
+    assert.ok(centre.distanceTo(root.localToWorld(rig.turntable.centre.clone())) < 1e-6);
+    assert.equal(layers.active.layer.id, b.id);
+    assert.equal(layers.previewing, false);
+    assert.equal(layers.undoCount, 0);
+    assert.deepEqual(b.volume.values, old);
+    const rotated = root.quaternion.clone();
+    pointer("pointerdown", 200);
+    if (mode === "move") assert.equal(layers.previewing, true);
+    pointer("pointermove", 10, 140);
+    pointer(mode === "move" ? "pointercancel" : "pointerup", 10, 140);
+    assert.ok(root.quaternion.equals(rotated));
+    if (mode !== "move") assert.equal(layers.undoCount, 1);
+  });
+}
+
+test("A pinch takes over an empty-space drag without rotating on finger lift", (t) => {
+  const { pointer, rig, layers } = moving(t);
+  const root = rig.workspaceRoot;
+  const scale = root.scale.x,
+    rotation = root.quaternion.clone();
+  pointer("pointerdown", 20, 200);
+  pointer("pointerdown", 300, 200, 2);
+  pointer("pointermove", 350, 200, 2);
+  pointer("pointerup", 350, 200, 2);
+  pointer("pointermove", 200);
+  pointer("pointerup", 200);
+  assert.ok(root.scale.x > scale);
+  assert.ok(root.quaternion.equals(rotation));
+  assert.equal(layers.undoCount, 0);
+});
+
 test("Move pulls only the selected clay, never the layer or the workspace, and supports Undo", async (t) => {
   const { pointer, layers, b, rig, tools, press, screen, view } = moving(t);
   const old = b.volume.values.slice(),
@@ -223,7 +272,8 @@ test("Move taps, pinch takeover, interruptions and cancelled reconstruction leav
 });
 
 test("Move refuses locked clay and occluded selections", (t) => {
-  const { layers, a, b, pointer } = moving(t);
+  const { layers, a, b, pointer, rig } = moving(t);
+  const rotation = rig.workspaceRoot.quaternion.clone();
   layers.select(a.id);
   pointer("pointerdown", 200);
   assert.equal(layers.previewing, false);
@@ -231,5 +281,8 @@ test("Move refuses locked clay and occluded selections", (t) => {
   layers.select(b.id);
   layers.setNodeFlag(b.id, "locked", true);
   pointer("pointerdown", 200);
+  pointer("pointermove", 240);
+  pointer("pointerup", 240);
   assert.equal(layers.previewing, false);
+  assert.ok(rig.workspaceRoot.quaternion.equals(rotation));
 });

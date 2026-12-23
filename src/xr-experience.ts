@@ -6,6 +6,7 @@ import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
 import type { LightRig } from "./light-rig";
 import { questCapture } from "./performance-capture";
+import { PhonePassthrough } from "./phone-passthrough";
 import type { PrecisionTools } from "./precision-tools";
 import type { ReferenceView } from "./reference-view";
 import { headsetGuide, sculptTarget } from "./sculpt-guide";
@@ -65,6 +66,7 @@ export type XRExperienceHooks = {
 export class XRExperience {
   readonly session: XRSessionController;
   readonly screen?: XRScreenInput;
+  readonly phone?: PhonePassthrough;
   private readonly grabRotation = new Quaternion();
   readonly roles = new XRControllerRoles();
   readonly controllers: XRControllers;
@@ -329,10 +331,11 @@ export class XRExperience {
           hooks.historyChanged?.(reason);
           this.refreshSculptureInfo();
         },
-        () => void this.session.exit(),
+        () => (this.phone?.active ? this.phone.exit() : void this.session.exit()),
       );
     this.session = new XRSessionController(renderer.xr, {
       screenOverlay: navigator.maxTouchPoints > 0 ? this.screen?.root : undefined,
+      arFailed: () => this.phone?.show(true),
       prepare: () => {
         this.statsSession = this.session.session;
         this.statsSession?.addEventListener("visibilitychange", this.pauseFrames);
@@ -379,11 +382,10 @@ export class XRExperience {
           (event.target as HTMLSelectElement).value as "studio" | "passthrough",
         );
       });
-    this.button.addEventListener("click", () => {
-      if (this.session.state === "presenting") void this.session.exit();
-      else if (hooks.canEnter()) void this.session.enter();
-      else if (hooks.entryResolvable?.()) hooks.resolveEntry?.();
-    });
+    if (navigator.maxTouchPoints > 0 && this.screen) {
+      this.phone = new PhonePassthrough(this, this.screen, hooks);
+    }
+    this.button.addEventListener("click", () => this.toggleEntry());
     document
       .querySelector<HTMLSelectElement>("#xr-tool-hand")!
       .addEventListener("change", (event) =>
@@ -452,11 +454,21 @@ export class XRExperience {
     const perf = document.querySelector<HTMLInputElement>("#xr-show-performance");
     if (perf) perf.checked = this.performancePanel.enabled;
   }
+  toggleEntry(): void {
+    if (this.phone?.active) return;
+    if (this.phone && this.session.state === "unavailable") {
+      this.phone.show();
+      return;
+    }
+    if (this.session.state === "presenting") void this.session.exit();
+    else if (this.hooks.canEnter()) void this.session.enter();
+    else if (this.hooks.entryResolvable?.()) this.hooks.resolveEntry?.();
+  }
   get blocking(): boolean {
-    return this.session.blocking;
+    return this.session.blocking || !!this.phone?.active;
   }
   async check(): Promise<void> {
-    await this.session.check(window.isSecureContext, navigator.xr);
+    if (!this.blocking) await this.session.check(window.isSecureContext, navigator.xr);
   }
   refreshButton(): void {
     this.applyUIScale();
@@ -485,9 +497,12 @@ export class XRExperience {
       if (s.activeEnvironment === "passthrough") this.screen?.start(s.session);
       if (!this.screen?.overlay) this.controllers.start(s.session);
     }
+    const phoneOnly = !!this.phone && !s.availability.studio.supported;
     const name = s.environment === "passthrough" ? "Passthrough" : "Studio",
       select = document.querySelector<HTMLSelectElement>("#xr-environment")!;
     select.value = s.environment;
+    select.hidden = phoneOnly;
+    document.querySelector<HTMLLabelElement>('label[for="xr-environment"]')!.hidden = phoneOnly;
     select.disabled = s.state === "checking" || s.state === "requesting" || s.state === "ending";
     for (const mode of ["studio", "passthrough"] as const) {
       const option = select.querySelector<HTMLOptionElement>(`option[value="${mode}"]`)!;
@@ -514,7 +529,12 @@ export class XRExperience {
               ? `Enter ${name}`
               : "XR unavailable";
     this.button.disabled = s.state !== "ready" && s.state !== "presenting";
-    this.button.title = s.reason;
+    if (phoneOnly && s.state === "ready") this.button.textContent = "Enter AR";
+    if (phoneOnly && s.state === "unavailable") {
+      this.button.textContent = "AR options";
+      this.button.disabled = false;
+    }
+    this.button.title = phoneOnly ? s.availability.passthrough.reason : s.reason;
     this.reason.textContent = (this.emulated ? "EMULATED QUEST 3 · " : "") + s.reason;
     document.querySelector<HTMLSelectElement>("#xr-tool-hand")!.disabled =
       s.state === "requesting" || s.state === "ending";

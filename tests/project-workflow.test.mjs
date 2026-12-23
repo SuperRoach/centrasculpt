@@ -74,7 +74,7 @@ for (const environment of ["studio", "passthrough"])
     );
     assert.equal(shown, 1);
   });
-test("recovery entry owns its confirmation and retains one dialog through restore and VR entry", async () => {
+test("recovery entry owns its confirmation and retains one dialog through restore and XR entry", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync("src/main.ts", "utf8");
   assert.match(source, /!replacementConfirmed\s*&&\s*!libraryOpen\s*&&\s*projectBrowser\.dirty/);
@@ -87,7 +87,13 @@ test("recovery entry owns its confirmation and retains one dialog through restor
   assert.match(flow, /await restoreCheckpoint\(/);
   assert.match(flow, /entryRecoveryStatus.textContent\s*=\s*message\(error\)/);
   assert.doesNotMatch(flow, /window.confirm|confirm-recovery.*click/);
-  assert.match(flow, /entryRecoveryDialog.close\(\);\s*void xrExperience!\.session.enter\(\)/);
+  assert.match(flow, /entryRecoveryEnter\.textContent = xrExperience!\.button\.textContent/);
+  assert.match(flow, /entryRecoveryDialog.close\(\);\s*xrExperience!\.toggleEntry\(\)/);
+  const xr = readFileSync("src/xr-experience.ts", "utf8");
+  const toggle = xr.slice(xr.indexOf("toggleEntry(): void"), xr.indexOf("get blocking()"));
+  assert.match(toggle, /this\.phone\.show\(\)/);
+  assert.match(toggle, /if \(this\.hooks\.canEnter\(\)\) void this\.session\.enter\(\)/);
+  assert.doesNotMatch(toggle, /\bawait\b/);
 });
 
 test("Quest print/export handoff opens the export dialog after XR exit without starting a download", async () => {

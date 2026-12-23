@@ -5054,9 +5054,10 @@ entryRecoveryDialog.querySelector("form")!.addEventListener("submit", (event) =>
       }
       entryRecoveryStatus.textContent =
         action === "restore"
-          ? "Saved sculpture restored. Ready to enter VR."
+          ? "Saved sculpture restored. Ready to continue."
           : "Recovery cleared. Your current sculpture is ready.";
       entryRecoveryDialog.querySelector<HTMLElement>(".dialog-actions")!.hidden = true;
+      entryRecoveryEnter.textContent = xrExperience!.button.textContent;
       entryRecoveryEnter.hidden = false;
       entryRecoveryEnter.disabled = false;
       entryRecoveryEnter.focus();
@@ -5080,7 +5081,7 @@ entryRecoveryEnter.addEventListener("click", () => {
   )
     return;
   entryRecoveryDialog.close();
-  void xrExperience!.session.enter();
+  xrExperience!.toggleEntry();
 });
 function interruptSession(reason: string): void {
   primitivePreview?.cancel();
@@ -5123,6 +5124,7 @@ const recoveryTimer = setInterval(() => {
   }
 }, 500);
 import.meta.hot?.dispose(() => {
+  xrExperience?.phone?.dispose();
   files.dispose();
   detachable.dispose();
   printer.dispose();
@@ -5364,6 +5366,7 @@ renderer.setAnimationLoop((now, frame) => {
     desktopPaths.visible = false;
     if (desktopStroke.active) desktopStroke.cancel();
     if (frame && renderer.xr.isPresenting) xrExperience!.frame(now, frame);
+    else if (xrExperience?.phone?.active) xrExperience.phone.frame();
     if (!loadingProject) {
       const hz = (frame?.session as (XRSession & { frameRate?: number }) | undefined)?.frameRate;
       layers.drainSparseMeshes(

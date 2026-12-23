@@ -85,7 +85,9 @@ try {
     });
   });
   await page.goto(`http://${host}:${port}/`);
-  await page.locator("#xr-environment").selectOption("passthrough");
+  // AR-only phones should never require a manual switch away from unavailable Studio.
+  await page.getByRole("button", { name: "Enter AR", exact: true }).waitFor();
+  assert.equal(await page.locator("#xr-environment").inputValue(), "passthrough");
   const screen = page.locator("#xr-screen");
   const status = screen.locator("output");
   const press = (label) => screen.getByRole("button", { name: label, exact: true }).tap();
@@ -169,6 +171,11 @@ try {
   assert.equal(await status.innerText(), "Nothing to undo");
   for (const label of ["Add", "Subtract"]) {
     await press(label);
+    await touch("touchStart", [28, 250]);
+    await touch("touchMove", [195, 422]);
+    await touch("touchEnd");
+    await press("Undo");
+    assert.equal(await status.innerText(), "Nothing to undo");
     await page.touchscreen.tap(195, 422);
     await press("Undo");
     assert.equal(await status.innerText(), "Undone");
@@ -259,7 +266,140 @@ try {
   await screen.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
   console.log("Mobile passthrough touch smoke passed");
+  await page.close();
+  await checkPhoneOptions(browser);
 } finally {
   await browser?.close();
   await server.close();
+}
+
+async function checkPhoneOptions(browser) {
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 780 },
+  });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(12000);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "xr", { configurable: true, value: undefined });
+    // Only synthetic video can be requested by this regression test.
+    window.cameraCalls = [];
+    window.streams = [];
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      window.cameraCalls.push(constraints);
+      if (window.cameraCalls.length === 1) throw new DOMException("Denied", "NotAllowedError");
+      const canvas = document.createElement("canvas");
+      canvas.width = 360;
+      canvas.height = 780;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "rgb(230, 18, 100)";
+      context.fillRect(0, 0, 360, 780);
+      const stream = canvas.captureStream(10);
+      window.streams.push(stream);
+      if (window.cameraCalls.length === 2)
+        await new Promise((resolve) => {
+          window.releasePermission = resolve;
+        });
+      return stream;
+    };
+  });
+  await page.goto(`http://${host}:${port}/`);
+  const entry = page.locator("#enter-vr");
+  const dialog = page.locator("#phone-ar");
+  const screen = page.locator("#xr-screen");
+  const press = (label) => screen.getByRole("button", { name: label, exact: true }).tap();
+  const useCamera = () => dialog.getByRole("button", { name: "Use camera" }).tap();
+  await page.getByRole("button", { name: "AR options" }).tap();
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /Google Play Services for AR/);
+  assert.equal(await page.evaluate(() => window.cameraCalls.length), 0);
+  await useCamera();
+  await dialog.getByText(/Camera access is off/).waitFor();
+  assert.equal(await screen.isVisible(), false);
+  await useCamera();
+  await page.waitForFunction(() => window.streams.length === 1);
+  await dialog.getByRole("button", { name: "Close" }).tap();
+  await page.evaluate(() => window.releasePermission());
+  await page.waitForFunction(() => window.streams[0].getTracks()[0].readyState === "ended");
+  assert.equal(await screen.isVisible(), false);
+  await entry.tap();
+  await useCamera();
+  await screen.waitFor();
+  await page.waitForFunction(() => document.querySelector("#xr-screen video")?.readyState >= 2);
+  const requested = await page.evaluate(() => window.cameraCalls.at(-1));
+  assert.equal(requested.audio, false);
+  assert.equal(requested.video.facingMode.ideal, "environment");
+  await page.touchscreen.tap(180, 390);
+  assert.match(await screen.locator("output").innerText(), /Selected/);
+  await press("Add");
+  await page.touchscreen.tap(180, 390);
+  await press("Undo");
+  assert.equal(await screen.locator("output").innerText(), "Undone");
+  await press("Move");
+  await press("Elastic");
+  const client = await page.context().newCDPSession(page);
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 32, y: 210 }],
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: 180, y: 390 }],
+  });
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.equal(await screen.locator('[data-move="elastic"]').getAttribute("aria-pressed"), "true");
+  await press("Undo");
+  assert.equal(await screen.locator("output").innerText(), "Nothing to undo");
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 180, y: 390 }],
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: 202, y: 378 }],
+  });
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await screen.getByText(/Clay moved/).waitFor();
+  await press("Undo");
+  await page.setViewportSize({ width: 780, height: 360 });
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#xr-screen canvas").width >
+      document.querySelector("#xr-screen canvas").height,
+  );
+  await press("Inspect");
+  await page.touchscreen.tap(390, 180);
+  assert.match(await screen.locator("output").innerText(), /Selected/);
+  await press("Exit");
+  await screen.waitFor({ state: "hidden" });
+  await page.locator("#viewport canvas").first().waitFor();
+  assert.ok(await page.evaluate(() => window.streams.every((s) => !s.active)));
+  await entry.tap();
+  await useCamera();
+  await screen.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await screen.waitFor({ state: "hidden" });
+  assert.ok(await page.evaluate(() => window.streams.every((s) => !s.active)));
+  await entry.tap();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "xr", {
+      value: {
+        isSessionSupported: async (mode) => mode === "immersive-ar",
+        requestSession: async () => {
+          throw new DOMException("Denied", "NotAllowedError");
+        },
+      },
+    });
+  });
+  await dialog.getByRole("button", { name: "Check again" }).tap();
+  await dialog.getByRole("button", { name: "Enter AR" }).tap();
+  await dialog.getByText(/AR couldn’t start/).waitFor();
+  await dialog.getByRole("button", { name: "Close" }).tap();
+  assert.equal(await entry.innerText(), "Enter AR");
+  assert.equal(await page.evaluate(() => window.cameraCalls.length), 4);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Phone AR retry and camera sculpting passed");
 }

@@ -7,7 +7,7 @@ import { uniformScale } from "./transform";
 import { XRBrushPreview } from "./xr-brush-preview";
 
 export const moveHints = {
-  drag: "Drag to pull the selected clay",
+  drag: "Pull clay · Drag empty space to rotate",
   depth: "Drag up to pull clay closer · Down to push",
   elastic: "Drag for a softer, elastic pull",
   twist: "Drag left or right to twist the clay",

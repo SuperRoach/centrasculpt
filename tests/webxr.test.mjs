@@ -493,9 +493,32 @@ test("Passthrough probes AR independently, including AR-only and missing/denied 
     { prepare: () => {}, restore: () => {}, changed: () => {} },
   );
   await c.check(true, xr);
-  assert.equal(c.state, "unavailable");
-  await c.select("passthrough");
+  assert.equal(c.environment, "passthrough");
   assert.equal(c.state, "ready");
+  await c.check(true, { isSessionSupported: async () => true });
+  assert.equal(c.environment, "passthrough", "a valid explicit mode survives a recheck");
+  await c.check(true, { isSessionSupported: async (mode) => mode === "immersive-vr" });
+  assert.equal(c.environment, "studio");
+  assert.equal(c.state, "ready");
+});
+
+test("An older failed capability check cannot undo a successful AR retry", async () => {
+  const { controller } = harness();
+  let finish;
+  const old = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const initial = controller.check(true, { isSessionSupported: () => old });
+  await controller.check(true, {
+    isSessionSupported: async (mode) => {
+      if (mode === "immersive-vr") throw Error("VR unsupported");
+      return true;
+    },
+  });
+  finish(false);
+  await initial;
+  assert.equal(controller.environment, "passthrough");
+  assert.equal(controller.state, "ready");
 });
 test("environment switching exits once and requires a separate gesture; repeated VR/AR sessions clean up once", async () => {
   const requests = [],

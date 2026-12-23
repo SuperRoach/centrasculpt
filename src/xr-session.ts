@@ -16,10 +16,20 @@ export async function detectXR(
   if (!xr)
     return {
       supported: false,
-      reason: "I can't find any connected XR headset. Visit this in one to see and edit in it!",
+      reason:
+        environment === "passthrough"
+          ? "This browser does not offer WebXR. Open the site directly in an AR-compatible browser."
+          : "I can't find any connected XR headset. Visit this in one to see and edit in it!",
     };
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const supported = await xr.isSessionSupported(environmentMode(environment));
+    // One stalled runtime must not keep the other environment disabled.
+    const supported = await Promise.race([
+      xr.isSessionSupported(environmentMode(environment)),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("The browser did not respond in time")), 5000);
+      }),
+    ]);
     if (environment === "passthrough")
       return {
         supported,
@@ -36,8 +46,10 @@ export async function detectXR(
   } catch (error) {
     return {
       supported: false,
-      reason: `VR capability check failed: ${error instanceof Error ? error.message : String(error)}. Check browser permissions and runtime support.`,
+      reason: `${environment === "passthrough" ? "AR" : "VR"} capability check failed: ${error instanceof Error ? error.message : String(error)}. Check browser permissions and runtime support.`,
     };
+  } finally {
+    clearTimeout(timeout);
   }
 }
 export type XRSessionState =
@@ -49,6 +61,7 @@ export type XRSessionState =
   | "ending";
 export type XRSessionHooks = {
   screenOverlay?: HTMLElement;
+  arFailed?: () => void;
   prepare: () => void;
   restore: () => void;
   changed: () => void;
@@ -67,6 +80,7 @@ export class XRSessionController {
   private xr: XRSystem | undefined;
   private prepared = false;
   private disposed = false;
+  private probe = 0;
   constructor(
     private readonly manager: { setSession: (session: XRSession) => Promise<void> },
     private readonly hooks: XRSessionHooks,
@@ -76,13 +90,19 @@ export class XRSessionController {
   }
   async check(secure: boolean, xr?: XRSystem): Promise<void> {
     if (this.blocking || this.disposed) return;
-    this.xr = xr;
+    const probe = ++this.probe;
     const [studio, passthrough] = await Promise.all([
       detectXR(secure, xr),
       detectXR(secure, xr, "passthrough"),
     ]);
-    if (this.disposed || this.blocking) return;
+    if (this.disposed || this.blocking || probe !== this.probe) return;
+    this.xr = xr;
     this.availability = { studio, passthrough };
+    // Phones often support immersive-ar alone. Keep an existing choice if it still works.
+    if (!this.availability[this.environment].supported) {
+      if (passthrough.supported) this.environment = "passthrough";
+      else if (studio.supported) this.environment = "studio";
+    }
     const result = this.availability[this.environment];
     this.state = result.supported ? "ready" : "unavailable";
     this.reason = result.reason;
@@ -109,6 +129,7 @@ export class XRSessionController {
   }
   async enter(): Promise<void> {
     if (this.state !== "ready" || !this.xr || this.disposed) return;
+    this.probe++;
     this.state = "requesting";
     this.reason = `Requesting ${this.environment}…`;
     this.hooks.changed();
@@ -164,6 +185,7 @@ export class XRSessionController {
       }
       this.reason = `Could not enter ${this.environment}: ${error instanceof Error ? error.message : String(error)}. Desktop sculpture kept; retry with a fresh Enter click.`;
       this.hooks.changed();
+      if (!this.disposed && this.environment === "passthrough") this.hooks.arFailed?.();
     }
   }
   async exit(): Promise<void> {

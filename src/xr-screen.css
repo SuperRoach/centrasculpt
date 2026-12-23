@@ -230,3 +230,44 @@
   #xr-screen .xr-move-options { grid-row: 1; }
   #xr-screen:has(.xr-move-options:not([hidden])) output { grid-row: 2; align-self: end; }
 }
+
+/* A touch device that only offers AR needs a single entry button. */
+#xr-entry-slot #xr-environment[hidden], #xr-entry-slot label[hidden] { display: none; }
+#xr-entry-slot:has(#xr-environment[hidden]) #enter-vr { min-height: 44px; font-size: 12px; transition: none; }
+#phone-ar {
+  width: min(360px, calc(100vw - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid #ccd7c2;
+  border-radius: 22px;
+  color: #203c34;
+  background: #fbfcf7;
+  box-shadow: 0 18px 55px #06101440;
+}
+#phone-ar::backdrop { background: #091e1b88; }
+#phone-ar h2, #phone-ar h3 { margin: 0; font-family: 'Space Grotesk', sans-serif; }
+#phone-ar h2 { font-size: 22px; }
+#phone-ar h3 { font-size: 18px; }
+#phone-ar p { font-size: 14px; line-height: 1.45; margin: 8px 0 14px; }
+#phone-ar a { color: #245748; }
+#phone-ar button { width: 100%; min-height: 44px; border-radius: 24px; font-weight: 600; font-size: 14px; }
+#phone-ar .camera-option { margin-top: 18px; padding-top: 18px; border-top: 1px solid #ccd7c2; }
+#phone-ar .ar-camera { background: #234a40; color: #fff; }
+#phone-ar .ar-close { margin-top: 6px; border: none; }
+#phone-ar button:disabled { opacity: .6; }
+body:has(#xr-screen.camera-view) { overflow: hidden; }
+#xr-screen.camera-view:not([hidden]) {
+  z-index: 10000;
+  background: #152e2b;
+  animation: none;
+}
+#xr-screen.camera-view > :is(canvas, video) {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  pointer-events: none;
+  z-index: -1;
+}
+#xr-screen.camera-view > video { object-fit: cover; z-index: -2; }

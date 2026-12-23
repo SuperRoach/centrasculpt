@@ -39,9 +39,11 @@ export class XRScreenInput {
   private moveDisplay?: ScreenMovePreview;
   private readonly size = document.createElement("input");
   private session?: XRSession;
+  private cameraView = false;
   private tracked = false;
   private placed = false;
   private dragged = false;
+  private backgroundDrag = false;
   private lastSample = 0;
   private clock = 0;
   outlineUntil = 0;
@@ -102,13 +104,7 @@ export class XRScreenInput {
       });
     this.root.addEventListener("click", (event) => {
       const button = (event.target as Element).closest("button");
-      if (
-        !button ||
-        !this.overlay ||
-        this.pointers.size ||
-        this.session?.visibilityState !== "visible"
-      )
-        return;
+      if (!button || !this.overlay || this.pointers.size || !this.visible) return;
       const { mode, action, move } = button.dataset;
       if (this.move?.processing && action !== "exit") {
         if (action === "undo") this.cancel();
@@ -133,21 +129,52 @@ export class XRScreenInput {
   }
 
   get overlay() {
-    return this.session?.domOverlayState?.type === "screen";
+    return this.cameraView || this.session?.domOverlayState?.type === "screen";
+  }
+  private get visible() {
+    return this.cameraView
+      ? document.visibilityState === "visible"
+      : this.session?.visibilityState === "visible";
+  }
+  private showTools() {
+    this.moveMode = "drag";
+    this.size.value = String(this.tools.move.radius);
+    this.setMode("inspect");
+  }
+  startCamera() {
+    this.cameraView = true;
+    this.root.hidden = false;
+    this.showTools();
+    this.root.querySelector<HTMLElement>('[data-action="exit"] .fluid-text')!.textContent = "Exit";
+  }
+  cameraFrame(camera: PerspectiveCamera) {
+    if (!this.cameraView || !this.visible) return;
+    camera.updateWorldMatrix(true, false);
+    this.camera.matrixWorld.copy(camera.matrixWorld);
+    this.camera.matrixWorld.decompose(
+      this.camera.position,
+      this.camera.quaternion,
+      this.camera.scale,
+    );
+    this.camera.projectionMatrix.copy(camera.projectionMatrix);
+    this.camera.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    this.updateOverlay();
   }
   start(session: XRSession) {
     if (this.session === session) return;
     this.session = session;
     this.root.hidden = !this.overlay;
-    if (this.overlay) {
-      this.moveMode = "drag";
-      this.size.value = String(this.tools.move.radius);
-      this.setMode("inspect");
-    } else session.addEventListener("select", this.select);
+    if (this.overlay) this.showTools();
+    else session.addEventListener("select", this.select);
   }
   stop() {
     this.session?.removeEventListener("select", this.select);
     this.session = undefined;
+    if (this.cameraView) {
+      this.cameraView = false;
+      this.root.querySelector<HTMLElement>('[data-action="exit"] .fluid-text')!.textContent =
+        "Exit AR";
+    }
     this.root.hidden = true;
     this.placed = false;
     this.suspend();
@@ -199,7 +226,7 @@ export class XRScreenInput {
         ? inspectHint
         : this.mode === "move"
           ? moveHints[this.moveMode]
-          : "Tap or drag on the selected clay";
+          : "Tap or drag clay · Drag empty space to rotate";
     // Only these fixed gesture hints fade. Feedback and errors stay visible.
     this.status.innerHTML = `<span>${hint}</span>`;
   }
@@ -235,6 +262,10 @@ export class XRScreenInput {
     camera.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale);
     camera.projectionMatrix.fromArray(view.projectionMatrix);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    this.updateOverlay();
+  }
+  private updateOverlay() {
+    const camera = this.camera;
     this.tracked = true;
     if (!this.placed) {
       const root = this.rig.workspaceRoot;
@@ -336,6 +367,12 @@ export class XRScreenInput {
     const target = visibleLayerHit(this.ray, layers);
     const now = performance.now();
     if (!this.stroke.active) {
+      // Decide once at touch-down. Crossing the silhouette must never switch
+      // between orbiting the workspace and changing the clay.
+      if (!target && layers.viewMode === "separate") {
+        this.backgroundDrag = true;
+        return;
+      }
       if (this.tools.busy) return;
       const advice = selectionAdvice(sculptTarget(layers, true));
       if (
@@ -384,7 +421,7 @@ export class XRScreenInput {
   }
 
   private pointer(event: PointerEvent) {
-    if (!this.overlay || !this.tracked || this.session?.visibilityState !== "visible") return;
+    if (!this.overlay || !this.tracked || !this.visible) return;
     const id = event.pointerId,
       point = new Vector2(event.clientX, event.clientY);
     if (event.type === "pointerdown") {
@@ -397,6 +434,7 @@ export class XRScreenInput {
         return;
       this.root.setPointerCapture(id);
       this.pointers.set(id, point);
+      this.backgroundDrag = false;
       if (this.pointers.size === 2) {
         this.releaseMove("Move cancelled");
         if (this.stroke.active) this.stroke.cancel();
@@ -415,13 +453,13 @@ export class XRScreenInput {
     if (this.pointers.size === 2) {
       const [a, b] = this.pointers.values();
       this.navigate(previous, point, previous === a ? b : a);
-    } else if (this.mode === "inspect") {
+    } else if (this.mode === "inspect" || this.backgroundDrag) {
       if (!this.dragged && point.distanceTo(this.pressPoint) > 7) this.dragged = true;
       if (this.dragged) this.navigate(previous, point);
-      else if (end) {
+      else if (end && this.mode === "inspect") {
         this.aim(point);
         this.pick();
-      }
+      } else if (end) this.status.innerHTML = "<span>Drag empty space to rotate</span>";
     } else if (this.move) {
       this.move.update(this.pressPoint, point);
       if (end) void this.finishMove(this.move);
@@ -434,7 +472,7 @@ export class XRScreenInput {
     }
     if (end) {
       this.pointers.delete(id);
-      if (!this.pointers.size && this.dragged) this.hint();
+      if (!this.pointers.size && this.dragged && !this.backgroundDrag) this.hint();
     } else previous.copy(point);
   }
 
