@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="outfit" viewBox="0 0 1254 1254" aria-hidden="true"
+  stroke-linejoin="round" stroke-linecap="round" fill="#182c2e" stroke="#182c2e" stroke-width="15">
+  <g data-description="Pip is wearing sunglasses." transform="rotate(10 495 330)">
+    <path d="M264 264l62-8m365 5 53-19M512 309q18-23 47 1" fill="none" stroke-width="24"/>
+    <path d="M298 243Q402 219 512 239Q570 232 669 246L706 256L701 287L687 294
+      C675 440 570 445 550 352Q539 305 516 350C458 495 325 426 316 302L297 287Z"/>
+    <path d="M358 280Q399 267 483 274M573 274Q603 271 658 282" stroke="#334c51" fill="none" stroke-width="27"/>
+    <path d="M416 270L359 335M450 282L401 338M626 273L586 321M652 286L621 323" stroke="#fffdf1" fill="none" stroke-width="10"/>
+  </g>
+  <g data-description="Pip has grown a moustache and found a beret.">
+    <path d="M519 71Q504 33 530 20L551 30Q525 38 537 65" stroke-width="8"/>
+    <path d="M376 154Q396 95 493 110Q595 120 648 220L606 275Q526 193 349 217Z"/>
+    <path fill="#a0c99f" d="M346 204C183 104 433 -5 617 96C755 144 730 268 642 253Q505 176 346 204Z"/>
+    <path d="M322 126Q342 97 392 91" fill="none" stroke="#fffdf1" stroke-width="12"/>
+    <path d="M465 477C425 385 306 520 272 401C241 493 368 539 466 492
+      C514 576 675 597 705 500C621 599 575 416 465 477Z" stroke-width="9"/>
+  </g>
+  <g data-description="Pip is ready to sculpt in a VR headset." transform="rotate(10 495 330)">
+    <path d="M257 299L751 258 771 335 256 365Z"/>
+    <rect x="300" y="219" width="388" height="210" rx="73" fill="#7269b4"/>
+    <path d="M348 218H570Q636 218 636 281V362Q635 423 570 425L510 424
+      C471 421 476 387 446 386C418 386 414 419 382 422H332Q270 421 269 357V285Q268 218 348 218Z" fill="#e6e1ff"/>
+    <path d="M305 297Q307 259 345 258L416 258" fill="none" stroke="#fff"/>
+    <path d="M341 313v42m54-42v42m150-42v42m53-42v42" stroke-width="23"/>
+    <path d="M674 287v56" stroke="#f6f2ff" stroke-width="10"/>
+  </g>
+</svg>

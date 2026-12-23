@@ -13,7 +13,7 @@ export function pwaPlugin() {
       sequential: true,
       async handler(options, bundle) {
         const dist = options.dir;
-        const files = new Set(["index.html", "manifest.webmanifest", "favicon.svg"]);
+        const files = new Set(["index.html", "about.html", "manifest.webmanifest", "favicon.svg"]);
         for (const path of Object.keys(bundle))
           if (path.startsWith("assets/") && !path.endsWith(".map")) files.add(path);
         for (const dir of ["icons", "clay-audio", "read-the-docs"]) {

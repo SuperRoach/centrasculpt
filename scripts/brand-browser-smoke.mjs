@@ -80,6 +80,7 @@ try {
   await page.locator('[data-project-menu="about"]').click();
   await expect(page.locator("#about-version")).toHaveText(/^Version \d+\.\d+\.\d+$/);
   await expect(page.getByRole("heading", { name: "Pliant", exact: true })).toBeVisible();
+  await expect(page.locator("#about-dialog a")).toHaveAttribute("href", base + "about");
   await page.locator("#about-dialog").screenshot({ path: "work/brand/about.png" });
   await page.keyboard.press("Escape");
   async function checkLibrary(expected) {
@@ -119,6 +120,48 @@ try {
   }
   console.log(
     "Pliant startup, pointer deformation, return, keyboard, busy and reduced motion passed.",
+  );
+
+  for (const path of ["about", "about/"]) {
+    await page.goto(origin(site) + base + path);
+    await expect(page).toHaveTitle(/^About Pliant/);
+    await expect(page.locator(".launch")).toHaveAttribute("href", base);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [1366, 800, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await expect(page.locator("#pip")).toBeEnabled();
+    }
+  }
+  await page.locator(".menu").press("Enter");
+  await expect(page.locator("nav")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("nav")).toBeHidden();
+  const pip = page.locator("#pip");
+  await pip.click();
+  await expect(page.locator("#outfit")).toContainText("sunglasses");
+  await expect(page.locator(".confetti")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pip.press("Space");
+  await expect(page.locator("#outfit")).toContainText("beret");
+  assert.equal(await page.locator(".confetti").count(), 0);
+  await pip.press("Enter");
+  await expect(page.locator("#outfit")).toContainText("VR");
+  await pip.press("Escape");
+  await expect(page.locator("#outfit")).toContainText("usual self");
+  await page.locator(".photo").click();
+  await page.locator("#preview img").evaluate((img) => img.decode());
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".photo")).toBeFocused();
+  const [sample] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator(".download").click(),
+  ]);
+  assert.equal(sample.suggestedFilename(), "Pip.form");
+  assert.equal(await sample.failure(), null);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  console.log(
+    "About page, mobile navigation, Pip, screenshot preview and project download passed.",
   );
 
   async function checkGuide(url) {

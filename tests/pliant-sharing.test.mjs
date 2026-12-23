@@ -26,6 +26,7 @@ test("the Pliant startup, guide, favicon and install icons use the shared artwor
   assert.equal(manifest.id, "./");
   const editor = await readFile("dist/index.html", "utf8");
   assert.ok(editor.includes(markSvg));
+  assert.ok((await readFile("dist/about.html", "utf8")).includes(markSvg));
   assert.match(editor, /href="[^"]*favicon.svg"/);
   assert.match(editor, /3D sculpting in your browser and VR/);
   assert.ok((await readFile("dist/read-the-docs/index.html", "utf8")).includes(markSvg));
@@ -79,16 +80,20 @@ test("sharing supports Pages subdirectories and escapes HTML without changing oE
   }
 });
 
-test("the built editor and every guide page have static previews with working oEmbed links", async () => {
+test("the editor, About and every guide page have static previews with working oEmbed links", async () => {
   const image = await readFile("dist/pliant-share.png");
   assert.equal(image.subarray(1, 4).toString(), "PNG");
   assert.equal(image.readUInt32BE(16), 1200);
   assert.equal(image.readUInt32BE(20), 630);
   const routes = JSON.parse(await readFile("read-the-docs-pls/routes.json", "utf8"));
   const root = JSON.parse(await readFile("dist/oembed.json", "utf8")).provider_url;
-  for (const path of ["index.html", ...routes.map((route) => `read-the-docs/${route}`)]) {
+  for (const path of [
+    "index.html",
+    "about.html",
+    ...routes.map((route) => `read-the-docs/${route}`),
+  ]) {
     const head = (await readFile(`dist/${path}`, "utf8")).split("</head>")[0];
-    const url = root + path.replace(/index\.html$/, "");
+    const url = root + (path === "about.html" ? "about" : path.replace(/index\.html$/, ""));
     assert.ok(head.includes(`rel="canonical" href="${url}"`), path);
     assert.ok(head.includes(`property="og:url" content="${url}"`), path);
     assert.match(head, /name="twitter:card" content="summary_large_image"/);

@@ -19,7 +19,28 @@ export default defineConfig(async ({ command }) => {
       socialPlugin(),
       {
         name: "pliant-startup",
-        transformIndexHtml: (html) => html.replace("<!-- pliant-mark -->", markSvg),
+        transformIndexHtml: (html) => html.replaceAll("<!-- pliant-mark -->", markSvg),
+      },
+      {
+        name: "pliant-about",
+        // Vite resolves /about to about.html. Also serve the directory form on static hosts.
+        enforce: "post",
+        generateBundle(_options, bundle) {
+          const page = bundle["about.html"];
+          if (page?.type === "asset") {
+            this.emitFile({ type: "asset", fileName: "about/index.html", source: page.source });
+          }
+        },
+        configureServer(server) {
+          const about = `${server.config.base}about`;
+          server.middlewares.use((req, _res, next) => {
+            const path = req.url?.split("?", 1)[0];
+            if (path === `${about}/` || path === `${about}/index.html`) {
+              req.url = req.url?.replace(path, `${about}.html`);
+            }
+            next();
+          });
+        },
       },
       pwaPlugin(),
       ...(handoff ? [handoffPlugin()] : []),
@@ -28,7 +49,11 @@ export default defineConfig(async ({ command }) => {
     define: { __APP_VERSION__: JSON.stringify(version), __AGENT_ENABLED__: agent },
     // All clients already use module workers; permit lazy optional reduction chunks.
     worker: { format: "es" },
-    build: { rollupOptions: { input: { editor: "index.html", paging: "paging.html" } } },
+    build: {
+      rollupOptions: {
+        input: { editor: "index.html", paging: "paging.html", about: "about.html" },
+      },
+    },
     preview:
       handoff && process.env.CENTRA_HANDOFF_TLS === "1" ? { https: loadTlsConfig() } : undefined,
     server: {

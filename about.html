@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#fcf9ef">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="/src/pliant.css">
+    <link rel="stylesheet" href="/src/about/page.css">
+    <!-- pliant-about-social -->
+    <title>About Pliant · 3D sculpting in your browser and VR</title>
+  </head>
+  <body id="top">
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="M3 12h17m-7-7 7 7-7 7"/>
+      </symbol>
+      <symbol id="wave" viewBox="0 0 1440 70" preserveAspectRatio="none">
+        <path d="M0 35 Q93 0 192 27 T402 31 Q508 1 612 30 T828 33 Q933 2 1048 32 T1272 29 Q1364 4 1440 27 V70 H0Z"/>
+      </symbol>
+    </svg>
+    <header class="wrap">
+      <a class="brand" href="#top"><!-- pliant-mark -->Pliant</a>
+      <nav id="links" aria-label="About Pliant">
+        <a href="#inside">How it works</a>
+        <a href="#faq">FAQ</a>
+        <a href="%BASE_URL%read-the-docs/">Field guide <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </nav>
+      <a class="button launch" href="%BASE_URL%">Open Pliant <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <button class="menu" type="button" popovertarget="links" aria-label="Menu">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M3 16h18"/></svg>
+      </button>
+    </header>
+
+    <main>
+      <section class="hero wrap" aria-labelledby="headline">
+        <div class="intro">
+          <h1 id="headline">Let’s play<br>with <span>clay.<svg viewBox="0 0 290 35" aria-hidden="true">
+            <path d="M3 24C48 6 184 -2 280 10Q294 13 284 18C183 13 59 23 8 30Q1 30 3 24Z"/>
+            <path d="M54 31C116 16 232 14 271 20Q276 22 268 24C193 21 113 28 55 34Z"/>
+          </svg></span></h1>
+          <p>Hi, I’m Brett. I made <strong>Pliant</strong>, a 3D sculpting app where you can squish, carve and paint clay right in your browser or in VR.</p>
+          <div class="actions">
+            <a class="button primary" href="%BASE_URL%">Start sculpting <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a class="peek" href="#inside">Take a peek <svg class="icon down" aria-hidden="true"><use href="#arrow"/></svg></a>
+          </div>
+        </div>
+        <div class="studio">
+          <svg class="sparks" viewBox="0 0 106 106" aria-hidden="true">
+            <path d="M39 4Q41 40 74 43Q42 52 39 86Q33 51 6 48Q34 43 39 4Z"/>
+            <path d="M86 62Q88 79 102 80Q87 85 86 102Q82 85 68 83Q83 80 86 62Z"/>
+          </svg>
+          <span class="clay lilac" aria-hidden="true"></span>
+          <span class="clay green" aria-hidden="true"></span>
+          <span class="clay small" aria-hidden="true"></span>
+          <button id="pip" type="button" aria-label="Poke me! Change Pip’s outfit" disabled>
+            <img src="/src/about/pip.webp" width="1254" height="1254" draggable="false"
+              fetchpriority="high" alt="Pip, a grinning orange clay monster with two yellow horns, waving hello.">
+            <svg class="ink waves" viewBox="0 0 80 68" aria-hidden="true">
+              <path d="M6 31Q14 16 15 5M27 38Q43 20 56 17M42 55Q59 49 74 52"/>
+            </svg>
+            <svg class="ink poke" viewBox="0 0 168 121" aria-hidden="true">
+              <!-- Hand-lettered “poke me!” -->
+              <g transform="translate(12 3) rotate(9 76 22)">
+                <path d="M5 17Q4 36 1 48M5 24C21 4 24 31 5 31M32 17C24 16 20 35 30 32C40 29 38 12 31 19
+                  M49 3Q44 16 42 31M58 15L44 24Q50 30 58 32M64 26C76 22 79 14 72 15C63 16 58 37 76 28
+                  M91 14L88 29C93 15 101 8 98 28C106 9 110 11 108 24Q107 32 113 28
+                  M118 23C132 20 130 11 125 13C117 15 111 33 130 26M144 2Q140 12 138 19M136 27L136 28"/>
+              </g>
+              <path d="M123 58C144 103 60 124 56 88C54 63 97 82 57 104Q36 115 9 101M28 95Q16 97 8 101L19 117"/>
+            </svg>
+          </button>
+          <span id="outfit" class="sr-only" role="status"></span>
+        </div>
+      </section>
+
+      <section id="inside" aria-labelledby="inside-title">
+        <svg class="edge" aria-hidden="true"><use href="#wave"/></svg>
+        <div class="wrap split">
+          <div class="story">
+            <h2 id="inside-title">It starts with a blob.</h2>
+            <p>My favourite bit is when the blob starts looking back at you. Hold the Add brush in two spots to make eyes. Switch to Subtract and scoop out a smile.</p>
+            <p>You can do all that with a mouse or trackpad. In VR, you can turn the clay with one hand and sculpt with the other.</p>
+            <p>Want a head start? Drop Pip’s file into <a href="%BASE_URL%">Pliant</a> and look for the layer called <strong>Wonky horn</strong>. I’ll leave it up to you whether to straighten it.</p>
+            <a class="download" href="%BASE_URL%about/pip.form" download="Pip.form">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+              Download Pip.form <small>(2 MB)</small>
+            </a>
+          </div>
+          <figure>
+            <button class="photo" type="button" aria-label="Enlarge the screenshot of Pip in the editor" aria-haspopup="dialog" disabled>
+              <img src="/src/about/studio.webp" width="1366" height="895" loading="lazy"
+                alt="Pip as an editable sculpture in Pliant, with the brushes and layers open.">
+              <svg viewBox="0 0 24 24" class="icon expand" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M7 10h6m-3-3v6m2 2 6 6"/></svg>
+            </button>
+            <span class="clay star" aria-hidden="true"></span>
+          </figure>
+        </div>
+        <svg class="edge bottom" aria-hidden="true"><use href="#wave"/></svg>
+      </section>
+
+      <section id="faq" class="wrap split" aria-labelledby="faq-title">
+        <div>
+          <h2 id="faq-title">Before you<br>get stuck in.</h2>
+          <span class="clay squiggle" aria-hidden="true"></span>
+        </div>
+        <div class="questions">
+          <details>
+            <summary>Do I need an account or a download?</summary>
+            <p>You can open Pliant and start sculpting for free. There’s no sign-up or installation. If you’d like to work offline, <a href="%BASE_URL%read-the-docs/install.html">here’s how to set that up</a>.</p>
+          </details>
+          <details>
+            <summary>What if I’ve never made anything in 3D?</summary>
+            <p>Perfect. Start with the sphere and follow the tips in the editor. If you want a little company, <a href="%BASE_URL%read-the-docs/quick-start.html">let’s make a face together</a>. It takes about ten minutes.</p>
+          </details>
+          <details>
+            <summary>What do I need to run it?</summary>
+            <p>A computer with a modern browser and a mouse or trackpad is a good place to start. A headset is optional. For VR you’ll need a WebXR browser and controllers. Here’s the <a href="%BASE_URL%read-the-docs/quest.html">Quest 3 setup guide</a>.</p>
+          </details>
+          <details>
+            <summary>Can I make something practical?</summary>
+            <p>Yes. Under Build you can work in millimetres, cut holes and line up parts. Try <a href="%BASE_URL%read-the-docs/enclosure-tutorial.html">making a little box with a lid</a>. You can sculpt a thumb grip on it and still change the measurements.</p>
+          </details>
+          <details>
+            <summary>Can I 3D print it?</summary>
+            <p>Export an STL for a single mesh or arrange parts on a 3MF print plate. Open the file in your slicer to check it before printing. For a colour model to use in another app, <a href="%BASE_URL%read-the-docs/export.html">export a GLB</a>.</p>
+          </details>
+          <details>
+            <summary>Where does my work go?</summary>
+            <p>Save in Browser keeps your work on this device. To keep a backup or pick up where you left off on another computer, <a href="%BASE_URL%read-the-docs/projects.html">download a .form file</a>. It keeps your layers editable.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <svg class="edge" aria-hidden="true"><use href="#wave"/></svg>
+      <div class="wrap">
+        <div class="sendoff">
+          <h2>Your turn.<svg class="ink smile" viewBox="0 0 78 75" aria-hidden="true">
+            <path d="M28 12L26 26M53 10L52 25M7 36C17 71 56 76 71 34"/>
+          </svg></h2>
+          <a class="button primary" href="%BASE_URL%">Start sculpting <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="credits">
+          <a class="brand" href="#top"><!-- pliant-mark -->Pliant</a>
+          <span>Made by Brett James</span>
+          <a class="back" href="#top">Back to top <svg class="icon up" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+      </div>
+    </footer>
+    <dialog id="preview" aria-label="Pip in the Pliant editor">
+      <form method="dialog"><button class="close" aria-label="Close preview">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+      </button></form>
+    </dialog>
+    <script type="module" src="/src/about/page.ts"></script>
+  </body>
+</html>

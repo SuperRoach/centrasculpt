@@ -458,6 +458,7 @@ header .brand:focus-visible { outline:2px solid #254b43; outline-offset:3px; }
 #about-dialog p { margin:4px 0; font-size:14px; }
 #about-dialog #about-version { margin-top:18px; color:#526b62; }
 #about-dialog .dialog-actions { margin-top:22px; }
+#about-dialog a { display:flex; align-items:center; min-height:44px; margin-right:auto; color:#254b43; font-size:14px; }
 
 /* Desktop library uses compact rows; XR keeps its own paged menu. */
 .project-library-dialog { width: min(700px, 92vw); max-width: 700px; padding: 22px; border-radius: 16px; }

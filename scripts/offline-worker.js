@@ -29,6 +29,9 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   url.search = url.hash = "";
   if (url.href === base || url.href === base + "read-the-docs/") url.pathname += "index.html";
+  if (url.href === base + "about" || url.href === base + "about/" || url.href === base + "about/index.html") {
+    url.href = base + "about.html";
+  }
   if (!assets.has(url.href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);

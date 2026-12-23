@@ -5,6 +5,12 @@ const editor = {
   description:
     "3D sculpting in your browser and VR. Shape digital clay, design parts for 3D printing and export STL, 3MF or GLB.",
 };
+const about = {
+  path: "about",
+  title: "About Pliant · 3D sculpting in your browser and VR",
+  description:
+    "Meet Pip, a little clay monster you can download and sculpt in Pliant. Try 3D sculpting in your browser or in VR.",
+};
 const imageAlt =
   "Pliant — 3D sculpting in your browser and VR. Two blobs of green and orange clay merge.";
 const escapeAttribute = (text) =>
@@ -35,7 +41,7 @@ export function socialHead({ title, description, path = "" }, env = process.env)
     <link rel="canonical" href="${escapeAttribute(canonical.href)}">
     <link rel="alternate" type="application/json+oembed" href="${escapeAttribute(endpoint.href)}" title="${escapeAttribute(title)}">
     <meta property="og:site_name" content="Pliant">
-    <meta property="og:type" content="${path ? "article" : "website"}">
+    <meta property="og:type" content="${path.startsWith("read-the-docs/") ? "article" : "website"}">
     <meta property="og:url" content="${escapeAttribute(canonical.href)}">
     <meta property="og:title" content="${escapeAttribute(title)}">
     <meta property="og:description" content="${escapeAttribute(description)}">
@@ -53,19 +59,27 @@ export function socialHead({ title, description, path = "" }, env = process.env)
 }
 
 export function socialPlugin() {
-  const { head, fileName, oembed } = socialHead(editor);
+  const pages = [
+    { placeholder: "<!-- pliant-social -->", ...socialHead(editor) },
+    { placeholder: "<!-- pliant-about-social -->", ...socialHead(about) },
+  ];
   return {
     name: "pliant-social",
     transformIndexHtml(html) {
-      return html.replace("<!-- pliant-social -->", () => head);
+      for (const { placeholder, head } of pages) html = html.replace(placeholder, () => head);
+      return html;
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName, source: oembed });
+      for (const { fileName, oembed } of pages) {
+        this.emitFile({ type: "asset", fileName, source: oembed });
+      }
     },
     configureServer(server) {
-      server.middlewares.use(server.config.base + fileName, (_req, res) => {
-        res.writeHead(200, { "Content-Type": "application/json" }).end(oembed);
-      });
+      for (const { fileName, oembed } of pages) {
+        server.middlewares.use(server.config.base + fileName, (_req, res) => {
+          res.writeHead(200, { "Content-Type": "application/json" }).end(oembed);
+        });
+      }
     },
   };
 }
