@@ -58,7 +58,7 @@ test("each page has language, unique title, landmarks, skip link, current naviga
       'class="skip"',
       'id="main"',
       'aria-label="All guides"',
-      'aria-label="Breadcrumb"',
+      'class="brand" href="index.html"',
       'aria-label="Previous and next guides"',
       "data-pagefind-body",
       'aria-controls="sidebar"',
@@ -66,6 +66,7 @@ test("each page has language, unique title, landmarks, skip link, current naviga
       '<pagefind-modal',
     ])
       assert.ok(html.includes(marker), `${route}: ${marker}`);
+    assert.doesNotMatch(html, /class="(?:eyebrow|breadcrumbs|lead)"/);
     assert.equal((html.match(/<h1>/g) || []).length, 1);
     assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
   }

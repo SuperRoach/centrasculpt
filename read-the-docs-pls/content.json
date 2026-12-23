@@ -2,9 +2,9 @@
   {
     "id": "index",
     "group": "Start here",
-    "title": "A space to shape.",
-    "description": "What would you like to make? Each project starts fresh. A mouse or trackpad is enough to follow along.",
-    "body": "<div class=\"cards\" data-tutorials></div>\n<h2>Find your way around</h2><p>Got ten minutes? Start with <a href=\"quick-start.html\">Smiley</a>. If you’d like to make something for your desk, try the holder. You can follow all four projects without a printer.</p><p>New to the editor? Start with <a href=\"desktop.html\">the desktop controls</a> or <a href=\"quest.html\">setting up Quest</a>. If you have an idea in mind, <a href=\"choose-tools.html\">choose a tool</a> or try <a href=\"choose-tools.html#grip\">adding a comfortable grip to a case that already fits</a>.</p><p>Want to open .form files from your desktop or work offline? <a href=\"install.html\">Install Pliant</a> and check what works in your browser.</p><p>For help with a current project, see <a href=\"projects.html\">saving and recovery</a>, <a href=\"inspection.html\">checking a case before printing</a>, <a href=\"export.html\">exporting at the right size</a> or <a href=\"faq.html\">common problems</a>.</p>\n<h2>Look something up</h2><p>Press <kbd>Cmd/Ctrl + K</kbd> to search. You can also <a href=\"all-guides.html\">browse all guides</a>, check a <a href=\"glossary.html\">modelling term</a> or <a href=\"agents.html\">connect a local modelling agent</a>.</p>\n<h2 id=\"highlights\">What can I do with Pliant?</h2>\n<div data-highlights></div>"
+    "title": "What shall we make?",
+    "description": "Sculpt a face, build a flag stand or make a box with a lid. A mouse or trackpad is enough to follow along.",
+    "body": "<div class=\"cards\" data-tutorials></div>\n<h2>Find your way around</h2>\n<p>Start with the <a href=\"desktop.html\">desktop controls</a> or <a href=\"quest.html#section-2\">set up your Quest</a>. If you’ve already made a case that fits, try <a href=\"choose-tools.html#grip\">sculpting a grip without moving the screw holes</a>.</p>\n<h2>Look something up</h2>\n<p><a href=\"all-guides.html\">All guides</a> · <a href=\"install.html\">Install Pliant</a> · <a href=\"glossary.html\">Glossary</a> · <a href=\"choose-tools.html\">Choosing a tool</a> · <a href=\"projects.html\">Saving and recovery</a> · <a href=\"agents.html\">Local agents</a> · <a href=\"faq.html\">FAQ</a></p>\n<h2 id=\"highlights\">What can I do with Pliant?</h2>\n<div data-highlights></div>"
   },
   {
     "id": "quick-start",

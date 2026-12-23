@@ -68,7 +68,7 @@ Once both routes pass, remove any special ordering from the lesson and capture s
 - Give a way back when things go wrong. If a warning changes the next step, show it. Finish with an editable copy and a way to check the result.
 - Start with desktop controls. Bring in Quest when a step changes, and explain which hand does what. Keep developer setup and agent commands optional.
 
-Keep the existing route in `content.json`. The title and description also appear on the home cards and in the directory. Edit the lesson in `tutorials/<id>.html`. Keep each `<h2>` on one line for the contents list and preserve named anchors. A reader should be able to finish with images, colour and scripts turned off.
+Keep the existing route in `content.json`. Use a title that makes sense on its own in the project list and directory. Keep the description for link previews. Start the lesson with the result or the first step. Edit the lesson in `tutorials/<id>.html`. Keep each `<h2>` on one line for the contents list and preserve named anchors. A reader should be able to finish with images, colour and scripts turned off.
 
 ## Capture only what helps
 

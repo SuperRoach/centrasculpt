@@ -65,14 +65,14 @@ function illustration(kind) {
 
 export function highlightCards(shots) {
   const cards = [
-    ["workspace", "brushes.html", "Sculpt in your browser", 'Build up clay, carve grooves and use a <a href="paint.html">mask</a> to protect fine details.'],
-    ["studio", "quest.html#section-2", "VR Studio", "Turn the model with one controller and sculpt with the other."],
-    ["headset", "quest.html#headset-passthrough", "Headset passthrough", "Keep your desk and surroundings in view while you sculpt with controllers."],
-    ["phone", "quest.html#mobile-passthrough", "Mobile passthrough", "Inspect a model through a compatible phone’s camera. Add, subtract or move clay by touch."],
-    ["enclosure-result", "enclosure-tutorial.html", "Design an electronics case", "Fit a lid, place mounting posts and leave room for connectors."],
-    ["wide-slot", "inspection.html#walls", "Prepare for 3D printing", 'Check walls and gaps, then <a href="export.html">export the parts as STL files</a>.'],
-    ["handoff", "quest.html#section-1", "Quest handoff", "Pair your computer and headset to send an editable copy with layers and references."],
-    ["install-offline", "install.html#offline", "Work offline", "Once you see Ready offline, keep sculpting, saving and reading Help without a connection."],
+    ["workspace", "brushes.html", "Sculpt in your browser", 'Protect a detail with a <a href="paint.html">mask</a>.'],
+    ["studio", "quest.html#section-2", "VR Studio", "Turn the clay in one hand and sculpt with the other."],
+    ["headset", "quest.html#headset-passthrough", "Headset passthrough", "Keep your desk in view as you sculpt."],
+    ["phone", "quest.html#mobile-passthrough", "Mobile passthrough", "Shape clay by touch on a compatible phone."],
+    ["enclosure-result", "enclosure-tutorial.html", "Design an electronics case", "Fit the lid and cut openings for cables."],
+    ["wide-slot", "inspection.html#walls", "Prepare for 3D printing", 'Check wall thickness and <a href="export.html">export an STL</a>.'],
+    ["handoff", "quest.html#section-1", "Quest handoff", "Send an editable copy between paired devices."],
+    ["install-offline", "install.html#offline", "Work offline", "Save your work and read Help without Wi-Fi."],
   ];
   return '<div class="cards highlights">' + cards.map(([image, href, title, description]) => {
     const shot = shots.get(image);

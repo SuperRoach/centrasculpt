@@ -31,7 +31,7 @@ for (const page of pages) {
       const { name, width, height } = byName.get(p.image);
       return `<a href="${p.id}.html">
         <img src="screenshots/${name}.png" width="${width}" height="${height}" alt="">
-        <b>${esc(p.title)}</b><span>${esc(p.description)}</span>
+        <b>${esc(p.title)}</b>${p.id === "quick-start" ? "<span>Two bumps for eyes, one scoop for a mouth. Try lifting just one corner of the smile. A mouse or trackpad will do.</span>" : ""}
       </a>`;
     });
     page.body = page.body.replace('<div class="cards" data-tutorials></div>', '<div class="cards">' + cards.join("") + '</div>');
@@ -39,7 +39,7 @@ for (const page of pages) {
   if (page.id === "all-guides") {
     for (const group of groups) {
       const links = pages.filter(p => p.group === group && p !== page).map(p =>
-        `<li><a href="${p.id}.html">${esc(p.title)}</a> — ${esc(p.description)}</li>`);
+        `<li><a href="${p.id}.html">${p.id === "index" ? "Projects" : esc(p.title)}</a></li>`);
       page.body += `<h2>${esc(group)}</h2><ul>${links.join("")}</ul>`;
     }
   }

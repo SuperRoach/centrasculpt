@@ -54,7 +54,7 @@ test("development guide routing serves assets, redirects the directory and refus
     assert.equal(redirect.headers.get("location"), "/sculpt/read-the-docs/?from=help");
     const index = await fetch(`${origin}/sculpt/read-the-docs/`);
     assert.equal(index.status, 200);
-    assert.match(await index.text(), /A space to shape/);
+    assert.match(await index.text(), /What shall we make\?/);
     const script = await fetch(`${origin}/sculpt/read-the-docs/pagefind/pagefind.js`);
     assert.equal(script.status, 200);
     assert.equal(script.headers.get("content-type"), "text/javascript");
