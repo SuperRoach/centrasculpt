@@ -88,6 +88,7 @@ try {
   // AR-only phones should never require a manual switch away from unavailable Studio.
   await page.getByRole("button", { name: "Enter AR", exact: true }).waitFor();
   assert.equal(await page.locator("#xr-environment").inputValue(), "passthrough");
+  assert.ok(await page.locator(".xr-switch").isHidden());
   const screen = page.locator("#xr-screen");
   const status = screen.locator("output");
   const press = (label) => screen.getByRole("button", { name: label, exact: true }).tap();
@@ -268,6 +269,7 @@ try {
   console.log("Mobile passthrough touch smoke passed");
   await page.close();
   await checkPhoneOptions(browser);
+  await checkEntryHeader(browser);
 } finally {
   await browser?.close();
   await server.close();
@@ -402,4 +404,94 @@ async function checkPhoneOptions(browser) {
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Phone AR retry and camera sculpting passed");
+}
+
+async function checkEntryHeader(browser) {
+  for (const touch of [true, false]) {
+    const page = await browser.newPage({
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: "reduce",
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.requests = [];
+      Object.defineProperty(navigator, "xr", {
+        value: {
+          isSessionSupported: async () => true,
+          requestSession: async (mode) => {
+            window.requests.push(mode);
+            throw new DOMException("Test denial", "NotAllowedError");
+          },
+        },
+      });
+    });
+    await page.goto(`http://${host}:${port}/`);
+    const menu = page.getByRole("combobox", { name: "Environment", exact: true });
+    const button = page.locator("#enter-vr");
+    await menu.waitFor();
+    await page.locator("#header-save:enabled").waitFor();
+    for (const width of [1366, 800, 461, 390, 375, 361, 320]) {
+      await page.setViewportSize({ width, height: 780 });
+      for (const mode of ["studio", "passthrough"]) {
+        await menu.selectOption(mode);
+        assert.equal(
+          await button.innerText(),
+          mode === "studio"
+            ? "Enter Studio"
+            : touch || width <= 760
+              ? "Enter AR"
+              : "Enter Passthrough",
+        );
+        const bounds = await page.evaluate(() => {
+          const bar = document.querySelector("#app > header").getBoundingClientRect();
+          return [
+            "project-menu-toggle",
+            "enter-vr",
+            "xr-environment",
+            "workspace-help",
+            "header-save",
+          ].map((id) => {
+            const control = document.getElementById(id);
+            const r = control.getBoundingClientRect();
+            return {
+              id,
+              left: r.left,
+              right: r.right,
+              fits:
+                r.width >= 44 &&
+                r.height >= 44 &&
+                r.top >= bar.top &&
+                r.bottom <= bar.bottom &&
+                r.right <= bar.right &&
+                control.contains(
+                  document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+                ),
+            };
+          });
+        });
+        assert.ok(
+          bounds.every((b, i) => b.fits && (!i || b.left >= bounds[i - 1].right)),
+          JSON.stringify({ width, mode, bounds }),
+        );
+      }
+    }
+    assert.deepEqual(await page.evaluate(() => window.requests), []);
+    await menu.focus();
+    await page.keyboard.press("Shift+Tab");
+    assert.ok(await button.evaluate((b) => document.activeElement === b));
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await page.evaluate(() => window.requests), ["immersive-ar"]);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  const desktop = await browser.newPage();
+  await desktop.addInitScript(() => Object.defineProperty(navigator, "xr", { value: undefined }));
+  await desktop.goto(`http://${host}:${port}/`);
+  await desktop.locator("#xr-setup").waitFor();
+  assert.ok(await desktop.locator("#enter-vr").isHidden());
+  assert.ok(await desktop.locator(".xr-switch").isHidden());
+  await desktop.close();
+  console.log("Single-row XR entry, mode selection and keyboard activation passed");
 }

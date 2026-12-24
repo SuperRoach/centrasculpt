@@ -3,6 +3,7 @@ import { quietClay } from "./clay-audio";
 import { FactoryControllerModelProvider } from "./controller-model-provider";
 import { ControllerModels } from "./controller-models";
 import type { EditorToolState } from "./editor-tool-state";
+import { setFluidCaption } from "./fluid-interface";
 import type { IndependentLayers } from "./independent-layers";
 import type { LightRig } from "./light-rig";
 import { questCapture } from "./performance-capture";
@@ -10,6 +11,7 @@ import { PhonePassthrough } from "./phone-passthrough";
 import type { PrecisionTools } from "./precision-tools";
 import type { ReferenceView } from "./reference-view";
 import { headsetGuide, sculptTarget } from "./sculpt-guide";
+import { viewIcon } from "./view-controls";
 import { turntableSettings } from "./world-settings";
 import { XRAlternateTool } from "./xr-alternate-tool";
 import { XRBrushSizing } from "./xr-brush-sizing";
@@ -96,6 +98,7 @@ export class XRExperience {
   private workingAreaAdvice = "";
   private turntableProject: unknown;
   readonly button: HTMLButtonElement;
+  private readonly compactEntry = window.matchMedia("(max-width: 760px)");
   private readonly reason: HTMLElement;
   private readonly metrics: HTMLElement;
   private readonly sourceInfo: HTMLElement;
@@ -296,8 +299,15 @@ export class XRExperience {
     const header = document.querySelector("#xr-entry-slot")!,
       panel = document.querySelector("#xr-diagnostics-slot")!,
       tips = document.querySelector("#xr-tips-slot")!;
-    header.innerHTML =
-      '<label for="xr-environment">Environment </label><select id="xr-environment" aria-describedby="xr-environment-help"><option value="studio">Studio</option><option value="passthrough" disabled>Passthrough (checking…)</option></select><button type="button" id="enter-vr" aria-describedby="xr-entry-status" disabled>Checking VR…</button><span id="xr-entry-status" hidden><span id="xr-entry-message" role="status"></span><button type="button" id="xr-dismiss-entry" aria-label="Dismiss VR entry message" title="Dismiss">×</button></span>';
+    header.innerHTML = `
+      <button type="button" id="enter-vr" aria-describedby="xr-entry-status" disabled>${viewIcon("headset")}${viewIcon("selected")}<span class="xr-caption"><span class="fluid-text">Checking…</span></span></button>
+      <label class="xr-switch" hidden>${viewIcon("down")}
+        <select id="xr-environment" aria-label="Environment" title="Choose Studio or Passthrough" aria-describedby="xr-environment-help">
+          <option value="studio">Studio</option><option value="passthrough">Passthrough</option>
+        </select>
+      </label>
+      <a id="xr-setup" hidden href="${import.meta.env.BASE_URL}read-the-docs/quest.html#section-2" target="_blank" rel="noopener" title="Set up VR or passthrough (opens in a new tab)" aria-label="XR setup in a new tab">${viewIcon("headset")}XR setup</a>
+      <span id="xr-entry-status" hidden><span id="xr-entry-message" role="status"></span><button type="button" id="xr-dismiss-entry" aria-label="Dismiss XR entry message" title="Dismiss">×</button></span>`;
     panel.innerHTML =
       '<details class="xr-diagnostics"><summary>XR &amp; diagnostics</summary><p id="xr-environment-help" role="status"></p><p id="xr-reason" role="status"></p><p id="xr-session-state"></p><label for="xr-tool-hand" title="Choose which controller you use to paint and sculpt your stuff with.">DOMINANT TOOL HAND</label><select id="xr-tool-hand" title="Choose which controller you use to paint and sculpt your stuff with." aria-description="Choose which controller you use to paint and sculpt your stuff with."><option value="right">Right tool / Left support</option><option value="left">Left tool / Right support</option></select><label><input type="checkbox" id="xr-show-diagnostics" checked> Show in-headset diagnostics</label><label for="xr-controller-display">CONTROLLER DISPLAY</label><select id="xr-controller-display"><option value="realistic">Realistic · fallback indicators</option><option value="simple">Simple indicators</option><option value="minimal">Minimal tool indicators</option></select><label for="xr-ui-scale">VR UI SIZE</label><select id="xr-ui-scale"><option value="normal" selected>Default</option><option value="large">Large</option></select><label for="xr-hints">CONTROL HINTS</label><select id="xr-hints"><option value="hidden">Hidden</option><option value="on-demand" selected>On demand · point at card / touch stick</option><option value="always">Always visible</option></select><label><input id="xr-haptics" type="checkbox" checked> Subtle controller haptics</label><label><input id="xr-show-performance" type="checkbox"> Show VR performance</label><button type="button" id="xr-reset-workspace" disabled>Reset Workspace View</button><output id="xr-metrics">XR frame diagnostics appear during a session.</output><p id="xr-input-sources"></p><output id="xr-render-metrics">Performance sampling is off.</output><details id="session-resources"><summary>Session resource estimates</summary><output id="stability-status"></output></details></details>';
     tips.innerHTML = `<details class="xr-tips">
@@ -386,6 +396,9 @@ export class XRExperience {
       this.phone = new PhonePassthrough(this, this.screen, hooks);
     }
     this.button.addEventListener("click", () => this.toggleEntry());
+    const resizeEntry = () => this.updateEntryLabel();
+    this.compactEntry.addEventListener("change", resizeEntry);
+    import.meta.hot?.dispose(() => this.compactEntry.removeEventListener("change", resizeEntry));
     document
       .querySelector<HTMLSelectElement>("#xr-tool-hand")!
       .addEventListener("change", (event) =>
@@ -491,50 +504,45 @@ export class XRExperience {
       text = show ? this.button.title : "";
     if (message.textContent !== text) message.textContent = text;
   }
+  private updateEntryLabel(): void {
+    const s = this.session;
+    const { studio } = s.availability;
+    const ar = s.environment === "passthrough" || (!!this.phone && !studio.supported);
+    const name = ar ? (this.phone || this.compactEntry.matches ? "AR" : "Passthrough") : "Studio";
+    this.button.dataset.mode = ar ? "ar" : "vr";
+    const labels = {
+      checking: "Checking…",
+      requesting: "Starting…",
+      presenting: `Exit ${name}`,
+      ending: "Exiting…",
+      ready: `Enter ${name}`,
+      unavailable: "AR options",
+    };
+    setFluidCaption(this.button.querySelector<HTMLElement>(".xr-caption")!, labels[s.state]);
+  }
   private update(): void {
     const s = this.session;
     if (s.state === "presenting" && s.session) {
       if (s.activeEnvironment === "passthrough") this.screen?.start(s.session);
       if (!this.screen?.overlay) this.controllers.start(s.session);
     }
-    const phoneOnly = !!this.phone && !s.availability.studio.supported;
-    const name = s.environment === "passthrough" ? "Passthrough" : "Studio",
-      select = document.querySelector<HTMLSelectElement>("#xr-environment")!;
+    const { studio, passthrough } = s.availability;
+    const select = document.querySelector<HTMLSelectElement>("#xr-environment")!;
     select.value = s.environment;
-    select.hidden = phoneOnly;
-    document.querySelector<HTMLLabelElement>('label[for="xr-environment"]')!.hidden = phoneOnly;
+    select.hidden = !studio.supported || !passthrough.supported;
+    select.parentElement!.hidden = select.hidden;
     select.disabled = s.state === "checking" || s.state === "requesting" || s.state === "ending";
-    for (const mode of ["studio", "passthrough"] as const) {
-      const option = select.querySelector<HTMLOptionElement>(`option[value="${mode}"]`)!;
-      option.disabled = !s.availability[mode].supported;
-      option.textContent =
-        mode === "studio"
-          ? "Studio"
-          : s.availability[mode].supported
-            ? "Passthrough"
-            : "Passthrough (unavailable)";
-    }
+    const setup = document.querySelector<HTMLAnchorElement>("#xr-setup")!;
+    this.button.hidden = !this.phone && s.state === "unavailable";
+    setup.hidden = !this.button.hidden;
     document.querySelector("#xr-environment-help")!.textContent = s.availability.passthrough
       .supported
-      ? " Exit to change environment; click Enter again."
+      ? "Exit to change environment. Choose the arrow beside Enter to switch modes."
       : s.availability.passthrough.reason;
-    this.button.textContent =
-      s.state === "presenting"
-        ? `Exit ${s.activeEnvironment === "passthrough" ? "Passthrough" : "Studio"}`
-        : s.state === "requesting"
-          ? `Starting ${name}…`
-          : s.state === "ending"
-            ? "Exiting…"
-            : s.state === "ready"
-              ? `Enter ${name}`
-              : "XR unavailable";
-    this.button.disabled = s.state !== "ready" && s.state !== "presenting";
-    if (phoneOnly && s.state === "ready") this.button.textContent = "Enter AR";
-    if (phoneOnly && s.state === "unavailable") {
-      this.button.textContent = "AR options";
-      this.button.disabled = false;
-    }
-    this.button.title = phoneOnly ? s.availability.passthrough.reason : s.reason;
+    this.updateEntryLabel();
+    this.button.disabled =
+      s.state !== "ready" && s.state !== "presenting" && !(this.phone && s.state === "unavailable");
+    this.button.title = this.phone && s.state === "unavailable" ? passthrough.reason : s.reason;
     this.reason.textContent = (this.emulated ? "EMULATED QUEST 3 · " : "") + s.reason;
     document.querySelector<HTMLSelectElement>("#xr-tool-hand")!.disabled =
       s.state === "requesting" || s.state === "ending";

@@ -231,9 +231,6 @@
   #xr-screen:has(.xr-move-options:not([hidden])) output { grid-row: 2; align-self: end; }
 }
 
-/* A touch device that only offers AR needs a single entry button. */
-#xr-entry-slot #xr-environment[hidden], #xr-entry-slot label[hidden] { display: none; }
-#xr-entry-slot:has(#xr-environment[hidden]) #enter-vr { min-height: 44px; font-size: 12px; transition: none; }
 #phone-ar {
   width: min(360px, calc(100vw - 32px));
   max-height: 90dvh;

@@ -3,6 +3,9 @@ import { setFluidCaption } from "./fluid-interface";
 import { RENDER_STYLES } from "./render-style";
 
 const icons = {
+  headset:
+    "M2 10q0-4 4-4h12q4 0 4 4l-.5 5q-.2 3-3.5 3h-2l-2.5-2.5a2 2 0 0 0-3 0L8 18H6q-3.3 0-3.5-3ZM6 11h2m8 0h2",
+  help: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM9.3 9a2.8 2.8 0 1 1 4.2 2.4Q12 12.2 12 13.5M12 16.5v.1",
   view: "M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10",
   top: "M4 9h16v12H4zM6 5h12M12 1v4",
   side: "M3 4h12v16H3zM19 6v12M19 12h4",
