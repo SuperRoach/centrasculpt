@@ -240,13 +240,15 @@ test("the phone guide shows the model before optional surface placement and expl
   assert.match(start.slice(ready, place), /tap elsewhere/i);
   assert.ok(start.indexOf("Tap anywhere in the view") > place);
   assert.match(start, /Tap to place in front.*floating/);
-  assert.match(start, /Settings → Recenter/);
-  assert.match(start, /Pinch zoom stays locked at actual size.*Fit.*Recenter/);
+  assert.match(start, /Settings → Recenter.*floating view/);
+  assert.match(start, /different surface.*Settings → Place on surface/);
+  assert.match(start, /Inspect<\/strong>.*one finger.*rotate.*Pinch to resize.*slide two fingers.*along the shelf.*keeps tracking/);
+  assert.match(start, /actual size, pinch zoom is locked.*still slide.*Fit.*resize/);
   assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> starts off.*Recenter.*pauses while you aim/);
   const shadow = guide.split('id="ar-depth"')[1].split('id="ar-room-scan"')[0];
   assert.match(shadow, /Contact shadow<\/strong> is on by default.*soft shadow/);
-  assert.match(shadow, /Inspect<\/strong>.*one finger.*rotate.*shadow.*meets the shelf/);
-  assert.match(shadow, /two fingers.*pan or zoom.*Settings → Place on surface/);
+  assert.match(shadow, /pinch.*slide.*two fingers.*soft shadow follows.*measure the shelf/);
+  assert.doesNotMatch(shadow, /pan or zoom releases/);
   assert.match(shadow, /depth readings stop.*turn it off.*Settings → Depth tools/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
@@ -292,6 +294,7 @@ test("tracked AR guide distinguishes saved placement, temporary lights and edita
   const anchors = sectionText("ar-anchors");
   assert.ok(anchors.includes(`${spacing} apart`));
   assert.match(anchors, /same order/);
+  assert.match(anchors, /Both methods remember the position, angle and size you saved/);
   assert.match(anchors, /save the project separately/i);
   const light = sectionText("ar-light");
   assert.match(light, /Match room lighting<\/strong> is on by default.*Waiting.*On.*Retry/);

@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="ar-move-on-surface"></a>
+
+## 26 December 2026 · G09 and G11 · Move the clay along the shelf
+
+In 0.9.4 (`15ee8c5`), a two-finger pan or pinch released the model from its surface. The README and the tracked AR exercise in `quest.html` now cover resizing and moving the clay along the same shelf, sliding at **Actual size** and saving the adjusted placement. The depth exercise explains when the phone can show the shadow.
+
+All 17 guide tests passed. Chromium checked 31 routes, search, themes, keyboard use, accessibility and narrow screens. On a phone, check that the clay stays in place when you lift your fingers, that the shadow follows over the visible shelf and that both save methods restore the adjusted placement. These phone checks remain open.
+
 <a id="ar-shadow-rotation"></a>
 
 ## 26 December 2026 · G09 · Keep the shadow while turning the clay

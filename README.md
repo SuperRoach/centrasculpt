@@ -215,7 +215,12 @@ Aim at your desk and move the phone slowly. When the ring turns **solid mint**,
 tap the ring to place the clay. Want to sculpt instead? Tap elsewhere, drag or
 open Settings or the tool menu to dismiss the ring.
 
-To try another spot, choose **Settings → Place on surface**. The clay follows
+Once the clay is on your desk, use **Inspect** to try a few spots. Drag with one
+finger to rotate it, pinch to resize it or slide two fingers side by side to
+move it along the desk. Pliant keeps tracking the placement.
+
+To lift the clay back into a floating view, choose **Settings → Recenter**.
+To move to another surface, choose **Settings → Place on surface**. The clay follows
 the ring so you can preview the spot. Tap anywhere in the view to confirm.
 If you see **Tap to place in front**, tapping leaves the model floating.
 On phones with depth sensing, Pliant can use steady depth readings to find
@@ -225,7 +230,8 @@ a flat surface while it waits for the phone’s own surface detection.
   and change **Automatic** to **Table or floor**.
   Choose **Wall** to mount the model upright. **Recenter** brings it back into view.
 - **Fit** shrinks the preview on close surfaces. **Actual size** uses the project's
-  millimetres per unit and locks pinch zoom until you choose **Fit** or **Recenter**.
+  millimetres per unit. You can still slide the clay across the desk at that size.
+  Choose **Fit** to resize it with a pinch again.
 - In **Surfaces & measurements**, choose **Measure distance**. Aim the ring at each
   end of a shelf and tap once at each end. You'll see the estimated straight-line distance
   to the nearest centimetre, independent of model scale. Choose **Clear measurement** to
@@ -255,20 +261,18 @@ If the phone briefly loses tracking while creating an anchor, Pliant retries up 
   small pieces of tape on a desk. Next time, choose **Align to marks** and tap
   the same points in the same order.
 
-This browser can keep one placement per method. Reopen the same project to restore
-the model's contact point and size as you saved them. Choose **Actual size** for
-room scans if you saved the placement in **Fit**. Use **Forget anchor** or
+This browser can keep one placement per method. Move, turn or resize the model
+before saving the spot. Reopen the same project to restore the position, angle
+and size you saved. Choose **Actual size** for room scans if you saved the
+placement in **Fit**. Use **Forget anchor** or
 **Forget marks** to make room for a new placement. Save the project separately.
 
 **Scan a surface and sculpt it**
 
-With live depth and surface placement, **Contact shadow** is on by default. Place the clay
-on your desk. In **Inspect**, drag with one finger to rotate it in place. Look for a soft
-shadow where the clay meets the desk. The shadow disappears if depth readings stop.
-Turn it off under **Settings → Depth tools** to compare.
-
-Panning or zooming with two fingers releases the clay from the desk. Choose
-**Settings → Place on surface** to set it down again.
+With live depth and surface placement, **Contact shadow** is on by default.
+Try turning, resizing or sliding the clay. The soft shadow follows it wherever
+your phone can measure the desk beneath it. If depth readings stop, the shadow
+disappears until they return. Turn it off under **Settings → Depth tools** to compare.
 
 If surface placement is unavailable, the shadow control stays hidden. With live
 depth you can still scan and use **Collision alerts** to flag possible overlap

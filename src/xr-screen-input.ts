@@ -11,6 +11,11 @@ import { phoneViewCentre, type XRSceneRig } from "./xr-scene";
 import { isTouchMode, type TouchMode, XRScreenControls } from "./xr-screen-controls";
 import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
 
+type SurfaceGesture = {
+  hint: string;
+  update(a: Vector2, b: Vector2): void;
+};
+
 export interface ScreenTracking {
   readonly aiming: boolean;
   start(session: XRSession): void;
@@ -21,6 +26,7 @@ export interface ScreenTracking {
   covers(point: Vector3, camera: PerspectiveCamera): boolean;
   reset(): void;
   navigate(pinch: boolean): boolean;
+  beginSurfaceGesture(a: Vector2, b: Vector2): SurfaceGesture | undefined;
   rotated(): void;
   editing(): void;
   suspend(): void;
@@ -49,6 +55,7 @@ export class XRScreenInput {
   private touchStart = 0;
   private readonly origins = new Map<number, Vector2>();
   private multi = false;
+  private surfaceGesture?: SurfaceGesture;
   private tap = false;
   private restorePreview = false;
   private scanEdit?: AbortController;
@@ -299,6 +306,7 @@ export class XRScreenInput {
     }
     this.pointers.clear();
     this.origins.clear();
+    this.surfaceGesture = undefined;
     this.releaseMove("Move cancelled");
     if (this.stroke.active) {
       this.stroke.cancel();
@@ -560,8 +568,12 @@ export class XRScreenInput {
         this.multi = true;
         this.releaseMove("Move cancelled");
         if (this.stroke.active) this.stroke.cancel();
+        if (this.trackedAR) {
+          const [a, b] = this.pointers.values();
+          this.surfaceGesture = this.tracking?.beginSurfaceGesture(a, b);
+        }
         this.dragged = true;
-        this.status.textContent = "Pinch to zoom · Slide to move";
+        this.status.textContent = this.surfaceGesture?.hint ?? "Pinch to zoom · Slide to move";
       } else {
         this.multi = false;
         this.tap = true;
@@ -583,7 +595,9 @@ export class XRScreenInput {
     if (this.multi) {
       if (this.pointers.size === 2 && !this.tap) {
         const [a, b] = this.pointers.values();
-        this.navigate(previous, point, previous === a ? b : a);
+        if (this.surfaceGesture)
+          this.surfaceGesture.update(previous === a ? point : a, previous === b ? point : b);
+        else this.navigate(previous, point, previous === a ? b : a);
       }
     } else if (this.mode === "inspect" || this.backgroundDrag) {
       const tapTolerance = this.trackedAR && this.tracking?.aiming ? 20 : 8;
@@ -608,6 +622,7 @@ export class XRScreenInput {
       }
     }
     if (end) {
+      this.surfaceGesture = undefined;
       this.pointers.delete(id);
       this.origins.delete(id);
       if (!this.pointers.size && this.multi && this.tap)

@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BoxGeometry, Group, Mesh, Quaternion, Raycaster, Vector3 } from "three";
-import { snapSurface, XRMeasure } from "../work/test-build/xr-surface-tools.mjs";
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  PerspectiveCamera,
+  Quaternion,
+  Raycaster,
+  Vector2,
+  Vector3,
+} from "three";
+import { SurfacePlacement, snapSurface, XRMeasure } from "../work/test-build/xr-surface-tools.mjs";
 import { anchorModel } from "../work/test-build/xr-tracked-ar.mjs";
 
 const x = new Vector3(1, 0, 0);
@@ -21,6 +30,67 @@ function hit(normal, position, twist = 0) {
 function near(actual, expected) {
   assert.ok(actual.distanceTo(expected) < 1e-7, `${actual.toArray()} vs ${expected.toArray()}`);
 }
+
+test("a centred pinch keeps the contact point despite separate finger events and a moving phone", () => {
+  const camera = new PerspectiveCamera(60, 0.5, 0.01, 20);
+  const plane = new SurfacePlacement(new Vector3(0, -0.3, -1), new Quaternion(), [0.05, 0.1]);
+  const before = plane.contact.clone();
+  const a = new Vector2(140, 380);
+  const b = new Vector2(260, 380);
+  const gesture = plane.beginGesture(a, b);
+  a.x -= 30;
+  gesture(a, b, camera, 400, 800);
+  camera.position.x = 0.12;
+  camera.updateMatrixWorld();
+  b.x += 30;
+  assert.equal(gesture(a, b, camera, 400, 800), 1.5);
+  near(plane.contact, before);
+  assert.deepEqual(plane.offset, [0.05, 0.1]);
+});
+
+test("a two-finger slide follows the projected base on tilted surfaces and survives anchor refinement", () => {
+  const camera = new PerspectiveCamera(58, 0.5, 0.01, 30);
+  camera.position.set(0.1, 0.65, 0.3);
+  camera.lookAt(0, 0, -0.8);
+  camera.updateMatrixWorld();
+  camera.setViewOffset(420, 840, 15, 2, 400, 800);
+  const point = new Vector3(0, 0, -0.8);
+  for (const normal of [new Vector3(0.12, 1, 0.05).normalize(), z]) {
+    const rotation = new Quaternion().setFromUnitVectors(y, normal);
+    const plane = new SurfacePlacement(point, rotation, [0.1, -0.02]);
+    const start = plane.contact.clone().project(camera);
+    const a = new Vector2(145, 150);
+    const b = new Vector2(275, 150);
+    const gesture = plane.beginGesture(a, b);
+    const delta = new Vector2(32, -47);
+    assert.equal(gesture(a.add(delta), b.add(delta), camera, 400, 800), 1);
+    const end = plane.contact.clone().project(camera);
+    near(new Vector2((end.x - start.x) * 200, (start.y - end.y) * 400), delta);
+    assert.ok(Math.abs(plane.contact.clone().sub(point).dot(normal)) < 1e-7);
+    near(plane.point, point);
+    const saved = plane.offset;
+    const refined = new Quaternion().setFromAxisAngle(y, 1.1).multiply(rotation);
+    const next = new Vector3(0.35, 0.2, -1.1);
+    plane.refine(next, refined);
+    near(plane.contact, new Vector3(saved[0], 0, saved[1]).applyQuaternion(refined).add(next));
+    near(new SurfacePlacement(next, refined, saved).contact, plane.contact);
+  }
+});
+
+test("a slide past the horizon holds the last good contact and can return to the start", () => {
+  const camera = new PerspectiveCamera(70, 0.5, 0.01, 20);
+  const plane = new SurfacePlacement(new Vector3(0, -0.25, -1), new Quaternion());
+  const a = new Vector2(100, 500);
+  const b = new Vector2(300, 500);
+  const gesture = plane.beginGesture(a, b);
+  gesture(a.setY(480), b.setY(480), camera, 400, 800);
+  const valid = plane.contact.clone();
+  assert.ok(valid.z < -1);
+  gesture(a.setY(200), b.setY(200), camera, 400, 800);
+  near(plane.contact, valid);
+  gesture(a.setY(500), b.setY(500), camera, 400, 800);
+  near(plane.contact, plane.point);
+});
 
 test("table and floor face the viewer, ignoring unstable twist and preserving the hit", () => {
   const viewer = new Vector3(1, 1, 0);

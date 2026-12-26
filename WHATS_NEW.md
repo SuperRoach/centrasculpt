@@ -1,3 +1,8 @@
+### Pliant 0.9.5 · 26 December 2026
+
+- Place the clay on your table, then pinch to resize it or slide two fingers to move it. The clay stays on the same surface, and the shadow follows wherever your phone can measure the table beneath it.
+- In Actual size you can slide the model while keeping its scale. Choose Fit to resize it again, or Recenter to bring it back in front of you.
+
 ### Pliant 0.9.4 · 26 December 2026
 
 - After placing the clay in AR, drag with one finger in Inspect to turn it on the spot. With live depth, the contact shadow stays on the surface as you turn.

@@ -14,6 +14,9 @@ export type ModelPin = {
   // Model orientation relative to the surface, in x, y, z, w order.
   // Older placements use the surface orientation directly.
   rotation?: number[];
+  // Slide in metres along the anchor's local X and Z axes. Older pins
+  // sit directly on the anchor.
+  offset?: number[];
 };
 type Alignment = {
   span: number;
@@ -31,9 +34,10 @@ function unitQuaternion(values: number[]) {
   return tuple(values, 4) && Math.abs(1 - Math.hypot(...values)) < 1e-5;
 }
 
-export function copyPin({ project, foot, scale, actual, rotation }: ModelPin): ModelPin {
+export function copyPin({ project, foot, scale, actual, rotation, offset }: ModelPin): ModelPin {
   const pin: ModelPin = { project, foot: [...foot], scale, actual };
   if (rotation) pin.rotation = [...rotation];
+  if (offset) pin.offset = [...offset];
   return pin;
 }
 
@@ -46,6 +50,7 @@ export function validPin(pin: ModelPin): boolean {
     tuple(pin.foot, 3) &&
     Math.hypot(...pin.foot) <= 1e7 &&
     (pin.rotation === undefined || unitQuaternion(pin.rotation)) &&
+    (pin.offset === undefined || (tuple(pin.offset, 2) && Math.hypot(...pin.offset) <= 30)) &&
     Number.isFinite(pin.scale) &&
     pin.scale > 1e-10 &&
     pin.scale <= 1e6 &&

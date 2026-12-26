@@ -214,14 +214,34 @@ try {
             window.readRow = null;
             return;
           }
-          if (window.sampleMode === "shadow") {
+          if (window.sampleMode === "shadow" || window.sampleMode === "footprint") {
             const pixels = new Uint8Array(innerWidth * innerHeight * 4);
             gl.readPixels(0, 0, innerWidth, innerHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-            let partial = 0;
+            let partial = 0,
+              opaque = 0,
+              clayX = 0,
+              shadowX = 0,
+              weight = 0;
             for (let i = 3; i < pixels.length; i += 4) {
-              if (pixels[i] > 4 && pixels[i] < 160) partial++;
+              const x = (i >> 2) % innerWidth;
+              if (pixels[i] > 240) {
+                opaque++;
+                clayX += x;
+              } else if (pixels[i] > 4 && pixels[i] < 160) {
+                partial++;
+                shadowX += pixels[i] * x;
+                weight += pixels[i];
+              }
             }
-            window.readRow(partial);
+            window.readRow(
+              window.sampleMode === "shadow"
+                ? partial
+                : {
+                    area: opaque,
+                    x: clayX / opaque,
+                    shadowX: shadowX / weight,
+                  },
+            );
             window.readRow = null;
             return;
           }
@@ -804,10 +824,34 @@ try {
   assert.ok((await deskShadow()) > 20, "Shadow stays on the desk after tilting the clay");
   const afterDrag = await colour();
   assert.notEqual(afterDrag, beforeDrag, "The drag changed the rendered clay");
+  // Measure opaque clay and the translucent shadow separately. A changing
+  // shadow must not pass for a resize or a slide of the model itself.
+  const footprint = () => page.evaluate(() => window.sample("footprint"));
+  const beforePinch = await footprint();
+  await touch("touchStart", [120, 375], [270, 375]);
+  await touch("touchEnd");
+  assert.deepEqual(await footprint(), beforePinch, "A two-finger tap leaves placement alone");
+
+  await touch("touchStart", [120, 375], [270, 375]);
+  await touch("touchMove", [143, 375], [247, 375]);
+  assert.ok((await deskShadow()) > 20, "The shadow stays visible during the pinch");
+  await touch("touchEnd");
+  const resized = await footprint();
+  assert.ok(resized.area < 0.75 * beforePinch.area, "Pinching shrinks the clay");
+  assert.ok(Math.abs(resized.x - beforePinch.x) < 5, "A centred pinch keeps the clay in place");
+  await touch("touchStart", [135, 375], [255, 375]);
+  await touch("touchMove", [167, 375], [287, 375]);
+  await touch("touchEnd");
+  const moved = await footprint();
+  assert.ok(moved.x > resized.x + 15, "The clay slides to the right");
+  assert.ok(moved.shadowX > resized.shadowX + 10, "The shadow follows the slide");
+  assert.ok(Math.abs(moved.area / resized.area - 1) < 0.05, "Sliding sideways preserves size");
+  assert.ok((await deskShadow()) > 20, "The contact shadow remains after lifting both fingers");
+  const movedColour = await colour();
   await settings();
   await control("occlude").filter({ hasText: "On" }).waitFor();
   await anchors();
-  assert.ok(await control("save-anchor").isEnabled(), "Rotation retains the native anchor");
+  assert.ok(await control("save-anchor").isEnabled(), "Both gestures retain the native anchor");
   await page.evaluate(() => {
     window.anchorLost = true;
   });
@@ -816,7 +860,14 @@ try {
     window.anchorLost = false;
   });
   await anchorState.filter({ hasText: "Anchored. Save" }).waitFor();
-  assert.equal(await colour(), afterDrag, "Reacquiring the anchor preserves the rotation");
+  const checkMoved = async () => {
+    const current = await footprint();
+    assert.ok(Math.abs(current.x - moved.x) < 2, "The new position survives");
+    assert.ok(Math.abs(current.shadowX - moved.shadowX) < 2, "The shadow stays with the clay");
+    assert.ok(Math.abs(current.area / moved.area - 1) < 0.02, "The pinched size survives");
+  };
+  await checkMoved();
+  assert.equal(await colour(), movedColour, "Reacquiring the anchor preserves the rotation");
   await control("save-anchor").tap();
   await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
   await settings();
@@ -828,15 +879,7 @@ try {
     window.missing = false;
   });
   assert.ok((await deskShadow()) > 20, "The shadow returns with live depth");
-
-  // A deliberate two-finger pan frees the model.
-  await touch("touchStart", [135, 340], [255, 340]);
-  await touch("touchMove", [155, 310], [275, 310]);
-  await touch("touchEnd");
-  assert.equal(await deskShadow(), 0, "Moving away from the surface releases its shadow");
-  await settings();
-  await anchorState.filter({ hasText: "Return to your saved anchor" }).waitFor();
-  await client.detach();
+  await checkMoved();
   await exit();
 
   await enter();
@@ -845,7 +888,22 @@ try {
   if (await root.locator("#xr-settings").isHidden()) await settings();
   await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
   assert.ok((await deskShadow()) > 20, "A restored, rotated model still casts a shadow");
-  assert.equal(await colour(), afterDrag, "A new session restores the saved angle");
+  await checkMoved();
+  assert.equal(await colour(), movedColour, "A new session restores the saved angle");
+
+  // Actual size locks scale, but sliding on the desk still works.
+  await control("actual").tap();
+  const actualDesk = await footprint();
+  await touch("touchStart", [135, 375], [255, 375]);
+  await touch("touchMove", [85, 375], [245, 375]);
+  await touch("touchEnd");
+  const slid = await footprint();
+  assert.ok(slid.x < actualDesk.x - 15, "Actual size allows sliding");
+  assert.ok(Math.abs(slid.area / actualDesk.area - 1) < 0.05, "Actual size ignores pinch scaling");
+  assert.ok((await deskShadow()) > 10, "Actual size keeps the shadow");
+  await client.detach();
+  await settings();
+  await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
   await control("forget-anchor").tap();
   await anchorState.filter({ hasText: "Saved anchor removed" }).waitFor();
   await exit();
@@ -904,7 +962,7 @@ try {
   await history("0 undo · 2 redo");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS phone AR, visible on entry, optional placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows through rotation, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
+    "PASS phone AR, visible on entry, optional placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows through rotation, pinch and slide, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
   );
 } finally {
   await browser?.close();

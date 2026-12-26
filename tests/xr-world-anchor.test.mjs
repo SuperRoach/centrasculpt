@@ -310,21 +310,27 @@ test("model pins are private snapshots of project-local data, available before t
   assert.equal(records.size, 0);
 });
 
-test("a model rotation stays local to its native anchor across sessions", async (t) => {
+test("rotation and slide stay local to the native anchor across sessions", async (t) => {
   const { records, control, session, place, update } = fixture(t);
   await place();
   const tilt = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.6).toArray();
-  const input = { ...pin, rotation: [...tilt] };
+  const offset = [0.24, -0.17];
+  const input = { ...pin, rotation: [...tilt], offset: [...offset] };
   const saving = control.save(input);
   input.rotation.fill(0);
+  input.offset.fill(0);
   await saving;
-  assert.deepEqual(JSON.parse(records.get(key)).pin.rotation, tilt);
+  const expected = { ...pin, rotation: tilt, offset };
+  assert.deepEqual(JSON.parse(records.get(key)).pin, expected);
   control.start(session);
   await control.restore();
-  assert.ok(update().rotation.equals(rotation));
-  assert.deepEqual(control.restoredPin, { ...pin, rotation: tilt });
+  const anchor = update();
+  assert.ok(anchor.rotation.equals(rotation));
+  assert.ok(anchor.point.equals(point));
+  assert.deepEqual(control.restoredPin, expected);
   control.restoredPin.rotation.fill(0);
-  assert.deepEqual(control.restoredPin.rotation, tilt);
+  control.restoredPin.offset.fill(0);
+  assert.deepEqual(control.restoredPin, expected);
 });
 
 test("invalid pins cannot be saved or applied, but a valid handle can still be forgotten", async (t) => {
@@ -338,17 +344,21 @@ test("invalid pins cannot be saved or applied, but a valid handle can still be f
   await control.save({ ...pin, foot: [1, 2, NaN] });
   await control.save({ ...pin, rotation: [0, 0, 0, 0] });
   await control.save({ ...pin, rotation });
+  await control.save({ ...pin, offset: [0, Infinity] });
+  await control.save({ ...pin, offset: [21, 22] });
   assert.equal(requested, false);
   assert.equal(records.size, 0);
   assert.ok(control.canSave);
   records.set(key, "{broken");
   control.start(session);
   assert.equal(control.saved, false);
-  records.set(key, JSON.stringify({ handle, pin: { ...pin, scale: -1 } }));
-  control.start(session);
-  await control.restore();
-  assert.ok(control.hasAnchor);
-  assert.equal(control.restoredPin, undefined);
+  for (const bad of [{ scale: -1 }, { offset: [1, null] }, { offset: [0, 31] }]) {
+    records.set(key, JSON.stringify({ handle, pin: { ...pin, ...bad } }));
+    control.start(session);
+    await control.restore();
+    assert.ok(control.hasAnchor);
+    assert.equal(control.restoredPin, undefined);
+  }
   await control.forget();
   assert.deepEqual(released, [handle]);
   assert.equal(records.size, 0);

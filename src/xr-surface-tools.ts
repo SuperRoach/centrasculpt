@@ -5,8 +5,10 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  type PerspectiveCamera,
   Quaternion,
   SphereGeometry,
+  type Vector2,
   Vector3,
 } from "three";
 
@@ -16,6 +18,80 @@ const up = new Vector3(0, 1, 0);
 
 function finite(point: Point) {
   return Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z);
+}
+
+/** Keep the physical anchor at its original point. Slides change only the
+ * contact point, expressed in metres on the anchor's local XZ plane. */
+export class SurfacePlacement {
+  readonly point = new Vector3();
+  readonly rotation = new Quaternion();
+  readonly contact = new Vector3();
+  private readonly shift = new Vector3();
+
+  constructor(point: Vector3, rotation: Quaternion, offset?: number[]) {
+    if (offset) this.shift.set(offset[0], 0, offset[1]);
+    this.refine(point, rotation);
+  }
+
+  get offset() {
+    return [this.shift.x, this.shift.z];
+  }
+
+  refine(point: Vector3, rotation: Quaternion) {
+    this.point.copy(point);
+    this.rotation.copy(rotation);
+    this.contact.copy(this.shift).applyQuaternion(rotation).add(point);
+  }
+
+  // Use both original touches as the baseline. Browsers deliver one finger
+  // at a time, even for a centred pinch or a perfectly parallel slide.
+  beginGesture(a: Vector2, b: Vector2) {
+    const start = a.clone().add(b).multiplyScalar(0.5);
+    const initial = this.shift.clone();
+    const span = Math.max(12, a.distanceTo(b));
+    const ray = new Vector3();
+    const eye = new Vector3();
+    const inverse = new Quaternion();
+    return (
+      first: Vector2,
+      second: Vector2,
+      camera: PerspectiveCamera,
+      width: number,
+      height: number,
+    ) => {
+      const dx = (first.x + second.x) / 2 - start.x;
+      const dy = (first.y + second.y) / 2 - start.y;
+      const ratio = Math.max(12, first.distanceTo(second)) / span;
+      if (dx === 0 && dy === 0) {
+        this.shift.copy(initial);
+      } else {
+        // Project the base, rather than the fingers, so touching the top of
+        // tall clay doesn't send the model racing towards the horizon.
+        const projected = ray
+          .copy(initial)
+          .applyQuaternion(this.rotation)
+          .add(this.point)
+          .project(camera);
+        if (projected.z < -1 || projected.z > 1 || !(width > 0 && height > 0)) return ratio;
+        inverse.copy(this.rotation).invert();
+        eye.copy(camera.position).sub(this.point).applyQuaternion(inverse);
+        ray
+          .set(projected.x + (2 * dx) / width, projected.y - (2 * dy) / height, 0)
+          .unproject(camera)
+          .sub(camera.position)
+          .normalize()
+          .applyQuaternion(inverse);
+        // Keep the last good position for grazing, behind-camera or invalid rays.
+        if (!(eye.y > 0 && ray.y < -0.05)) return ratio;
+        const distance = -eye.y / ray.y;
+        const target = eye.addScaledVector(ray, distance).setY(0);
+        if (!(distance >= 0.08 && target.lengthSq() <= 30 ** 2)) return ratio;
+        this.shift.copy(target);
+      }
+      this.contact.copy(this.shift).applyQuaternion(this.rotation).add(this.point);
+      return ratio;
+    };
+  }
 }
 
 /** Keep the hit's surface normal. The runtime's rotation around that normal
