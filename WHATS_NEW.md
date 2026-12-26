@@ -1,3 +1,9 @@
+### Pliant 0.9.1 · 26 December 2026
+
+- Enter AR or choose Use camera to see your model straight away. You can start sculpting without placing it first. Lost sight of the clay? Choose Settings → Recenter.
+- Want it on your desk? Choose Settings → Place on surface in tracked AR. In Camera view, choose Settings → Place model and tap where you want it.
+- Pliant checks for updates when you open it online. You can keep working offline, and an update won’t interrupt an open project.
+
 ### Pliant 0.9.0 · 26 December 2026
 
 - Tap Enter AR and aim at your desk. On phones with surface detection, placement starts automatically. When the clay follows the ring, tap anywhere in the view to place it there.

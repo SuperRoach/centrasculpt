@@ -175,6 +175,56 @@ test("AR touch picks through the current projection and rotates and scales only 
   assert.equal(layers.active.layer.id, a.id);
 });
 
+test("first real phone pose refits an off-axis view and then holds the model still until Recenter", (t) => {
+  const { screen, rig, press } = fixture(t, true);
+  const camera = new PerspectiveCamera(54, 0.48);
+  const p = camera.projectionMatrix.elements;
+  p[8] = 0.17;
+  p[9] = -0.12;
+  const pose = new Matrix4().makeRotationX(-1.15);
+  const view = { transform: { matrix: pose.elements }, projectionMatrix: p };
+  const position = () => rig.workspaceRoot.localToWorld(rig.turntable.centre.clone());
+  const centred = () => {
+    const local = position().applyMatrix4(pose.clone().invert());
+    assert.ok(Math.abs(local.z + 0.95) < 1e-6);
+    const projected = local.applyMatrix4(camera.projectionMatrix);
+    assert.ok(Math.hypot(projected.x, projected.y) < 1e-6);
+  };
+  screen.frame(view, true);
+  centred();
+  pose.setPosition(2.1, 1.4, -0.8);
+  screen.frame(view);
+  centred();
+  const fixed = position();
+  pose.setPosition(2.9, 1.4, -0.8);
+  screen.frame(view);
+  assert.ok(position().distanceTo(fixed) < 1e-6);
+  press({ action: "reset" });
+  screen.frame(view);
+  centred();
+});
+
+test("a late first mesh is framed when it becomes visible, including on a phone without overlay controls", (t) => {
+  const { screen, rig } = fixture(t, false);
+  const pose = new Matrix4().makeRotationX(-1.2).setPosition(1.1, 2, 0.1);
+  const view = {
+    transform: { matrix: pose.elements },
+    projectionMatrix: new PerspectiveCamera(52, 0.49).projectionMatrix.elements,
+  };
+  const model = rig.sculptureRoot.children[0];
+  model.visible = false;
+  screen.frame(view);
+  model.position.set(9, 7, -3);
+  model.visible = true;
+  screen.frame(view);
+  const centre = rig.visibleBounds().getCenter(new Vector3());
+  assert.ok(centre.x > 8);
+  assert.ok(
+    rig.workspaceRoot.localToWorld(centre).distanceTo(new Vector3(0, 0, -0.95).applyMatrix4(pose)) <
+      1e-6,
+  );
+});
+
 function moving(t) {
   const f = fixture(t, true);
   f.layers.select(f.b.id);

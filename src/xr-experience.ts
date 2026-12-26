@@ -590,10 +590,21 @@ export class XRExperience {
     this.applyUIScale();
     const reference = this.renderer.xr.getReferenceSpace(),
       pose = reference ? (frame.getViewerPose(reference) ?? null) : null;
+    // Some phones grant single-view AR without granting the DOM controls.
+    // Use the same phone fit there instead of a headset's horizontal forward vector.
+    const phoneWithoutOverlay =
+      !!this.phone &&
+      !this.screen?.overlay &&
+      this.session.activeEnvironment === "passthrough" &&
+      pose?.views.length === 1 &&
+      !Array.from(frame.session.inputSources).some(
+        (source) => source.targetRayMode === "tracked-pointer",
+      );
+    if (phoneWithoutOverlay) this.occlusion.enabled = false;
     this.occlusion.frame(frame, pose);
-    if (this.screen?.overlay) {
-      this.tracking?.update(frame, reference, pose);
-      this.screen.frame(pose?.views[0]);
+    if (this.screen && (this.screen.overlay || phoneWithoutOverlay)) {
+      if (this.screen.overlay) this.tracking?.update(frame, reference, pose);
+      this.screen.frame(pose?.views[0], pose?.emulatedPosition);
       this.rig.controllerTracking.visible = !!pose && performance.now() < this.screen.outlineUntil;
       if (this.rig.controllerTracking.visible) this.selection?.showScreenSelection();
       if (pose) this.stats.frame(time);

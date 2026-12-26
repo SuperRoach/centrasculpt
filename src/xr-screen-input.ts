@@ -7,7 +7,7 @@ import { visibleLayerHit } from "./layer-picking";
 import type { SdfLayer } from "./layers";
 import { sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { projectHistoryShortcuts } from "./xr-history-shortcuts";
-import type { XRSceneRig } from "./xr-scene";
+import { phoneViewCentre, type XRSceneRig } from "./xr-scene";
 import { isTouchMode, type TouchMode, XRScreenControls } from "./xr-screen-controls";
 import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
 
@@ -354,8 +354,7 @@ export class XRScreenInput {
     this.guard(() => this.pick());
   };
 
-  frame(view?: XRView) {
-    if (!this.overlay) return;
+  frame(view?: XRView, emulated = false) {
     if (!view || this.session?.visibilityState !== "visible") {
       this.suspend();
       return;
@@ -366,12 +365,13 @@ export class XRScreenInput {
     camera.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale);
     camera.projectionMatrix.fromArray(view.projectionMatrix);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-    this.updateOverlay();
+    this.updateOverlay(emulated);
   }
-  private updateOverlay() {
+  private updateOverlay(emulated = false) {
     const camera = this.camera;
     this.tracked = true;
     if (!this.placed) {
+      const ready = this.rig.refreshPhoneFit();
       const root = this.rig.workspaceRoot;
       if (this.cameraEffects) root.quaternion.identity();
       else root.quaternion.copy(camera.quaternion);
@@ -379,10 +379,10 @@ export class XRScreenInput {
       const p = camera.projectionMatrix.elements;
       const fit = Math.min(1, 2 / Math.max(p[0], p[5]));
       root.scale.setScalar(this.rig.presentationScale * fit);
-      root.position.set(0, 0, -0.95);
       // In camera view the reference plane is fixed even if a marker has
       // already moved the virtual camera in this very frame.
-      if (!this.cameraEffects) root.position.applyMatrix4(camera.matrixWorld);
+      if (this.cameraEffects) root.position.set(0, 0, -0.95);
+      else phoneViewCentre(root.position, camera);
       root.position.sub(
         this.rig.turntable.centre
           .clone()
@@ -390,7 +390,9 @@ export class XRScreenInput {
           .applyQuaternion(root.quaternion),
       );
       root.updateWorldMatrix(true, true);
-      this.placed = true;
+      // Show a preview during orientation-only tracking. Wait for the first
+      // spatial pose before fixing it in the room, then let the user walk around.
+      this.placed = ready && !emulated;
     }
     if (this.trackedAR) this.tracking?.frame(camera);
     if (this.stroke.active)

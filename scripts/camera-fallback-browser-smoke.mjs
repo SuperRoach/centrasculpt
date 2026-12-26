@@ -172,11 +172,16 @@ try {
   assert.equal(request.audio, false);
   assert.equal(request.video.facingMode.ideal, "environment");
 
-  // A blank stream has no trackable features. Tap directly in the camera view
-  // and then repeat via Settings without turning on image analysis.
+  // A blank stream still shows the model immediately. A tap won't move it
+  // until the user explicitly chooses placement in Settings.
   const hint = screen.getByText("Tap to position · Tracking off");
-  await hint.waitFor();
+  assert.ok(await hint.isHidden());
   await clayCentre(page, 189, 201, "off");
+  await page.touchscreen.tap(246, 422);
+  await clayCentre(page, 189, 201, "off");
+  await settings.tap();
+  await panel.getByRole("button", { name: "Place model" }).tap();
+  await hint.waitFor();
   await page.touchscreen.tap(246, 422);
   await hint.waitFor({ state: "hidden" });
   await clayCentre(page, 228, 264, "off");

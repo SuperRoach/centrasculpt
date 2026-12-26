@@ -20,9 +20,29 @@ assert.deepEqual(
   manifest.shortcuts.map((item) => item.url),
   ["./?action=new", "./?action=recent", "./?action=handoff", "./?action=library"],
 );
+// Switch the deployed entry, bundle and worker without changing the build
+// on disk. Keep the first tab open across the entire update.
+const update = new Map();
 const server = await preview({
   base,
   build: { outDir },
+  plugins: [
+    {
+      name: "next-release-fixture",
+      configurePreviewServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const body = update.get(request.url);
+          if (!body) return next();
+          response.setHeader(
+            "Content-Type",
+            request.url.endsWith(".js") ? "text/javascript" : "text/html",
+          );
+          response.setHeader("Cache-Control", "no-cache");
+          response.end(body);
+        });
+      },
+    },
+  ],
   preview: { host: "127.0.0.1", port: 5296, strictPort: true },
 });
 const origin = "http://127.0.0.1:5296" + base;
@@ -220,8 +240,8 @@ try {
   assert.match(await page.title(), /^Drop\.form/);
   console.log("Save As, stroke, Save, cancelled replacement and drag/drop passed");
   await context.setOffline(true);
-  const launch = await page.goto(origin + "?open=form", { waitUntil: "domcontentloaded" });
-  assert(launch.fromServiceWorker());
+  const offlineLaunch = await page.goto(origin + "?open=form", { waitUntil: "domcontentloaded" });
+  assert(offlineLaunch.fromServiceWorker());
   for (const workerName of workers) assert.equal(await loadCameraModel(workerName), "ready");
   console.log("AI loaded on demand and restarted offline.");
   await opened("First.form");
@@ -367,6 +387,38 @@ try {
   console.log(
     "Offline cold navigation, launch handler, edit, direct save, Library and Help passed",
   );
+  await context.setOffline(false);
+  const html = await readFile(outDir + "/index.html", "utf8");
+  const worker = await readFile(outDir + "/sw.js", "utf8");
+  const asset = html.match(/assets\/editor-[\w-]+\.js/)[0];
+  const replacement = "assets/editor-next0001.js";
+  update.set(base + "index.html", html.replaceAll(asset, replacement));
+  update.set(
+    base + replacement,
+    (await readFile(outDir + "/" + asset, "utf8")) + "\nwindow.nextRelease = true;",
+  );
+  update.set(
+    base + "sw.js",
+    worker.replaceAll(asset, replacement).replace(/const version="[^"]+"/, 'const version="next"'),
+  );
+  const launch = await context.newPage();
+  await launch.goto(origin);
+  await launch.waitForFunction(() => window.nextRelease);
+  await page.waitForFunction(
+    () => document.querySelector("#offline-status")?.textContent.startsWith("Update ready"),
+    null,
+    { polling: 200 },
+  );
+  assert.ok(
+    await page.locator("#project-menu").isVisible(),
+    "The update left the active tab alone",
+  );
+  assert.equal(await page.evaluate(() => window.nextRelease), undefined);
+  await context.setOffline(true);
+  await launch.goto(origin + "index?v=next");
+  await launch.waitForFunction(() => window.nextRelease);
+  await launch.close();
+  console.log("First launch after release, open project preserved and offline update passed");
 } finally {
   await context?.close();
   if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 3 });

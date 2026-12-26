@@ -187,9 +187,7 @@ try {
     "0",
   );
   await checkLayout();
-  await screen.getByText("Tap to place in front", { exact: true }).waitFor();
-  await page.touchscreen.tap(195, 422);
-  await screen.locator(".ar-message").filter({ hasText: "Placed in front" }).waitFor();
+  assert.ok(await screen.locator(".ar-message").isHidden(), "No placement step on launch");
   await page.touchscreen.tap(195, 422);
   assert.match(await status.innerText(), /Selected/);
   await press("Undo");
@@ -453,10 +451,7 @@ async function checkPhoneOptions(browser) {
   const requested = await page.evaluate(() => window.cameraCalls.at(-1));
   assert.equal(requested.audio, false);
   assert.equal(requested.video.facingMode.ideal, "environment");
-  const prompt = screen.getByText("Tap to position · Tracking off");
-  await prompt.waitFor();
-  await page.touchscreen.tap(180, 390);
-  await prompt.waitFor({ state: "hidden" });
+  assert.ok(await screen.getByText("Tap to position · Tracking off").isHidden());
   await page.touchscreen.tap(180, 390);
   assert.match(await screen.locator(":scope > output").innerText(), /Selected/);
   await press("Add");

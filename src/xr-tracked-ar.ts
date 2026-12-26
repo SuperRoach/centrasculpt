@@ -19,7 +19,7 @@ import { XRDepthTools } from "./xr-depth-tools";
 import type { XROcclusion } from "./xr-occlusion";
 import { XRRoomLight } from "./xr-room-light";
 import { scanClay } from "./xr-scan-clay";
-import type { XRSceneRig } from "./xr-scene";
+import { phoneViewCentre, type XRSceneRig } from "./xr-scene";
 import type { ScreenTracking, XRScreenInput } from "./xr-screen-input";
 import { type SurfaceMode, snapSurface, XRMeasure } from "./xr-surface-tools";
 
@@ -81,12 +81,7 @@ export class PlacementPreview {
       );
     if (hit) pinModel(this.rig, this.foot, hit.position, hit.quaternion);
     else {
-      // Centre the floating alternative even with an off-axis phone lens.
-      const p = camera.projectionMatrix.elements;
-      this.target
-        .set(p[8] / p[0], p[9] / p[5], -1)
-        .multiplyScalar(0.95)
-        .applyMatrix4(camera.matrixWorld);
+      phoneViewCentre(this.target, camera);
       pinModel(this.rig, this.centre, this.target, camera.quaternion);
     }
   }
@@ -222,6 +217,7 @@ export class TrackedARControls implements ScreenTracking {
   private preview?: PlacementPreview;
   private lastHit = -Infinity;
   private canPlace = false;
+  private autoOcclude = true;
   private fitted = true;
   private generation = 0;
   private session?: XRSession;
@@ -323,6 +319,7 @@ export class TrackedARControls implements ScreenTracking {
       else void this.requestPlacement();
     };
     this.occlude.onclick = () => {
+      this.autoOcclude = false;
       depth.enabled = !depth.enabled;
       this.sync();
     };
@@ -417,7 +414,6 @@ export class TrackedARControls implements ScreenTracking {
     this.depthTools.start(!this.place.hidden);
     this.rig.trackingOrigin.add(this.reticle);
     this.reset();
-    void this.requestPlacement();
   }
   stop() {
     this.reset();
@@ -441,6 +437,10 @@ export class TrackedARControls implements ScreenTracking {
     this.detach();
     this.roomLight.suspend();
     this.camera = undefined;
+    // The initial model floats in front of the camera. A real tabletop
+    // can be closer, including when the first depth reading arrives late.
+    this.depth.enabled = false;
+    this.autoOcclude = true;
     this.realSize = false;
     this.fitted = true;
     this.canPlace = false;
@@ -482,21 +482,12 @@ export class TrackedARControls implements ScreenTracking {
     if (count !== this.layerCount) {
       this.clearPreview();
       this.layerCount = count;
-      const bounds = this.rig.visibleBounds();
-      if (!bounds.isEmpty()) {
-        bounds.getCenter(this.rig.turntable.centre);
-        const size = bounds.getSize(new Vector3());
-        this.rig.presentationScale = 0.65 / Math.max(0.000001, size.x, size.y, size.z);
-      }
+      this.rig.refreshPhoneFit();
       this.sync();
     }
-    if (!this.camera) {
-      this.camera = camera;
-      if (!this.aiming && this.blocked(this.rig.turntable.centre)) this.depth.enabled = false;
-      this.sync();
-    }
+    this.camera = camera;
     if (this.aiming && this.canPlace) {
-      this.preview ??= new PlacementPreview(this.rig);
+      if (!this.preview || this.preview.empty) this.preview = new PlacementPreview(this.rig);
       this.preview.show(camera, this.fitted, this.reticle.visible ? this.reticle : undefined);
       if (this.preview.empty) this.notice("Show a model before placing it");
     }
@@ -598,13 +589,6 @@ export class TrackedARControls implements ScreenTracking {
     if (create) this.anchors.world.place(point, rotation);
     this.sync();
     return true;
-  }
-  private blocked(centre: Vector3) {
-    return (
-      !!this.camera &&
-      this.depth.enabled &&
-      this.depth.covers(this.rig.workspaceRoot.localToWorld(centre.clone()), this.camera)
-    );
   }
   private clearPreview() {
     this.preview?.restore();
@@ -777,7 +761,16 @@ export class TrackedARControls implements ScreenTracking {
         return true;
       }
       const hit = this.reticle.visible;
-      const blocked = this.depth.enabled && (!hit || this.blocked(this.preview.centre));
+      // Automatic occlusion requires a real surface and current depth.
+      // Keep a manual Off choice through subsequent placement attempts.
+      const checkDepth = (this.autoOcclude && hit) || this.depth.enabled;
+      const centre = this.rig.workspaceRoot.localToWorld(this.preview.centre.clone());
+      this.depth.enabled = !!(
+        checkDepth &&
+        hit &&
+        this.camera &&
+        this.depth.clearAt(centre, this.camera)
+      );
       // Keep the exact transform the user saw. Other ways out of placement
       // restore the previous transform instead.
       this.preview = undefined;
@@ -786,10 +779,13 @@ export class TrackedARControls implements ScreenTracking {
         this.foot = this.rig.workspaceRoot.worldToLocal(this.surface.clone());
         this.anchors.world.place(this.surface, this.reticle.quaternion);
       } else this.detach();
-      if (blocked) this.depth.enabled = false;
       this.cancelPlacement();
       const where = hit ? "Placed on surface" : "Placed in front";
-      this.notice(blocked && this.depth.supported ? where + " · Occlusion off" : where);
+      this.notice(
+        checkDepth && this.depth.supported && !this.depth.enabled
+          ? where + " · Occlusion off"
+          : where,
+      );
       return true;
     }
     if (this.reticle.visible) {

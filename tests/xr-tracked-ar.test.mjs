@@ -258,6 +258,18 @@ test("missing, denied and partial stereo depths never leave a stale occluder", (
   depth.previewing = false;
   assert.equal(parent.children[0].visible, true);
   assert.equal(covered(0.1, 0.22), false);
+  const farSide = new Vector3(0.1, 0, -0.22).add(camera.position);
+  assert.equal(depth.clearAt(farSide, camera), true);
+  depth.frame(
+    { ...frame, getDepthInformation: () => ({ ...sample, data: new Float32Array(2).buffer }) },
+    pose,
+  );
+  assert.equal(
+    depth.clearAt(farSide, camera),
+    false,
+    "zero depth can't enable automatic occlusion",
+  );
+  assert.equal(covered(0.1, 0.22), false, "missing pixels can't hide touch targets");
   depth.frame({ ...frame, getDepthInformation: (v) => (v === "right" ? null : sample) }, pose);
   assert.equal(covered(-0.1, 0.22), false, "stale depth cannot block touch");
   assert.deepEqual(

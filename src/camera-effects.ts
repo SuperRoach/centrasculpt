@@ -74,9 +74,8 @@ export class CameraEffects {
   private pose?: CameraTracking;
   private reference?: CameraFrame;
   private returning?: NonNullable<ReturnType<typeof readSpot>>;
-  // A first tap positions the clay in the image, even on a featureless view.
-  // Tracking stays opt-in and uses the same reference plane once enabled.
-  private placing = true;
+  // Inspect the centred model immediately. Positioning and tracking are opt-in.
+  private placing = false;
   private weak = false;
   private actual?: number;
   private status = "";

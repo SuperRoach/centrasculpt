@@ -67,6 +67,7 @@ try {
     window.newSources = 0;
     window.cancelled = 0;
     window.lostFrames = 0;
+    window.exitRequests = 0;
     const persistent = new Map();
     const light = {
       primaryLightDirection: { x: 0, y: 0.3, z: 1 },
@@ -238,6 +239,17 @@ try {
           )
             throw new Error("Missing optional AR features");
           options.domOverlay.root.style.zIndex = "100000";
+          // Android can promote the overlay to fullscreen before the WebXR
+          // session promise resolves. The plain camera fallback must not exit it.
+          Object.defineProperty(document, "fullscreenElement", {
+            value: options.domOverlay.root,
+            configurable: true,
+          });
+          document.exitFullscreen = async () => {
+            window.exitRequests++;
+          };
+          document.dispatchEvent(new Event("fullscreenchange"));
+          delete document.fullscreenElement;
           return new Session();
         },
       },
@@ -268,9 +280,23 @@ try {
     );
   };
 
-  // First entry should show the model against a nearby wall without opening
-  // Settings. The old fixed fit could put the phone inside the clay.
+  // No tap, surface scan or depth reading is needed for the initial model.
+  await page.evaluate(() => {
+    window.missing = true;
+  });
   await enter(false);
+  assert.ok(await centre(), "Clay is visible at launch without a placement tap");
+  assert.equal(await page.evaluate(() => window.exitRequests), 0);
+  await page.evaluate(() => {
+    window.missing = false;
+  });
+  await row();
+  assert.ok(await centre(), "Delayed near depth cannot hide the floating model");
+  assert.ok(await placement.isHidden());
+  assert.equal(await page.evaluate(() => window.newSources), 0);
+  await settings();
+  await control("occlude").filter({ hasText: "Off" }).waitFor();
+  await control("place").filter({ hasText: "Place on surface" }).tap();
   await ring.waitFor();
   assert.ok(await centre(), "Close wall preview shows clay inside the ring");
   await page.evaluate(() => {
@@ -298,8 +324,9 @@ try {
   await root.locator('[data-action="reset"]').tap();
   await row();
   const released = await page.evaluate(() => window.cancelled);
-  assert.ok(released >= 1, "Committing the automatic placement cancels surface detection");
+  assert.ok(released >= 1, "Committing placement cancels surface detection");
   await settings();
+  await control("occlude").filter({ hasText: "Off" }).tap();
   await control("occlude").filter({ hasText: "On" }).waitFor();
   assert.equal(await control("fit").getAttribute("aria-pressed"), "true");
   const covered = await row();
@@ -577,6 +604,8 @@ try {
   await enter();
   assert.ok(await control("light").isHidden());
   await control("actual").tap();
+  await settings();
+  await control("place").tap();
   await ring.waitFor();
   await page.touchscreen.tap(195, 422);
   await placed.waitFor();
@@ -606,7 +635,8 @@ try {
     window.wallMetres = 0.36;
     window.planeMM = 120;
   });
-  await enter(false);
+  await enter();
+  await control("place").tap();
   await ring.waitFor();
   assert.ok(await centre());
   await page.touchscreen.tap(68, 550);
@@ -626,7 +656,8 @@ try {
       window.rejectSource = reject;
       window.planeMM = 300;
     }, denied);
-    await enter(false);
+    await enter();
+    await control("place").tap();
     if (denied) await page.waitForFunction(() => window.rejected);
     else await page.waitForFunction(() => window.hitFrames >= 2);
     await placement.filter({ hasText: /Tap to place in front/i }).waitFor();
@@ -648,10 +679,10 @@ try {
     window.noSurface = true;
   });
   await enter(false);
-  await placement.filter({ hasText: /Tap to place in front/i }).waitFor();
+  assert.ok(await placement.isHidden());
   assert.ok(await centre(), "The ordinary floating view works without hit testing");
   await page.touchscreen.tap(82, 565);
-  await placed.waitFor();
+  assert.ok(await placed.isHidden());
   await settings();
   assert.ok(await root.locator("summary").filter({ hasText: "Anchors" }).isHidden());
   await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
@@ -664,7 +695,7 @@ try {
   await history("0 undo · 2 redo");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS phone AR, initial placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
+    "PASS phone AR, visible on entry, optional placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
   );
 } finally {
   await browser?.close();

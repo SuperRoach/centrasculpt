@@ -202,6 +202,12 @@ test("holder proposal and documented tool arguments validate against CURRENT exe
     if (m) tools[m[1]].schema.parse(JSON.parse(m[2].replaceAll("&quot;", '"')));
   }
 });
+test("install guide covers automatic checks and updating an open project safely", () => {
+  const guide = pages.find((page) => page.id === "install").body;
+  assert.match(guide, /checks for updates automatically.*open it online or reconnect/);
+  assert.match(guide, /Update ready.*Save your work and refresh.*About Pliant/);
+  assert.doesNotMatch(guide, /close all Pliant tabs and windows/i);
+});
 test("phone guide covers camera settings, the printed size and the camera exit", async () => {
   const phone = pages.find((page) => page.id === "quest").body.split('id="mobile-passthrough"')[1];
   const controls = await read("../src/camera-controls.ts");
@@ -216,18 +222,22 @@ test("phone guide covers camera settings, the printed size and the camera exit",
   assert.match(phone, /stop the camera/i);
   const prompt = "Tap to position · Tracking off";
   assert.ok((await read("../src/camera-effects.ts")).includes(prompt));
-  assert.ok(phone.split('id="camera-tracking"')[0].includes(prompt));
+  const camera = phone.split('id="camera-tracking"')[0];
+  const firstView = camera.indexOf("appears in the centre");
+  const place = camera.indexOf("Settings → Place model");
+  assert.ok(firstView >= 0 && place > firstView && camera.indexOf(prompt) > place);
 });
-test("the phone guide starts with placement and explains how to recover without a ring", () => {
+test("the phone guide shows the model before optional surface placement and explains recovery", () => {
   const guide = pages.find((page) => page.id === "quest").body;
   const start = guide.split('id="tracked-ar"')[1].split('id="ar-anchors"')[0];
   const entry = start.indexOf("Enter AR");
-  const firstTap = start.indexOf("Tap anywhere in the view");
-  assert.ok(entry >= 0 && firstTap > entry);
-  assert.ok(start.indexOf("Settings → Place on surface") > firstTap);
+  const firstView = start.indexOf("appears in front of you");
+  const place = start.indexOf("Settings → Place on surface");
+  assert.ok(entry >= 0 && firstView > entry && place > firstView);
+  assert.ok(start.indexOf("Tap anywhere in the view") > place);
   assert.match(start, /Tap to place in front.*floating/);
   assert.match(start, /Settings → Recenter/);
-  assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> pauses while you aim/);
+  assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> starts off.*Recenter.*pauses while you aim/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
   const guide = pages.find((page) => page.id === "quest").body.split('id="tracked-ar"')[1];

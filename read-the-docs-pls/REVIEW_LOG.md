@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="first-phone-view"></a>
+
+## 26 December 2026 · G09 and G08 · See the clay first
+
+A reader saw 0.8.0 after the 0.9.0 release and then saw no model on entering AR in 0.9.0. The 0.9.1 guide in `quest.html` starts with the centred model and Recenter. Shelf placement and Camera view positioning are optional. The update steps in `install.html` explain when Pliant checks for a new version and how to refresh after saving.
+
+Checked the instructions against the updated controls and launch checks. All 17 guide tests passed. Chromium checks passed across 31 routes, including search, keyboard use, accessibility and narrow layouts. G09 and G08 still need a phone trial to check what the reader sees before touching the screen.
+
 <a id="first-phone-placement"></a>
 
 ## 26 December 2026 · G09 and G08 · The first tap

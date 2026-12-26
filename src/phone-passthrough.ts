@@ -80,6 +80,9 @@ export class PhonePassthrough {
     document.addEventListener(
       "fullscreenchange",
       () => {
+        // Chrome can put the WebXR DOM overlay in fullscreen while the
+        // immersive session is still starting. Only manage our own fallback.
+        if (this.xr.session.blocking) return;
         if (document.fullscreenElement === this.screen.root) {
           if (this.view && !this.view.video) this.view.fullscreen = true;
           else void document.exitFullscreen().catch(() => {});

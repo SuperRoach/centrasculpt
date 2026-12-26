@@ -133,12 +133,12 @@ function depthPlane(index: number) {
     // uploaded for the last render, with the shader's nearest filtering.
     covers(point: Vector3, camera: PerspectiveCamera) {
       const texture = uniforms.environmentDepth.value;
-      if (!mesh.visible || !texture) return false;
+      if (!mesh.visible || !texture) return undefined;
       sample.copy(point).applyMatrix4(camera.matrixWorldInverse);
       const z = -sample.z;
       sample.applyMatrix4(camera.projectionMatrix);
       const metres = meters((1 + sample.x) / 2, (1 - sample.y) / 2);
-      return metres > 0 && z > metres + toleranceMetres;
+      return metres > 0 ? z > metres + toleranceMetres : undefined;
     },
     dispose() {
       uniforms.environmentDepth.value?.dispose();
@@ -176,6 +176,11 @@ export class XROcclusion {
   set previewing(value: boolean) {
     this.group.visible = !value;
   }
+  // An unknown depth should never block a touch. For automatic placement
+  // require a measured clearance before letting the mask hide anything.
+  clearAt(point: Vector3, camera: PerspectiveCamera) {
+    return this.planes[0]?.covers(point, camera) === false;
+  }
   covers(point: Vector3, camera: PerspectiveCamera) {
     return this.enabled && !!this.planes[0]?.covers(point, camera);
   }
@@ -192,7 +197,8 @@ export class XROcclusion {
     if (!this.supported) return;
     for (const p of this.planes) p.mesh.visible = false;
     const { session } = frame;
-    if ((!this.enabled && !this.sampling) || !pose || session.visibilityState !== "visible") return;
+    const readMask = this.enabled || !this.group.visible;
+    if ((!readMask && !this.sampling) || !pose || session.visibilityState !== "visible") return;
     try {
       const format = session.depthDataFormat;
       if (session.depthActive === false || !format) return;
@@ -220,7 +226,7 @@ export class XROcclusion {
       )
         this.frameDepth.start(pose.views[0], first.image.width, first.image.height, first.meters);
       // Never occlude just one eye if a stereo frame is incomplete.
-      if (this.enabled && (count === 1 || (first?.mesh.visible && this.planes[1]?.mesh.visible)))
+      if (readMask && (count === 1 || (first?.mesh.visible && this.planes[1]?.mesh.visible)))
         return;
     } catch {
       /* A missing or invalid depth frame should show the sculpture. */

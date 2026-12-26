@@ -33,6 +33,16 @@ const restore = (s: TransformSnapshot) => {
   s.object.scale.copy(s.scale);
   s.object.updateMatrixWorld(true);
 };
+
+/** The optical axis need not pass through the middle of a phone display. */
+export function phoneViewCentre(target: Vector3, camera: PerspectiveCamera) {
+  const p = camera.projectionMatrix.elements;
+  return target
+    .set(p[8] / p[0], p[9] / p[5], -1)
+    .multiplyScalar(0.95)
+    .applyMatrix4(camera.matrixWorld);
+}
+
 /** Tracking and presentation are scene transforms, never SDF/layer metadata. */
 export class XRSceneRig {
   readonly trackingOrigin = new Group();
@@ -127,6 +137,15 @@ export class XRSceneRig {
       }
     });
     return bounds;
+  }
+  /** A mobile session can start before the first mesh has finished building. */
+  refreshPhoneFit() {
+    const bounds = this.visibleBounds();
+    if (bounds.isEmpty()) return false;
+    bounds.getCenter(this.turntable.centre);
+    const size = bounds.getSize(new Vector3());
+    this.presentationScale = 0.65 / Math.max(0.000001, size.x, size.y, size.z);
+    return true;
   }
   enter(hidden: readonly Object3D[] = [], environment: "studio" | "passthrough" = "studio"): void {
     if (this.active) return;

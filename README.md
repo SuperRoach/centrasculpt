@@ -134,12 +134,13 @@ This uses port **5174** and requires the TLS configuration described in the guid
 ### Sculpt on a phone
 
 Open the arrow beside **Fit all** and choose **Full screen** to sculpt without a camera.
-To see the clay on your desk, open the HTTPS site on your phone and tap **Enter AR**.
-Aim the ring at the desk and tap anywhere in the view to place the model.
-If you see **AR options** instead, choose **Use camera** and tap where you want the clay.
+To see the clay in front of you, open the HTTPS site on your phone and tap **Enter AR**.
+If you see **AR options** instead, choose **Use camera** and allow camera access.
+Both views open with the model centred. You can sculpt straight away or use
+**Settings → Recenter** to bring it back into view.
 In Boolean preview, choose **Settings → Edit separate layers** before sculpting.
 
-- After placement, use **Inspect**. Tap a visible part to select and briefly outline its layer.
+- In **Inspect**, tap a visible part to select and briefly outline its layer.
   Drag with one finger to rotate the view. Pinch to zoom, slide two fingers to pan or tap
   with two fingers to undo. These two-finger gestures also work on the regular sculpt canvas.
 - Tap the tool button or drag from it to choose **Add**, **Subtract**, **Smooth** or **Paint**.
@@ -155,10 +156,10 @@ In Boolean preview, choose **Settings → Edit separate layers** before sculptin
 
 #### Camera view without ARCore
 
-Allow camera access. When you see **Tap to position · Tracking off**, tap anywhere
-in the picture. The clay stays at that spot on the screen as you move your phone.
-Tracking and AI start off. To keep the clay on your desk as you move, lay down a
-printed page in good light.
+Tracking and AI start off. To move the clay, choose **Settings → Place model**
+and tap where you want it in the picture. It stays at that spot on the screen
+as you move your phone. To keep the clay on your desk as you move, lay down
+a printed page in good light.
 
 1. Aim at the page and turn on **Settings → Camera tracking**. Hold still until it says **On**.
 2. Choose **Place model**, then tap where you want the clay. Move slowly and keep the page
@@ -205,20 +206,17 @@ touch sculpting still work.
 
 #### Native tracked AR
 
-Tap **Enter AR** and aim at a shelf. On phones with surface detection, placement
-starts automatically. Move slowly until the model follows a ring. Aim the ring
-where the base should sit and tap anywhere in the view. Move to one side to
-check that the model stays put.
-
+Tap **Enter AR**. The model appears in front of you, ready to sculpt.
 If you see **Enter Studio**, use the arrow beside it to select **Passthrough** first.
-No ring yet? When you see **Tap to place in front**, tap for a floating preview.
-It has no surface anchor. Phones without surface detection start in this mode.
-Aim where you want the model to float and tap to leave it there.
-
 Tap the sliders beside **×** to open **Settings**. Options depend on the phone and browser.
 
-- **Place on surface** lets you try another spot. If the ring keeps jumping to the wall,
-  open **Surfaces & measurements → Snap to** and change **Automatic** to **Table or floor**.
+To set the model on a shelf, choose **Settings → Place on surface** if available.
+Move slowly until the clay follows a ring. Aim the ring where the base should sit
+and tap anywhere in the view. Step to one side to check that the clay stays put.
+No ring yet? When you see **Tap to place in front**, tap for a floating preview.
+
+- If the ring keeps jumping to the wall, open **Surfaces & measurements → Snap to**
+  and change **Automatic** to **Table or floor**.
   Choose **Wall** to mount the model upright. **Recenter** brings it back into view.
 - **Fit** shrinks the preview on close surfaces. **Actual size** uses the project's
   millimetres per unit and locks pinch zoom until you choose **Fit** or **Recenter**.
@@ -233,9 +231,9 @@ Tap the sliders beside **×** to open **Settings**. Options depend on the phone 
   If tracking or readings drop out, studio lighting returns. Tap **Retry** if prompted.
   This only changes the AR preview.
 - With live depth, **Occlusion** lets nearby objects hide the clay behind them.
-  It pauses while you aim and normally resumes after surface placement. If depth
-  would hide the model, Pliant leaves it off. Toggle it in Settings to compare.
-  Touches skip hidden clay.
+  It starts off when you enter AR or choose **Recenter**. It can switch on after
+  surface placement if the phone has a clear depth reading. Toggle it in Settings
+  to compare. Touches skip hidden clay.
 
 **Return to a placement**
 
@@ -336,6 +334,7 @@ Open the production build over HTTPS or on localhost. Choose **Pliant → Instal
 - **Save to File** picks a destination for a new project. With an open file, **Cmd/Ctrl+S** and the disk button update it after permission is granted. With no file attached, both keep the existing browser-library behaviour.
 - **Save As…** or **Cmd/Ctrl+Shift+S** selects a new file for future saves. If another app changes the file, choose a different destination. Browsers without file writing support offer a named download. **Save in Browser** and recovery never overwrite your disk file.
 - Wait for **Ready offline** in the project menu before disconnecting. The editor, processing workers, sounds and Help are available offline. Local project files stay outside the service worker cache. Storage eviction or clearing site data can remove offline assets and browser saves. Keep portable backups.
+- Pliant checks for updates automatically when you open it online or reconnect. It won’t reload a project while you’re working. See **Update ready** in the Pliant menu? Save and refresh when you’re ready. Check **Pliant → About Pliant…** for the version you’re using.
 
 ### Desktop workspace and devices
 
@@ -354,7 +353,7 @@ Folder access needs a compatible desktop browser. A plain **Open .form…** or O
 
 Where the installed app supports shortcuts, right-click the app icon for New Project, recent files, Quest handoff or the Library. An STL opens as a reference. A `.cshapes` file opens a backup preview with an explicit import confirmation. Both can be dropped onto the editor along with PNG and JPEG references, one file at a time.
 
-Serve the whole `dist/` directory including `sw.js`, `manifest.webmanifest` and `icons/`. Set `CENTRA_PAGES_BASE=/centrasculpt/` at build time when deploying to that subdirectory. Close all open Pliant tabs and app windows to apply a waiting update. The offline worker runs only in production builds so it cannot mask changes on the development server.
+Serve the whole `dist/` directory including `sw.js`, `manifest.webmanifest` and `icons/`. Set `CENTRA_PAGES_BASE=/centrasculpt/` at build time when deploying to that subdirectory. The offline worker runs only in production builds so it cannot mask changes on the development server.
 
 ## Useful development commands
 
