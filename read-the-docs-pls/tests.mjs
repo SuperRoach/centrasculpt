@@ -236,8 +236,10 @@ test("the phone guide shows the model before optional surface placement and expl
   const ready = start.indexOf("solid mint");
   const place = start.indexOf("Settings → Place on surface");
   assert.ok(entry >= 0 && firstView > entry && searching > firstView && ready > searching && place > ready);
-  assert.match(start.slice(ready, place), /tap the ring.*place/i);
-  assert.match(start.slice(ready, place), /tap elsewhere/i);
+  const preview = start.slice(ready, place);
+  assert.match(preview, /live depth.*preview.*shadow.*before you tap/i);
+  assert.match(preview, /tap the ring.*place.*lock.*even if.*no shadow/i);
+  assert.match(preview, /tap elsewhere/i);
   assert.ok(start.indexOf("Tap anywhere in the view") > place);
   assert.match(start, /Tap to place in front.*floating/);
   assert.match(start, /Settings → Recenter.*floating view/);

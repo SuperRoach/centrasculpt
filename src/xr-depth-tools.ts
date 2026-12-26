@@ -48,7 +48,7 @@ export class XRDepthTools {
       <p data-depth-state></p>
       <button type="button" data-ar="shadow">Contact shadow</button>
       <button type="button" data-ar="collision">Collision alerts</button>
-      <p><span data-shadow-help>Place the model on a surface for a shadow. </span>Alerts estimate when real objects overlap the model’s bounds.</p>
+      <p><span data-shadow-help>Look for a soft shadow as you aim at a surface with live depth. </span>Alerts estimate when real objects overlap the model’s bounds.</p>
       <button type="button" data-ar="scan">Start room scan</button>
       <p data-scan-state></p>
       <button type="button" data-ar="points">Show scan points</button>
@@ -73,6 +73,10 @@ export class XRDepthTools {
     this.controls.shadow.hidden = !placement;
     this.panel.querySelector<HTMLElement>("[data-shadow-help]")!.hidden = !placement;
     this.sync();
+  }
+
+  get canPreviewShadow() {
+    return this.contacts.shadows && !!this.depth.sample;
   }
 
   private action(key: string) {
@@ -133,8 +137,7 @@ export class XRDepthTools {
   }
 
   private sync() {
-    // A floating model has no contact surface. Avoid sampling depth solely
-    // for its shadow until placement, even when the setting is on.
+    // Only a preview or placed model has a surface for its shadow.
     this.depth.sampling =
       this.depth.supported &&
       (this.scanning || (this.contacts.shadows && this.grounded) || this.contacts.collisions);

@@ -1,3 +1,8 @@
+### Pliant 0.9.6 · 26 December 2026
+
+- When the first ring turns solid mint, look for a soft shadow under the clay. It previews where the model will sit if your phone can measure the surface.
+- Tap the ring to lock the model in place, or drag to keep inspecting it. You can still place the model without a shadow.
+
 ### Pliant 0.9.5 · 26 December 2026
 
 - Place the clay on your table, then pinch to resize it or slide two fingers to move it. The clay stays on the same surface, and the shadow follows wherever your phone can measure the table beneath it.

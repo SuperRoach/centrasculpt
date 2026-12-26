@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="ar-shadow-preview"></a>
+
+## 26 December 2026 · G09 · Preview the shadow before placing the clay
+
+In 0.9.5 (`34011bb`), the entry guide went straight from the solid mint ring to a tap. The README and `quest.html#tracked-ar` now explain when live depth can show a shadow before the tap, how to lock the clay in place even without a shadow and how to skip placement.
+
+All 17 guide tests passed. Chromium checked 31 routes, accessibility, search, themes, keyboard use and narrow screens. On a phone, compare the preview with the placed shadow and try placing the clay without depth. The hardware checks remain open.
+
 <a id="ar-move-on-surface"></a>
 
 ## 26 December 2026 · G09 and G11 · Move the clay along the shelf

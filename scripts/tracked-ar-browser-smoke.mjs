@@ -157,7 +157,10 @@ try {
         return requestAnimationFrame((time) => {
           callback(time, {
             session: this,
-            createAnchor: async (pose) => this.anchor(pose),
+            createAnchor: async (pose) => {
+              window.anchorRequests++;
+              return this.anchor(pose);
+            },
             trackedAnchors: window.anchorLost ? new Set() : this.trackedAnchors,
             getPose: (space) => space,
             getLightEstimate: () => (window.missingLight ? null : light),
@@ -306,6 +309,7 @@ try {
           };
           document.dispatchEvent(new Event("fullscreenchange"));
           delete document.fullscreenElement;
+          window.anchorRequests = 0;
           return new Session();
         },
       },
@@ -752,21 +756,90 @@ try {
   await control("occlude").filter({ hasText: "Off" }).waitFor();
   await exit();
 
-  // The occlusion buffer must not cut stripes across a sloping tabletop.
+  // Sample below the clay silhouette. Neither the DOM target nor a few
+  // antialiased pixels on the clay's edge should count as a contact shadow.
+  const profile = () => page.evaluate(() => window.sample("profile"));
+  const deskShadow = async () => {
+    const column = await profile();
+    const bottom = column.findLastIndex((a) => a > 240);
+    assert.ok(bottom > 0, "Clay stays in view");
+    return column.slice(bottom + 3).filter((a) => a > 6 && a < 160).length;
+  };
+
+  // The first solid ring previews depth-supported contact without committing.
   await page.evaluate(() => {
     window.desk = true;
     window.basicAR = false;
-    window.noHits = false;
+    window.noHits = true;
+    window.missing = true;
     window.rejectSource = false;
   });
   await enter(false);
+  await searching.waitFor();
+  assert.equal(await deskShadow(), 0, "No shadow while searching");
+  const floatingDesk = await profile();
+  await page.evaluate(() => {
+    window.noHits = false;
+    window.missing = false;
+  });
+  await ready.waitFor();
+  assert.ok((await deskShadow()) > 20, "The first solid ring previews the shadow before tapping");
+  assert.equal(await control("occlude").getAttribute("aria-pressed"), "false");
+  await page.evaluate(() => {
+    window.missing = true;
+  });
+  assert.equal(await deskShadow(), 0, "A valid hit alone cannot leave a stale preview shadow");
+  assert.ok(await ready.isVisible());
+  await page.evaluate(() => {
+    window.missing = false;
+  });
+  assert.ok((await deskShadow()) > 20, "The preview returns with depth");
+  await settings();
+  assert.ok(await target.isHidden());
+  assert.equal(await deskShadow(), 0, "Dismissing the initial target clears the preview shadow");
+  assert.deepEqual(await profile(), floatingDesk, "Settings restores the floating view");
+  assert.equal(await page.evaluate(() => window.anchorRequests), 0, "Previewing never anchors");
+  await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
+  await control("shadow").tap();
+  await control("place").tap();
+  await ring.waitFor();
+  assert.equal(await deskShadow(), 0, "A manual placement preview respects Contact shadow off");
+  await exit();
+
+  await enter(false);
+  await ready.waitFor();
+  const beforePick = await colour();
+  await page.touchscreen.tap(195, 290);
+  await target.waitFor({ state: "hidden" });
+  assert.match(await root.locator(":scope > output").textContent(), /Selected/);
+  // Clear the temporary selection outline before comparing the clay pixels.
+  await choose("Inspect");
+  assert.equal(
+    await colour(),
+    beforePick,
+    "Tapping the visible clay keeps its pose for inspection",
+  );
+  assert.equal(await deskShadow(), 0);
+  assert.equal(await page.evaluate(() => window.anchorRequests), 0);
+  await exit();
+
+  // The occlusion buffer must not cut stripes across a sloping tabletop.
+  await enter(false);
   await ready.waitFor();
   assert.ok(await centre());
+  assert.ok((await deskShadow()) > 20, "A fresh session previews the shadow immediately");
+  const previewDesk = await profile();
+  assert.equal(await page.evaluate(() => window.anchorRequests), 0);
   await page.touchscreen.tap(195, 422);
   await placed.filter({ hasText: "Placed on surface" }).waitFor();
   // The shadow must already be present before Settings is opened.
-  const profile = () => page.evaluate(() => window.sample("profile"));
   const shadowedDesk = await profile();
+  assert.deepEqual(shadowedDesk, previewDesk, "The shadow and clay stay put when confirmed");
+  assert.equal(
+    await page.evaluate(() => window.anchorRequests),
+    1,
+    "Only the tap creates an anchor",
+  );
   await settings();
   await control("light").filter({ hasText: "On" }).waitFor();
   await control("occlude").filter({ hasText: "On" }).waitFor();
@@ -798,8 +871,7 @@ try {
     fade.filter((a) => a > 6).length,
   );
 
-  // Real one-finger drags on the clay must retain the desk beneath it. Sample
-  // below the current silhouette so a moving edge can't pass for a shadow.
+  // Real one-finger drags on the clay must retain the desk beneath it.
   await control("occlude").tap();
   await control("occlude").filter({ hasText: "On" }).waitFor();
   await settings();
@@ -809,12 +881,6 @@ try {
       type,
       touchPoints: points.map(([x, y], id) => ({ x, y, id })),
     });
-  const deskShadow = async () => {
-    const column = await profile();
-    const bottom = column.findLastIndex((a) => a > 240);
-    assert.ok(bottom > 0, "Clay stays in view");
-    return column.slice(bottom + 3).filter((a) => a > 6 && a < 160).length;
-  };
   const beforeDrag = await colour();
   await touch("touchStart", [165, 320]);
   await touch("touchMove", [220, 320]);

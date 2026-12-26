@@ -211,9 +211,12 @@ If you see **Enter Studio**, use the arrow beside it to select **Passthrough** f
 Tap the sliders beside **×** to open **Settings**. Options depend on the phone and browser.
 
 On phones with surface detection, a **dashed ring** means Pliant is looking.
-Aim at your desk and move the phone slowly. When the ring turns **solid mint**,
-tap the ring to place the clay. Want to sculpt instead? Tap elsewhere, drag or
-open Settings or the tool menu to dismiss the ring.
+Aim at your desk and move the phone slowly. A **solid mint** ring marks a spot
+you can use. With live depth, you can preview the contact shadow before you tap.
+Tap the ring to place the clay and lock it to that spot, even if there’s no shadow.
+
+Want to sculpt without placing the clay? Tap elsewhere, drag or open Settings
+or the tool menu to dismiss the ring.
 
 Once the clay is on your desk, use **Inspect** to try a few spots. Drag with one
 finger to rotate it, pinch to resize it or slide two fingers side by side to

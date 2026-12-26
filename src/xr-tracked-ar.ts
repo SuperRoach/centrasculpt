@@ -492,6 +492,7 @@ export class TrackedARControls implements ScreenTracking {
   }
   private lostPose() {
     this.clearTarget();
+    if (this.quick) this.clearPreview();
     this.canPlace = false;
     this.showTarget();
     this.notice("Finding your position · Move your phone slowly");
@@ -512,8 +513,12 @@ export class TrackedARControls implements ScreenTracking {
     this.target.style.left = (p.x * 100).toFixed(2) + "%";
     this.target.style.top = (p.y * 100).toFixed(2) + "%";
   }
-  dismissSearch() {
-    if (this.quick) this.cancelPlacement();
+  dismissSearch(keepView = false) {
+    if (!this.quick) return;
+    // Picking and dragging must use the clay that was under the finger.
+    // Drop the preview without committing a surface or creating an anchor.
+    if (keepView) this.preview = undefined;
+    this.cancelPlacement();
   }
   editing() {
     if (this.returning) this.detach();
@@ -541,10 +546,18 @@ export class TrackedARControls implements ScreenTracking {
     }
     this.camera = camera;
     if (this.aiming) this.showTarget();
-    if (this.aiming && this.canPlace && !this.quick) {
-      if (!this.preview || this.preview.empty) this.preview = new PlacementPreview(this.rig);
-      this.preview.show(camera, this.fitted, this.reticle.visible ? this.reticle : undefined);
-      if (this.preview.empty) this.notice("Show a model before placing it");
+    if (this.aiming && this.canPlace) {
+      const hit = this.reticle.visible ? this.reticle : undefined;
+      // Keep the initial floating view until a shadow can be previewed.
+      // A missing depth frame hides the shadow without moving the clay.
+      if (this.quick && !hit) this.clearPreview();
+      else if (!this.quick || this.preview || this.depthTools.canPreviewShadow) {
+        if (!this.preview || this.preview.empty) this.preview = new PlacementPreview(this.rig);
+        this.preview.show(camera, this.fitted, hit);
+        if (this.preview.empty) this.notice("Show a model before placing it");
+      }
+      const support = this.preview && !this.preview.empty ? hit : undefined;
+      this.depthTools.update(true, support?.position, support?.quaternion);
     }
     // While inspecting a separated assembly, only history actions can change the parts.
     if (
@@ -632,7 +645,7 @@ export class TrackedARControls implements ScreenTracking {
     };
   }
   navigate(pinch: boolean) {
-    this.dismissSearch();
+    this.dismissSearch(true);
     if (this.placing || (pinch && this.surface)) return false;
     if (this.measure?.complete) this.cancelPlacement();
     if (this.realSize && pinch) {
@@ -816,12 +829,15 @@ export class TrackedARControls implements ScreenTracking {
         this.notice(world.status);
       }
     }
-    this.depthTools.update(
-      tracked && !!reference,
-      this.aiming ? undefined : this.surface?.contact,
-      this.surface?.rotation ?? this.rig.workspaceRoot.quaternion,
-      !!this.offsets.length,
-    );
+    // Aiming needs the current hit and its preview transform, both available
+    // later in frame(). On tracking loss clear the previous shadow immediately.
+    if (!this.aiming || !this.canPlace)
+      this.depthTools.update(
+        this.canPlace,
+        this.aiming ? undefined : this.surface?.contact,
+        this.surface?.rotation ?? this.rig.workspaceRoot.quaternion,
+        !!this.offsets.length,
+      );
     this.showHint();
     if (this.actual.disabled !== !tracked)
       this.actual.disabled = this.place.disabled = this.measureButton.disabled = !tracked;
@@ -894,7 +910,7 @@ export class TrackedARControls implements ScreenTracking {
         (point.y - this.projected.y) * clientHeight,
       );
       if (distance > 33) {
-        this.dismissSearch();
+        this.dismissSearch(true);
         return false;
       }
       // A tap on the dashed ring is not a request to abandon the search.
@@ -905,8 +921,10 @@ export class TrackedARControls implements ScreenTracking {
         performance.now() - this.lastHit > 180
       )
         return true;
-      this.preview = new PlacementPreview(this.rig);
-      this.preview.show(this.camera, this.fitted, this.reticle);
+      if (!this.preview) {
+        this.preview = new PlacementPreview(this.rig);
+        this.preview.show(this.camera, this.fitted, this.reticle);
+      }
       if (this.preview.empty) {
         this.dismissSearch();
         this.notice("Show a model before placing it");
