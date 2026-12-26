@@ -3,6 +3,7 @@ const base = self.registration.scope;
 const prefix = "centra-sculpt:" + base + ":";
 const cacheName = prefix + version;
 const assets = new Set(files.map((file) => new URL(file, base).href));
+const onDemand = new Set(optional.map((file) => new URL(file, base).href));
 
 self.addEventListener("install", (event) => {
   // One atomic batch. A failed update leaves the previous app usable.
@@ -32,9 +33,17 @@ self.addEventListener("fetch", (event) => {
   if (url.href === base + "about" || url.href === base + "about/" || url.href === base + "about/index.html") {
     url.href = base + "about.html";
   }
-  if (!assets.has(url.href)) return;
+  if (!assets.has(url.href) && !onDemand.has(url.href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
-    return (await cache.match(url.href)) || fetch(request);
+    const hit = await cache.match(url.href);
+    if (hit) return hit;
+    const response = await fetch(request);
+    if (onDemand.has(url.href) && response.ok && !response.redirected && response.type === "basic" &&
+      !response.headers.get("content-type")?.includes("text/html")) {
+      // Storage pressure should never prevent a live camera session.
+      await cache.put(url.href, response.clone()).catch(() => {});
+    }
+    return response;
   })());
 });

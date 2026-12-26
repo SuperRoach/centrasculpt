@@ -12,6 +12,8 @@
 #export-dialog .plate-part label {display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
 #export-dialog .plate-part select { max-width:240px; min-height:36px; padding-block:5px }
 #export-dialog .plate-part span {font-size:12px; color:#355a49}
+#export-dialog .plate-part span[role=status]:not(:empty) {display:block;margin-top:6px}
+#export-dialog .plate-part .plate-check {display:block;margin-top:7px;padding:6px 10px;min-height:34px;font-size:12px}
 #export-dialog .plate-part details { margin:6px 0 0 }
 #export-dialog .plate-part pre { max-height:12rem; overflow:auto;white-space:pre-wrap }
 #export-dialog #print-plate .error {color:#9a4b20}

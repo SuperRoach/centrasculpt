@@ -7,6 +7,7 @@ import {
 } from "./manufacturing";
 import type { BuildAxis } from "./manufacturing-support";
 import { ModellingAPI } from "./modelling-api";
+import type { PlateOrientation } from "./print-plate";
 
 const profileList = manufacturingProfileSchema.array().min(1).max(2);
 
@@ -139,6 +140,7 @@ export function mountManufacturing(
   layers: () => IndependentLayers,
   busy: () => boolean,
   download: (blob: Blob, name: string) => void,
+  takeOrientation: () => PlateOrientation | undefined,
 ) {
   const dialog = panel.closest("dialog");
   if (!dialog) return;
@@ -181,6 +183,9 @@ export function mountManufacturing(
   panel.append(form, cancel, status, report);
 
   let running: AbortController | undefined;
+  let linked = false;
+  let clearWarning: (() => void) | undefined;
+  let inspecting = false;
   let revision = "";
   const clear = (message = "") => {
     status.textContent = message;
@@ -189,17 +194,22 @@ export function mountManufacturing(
   const stop = () => {
     running?.abort();
     running = undefined;
+    inspecting = false;
     cancel.hidden = true;
     form.disabled = false;
   };
   function refresh(message = "") {
     stop();
     clear(message);
+    linked = false;
+    clearWarning = undefined;
     if (!dialog?.open || !panel.open) return;
     const editor = layers(),
       stack = editor.project.layerStack;
     revision = editor.modellingRevision;
+    const orientation = takeOrientation();
     const active =
+      orientation?.id ??
       editor.selectedGroupId ??
       partOwner(stack, editor.project.activeLayerId) ??
       editor.project.activeLayerId;
@@ -210,8 +220,20 @@ export function mountManufacturing(
       target.add(new Option(name, id, false, active === id));
       other.add(new Option(name, id));
     }
+    if (!direction.value) direction.value = "+Y";
     inspect.disabled = !target.value;
     excludeTarget();
+    if (orientation) {
+      if (target.value !== orientation.id)
+        return clear("The plate part is unavailable. Prepare the export again.");
+      direction.value = orientation.axis;
+      linked = true;
+      clear(
+        `3MF build direction ${orientation.axis}. Review the profiles and choose Inspect model.`,
+      );
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    }
   }
   function excludeTarget() {
     if (other.value === target.value) other.value = "";
@@ -248,7 +270,14 @@ export function mountManufacturing(
   panel.addEventListener("focusin", () => {
     if (panel.open) changed();
   });
-  form.oninput = () => clear();
+  form.oninput = (event) => {
+    if (event.target === target || event.target === direction) {
+      linked = false;
+      clearWarning = undefined;
+      inspect.disabled = !target.value || !direction.value;
+    }
+    clear();
+  };
   target.onchange = excludeTarget;
   cancel.onclick = () => {
     stop();
@@ -312,6 +341,7 @@ export function mountManufacturing(
     const owner = layers();
     const job = new AbortController();
     running = job;
+    inspecting = true;
     form.disabled = true;
     cancel.hidden = false;
     clear("Inspecting model…");
@@ -337,7 +367,10 @@ export function mountManufacturing(
       if (!result.ok) return clear(result.error.message);
       const value = result.value;
       if (value.type !== "manufacturing") return;
-      clear(`Sampled at 1:1 · effective resolution ${+value.effectiveResolutionMM.toFixed(4)} mm`);
+      clearWarning?.();
+      clear(
+        `Sampled at 1:1 · build ${direction.value} · effective resolution ${+value.effectiveResolutionMM.toFixed(4)} mm`,
+      );
       if (value.results.length > 1) {
         if (!value.differences.length)
           paragraph(report, "No check changed status between profiles.");
@@ -385,5 +418,24 @@ export function mountManufacturing(
     } finally {
       if (running === job) stop();
     }
+  };
+  return {
+    refresh,
+    faceChanged(id: string, axis: BuildAxis | undefined, onChecked: () => void) {
+      if (!panel.open || target.value !== id || direction.value === axis) return false;
+      const stale = inspecting || !!report.childElementCount;
+      if (!linked && !stale) return false;
+      if (inspecting) stop();
+      direction.value = axis ?? "";
+      inspect.disabled = !axis;
+      clearWarning = onChecked;
+      clear(
+        axis
+          ? `3MF orientation changed to ${axis}. Choose Inspect model to check this direction.`
+          : "3MF orientation changed to an angled face. Choose an axis-aligned bed face or select a separate build direction manually.",
+      );
+      linked = true;
+      return stale;
+    },
   };
 }

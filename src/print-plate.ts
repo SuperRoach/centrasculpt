@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import type { BuildAxis } from "./manufacturing-support";
 import type { PrintFace } from "./print-orientation";
 import type { Vec3 } from "./transform";
 
@@ -10,6 +11,18 @@ export type PlatePart = {
   role?: "base" | "lid";
 };
 export type PrintBed = { width: number; depth: number };
+export type PlateOrientation = { id: string; axis: BuildAxis };
+
+/** The mesh normal points into the bed in sculpture space. The build axis
+ * points back out. The part transform has already been applied to the mesh.
+ * Accept round-off from a quarter turn, never snap a sloping face. */
+export function plateBuildAxis(normal: Vec3): BuildAxis | undefined {
+  const axes = ["X", "Y", "Z"] as const;
+  for (const [index, axis] of axes.entries()) {
+    if (normal.every((v, i) => Math.abs(Math.abs(v) - Number(i === index)) <= 1e-6))
+      return `${normal[index] < 0 ? "+" : "-"}${axis}`;
+  }
+}
 export type Placement = {
   transform: number[];
   x: number;

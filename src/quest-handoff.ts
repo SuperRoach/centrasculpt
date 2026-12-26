@@ -1,9 +1,12 @@
+import { assertProjectName } from "./project-files";
+import { canShareForm, type EncodeCopy, prepareHandoffCopy } from "./quest-handoff-files";
 import { signalServer, startHandoff } from "./quest-handoff-session";
 import "./quest-handoff.css";
 
 type Port = {
   ready: () => boolean;
-  encode: () => Promise<{ name: string; data: ArrayBuffer }>;
+  encode: EncodeCopy;
+  download: (file: File) => void;
   open: (file: File) => Promise<boolean>;
   notify: (message: string, error?: boolean) => void;
 };
@@ -25,6 +28,12 @@ export function questHandoff(port: Port) {
         </div>
       </form>
     </div>
+    <div id="handoff-files" hidden>
+      <button type="button" id="handoff-download">Download .form</button>
+      <button type="button" id="handoff-share" hidden>Prepare to share</button>
+      <button type="button" id="handoff-open">Open copy…</button>
+      <input type="file" id="handoff-file" accept=".form" hidden>
+    </div>
     <output id="handoff-code" hidden></output>
     <progress hidden></progress>
     <div class="dialog-actions">
@@ -40,14 +49,17 @@ export function questHandoff(port: Port) {
   const status = control("p");
   const options = control("#handoff-options");
   const create = control<HTMLButtonElement>("#handoff-create");
-  const entry = control<HTMLInputElement>("input");
+  const entry = control<HTMLInputElement>("#handoff-entry");
+  const files = control("#handoff-files");
+  const filePicker = control<HTMLInputElement>("#handoff-file");
+  const shareButton = control<HTMLButtonElement>("#handoff-share");
   const codeBox = control("output");
   const progress = control<HTMLProgressElement>("progress");
   const cancel = control<HTMLButtonElement>("#handoff-cancel");
   const confirm = control<HTMLButtonElement>("#handoff-confirm");
   let stop: (() => void) | undefined;
   function clear() {
-    options.hidden = codeBox.hidden = progress.hidden = confirm.hidden = true;
+    files.hidden = options.hidden = codeBox.hidden = progress.hidden = confirm.hidden = true;
     confirm.onclick = null;
     codeBox.textContent = "";
   }
@@ -55,7 +67,7 @@ export function questHandoff(port: Port) {
     stop?.();
     stop = undefined;
     clear();
-    entry.value = "";
+    entry.value = filePicker.value = "";
     cancel.textContent = "Close";
   }
   function message(text: string) {
@@ -87,11 +99,77 @@ export function questHandoff(port: Port) {
       port.notify(error instanceof Error ? error.message : "Could not open that project.", true);
     }
   }
-  function failed(text: string) {
+  function fallback(text: string, retry = false) {
     reset();
     status.textContent = text;
-    options.hidden = false;
+    files.hidden = false;
+    shareButton.hidden = !canShareForm(navigator);
+    options.hidden = !retry;
   }
+  function failed(text: string) {
+    fallback(text, true);
+  }
+  async function prepare(sharing: boolean) {
+    reset();
+    const job = new AbortController();
+    stop = () => job.abort();
+    const current = () => dialog.open && !job.signal.aborted;
+    message("Preparing a .form copy…");
+    cancel.textContent = "Cancel";
+    try {
+      const { file, share } = await prepareHandoffCopy(
+        port.encode,
+        job.signal,
+        sharing ? navigator : undefined,
+      );
+      if (!current()) return;
+      if (!sharing) {
+        port.download(file);
+        fallback(
+          `Download requested for ${file.name}. Transfer it to the other device and choose Open copy.`,
+        );
+        return;
+      }
+      if (!share) {
+        fallback("This device can’t share that file. Download the .form and transfer it manually.");
+        shareButton.hidden = true;
+        return;
+      }
+      message(`Ready to share ${file.name}. Choose a destination on your device.`);
+      action("Share .form…", async () => {
+        if (!current()) return;
+        try {
+          message("Choose a destination on your device.");
+          await share();
+          if (current()) fallback("Share sheet closed. On the other device, choose Open copy.");
+        } catch (error) {
+          if (current())
+            fallback(
+              error instanceof DOMException && error.name === "AbortError"
+                ? "Sharing cancelled. Your project is unchanged."
+                : "Couldn’t share this copy. Download the .form and transfer it manually.",
+            );
+        }
+      });
+    } catch (error) {
+      if (current())
+        fallback(error instanceof Error ? error.message : "Couldn’t prepare this project.");
+    }
+  }
+  control("#handoff-download").onclick = () => void prepare(false);
+  shareButton.onclick = () => void prepare(true);
+  control("#handoff-open").onclick = () => filePicker.click();
+  filePicker.onchange = () => {
+    const file = filePicker.files?.[0];
+    filePicker.value = "";
+    if (!file || !dialog.open || files.hidden) return;
+    try {
+      assertProjectName(file.name);
+      void open(file);
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "Choose a .form project.";
+    }
+  };
   function begin(code?: string) {
     reset();
     message("Starting a private connection…");
@@ -154,7 +232,9 @@ export function questHandoff(port: Port) {
       reset();
       dialog.showModal();
       if (!window.isSecureContext || typeof RTCPeerConnection === "undefined") {
-        message("Open both devices in a WebRTC browser using trusted HTTPS or localhost.");
+        fallback(
+          "Pairing needs WebRTC over HTTPS or localhost. Transfer a .form file instead, then choose Open copy on the other device.",
+        );
         return;
       }
       const check = new AbortController();
@@ -175,8 +255,8 @@ export function questHandoff(port: Port) {
         })
         .catch(() => {
           if (!check.signal.aborted)
-            message(
-              "Open both devices on the same Pliant server with CENTRA_HANDOFF=1. Pairing requires a connection to that server. You can also transfer a .form copy manually.",
+            fallback(
+              "Pairing is unavailable here. Transfer a .form file and choose Open copy on the other device. To pair directly, open the same pairing-enabled Pliant server on both devices.",
             );
         });
     },

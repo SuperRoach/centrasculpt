@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { handoffPlugin, pairingRooms } from "../scripts/quest-handoff-vite.mjs";
 import { MAGIC, MAX_PROJECT_BYTES } from "../work/test-build/project-format.mjs";
+import { canShareForm, prepareHandoffCopy } from "../work/test-build/quest-handoff-files.mjs";
 import {
   CHUNK,
   comparisonCode,
@@ -157,4 +158,89 @@ test("handoff rejects invalid project headers, bad signatures and truncated or e
   assert.equal(file.name, name);
   assert.deepEqual(new Uint8Array(await file.arrayBuffer()), bytes);
   assert.throws(() => input.append(new ArrayBuffer(1)));
+});
+
+test("manual handoff prepares the native .form and waits for a separate share action", async () => {
+  const shared = [];
+  const checked = [];
+  const host = {
+    canShare: ({ files }) => {
+      const [file] = files;
+      assert.equal(file.type, "application/x-centra-sculpt");
+      assert.match(file.name, /\.form$/);
+      checked.push(file);
+      return true;
+    },
+    share: async ({ files }) => shared.push(...files),
+  };
+  assert.ok(canShareForm(host));
+  const data = new Uint8Array([...MAGIC, 1, 2, 3]);
+  const controller = new AbortController();
+  const { file, share } = await prepareHandoffCopy(
+    async (signal) => {
+      assert.equal(signal, controller.signal);
+      return { name: "Grip.form", data: data.buffer };
+    },
+    controller.signal,
+    host,
+  );
+  assert.equal(file.name, "Grip.form");
+  assert.equal(checked.length, 2);
+  assert.equal(checked[1], file);
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()), data);
+  assert.equal(shared.length, 0);
+  await share();
+  assert.deepEqual(shared, [file]);
+  controller.abort();
+  assert.throws(share, { name: "AbortError" });
+  assert.equal(shared.length, 1);
+});
+
+test("manual handoff keeps downloads available when file sharing is missing or rejects the actual copy", async () => {
+  const share = () => assert.fail("Never invoke a share sheet during probing");
+  const encode = async () => ({ name: "Large.form", data: new ArrayBuffer(2000) });
+  const signal = new AbortController().signal;
+  for (const host of [
+    {},
+    { share },
+    { share, canShare: () => false },
+    {
+      share,
+      canShare() {
+        throw Error("Permissions");
+      },
+    },
+  ]) {
+    assert.equal(canShareForm(host), false);
+    const result = await prepareHandoffCopy(encode, signal, host);
+    assert.equal(result.share, undefined);
+    assert.equal(result.file.size, 2000);
+  }
+  const host = { share, canShare: ({ files }) => files[0].size < 1000 };
+  assert.ok(canShareForm(host));
+  assert.equal((await prepareHandoffCopy(encode, signal, host)).share, undefined);
+});
+
+test("closing handoff discards late results and failed guards never create a share action", async () => {
+  const controller = new AbortController();
+  const pending = prepareHandoffCopy(
+    async () => {
+      controller.abort();
+      return { name: "Late.form", data: new ArrayBuffer(42) };
+    },
+    controller.signal,
+    { canShare: () => assert.fail("Late result probed the browser"), share: () => {} },
+  );
+  await assert.rejects(pending, { name: "AbortError" });
+  const signal = new AbortController().signal;
+  await assert.rejects(
+    prepareHandoffCopy(async () => {
+      throw Error("Project changed");
+    }, signal),
+    /Project changed/,
+  );
+  await assert.rejects(
+    prepareHandoffCopy(async () => ({ name: "Grip.stl", data: new ArrayBuffer(42) }), signal),
+    /\.form/,
+  );
 });

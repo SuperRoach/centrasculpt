@@ -1,0 +1,667 @@
+import {
+  Box3,
+  DoubleSide,
+  type Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  type Object3D,
+  type PerspectiveCamera,
+  type Quaternion,
+  RingGeometry,
+  Vector3,
+} from "three";
+import { partOwner } from "./assembly";
+import type { IndependentLayers } from "./independent-layers";
+import type { ModelPin, SurfacePose } from "./xr-alignment";
+import { XRAnchorPanel } from "./xr-anchor-panel";
+import { XRDepthTools } from "./xr-depth-tools";
+import type { XROcclusion } from "./xr-occlusion";
+import { XRRoomLight } from "./xr-room-light";
+import { scanClay } from "./xr-scan-clay";
+import type { XRSceneRig } from "./xr-scene";
+import type { ScreenTracking, XRScreenInput } from "./xr-screen-input";
+import { type SurfaceMode, snapSurface, XRMeasure } from "./xr-surface-tools";
+
+export function presentationSize(rig: XRSceneRig, camera: PerspectiveCamera, millimetres?: number) {
+  if (millimetres !== undefined) return millimetres / 1000;
+  const p = camera.projectionMatrix.elements;
+  return rig.presentationScale * Math.min(1, 2 / Math.max(p[0], p[5]));
+}
+
+export function anchorModel(rig: XRSceneRig, surface: Vector3, rotation: Quaternion) {
+  const bounds = rig.visibleBounds();
+  if (bounds.isEmpty()) return false;
+  const foot = bounds.getCenter(new Vector3());
+  foot.y = bounds.min.y;
+  pinModel(rig, foot, surface, rotation);
+  return true;
+}
+
+function pinModel(rig: XRSceneRig, foot: Vector3, surface: Vector3, rotation: Quaternion) {
+  const root = rig.workspaceRoot;
+  root.quaternion.copy(rotation);
+  root.position.copy(foot).multiplyScalar(-root.scale.x).applyQuaternion(rotation).add(surface);
+  root.updateWorldMatrix(true, true);
+}
+
+// Preview the calibrated transform without moving the workspace. Aborted or
+// rejected conversions leave the current view, placement and scale untouched.
+export function scanTransform(rig: XRSceneRig, scale: number, pivot: Vector3) {
+  const factor = rig.workspaceRoot.scale.x / scale;
+  const toPreview = new Matrix4()
+    .makeScale(factor, factor, factor)
+    .setPosition(pivot.clone().multiplyScalar(1 - factor));
+  rig.sculptureRoot.updateWorldMatrix(true, false);
+  rig.trackingOrigin.updateWorldMatrix(true, false);
+  return rig.sculptureRoot.matrixWorld
+    .clone()
+    .invert()
+    .multiply(rig.trackingOrigin.matrixWorld)
+    .multiply(toPreview);
+}
+
+// Each printable part moves as a unit. Unassigned layers and component references
+// are shown individually. Offsets exist only for the duration of the render call.
+export function explodedParts(rig: XRSceneRig, layers: IndependentLayers, components: Group) {
+  const parts = new Map<string, { objects: Object3D[]; bounds: Box3 }>();
+  rig.workspaceRoot.updateWorldMatrix(true, true);
+  const inverse = rig.workspaceRoot.matrixWorld.clone().invert();
+  const add = (key: string, object: Object3D) => {
+    const part = parts.get(key) ?? { objects: [], bounds: new Box3() };
+    object.traverseVisible((child) => {
+      if (!(child instanceof Mesh)) return;
+      if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+      const box = child.geometry.boundingBox;
+      if (box && !box.isEmpty())
+        part.bounds.union(
+          box.clone().applyMatrix4(new Matrix4().multiplyMatrices(inverse, child.matrixWorld)),
+        );
+    });
+    part.objects.push(object);
+    parts.set(key, part);
+  };
+  if (layers.viewMode === "separate") {
+    const stack = layers.project.layerStack;
+    layers.group.traverseVisible((obj) => {
+      const id = obj.userData.layerId;
+      if (id && stack.layers.some((l) => l.id === id)) add(partOwner(stack, id) ?? id, obj);
+    });
+  } else if (layers.composite.group.visible) add("combined", layers.composite.group);
+  if (components.visible)
+    for (const object of components.children) if (object.visible) add(object.uuid, object);
+  const ordered = [...parts.values()]
+    .filter((p) => !p.bounds.isEmpty())
+    .sort((a, b) => a.bounds.min.y + a.bounds.max.y - b.bounds.min.y - b.bounds.max.y);
+  if (ordered.length < 2) return [];
+  const space = 0.09 / rig.presentationScale;
+  let top = ordered[0].bounds.max.y;
+  return ordered.flatMap(({ bounds, objects }, i) => {
+    if (!i) return [];
+    const dy = Math.max(0, top + space - bounds.min.y);
+    top = bounds.max.y + dy;
+    return objects.map((object) => ({
+      object,
+      dy,
+      previous: new Matrix4(),
+      auto: object.matrixAutoUpdate,
+    }));
+  });
+}
+
+export function drawSeparated(offsets: ReturnType<typeof explodedParts>, draw: () => void) {
+  if (!offsets.length) return draw();
+  try {
+    for (const entry of offsets) {
+      const { object, dy, previous } = entry;
+      entry.auto = object.matrixAutoUpdate;
+      if (entry.auto) object.updateMatrix();
+      previous.copy(object.matrix);
+      object.matrixAutoUpdate = false;
+      object.matrix.elements[13] += dy;
+      object.matrixWorldNeedsUpdate = true;
+    }
+    draw();
+  } finally {
+    for (const { object, previous, auto } of offsets) {
+      object.matrix.copy(previous);
+      object.matrixAutoUpdate = auto;
+      object.updateWorldMatrix(false, true);
+    }
+  }
+}
+
+export class TrackedARControls implements ScreenTracking {
+  private readonly panel = document.createElement("div");
+  private readonly message = document.createElement("span");
+  private readonly actual: HTMLButtonElement;
+  private readonly fit: HTMLButtonElement;
+  private readonly place: HTMLButtonElement;
+  private readonly explode: HTMLButtonElement;
+  private readonly occlude: HTMLButtonElement;
+  private readonly depthState: HTMLElement;
+  private readonly measureButton: HTMLButtonElement;
+  private readonly mode: HTMLSelectElement;
+  private readonly surfaceTools: HTMLDetailsElement;
+  private readonly depthTools: XRDepthTools;
+  private readonly anchors: XRAnchorPanel;
+  private readonly roomLight: XRRoomLight;
+  private readonly light: HTMLButtonElement;
+  private readonly lightState: HTMLElement;
+  private layerCount = 0;
+  private measure?: XRMeasure;
+  private measuring = false;
+  private reference?: XRReferenceSpace;
+  private instruction = "";
+  private readonly reticle = new Mesh(
+    new RingGeometry(0.027, 0.032, 48).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({
+      color: 0xd8f1bf,
+      side: DoubleSide,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  private source?: XRHitTestSource;
+  private placing = false;
+  private generation = 0;
+  private session?: XRSession;
+  private camera?: PerspectiveCamera;
+  private surface?: Vector3;
+  private foot?: Vector3;
+  private returning = false;
+  private realSize = false;
+  private offsets: ReturnType<typeof explodedParts> = [];
+  private undoCount = 0;
+  private redoCount = 0;
+  private noticeTimeout?: number;
+  constructor(
+    private readonly rig: XRSceneRig,
+    private readonly screen: XRScreenInput,
+    private readonly layers: () => IndependentLayers,
+    components: Group,
+    private readonly depth: XROcclusion,
+  ) {
+    this.panel.hidden = true;
+    this.panel.className = "ar-presentation";
+    this.panel.innerHTML = `<div class="ar-sizing" role="group" aria-label="AR scale"><button type="button" data-ar="fit">Fit</button><button type="button" data-ar="actual">Actual size</button></div>
+      <button type="button" data-ar="place">Place on surface</button>
+      <button type="button" data-ar="explode">Exploded view</button>
+      <button type="button" data-ar="occlude">Occlusion <small></small></button>
+      <button type="button" data-ar="light">Match room lighting <small></small></button>
+      <details name="ar-tools">
+        <summary>Surfaces &amp; measurements</summary>
+        <label>Snap to <select data-ar="surface">
+          <option value="auto">Automatic</option>
+          <option value="horizontal">Table or floor</option>
+          <option value="wall">Wall</option>
+        </select></label>
+        <p>Choose Place on surface, then aim the ring where the base should sit.</p>
+        <button type="button" data-ar="measure">Measure distance</button>
+        <p>Tap two spots with the ring to estimate the straight-line distance. Model size has no effect.</p>
+      </details>`;
+    const find = (id: string) => this.panel.querySelector<HTMLButtonElement>(`[data-ar="${id}"]`)!;
+    this.actual = find("actual");
+    this.fit = find("fit");
+    this.place = find("place");
+    this.explode = find("explode");
+    this.occlude = find("occlude");
+    this.surfaceTools = this.panel.querySelector("details")!;
+    this.mode = this.panel.querySelector("select")!;
+    this.measureButton = find("measure");
+    this.measureButton.onclick = () => {
+      if (this.measuring || this.measure?.complete) this.cancelPlacement();
+      else void this.requestPlacement(true);
+    };
+    this.roomLight = new XRRoomLight(rig);
+    this.light = find("light");
+    this.lightState = this.light.querySelector("small")!;
+    this.light.onclick = () => {
+      void this.roomLight.toggle().then(() => this.syncLighting());
+      this.syncLighting();
+    };
+    this.anchors = new XRAnchorPanel(
+      () => {
+        this.editing();
+        this.detach();
+        this.returning = true;
+        this.screen.inspect();
+      },
+      () => void this.requestPlacement(false, true),
+      () =>
+        this.foot && {
+          project: this.layers().project.id,
+          foot: this.foot.toArray(),
+          scale: this.rig.workspaceRoot.scale.x,
+          actual: this.realSize,
+        },
+    );
+    this.depthTools = new XRDepthTools(
+      rig,
+      screen,
+      depth,
+      () => this.editing(),
+      (points) => this.addClay(points),
+    );
+    this.panel.append(this.anchors.panel, this.depthTools.panel);
+    this.depthState = this.occlude.querySelector("small")!;
+    screen.settingsPanel.append(this.panel);
+    this.message.className = "ar-message";
+    this.message.setAttribute("role", "status");
+    this.message.hidden = true;
+    screen.root.append(this.message);
+    this.reticle.visible = false;
+    this.reticle.renderOrder = 10000;
+    this.reticle.raycast = () => {};
+    this.fit.onclick = () => this.resize(false);
+    this.actual.onclick = () => this.resize(true);
+    this.place.onclick = () => {
+      if (this.placing && !this.measuring) this.cancelPlacement();
+      else void this.requestPlacement();
+    };
+    this.occlude.onclick = () => {
+      depth.enabled = !depth.enabled;
+      this.sync();
+    };
+    this.explode.onclick = () => {
+      const expanding = !this.offsets.length;
+      this.cancelPlacement();
+      screen.inspect();
+      screen.outlineUntil = 0;
+      this.offsets = expanding ? explodedParts(rig, layers(), components) : [];
+      this.undoCount = layers().undoCount;
+      this.redoCount = layers().redoCount;
+      this.notice(
+        !expanding
+          ? ""
+          : this.offsets.length
+            ? "Exploded view · Choose a brush to reassemble"
+            : "Show two parts in Separate Layers first",
+      );
+      this.sync();
+    };
+  }
+  private notice(text: string) {
+    if (this.instruction === text) return;
+    window.clearTimeout(this.noticeTimeout);
+    this.instruction = text;
+    this.showHint();
+    if (text && !this.placing && !this.offsets.length && !this.measure?.complete)
+      this.noticeTimeout = window.setTimeout(() => this.notice(""), 3500);
+  }
+  private showHint() {
+    const text = this.depthTools.hint(
+      this.instruction || (this.returning ? this.anchors.world.status : ""),
+    );
+    if (this.message.textContent === text) return;
+    this.message.textContent = text;
+    this.message.hidden = !text;
+  }
+  private surfaceHint() {
+    if (this.anchors.aiming) return this.anchors.instruction;
+    if (this.measuring)
+      return this.measure?.started
+        ? "Aim the ring at the second spot"
+        : "Aim the ring at the first spot";
+    if (this.mode.value === "wall") return "Aim at a wall · Move your phone slowly";
+    if (this.mode.value === "horizontal") return "Aim at a table or floor · Move your phone slowly";
+    return "Aim at a table, floor or wall · Move your phone slowly";
+  }
+  private sync() {
+    this.anchors.sync(!!this.surface);
+    this.actual.setAttribute("aria-pressed", String(this.realSize));
+    this.fit.setAttribute(
+      "aria-pressed",
+      String(
+        !this.realSize &&
+          !!this.camera &&
+          Math.abs(this.rig.workspaceRoot.scale.x - presentationSize(this.rig, this.camera)) < 1e-6,
+      ),
+    );
+    this.explode.setAttribute("aria-pressed", String(!!this.offsets.length));
+    this.place.textContent =
+      this.placing && !this.measuring ? "Cancel placement" : "Place on surface";
+    this.measureButton.textContent = this.measure?.complete
+      ? "Clear measurement"
+      : this.measuring
+        ? "Cancel measurement"
+        : "Measure distance";
+    this.occlude.setAttribute("aria-pressed", String(this.depth.enabled));
+    this.depthState.textContent = !this.depth.enabled
+      ? "Off"
+      : this.depth.active
+        ? "On"
+        : "Waiting for depth";
+  }
+  private syncLighting() {
+    const { status, enabled } = this.roomLight;
+    if (this.lightState.textContent === status) return;
+    this.light.setAttribute("aria-pressed", String(enabled));
+    this.lightState.textContent = status;
+  }
+  start(session: XRSession) {
+    this.session = session;
+    this.panel.hidden = false;
+    this.occlude.hidden = !this.depth.supported;
+    this.place.hidden =
+      !session.requestHitTestSource ||
+      (!!session.enabledFeatures && !session.enabledFeatures.includes("hit-test"));
+    this.surfaceTools.hidden = this.place.hidden;
+    this.roomLight.start(session);
+    this.light.hidden = !this.roomLight.supported;
+    this.syncLighting();
+    this.anchors.start(session, !this.place.hidden);
+    this.layerCount = this.layers().project.layerStack.layers.length;
+    this.mode.value = "auto";
+    this.depthTools.start(!this.place.hidden);
+    this.rig.trackingOrigin.add(this.reticle);
+    this.reset();
+  }
+  stop() {
+    this.reset();
+    this.anchors.stop();
+    this.roomLight.stop();
+    this.depthTools.stop();
+    this.measure?.dispose();
+    this.measure = undefined;
+    this.surfaceTools.open = false;
+    this.reference?.removeEventListener?.("reset", this.onReset);
+    this.reference = undefined;
+    this.showHint();
+    this.session = undefined;
+    this.panel.hidden = true;
+    this.reticle.removeFromParent();
+    this.reticle.geometry.dispose();
+    this.reticle.material.dispose();
+  }
+  reset() {
+    this.editing();
+    this.detach();
+    this.roomLight.suspend();
+    this.camera = undefined;
+    this.realSize = false;
+    this.sync();
+  }
+  suspend() {
+    this.roomLight.suspend();
+    this.depthTools.suspend();
+    this.editing();
+    this.showHint();
+  }
+  editing() {
+    if (this.returning) this.detach();
+    this.depthTools.pause();
+    this.cancelPlacement();
+    this.offsets = [];
+    this.sync();
+  }
+  private onReset = () => {
+    this.depthTools.suspend(true);
+    this.reset();
+    this.screen.resetTrackedView();
+    this.notice("Tracking space reset · Start again");
+  };
+  frame(camera: PerspectiveCamera) {
+    const count = this.layers().project.layerStack.layers.length;
+    if (count !== this.layerCount) {
+      this.layerCount = count;
+      const bounds = this.rig.visibleBounds();
+      if (!bounds.isEmpty()) {
+        bounds.getCenter(this.rig.turntable.centre);
+        const size = bounds.getSize(new Vector3());
+        this.rig.presentationScale = 0.65 / Math.max(0.000001, size.x, size.y, size.z);
+      }
+      this.sync();
+    }
+    if (!this.camera) {
+      this.camera = camera;
+      this.sync();
+    }
+    // While inspecting a separated assembly, only history actions can change the parts.
+    if (
+      this.offsets.length &&
+      (this.undoCount !== this.layers().undoCount || this.redoCount !== this.layers().redoCount)
+    )
+      this.editing();
+  }
+  private async addClay(points: Float32Array) {
+    this.editing();
+    const scale = this.layers().display.precision.millimetresPerUnit / 1000;
+    const transform = scanTransform(this.rig, scale, this.pivot());
+    const added = await this.screen.insertScanClay(() => scanClay(points, transform));
+    if (added) {
+      this.scaleAroundPivot(scale);
+      this.realSize = true;
+      this.sync();
+      this.notice("Room scan added · Actual size · Undo to remove");
+    }
+    return added;
+  }
+  private pivot() {
+    return this.surface ?? this.rig.workspaceRoot.localToWorld(this.rig.turntable.centre.clone());
+  }
+  private scaleAroundPivot(scale: number) {
+    const root = this.rig.workspaceRoot;
+    const centre = this.pivot();
+    root.position
+      .sub(centre)
+      .multiplyScalar(scale / root.scale.x)
+      .add(centre);
+    root.scale.setScalar(scale);
+    root.updateWorldMatrix(true, true);
+  }
+  private resize(actual: boolean) {
+    if (!this.camera) return;
+    this.cancelPlacement();
+    const scale = presentationSize(
+      this.rig,
+      this.camera,
+      actual ? this.layers().display.precision.millimetresPerUnit : undefined,
+    );
+    this.scaleAroundPivot(scale);
+    this.realSize = actual;
+    this.sync();
+    this.screen.closeSettings();
+    if (this.offsets.length) this.notice("Exploded view · Choose a brush to reassemble");
+    else if (actual) this.notice("Actual size · Choose Fit to zoom");
+  }
+  navigate(pinch: boolean) {
+    if (this.placing) return false;
+    if (this.measure?.complete) this.cancelPlacement();
+    if (this.realSize && pinch) {
+      this.notice("Actual size · Choose Fit to zoom");
+      return false;
+    }
+    if (pinch) this.fit.setAttribute("aria-pressed", "false");
+    if (this.surface || this.anchors.world.busy || this.anchors.world.hasAnchor) this.detach();
+    return true;
+  }
+  private detach() {
+    this.returning = false;
+    this.surface = this.foot = undefined;
+    this.anchors.world.detach();
+    this.anchors.sync(false);
+  }
+  private placeAt({ point, rotation }: SurfacePose, create = true, pin?: ModelPin) {
+    // Keep the same project point fixed when the runtime refines a pose.
+    // Recomputing the base would shift the model as clay is added or removed.
+    if (pin && pin.project === this.layers().project.id) {
+      this.foot = new Vector3().fromArray(pin.foot);
+      this.realSize = pin.actual;
+      this.rig.workspaceRoot.scale.setScalar(
+        pin.actual ? this.layers().display.precision.millimetresPerUnit / 1000 : pin.scale,
+      );
+      pinModel(this.rig, this.foot, point, rotation);
+    } else if (!create && this.foot) {
+      pinModel(this.rig, this.foot, point, rotation);
+      this.surface = point;
+      return true;
+    } else {
+      if (!anchorModel(this.rig, point, rotation)) return false;
+      this.foot = this.rig.workspaceRoot.worldToLocal(point.clone());
+    }
+    this.surface = point;
+    if (create) this.anchors.world.place(point, rotation);
+    this.sync();
+    return true;
+  }
+  private cancelPlacement(keepDistance = false) {
+    ++this.generation;
+    this.anchors.cancel();
+    this.placing = false;
+    this.measuring = false;
+    if (!keepDistance) this.measure?.reset();
+    this.reticle.visible = false;
+    const source = this.source;
+    this.source = undefined;
+    try {
+      source?.cancel();
+    } catch {
+      /* The runtime may have ended first. */
+    }
+    this.notice(keepDistance ? (this.measure?.label ?? "") : "");
+    this.sync();
+  }
+  private async requestPlacement(measure = false, marks = false) {
+    const session = this.session;
+    if (!session?.requestHitTestSource) return;
+    this.editing();
+    this.screen.inspect();
+    this.placing = true;
+    this.measuring = measure;
+    if (measure && !this.measure) {
+      this.measure = new XRMeasure();
+      this.rig.trackingOrigin.add(this.measure.group);
+    }
+    const generation = this.generation;
+    this.sync();
+    this.notice(marks ? this.anchors.instruction : this.surfaceHint());
+    try {
+      const space = await session.requestReferenceSpace("viewer");
+      if (generation !== this.generation) return;
+      const source = await session.requestHitTestSource({ space });
+      if (!source) throw new Error("No hit tests");
+      if (generation !== this.generation) source.cancel();
+      else this.source = source;
+    } catch {
+      if (generation !== this.generation) return;
+      this.cancelPlacement();
+      this.notice("Surface detection unavailable · Recenter to reset");
+    }
+  }
+  update(frame: XRFrame, reference: XRReferenceSpace | null, pose: XRViewerPose | null) {
+    if (!this.session) return;
+    if (reference && reference !== this.reference) {
+      if (this.reference) this.onReset();
+      this.reference?.removeEventListener?.("reset", this.onReset);
+      this.reference = reference;
+      reference.addEventListener?.("reset", this.onReset);
+    }
+    const tracked = !!pose && !pose.emulatedPosition && frame.session.visibilityState === "visible";
+    this.roomLight.update(frame, reference, tracked);
+    if (!this.screen.settingsPanel.hidden) this.syncLighting();
+    if (!this.screen.editingWorkspace) {
+      const world = this.anchors.world;
+      const anchor = world.update(frame, reference, tracked);
+      if (anchor) {
+        const applied = this.placeAt(anchor, false, this.foot ? undefined : world.restoredPin);
+        if (this.returning) {
+          this.returning = false;
+          this.notice(applied ? "Returned to anchor" : "Show a model before placing it");
+        }
+      } else if (this.returning && !world.busy && !world.hasAnchor) {
+        this.returning = false;
+        this.notice(world.status);
+      }
+    }
+    this.depthTools.update(
+      tracked && !!reference,
+      this.surface,
+      this.rig.workspaceRoot.quaternion,
+      !!this.offsets.length,
+    );
+    this.showHint();
+    if (this.actual.disabled !== !tracked)
+      this.actual.disabled = this.place.disabled = this.measureButton.disabled = !tracked;
+    if (!tracked && this.measure?.started) this.cancelPlacement();
+    if (!tracked && this.placing) this.reticle.visible = false;
+    if (!this.screen.settingsPanel.hidden && this.depth.supported) {
+      const state = !this.depth.enabled ? "Off" : this.depth.active ? "On" : "Waiting for depth";
+      if (this.depthState.textContent !== state) this.depthState.textContent = state;
+    }
+    if (!this.source) return;
+    this.reticle.visible = false;
+    if (!tracked || !reference || !pose) return;
+    try {
+      for (const hit of frame.getHitTestResults(this.source)) {
+        const target = hit.getPose(reference);
+        if (!target) continue;
+        const snap = snapSurface(
+          target.transform,
+          pose.transform.position,
+          this.measuring || this.anchors.aiming ? "auto" : (this.mode.value as SurfaceMode),
+        );
+        if (!snap) continue;
+        this.reticle.position.copy(snap.point);
+        this.reticle.quaternion.copy(snap.rotation);
+        this.reticle.visible = true;
+        break;
+      }
+      if (this.measuring)
+        this.measure?.preview(this.reticle.visible ? this.reticle.position : undefined);
+      this.notice(
+        !this.reticle.visible || this.anchors.aiming
+          ? this.surfaceHint()
+          : !this.measuring
+            ? "Tap to place on the ring"
+            : !this.measure?.started
+              ? "Tap to mark the first spot"
+              : this.measure.label
+                ? this.measure.label + " · Tap to finish"
+                : "Move the ring to the second spot",
+      );
+    } catch {
+      this.cancelPlacement();
+      this.notice("Surface detection stopped");
+    }
+  }
+  tap() {
+    if (!this.placing) return !!this.offsets.length;
+    if (this.reticle.visible) {
+      const point = this.reticle.position.clone();
+      if (this.measuring && this.measure) {
+        if (this.measure.tap(point) && this.measure.complete) this.cancelPlacement(true);
+        return true;
+      }
+      const pose = { point, rotation: this.reticle.quaternion.clone() };
+      if (this.anchors.aiming) {
+        const result = this.anchors.tap(
+          pose,
+          this.surface && { point: this.surface, rotation: this.rig.workspaceRoot.quaternion },
+        );
+        if (!result) this.notice(this.anchors.instruction);
+        else {
+          this.cancelPlacement();
+          this.notice(
+            result.pose && !this.placeAt(result.pose, true, result.pin)
+              ? "Show a model before placing it"
+              : result.message,
+          );
+        }
+        return true;
+      }
+      if (this.placeAt(pose)) {
+        this.cancelPlacement();
+      } else this.notice("Show a model before placing it");
+    }
+    return true;
+  }
+  covers(point: Vector3, camera: PerspectiveCamera) {
+    return this.depth.covers(point, camera);
+  }
+  render(draw: () => void) {
+    this.roomLight.render(() => drawSeparated(this.offsets, draw));
+  }
+}

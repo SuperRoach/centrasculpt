@@ -207,9 +207,37 @@ try {
       .textContent(),
     /base upright/i,
   );
+  const profiles = page.locator("#manufacturing-profiles");
+  const checks = page.locator(".plate-check");
+  const target = profiles.getByLabel("Object or part");
+  const buildAxis = profiles.getByLabel("Build direction");
+  const report = profiles.getByRole("region", { name: "Manufacturing results" });
+  await checks.nth(lidIndex).click();
+  await profiles.getByRole("status").filter({ hasText: "3MF build direction -Y" }).waitFor();
+  assert.equal(await target.locator("option:checked").textContent(), "Controls Lid");
+  assert.equal(await buildAxis.inputValue(), "-Y");
+  assert.equal(await report.textContent(), "");
+  await profiles.getByRole("button", { name: "Inspect model" }).click();
+  await profiles
+    .getByRole("status")
+    .filter({ hasText: "Sampled at 1:1" })
+    .waitFor({ timeout: 120000 });
+  assert((await report.textContent()).length > 0);
   const old = await page.getAttribute("#plate-download", "href");
   await options.nth(lidIndex).selectOption("upright");
+  assert.equal(await report.textContent(), "");
+  assert.equal(await buildAxis.inputValue(), "+Y");
+  await profiles.getByRole("status").filter({ hasText: "orientation changed" }).waitFor();
   await ready(old);
+  await page
+    .locator(".plate-part")
+    .nth(lidIndex)
+    .getByText(/out of date/)
+    .waitFor();
+  await checks.nth(1 - lidIndex).click();
+  assert.equal(await target.locator("option:checked").textContent(), "Controls Base");
+  assert.equal(await buildAxis.inputValue(), "+Y");
+  assert.equal(await report.textContent(), "");
   await verifyPlate(page, true);
   for (const field of ["#plate-width", "#plate-depth"]) {
     await page.fill(field, "50");

@@ -11,8 +11,10 @@
 #quest-handoff p { overflow-wrap: anywhere; font-size: 14px; margin: 0 0 20px; }
 #quest-handoff button { min-height: 44px; padding: 10px 18px; font-size: 14px; font-weight: 600; }
 #handoff-create { width: 100%; }
-#quest-handoff :is(#handoff-confirm,#handoff-create) { color: #fff; background: #294640; border-color: #294640; }
-#quest-handoff :is(#handoff-confirm,#handoff-create):hover { background: #416555; }
+#handoff-files:not([hidden]) { display: grid; gap: 8px; margin-bottom: 16px; }
+#quest-handoff :is(#handoff-options,#handoff-files) [hidden] { display: none; }
+#quest-handoff :is(#handoff-confirm,#handoff-create,#handoff-options[hidden] + #handoff-files #handoff-download) { color: #fff; background: #294640; border-color: #294640; }
+#quest-handoff :is(#handoff-confirm,#handoff-create,#handoff-options[hidden] + #handoff-files #handoff-download):hover { background: #416555; }
 #quest-handoff form { margin: 20px 0; border-top: 1px solid #dce3d8; padding-top: 18px; }
 #quest-handoff label { font-size: 13px; letter-spacing: normal; margin-bottom: 8px; }
 #quest-handoff form > div { display: flex; gap: 8px; }

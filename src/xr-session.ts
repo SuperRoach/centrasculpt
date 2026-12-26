@@ -137,9 +137,17 @@ export class XRSessionController {
     try {
       // requestSession must stay directly in the trusted click path, before any await/preparation.
       const options: XRSessionInit = { optionalFeatures: ["local-floor"] };
-      if (this.environment === "passthrough" && this.hooks.screenOverlay) {
-        options.optionalFeatures = ["local-floor", "dom-overlay"];
-        options.domOverlay = { root: this.hooks.screenOverlay };
+      if (this.environment === "passthrough") {
+        options.optionalFeatures = ["local-floor", "depth-sensing"];
+        options.depthSensing = {
+          usagePreference: ["cpu-optimized"],
+          dataFormatPreference: ["luminance-alpha", "float32"],
+          matchDepthView: true,
+        };
+        if (this.hooks.screenOverlay) {
+          options.optionalFeatures.push("dom-overlay", "hit-test", "anchors", "light-estimation");
+          options.domOverlay = { root: this.hooks.screenOverlay };
+        }
       }
       const request = this.xr.requestSession(environmentMode(this.environment), options);
       session = await request;

@@ -282,6 +282,9 @@ try {
   await page.mouse.move(x + 35, y + 15, { steps: 12 });
   await page.mouse.up();
   await page.locator("#undo:enabled").waitFor();
+  await expect(tips).toContainText("One eye down");
+  await page.mouse.click(x - 86, y);
+  await page.locator("#undo:enabled").waitFor();
   await page.getByText(/Choose Subtract and drag/).waitFor();
   await page.click("#undo");
   await page.click("#redo");

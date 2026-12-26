@@ -49,11 +49,11 @@ async function device() {
   await page.waitForSelector("#project-menu-toggle");
   return page;
 }
-async function show(page) {
+async function show(page, expected = "#handoff-create") {
   await page.click("#project-menu-toggle");
   await page.click("#project-more summary");
   await page.click('[data-project-menu="quest-handoff"]');
-  await page.waitForSelector("#handoff-create");
+  await page.waitForSelector(expected);
 }
 async function pair(sender, receiver) {
   await show(sender);
@@ -82,6 +82,71 @@ async function transfer(sender, receiver) {
   await status(receiver, /Received .*grip.form/);
   assert.equal(await receiver.textContent("#handoff-confirm"), "Open copy");
   await sender.click("#handoff-cancel");
+}
+
+async function manualTransfer() {
+  const page = await device();
+  await page.waitForSelector("#header-save:enabled");
+  // No WebRTC and no native share sheet. Only a download and the local file
+  // picker are available. The test never invokes the OS sharing implementation.
+  await page.evaluate(() => {
+    Object.defineProperty(window, "RTCPeerConnection", { value: undefined });
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+  });
+  await show(page, "#handoff-download");
+  assert.ok(await page.locator("#handoff-share").isHidden());
+  await page.setInputFiles("#handoff-file", {
+    name: "Grip.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("wrong extension"),
+  });
+  await status(page, /ending in .form/);
+  const pick = page.waitForEvent("filechooser");
+  await page.click("#handoff-open");
+  await (await pick).setFiles({
+    name: "Ergonomic grip.form",
+    mimeType: "application/x-centra-sculpt",
+    buffer: bytes,
+  });
+  await page
+    .locator("#project-message")
+    .filter({ hasText: /Received .*grip.form/ })
+    .waitFor({ state: "attached" });
+
+  await page.evaluate(() => {
+    window.sharedFiles = [];
+    Object.defineProperties(navigator, {
+      canShare: {
+        value: ({ files }) =>
+          files?.length === 1 &&
+          files[0].name.endsWith(".form") &&
+          files[0].type === "application/x-centra-sculpt",
+      },
+      share: {
+        value: async ({ files }) => {
+          window.sharedFiles.push(files[0].name);
+          throw new DOMException("Mock cancelled", "AbortError");
+        },
+      },
+    });
+  });
+  await show(page, "#handoff-share");
+  await page.click("#handoff-share");
+  await page.waitForSelector("#handoff-confirm");
+  assert.deepEqual(await page.evaluate(() => window.sharedFiles), []);
+  await page.click("#handoff-confirm");
+  await status(page, /Sharing cancelled/);
+  assert.deepEqual(await page.evaluate(() => window.sharedFiles), ["Ergonomic grip.form"]);
+  const download = page.waitForEvent("download");
+  await page.click("#handoff-download");
+  const copy = await download;
+  assert.equal(copy.suggestedFilename(), "Ergonomic grip.form");
+  assert.equal(await copy.failure(), null);
+  await status(page, /Download requested/);
+  await page.click("#handoff-cancel");
+  console.log(
+    "Manual handoff validated file selection, explicit mock sharing, cancellation and download.",
+  );
 }
 
 try {
@@ -126,6 +191,7 @@ try {
   await open;
   assert.match(await desktop.title(), /^Ergonomic grip.form/);
   await desktop.waitForSelector("#header-save:is([data-state=unsaved],[data-state=autosaved])");
+  await manualTransfer();
   assert.deepEqual(errors, []);
   assert(signals.some((data) => data.includes('"answer"')));
   assert(signals.every((data) => data.length <= 16384 && !data.includes("Ergonomic")));

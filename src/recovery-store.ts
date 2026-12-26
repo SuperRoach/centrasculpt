@@ -12,12 +12,15 @@ export type RecoveryRecord = {
   bytes: number;
   checksum: number;
   order?: number;
+  /** Explicitly kept drafts stay outside the rolling autosave window. */
+  kept?: true;
 };
 export interface RecoveryStore {
   list(): Promise<RecoveryRecord[]>;
   read(id: string): Promise<{ record: RecoveryRecord; data: ArrayBuffer }>;
   write(record: RecoveryRecord, data: ArrayBuffer, signal: AbortSignal): Promise<void>;
-  clear(): Promise<void>;
+  keep(ids: string[]): Promise<void>;
+  clear(id?: string): Promise<void>;
   enabled(): Promise<boolean>;
   setEnabled(value: boolean): Promise<void>;
   close(): void;
@@ -193,10 +196,18 @@ export class IndexedRecoveryStore implements RecoveryStore {
               tx.abort();
               return;
             }
-            const old = (request.result as RecoveryRecord[])
-              .filter((r) => r.id !== record.id)
+            const existing = request.result as RecoveryRecord[];
+            if (existing.some((r) => r.kept && r.id === record.id)) {
+              tx.abort();
+              return;
+            }
+            const old = existing
+              .filter((r) => !r.kept && r.id !== record.id)
               .sort((a, b) => (b.order ?? 0) - (a.order ?? 0) || b.createdAt - a.createdAt);
-            const stored = { ...record, order: Math.max(0, ...old.map((r) => r.order ?? 0)) + 1 },
+            const stored = {
+                ...record,
+                order: Math.max(0, ...existing.map((r) => r.order ?? 0)) + 1,
+              },
               all = [stored, ...old];
             let bytes = 0;
             const keep = new Set<string>();
@@ -220,10 +231,28 @@ export class IndexedRecoveryStore implements RecoveryStore {
       signal,
     );
   }
-  async clear(): Promise<void> {
+  async keep(ids: string[]): Promise<void> {
+    // Pin the exact choices in a single metadata transaction. Never copy large
+    // payloads or recreate checkpoints deleted by a different tab.
+    await this.mutate(["records"], (tx) => {
+      const records = tx.objectStore("records");
+      for (const id of ids) {
+        const request = records.get(id);
+        request.onsuccess = () => {
+          const record: RecoveryRecord | undefined = request.result;
+          if (!record) tx.abort();
+          else records.put({ ...record, kept: true }, id);
+        };
+      }
+    });
+  }
+  async clear(id?: string): Promise<void> {
     await this.mutate(["records", "payloads"], (tx) => {
-      tx.objectStore("records").clear();
-      tx.objectStore("payloads").clear();
+      for (const name of ["records", "payloads"]) {
+        const store = tx.objectStore(name);
+        if (id === undefined) store.clear();
+        else store.delete(id);
+      }
     });
   }
   async enabled(): Promise<boolean> {

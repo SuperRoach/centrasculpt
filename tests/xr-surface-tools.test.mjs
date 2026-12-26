@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { BoxGeometry, Group, Mesh, Quaternion, Raycaster, Vector3 } from "three";
+import { snapSurface, XRMeasure } from "../work/test-build/xr-surface-tools.mjs";
+import { anchorModel } from "../work/test-build/xr-tracked-ar.mjs";
+
+const x = new Vector3(1, 0, 0);
+const y = new Vector3(0, 1, 0);
+const z = new Vector3(0, 0, 1);
+const origin = new Vector3();
+
+function hit(normal, position, twist = 0) {
+  return {
+    position,
+    orientation: new Quaternion()
+      .setFromUnitVectors(y, normal)
+      .multiply(new Quaternion().setFromAxisAngle(y, twist)),
+  };
+}
+
+function near(actual, expected) {
+  assert.ok(actual.distanceTo(expected) < 1e-7, `${actual.toArray()} vs ${expected.toArray()}`);
+}
+
+test("table and floor face the viewer, ignoring unstable twist and preserving the hit", () => {
+  const viewer = new Vector3(1, 1, 0);
+  const front = new Vector3(1, 0, 1).normalize();
+  for (const height of [-0.8, -0.1]) {
+    const plane = hit(y, new Vector3(0, height, -1), -2.5);
+    const original = plane.orientation.clone();
+    const result = snapSurface(plane, viewer);
+    assert.equal(result.kind, "horizontal");
+    near(result.point, plane.position);
+    assert.notEqual(result.point, plane.position);
+    near(y.clone().applyQuaternion(result.rotation), y);
+    near(z.clone().applyQuaternion(result.rotation), front);
+    assert.ok(plane.orientation.equals(original));
+    assert.equal(snapSurface(plane, viewer, "wall"), null);
+    assert.equal(snapSurface(plane, viewer, "horizontal").kind, "horizontal");
+  }
+  const overhead = snapSurface(hit(y, new Vector3(0, -1, 0)), origin);
+  near(z.clone().applyQuaternion(overhead.rotation), z);
+});
+
+test("wall normal faces the phone and the model stays upright, including reversed normals", () => {
+  const target = new Vector3(0, 1, -2);
+  const viewer = new Vector3(0.5, 1.5, 0);
+  for (const direction of [1, -1]) {
+    const wall = hit(z.clone().multiplyScalar(direction), target, direction * 1.1);
+    const pose = snapSurface(wall, viewer, "wall");
+    assert.equal(pose.kind, "wall");
+    assert.equal(snapSurface(wall, viewer).kind, "wall");
+    assert.equal(snapSurface(wall, viewer, "horizontal"), null);
+    near(x.clone().applyQuaternion(pose.rotation), x);
+    near(y.clone().applyQuaternion(pose.rotation), z);
+    near(z.clone().applyQuaternion(pose.rotation), y.clone().negate());
+
+    const root = new Group();
+    root.scale.setScalar(0.001);
+    const box = new BoxGeometry(30, 60, 40).translate(10, 20, -5);
+    box.computeBoundingBox();
+    const rig = { workspaceRoot: root, visibleBounds: () => box.boundingBox };
+    assert.ok(anchorModel(rig, pose.point, pose.rotation));
+    near(root.localToWorld(new Vector3(10, -10, -5)), target);
+    near(root.localToWorld(new Vector3(10, 50, -5)), target.clone().addScaledVector(z, 0.06));
+  }
+});
+
+test("small tilts preserve surface contact while steep, downward and invalid hits are ignored", () => {
+  const target = new Vector3(0, -0.2, -1);
+  for (const normal of [new Vector3(0.1, 1, 0), new Vector3(0.8, 0.1, 1)]) {
+    normal.normalize();
+    const plane = hit(normal, target, 0.8);
+    const pose = snapSurface(plane, origin);
+    near(y.clone().applyQuaternion(pose.rotation), normal);
+    assert.ok(Math.abs(pose.rotation.length() - 1) < 1e-8);
+  }
+  assert.equal(snapSurface(hit(y.clone().negate(), target), origin), null);
+  assert.equal(snapSurface(hit(new Vector3(0, 1, 1).normalize(), target), origin), null);
+  assert.equal(snapSurface(hit(y, origin), origin), null);
+  const invalid = new Vector3(1, 0, NaN);
+  assert.equal(snapSurface(hit(y, target), invalid), null);
+  assert.equal(snapSurface(hit(y, invalid), origin), null);
+  for (const orientation of [
+    new Quaternion(0, 0, 0, 0),
+    new Quaternion(0, NaN, 0, 1),
+    new Quaternion(0, 0, 0, Infinity),
+  ]) {
+    assert.equal(snapSurface({ orientation, position: target }, origin), null);
+  }
+});
+
+test("two taps fix a real-world diagonal independent of the sculpture, and lock the displayed endpoints", () => {
+  const measure = new XRMeasure();
+  const tracking = new Group();
+  tracking.add(measure.group);
+  const from = new Vector3(0, 0, -1);
+  const to = new Vector3(0.3, -0.4, -1);
+  assert.ok(!measure.started && !measure.complete && !measure.group.visible);
+  measure.preview(to);
+  assert.equal(measure.label, "");
+  assert.ok(measure.tap(from));
+  assert.ok(measure.started && !measure.complete && measure.group.visible);
+  from.set(100, 5, 4);
+  measure.preview(to);
+  assert.equal(measure.label, "≈ 50 cm");
+  measure.preview();
+  assert.equal(measure.label, "");
+  assert.ok(measure.started);
+  assert.ok(measure.tap(to));
+  assert.ok(measure.complete);
+  to.set(0, 0, 100);
+  measure.preview(to);
+  assert.equal(measure.tap(to), false);
+  assert.equal(measure.label, "≈ 50 cm");
+
+  // Check the actual rendered cylinder endpoints rather than the text alone.
+  const line = measure.group.children.find((o) => o.geometry.type === "CylinderGeometry");
+  near(line.localToWorld(new Vector3(0, -0.5, 0)), new Vector3(0, 0, -1));
+  near(line.localToWorld(new Vector3(0, 0.5, 0)), new Vector3(0.3, -0.4, -1));
+  const ray = new Raycaster(origin, z.clone().negate());
+  assert.deepEqual(ray.intersectObject(measure.group, true), []);
+  measure.group.traverse((o) => {
+    if (o instanceof Mesh) assert.ok(!o.material.depthWrite);
+  });
+  measure.reset();
+  assert.equal(measure.label, "");
+  assert.ok(!measure.started && !measure.complete && !measure.group.visible);
+  assert.ok(measure.tap(origin));
+  assert.ok(measure.tap(new Vector3(0, -1.244, 0)));
+  assert.equal(measure.label, "≈ 1.24 m");
+  near(line.localToWorld(new Vector3(0, 0.5, 0)), new Vector3(0, -1.244, 0));
+  measure.dispose();
+  assert.equal(tracking.children.length, 0);
+});
+
+test("invalid endpoints, duplicate taps and lost previews never commit stale distances", () => {
+  const measure = new XRMeasure();
+  const invalid = new Vector3(NaN, 0, 0);
+  assert.ok(!measure.tap(invalid));
+  assert.ok(!measure.started);
+  assert.ok(measure.tap(origin));
+  for (const endpoint of [invalid, origin, new Vector3(0.001, 0, 0), new Vector3(0, Infinity, 0)]) {
+    measure.preview(x);
+    assert.equal(measure.label, "≈ 1.00 m");
+    assert.ok(!measure.tap(endpoint));
+    assert.equal(measure.label, "");
+    assert.ok(!measure.complete);
+  }
+  measure.reset();
+  assert.ok(measure.tap(x));
+  assert.ok(measure.tap(y));
+  assert.equal(measure.label, "≈ 1.41 m");
+  measure.dispose();
+});

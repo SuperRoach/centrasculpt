@@ -2,7 +2,15 @@ import { Vector3 } from "three";
 import { exportFilename } from "./export-filename";
 import type { SdfLayer } from "./layers";
 import type { PrintFace } from "./print-orientation";
-import { type Placement, type PlatePart, PREVIEW_SIZE, type PrintBed } from "./print-plate";
+import {
+  chosenFace,
+  type Placement,
+  type PlateOrientation,
+  type PlatePart,
+  PREVIEW_SIZE,
+  type PrintBed,
+  plateBuildAxis,
+} from "./print-plate";
 import type { PlateReply, PlateRequest } from "./print-plate-worker";
 import type { Directory } from "./project-folders";
 import { folderExport } from "./project-workspace";
@@ -10,7 +18,7 @@ import type { PrintReport } from "./stl-export";
 import { transformMatrix } from "./transform";
 import "./print-plate.css";
 
-export type PlateEntry = { part: PlatePart; report: PrintReport };
+export type PlateEntry = { part: PlatePart; report: PrintReport; layerId?: string };
 
 export function plateEntry(
   name: string,
@@ -37,6 +45,7 @@ export function plateEntry(
     right.transformDirection(matrix);
   }
   return {
+    layerId: layer?.id,
     part: {
       name,
       data,
@@ -107,6 +116,14 @@ export function mountPrintPlate(
   directory: Directory | undefined,
   budget: number,
   current: () => boolean,
+  inspection: {
+    select: (orientation: PlateOrientation) => void;
+    changed: (
+      id: string,
+      axis: PlateOrientation["axis"] | undefined,
+      onChecked: () => void,
+    ) => boolean;
+  },
 ) {
   const worker = new Worker(new URL("./print-plate-worker.ts", import.meta.url), {
     type: "module",
@@ -136,7 +153,7 @@ export function mountPrintPlate(
   const figure = panel.querySelector("figure")!;
   const name = exportFilename(projectName, "3mf");
   const parts = entries.map((e) => e.part);
-  const controls = entries.map(({ part, report }, index) => {
+  const controls = entries.map(({ part, report, layerId }, index) => {
     const row = document.createElement("div");
     row.className = "plate-part";
     const label = document.createElement("label");
@@ -149,6 +166,17 @@ export function mountPrintPlate(
     select.add(new Option("Top down", "inverted"));
     label.append(select);
     const info = document.createElement("span");
+    const check = document.createElement("button");
+    check.type = "button";
+    check.className = "plate-check";
+    check.hidden = true;
+    check.textContent = "Check this orientation";
+    check.setAttribute("aria-controls", "manufacturing-profiles");
+    const note = document.createElement("span");
+    note.setAttribute("role", "status");
+    const stale = document.createElement("span");
+    stale.className = "error";
+    stale.setAttribute("role", "status");
     const details = document.createElement("details");
     const summary = document.createElement("summary");
     summary.textContent = report.warnings.length
@@ -166,10 +194,11 @@ export function mountPrintPlate(
       details.append(note);
     }
     details.append(body);
-    row.append(label, info, details);
+    row.append(label, info, check, note, stale, details);
     panel.querySelector("#plate-orientations")!.append(row);
-    return { select, info };
+    return { select, info, check, note, stale, layerId };
   });
+  let facesByPart: PrintFace[][] = [];
   let url: string | undefined,
     id = 0,
     timer = 0,
@@ -182,7 +211,11 @@ export function mountPrintPlate(
     link.hidden = figure.hidden = true;
     link.removeAttribute("href");
     actions.querySelector(".save-export-folder")?.remove();
-    for (const { info } of controls) info.textContent = "";
+    for (const { info, check, note } of controls) {
+      info.textContent = note.textContent = "";
+      check.hidden = true;
+      check.onclick = null;
+    }
   }
   function report(text: string, error = false) {
     status.textContent = text;
@@ -222,6 +255,7 @@ export function mountPrintPlate(
     if (data.id !== id || stopped) return;
     if (!current()) return cancel("Project changed. Prepare the export again.");
     stop.hidden = true;
+    facesByPart = data.faces;
     data.faces.forEach((faces, i) => {
       const { select } = controls[i];
       if (select.options[0].text !== "Automatic") return;
@@ -248,6 +282,21 @@ export function mountPrintPlate(
         " mm² contact" +
         (review ? " · Limited contact, check supports" : "");
       controls[i].info.classList.toggle("error", review);
+      const { layerId, check, note, stale } = controls[i];
+      const axis = plateBuildAxis(p.normal);
+      if (!layerId) {
+        note.textContent = "Export a single layer or marked parts to check orientation.";
+      } else if (!axis) {
+        note.textContent = "Angled face · checks support only the six sculpture axes.";
+      } else {
+        check.hidden = false;
+        check.setAttribute("aria-label", `Check this orientation for ${parts[i].name} · ${axis}`);
+        check.onclick = () => {
+          if (!current()) return cancel("Project changed. Prepare the export again.");
+          stale.textContent = "";
+          inspection.select({ id: layerId, axis });
+        };
+      }
     });
     preview(panel.querySelector("canvas")!, bed(), placements);
     const blob = new Blob([archive], { type: "model/3mf" });
@@ -279,7 +328,22 @@ export function mountPrintPlate(
     }
   };
   stop.onclick = () => cancel("3MF cancelled. Prepare again to start over.");
-  for (const { select } of controls) select.onchange = () => request(false);
+  controls.forEach(({ select, layerId, stale }, index) => {
+    select.onchange = () => {
+      const faces = facesByPart[index];
+      if (layerId && faces && current()) {
+        const axis = plateBuildAxis(chosenFace(parts[index], faces, select.value));
+        if (
+          inspection.changed(layerId, axis, () => {
+            stale.textContent = "";
+          })
+        )
+          stale.textContent =
+            "Orientation changed. The previous manufacturing check is out of date.";
+      }
+      request(false);
+    };
+  });
   for (const field of fields) field.oninput = () => request(false);
   request(true);
   return () => {

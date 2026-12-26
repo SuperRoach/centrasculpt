@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BoxGeometry, Euler, Quaternion, Vector3 } from "three";
 import { analysePrintFaces } from "../work/test-build/print-orientation.mjs";
-import { chosenFace, GAP, layoutPlate, MARGIN } from "../work/test-build/print-plate.mjs";
+import {
+  chosenFace,
+  GAP,
+  layoutPlate,
+  MARGIN,
+  plateBuildAxis,
+} from "../work/test-build/print-plate.mjs";
 
 function box(width, height, depth, rotation = new Quaternion()) {
   const mesh = new BoxGeometry(width, height, depth).toNonIndexed().applyQuaternion(rotation);
@@ -87,4 +93,43 @@ test("manual bed-face overrides change only the output pose", () => {
   const [side] = layoutPlate([part], [[1, 0, 0]], { width: 100, depth: 100 });
   near(side.height, 30);
   near(side.contact, 4 * 22);
+});
+
+test("manufacturing checks point away from the bed on each sculpture axis", () => {
+  for (const [index, letter] of ["X", "Y", "Z"].entries()) {
+    const positive = [0, 0, 0];
+    positive[index] = 1;
+    assert.equal(plateBuildAxis(positive), `-${letter}`);
+    assert.equal(plateBuildAxis(positive.map((v) => -v)), `+${letter}`);
+  }
+  for (const normal of [
+    [0, 0, 0],
+    [NaN, 1, 0],
+    [0.0001, 0.999999995, 0],
+    [0.6, 0.8, 0],
+  ])
+    assert.equal(plateBuildAxis(normal), undefined);
+});
+
+test("rotated parts use the final sculpture-space face, independent of bed packing", () => {
+  for (const [angle, axis, reversed] of [
+    [Math.PI / 2, "+Z", "-Z"],
+    [Math.PI, "-Y", "+Y"],
+    [Math.PI / 8, undefined, undefined],
+  ]) {
+    const part = box(68, 9, 14, new Quaternion().setFromEuler(new Euler(angle, 0, 0)));
+    const faces = analysePrintFaces(
+      part.data,
+      part.up.map((v) => -v),
+      part.right,
+    );
+    for (const choice of ["auto", "upright", "inverted", "reverse"]) {
+      const normal = chosenFace(part, faces, choice);
+      const [p] = layoutPlate([part], [normal], { width: 42, depth: 92 });
+      const expected = ["auto", "upright"].includes(choice) ? axis : reversed;
+      assert.equal(plateBuildAxis(p.normal), expected);
+      // The third column of the 3MF transform is the final +Z build direction.
+      if (expected) near(p.transform[expected[1] === "Y" ? 5 : 8], expected[0] === "+" ? 1 : -1);
+    }
+  }
 });

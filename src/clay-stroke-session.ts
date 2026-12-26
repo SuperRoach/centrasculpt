@@ -33,7 +33,7 @@ export class ClayStrokeSession {
   private cursor = 0;
   private commitMeshChunks = 0;
   private replayTime = 0;
-  onCommit?: (mode: SculptSettings["mode"]) => void;
+  onCommit?: (mode: SculptSettings["mode"], start: Point3 | undefined) => void;
   constructor(
     private readonly layers: () => IndependentLayers,
     private readonly changed: () => void = () => {},
@@ -247,7 +247,7 @@ export class ClayStrokeSession {
         this.phase = "committing";
         return;
       }
-      if (this.layers().finishStroke(releaseLive)) this.onCommit?.(this.settings.mode);
+      if (this.layers().finishStroke(releaseLive)) this.onCommit?.(this.settings.mode, this.raw[0]);
       this.phase = "idle";
       this.changed();
       return;
@@ -334,7 +334,7 @@ export class ClayStrokeSession {
       if (runtime.mesher.pendingChunks) return false;
     }
     if (!this.pending && this.cursor === this.queue.length) {
-      if (this.layers().finishStroke()) this.onCommit?.(this.settings.mode);
+      if (this.layers().finishStroke()) this.onCommit?.(this.settings.mode, this.raw[0]);
       this.phase = "idle";
       this.queue = [];
       this.changed();

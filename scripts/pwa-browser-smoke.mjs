@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
 import { createBaseProject } from "../work/test-build/layers.mjs";
@@ -132,7 +132,16 @@ try {
     const key = (await caches.keys()).find((key) => key.startsWith("centra-sculpt:"));
     return (await (await caches.open(key)).keys()).map((r) => r.url);
   }, data);
-  assert(cache.every((url) => url.startsWith(origin) && !url.endsWith(".form")));
+  assert(cache.every((url) => url.startsWith(origin)));
+  assert(
+    !cache.some((url) => /camera-ai\/|camera-(people|hands|depth)-worker-|ort-wasm-/.test(url)),
+    "Camera AI is opt-in",
+  );
+  // Pip ships with the app. No user projects belong in the static cache.
+  assert.deepEqual(
+    cache.filter((url) => url.endsWith(".form")),
+    [origin + "about/pip.form"],
+  );
   for (const file of [
     "assets/library-worker-",
     "assets/export-worker-",
@@ -146,6 +155,32 @@ try {
       file,
     );
   console.log("Cached", cache.length, "assets under", base);
+  const workers = (await readdir(outDir + "/assets")).filter((name) =>
+    /^camera-(people|hands|depth)-worker-.*\.js$/.test(name),
+  );
+  assert.equal(workers.length, 3);
+  const loadCameraModel = (workerName) =>
+    page.evaluate(
+      async ({ origin, name }) => {
+        const worker = new Worker(origin + "assets/" + name, { type: "module" });
+        try {
+          return await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error("AI startup timed out")), 30000);
+            worker.onerror = (event) => reject(new Error(event.message));
+            worker.onmessage = ({ data }) => {
+              clearTimeout(timeout);
+              if (data.type === "error") reject(new Error(data.message));
+              else resolve(data.type);
+            };
+            worker.postMessage({ type: "init", base: origin + "camera-ai" });
+          });
+        } finally {
+          worker.terminate();
+        }
+      },
+      { origin, name: workerName },
+    );
+  for (const workerName of workers) assert.equal(await loadCameraModel(workerName), "ready");
   await page.click("#project-menu-toggle");
   await page.locator("#project-menu").screenshot({ path: output + "/menu.png" });
   await page.evaluate(() => {
@@ -187,6 +222,8 @@ try {
   await context.setOffline(true);
   const launch = await page.goto(origin + "?open=form", { waitUntil: "domcontentloaded" });
   assert(launch.fromServiceWorker());
+  for (const workerName of workers) assert.equal(await loadCameraModel(workerName), "ready");
+  console.log("AI loaded on demand and restarted offline.");
   await opened("First.form");
   await page.waitForSelector("#header-save[data-state=saved]");
   await page.locator("#viewport > canvas").first().click();
@@ -212,6 +249,13 @@ try {
     .locator('article img[src="screenshots/plate-faces.png"]')
     .evaluate((img) => img.decode());
   await help.close();
+  const demo = await context.newPage();
+  const about = await demo.goto(origin + "about/", { waitUntil: "domcontentloaded" });
+  assert(about.fromServiceWorker());
+  await demo.getByRole("link", { name: "Sculpt Pip" }).click();
+  await demo.locator(".first-strokes").filter({ hasText: "Wonky horn" }).waitFor();
+  await demo.close();
+  console.log("Offline About opened an editable Pip.");
   const folderFiles = async (path = "") =>
     page.evaluate(async (path) => {
       const root = await window.showDirectoryPicker();

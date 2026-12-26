@@ -13,7 +13,7 @@ import {
 import { DEFAULT_ENCLOSURE, type EnclosureParameters, enclosurePlan } from "./enclosure-recipe";
 import type { IndependentLayers } from "./independent-layers";
 import type { LayerStack } from "./layers";
-import { ModellingAPI } from "./modelling-api";
+import { convertSource, ModellingAPI } from "./modelling-api";
 import {
   type PrimitiveSource,
   primitiveGeometry,
@@ -204,7 +204,11 @@ export class EnclosureControls {
         }
       }
       const mesh = ghost(
-        source.kind === "box" ? roundedBoxGeometry(source) : primitiveGeometry(source),
+        // primitiveGeometry validates model units. Restore mm for the
+        // shared preview transform after generating a tapered lid or rail.
+        source.kind === "box"
+          ? roundedBoxGeometry(source)
+          : primitiveGeometry(convertSource(source, 1 / mm)).scale(mm, mm, mm),
         role === "cavity" || role === "lipCavity" || role === "railSlot" ? 0xffa351 : 0x55d5bd,
         source.kind === "box" ? source.cornerRadius : 0,
       );

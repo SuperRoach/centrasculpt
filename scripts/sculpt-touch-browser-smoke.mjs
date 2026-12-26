@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium, expect } from "@playwright/test";
+import { preview } from "vite";
+
+// Run against the built editor. Each scenario owns a fresh browser profile,
+// including its recovery database, guide progress and temporary .form downloads.
+const host = "127.0.0.1";
+const port = Number(process.env.SCULPT_TOUCH_PORT || 5323);
+const origin = `http://${host}:${port}`;
+const server = await preview({
+  build: { outDir: process.argv[2] || "dist" },
+  preview: { host, port, strictPort: true },
+});
+let browser;
+const errors = [];
+async function fresh(path = "/", phone = false) {
+  const page = await browser.newPage({
+    viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 850 },
+    hasTouch: phone,
+    isMobile: phone,
+    serviceWorkers: "block",
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(20000);
+  page.on("pageerror", (error) => {
+    console.error(error.message);
+    errors.push(error.message);
+  });
+  await page.goto(origin + path);
+  if (path === "/") await page.locator("#header-save:enabled").waitFor();
+  return page;
+}
+
+async function download(page) {
+  await page.locator("#project-menu-toggle").click();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator('[data-project-menu="download-current"]').click(),
+  ]);
+  const bytes = await readFile(await file.path());
+  const end = 16 + bytes.readUInt32LE(12);
+  return { metadata: JSON.parse(bytes.toString("utf8", 16, end)), payload: bytes.subarray(end) };
+}
+
+async function reloadCheckpoint(page) {
+  // A slow gesture sequence may save an intermediate revision. Recovery
+  // intentionally waits 30 s between automatic writes before saving the Undo.
+  await page.locator('#header-save[data-state="autosaved"]').waitFor({ timeout: 45000 });
+  const options = page.locator("#recovery-selection option");
+  const count = await options.count();
+  assert(count >= 1 && count <= 3);
+  await page.reload();
+  await page.locator('#header-save[data-state="recovery"]').waitFor();
+  await expect(options).toHaveCount(count);
+  return count;
+}
+
+async function touchEditor() {
+  const page = await fresh("/", true);
+  const canvas = page.locator("#viewport > canvas").first();
+  const history = page.locator("#history-info");
+  const tips = page.locator(".first-strokes");
+  const { x, y, width, height } = await canvas.boundingBox();
+  const cx = Math.round(x + width / 2);
+  const cy = Math.round(y + height / 2);
+  const client = await page.context().newCDPSession(page);
+  const gesture = (type, ...points) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([dx, dy], id) => ({ x: cx + dx, y: cy + dy, id })),
+    });
+  await expect(tips).toContainText("Make two eyes");
+  await page.touchscreen.tap(cx - 38, cy - 15);
+  await expect(history).toHaveText("1 undo · 0 redo");
+  await expect(tips).toContainText("One eye down");
+  await page.touchscreen.tap(cx + 38, cy - 15);
+  await expect(history).toHaveText("2 undo · 0 redo");
+  await expect(tips).toContainText("Choose Subtract");
+  const initial = await download(page);
+  const before = initial.metadata.settings.camera;
+
+  // Orbit away from the surface, then pan and pinch starting on the clay.
+  await gesture("touchStart", [-170, 0]);
+  await gesture("touchMove", [-144, 15]);
+  await gesture("touchEnd");
+  const rotated = (await download(page)).metadata.settings.camera;
+  assert.notDeepEqual(rotated.position, before.position, "Background drag should orbit");
+  await gesture("touchStart", [-36, 0]);
+  await gesture("touchStart", [-36, 0], [36, 0]);
+  await gesture("touchMove", [-55, 30], [55, 30]);
+  await gesture("touchEnd");
+  const moved = await download(page);
+  const after = moved.metadata.settings.camera;
+  const distance = ({ position, target }) => Math.hypot(...position.map((n, i) => n - target[i]));
+  assert(distance(after) < distance(rotated) * 0.9, "Spread should zoom in");
+  assert.notDeepEqual(after.target, rotated.target, "Two fingers should pan");
+  assert(initial.payload.equals(moved.payload), "Navigation left stray marks");
+  await expect(history).toHaveText("2 undo · 0 redo");
+  await gesture("touchStart", [-25, 0], [25, 0]);
+  await gesture("touchEnd");
+  await expect(history).toHaveText("1 undo · 1 redo");
+  console.log(
+    "Phone editor passed two eyes, orbit, pinch, pan, stroke rollback and two-finger Undo.",
+  );
+
+  const draftCount = await reloadCheckpoint(page);
+  await page.locator("#enter-vr").tap();
+  await page.locator("#phone-ar .ar-full-screen").tap();
+  await page.locator('#entry-recovery-dialog [value="keep"]').tap();
+  const resume = page.locator("#entry-recovery-enter");
+  await expect(resume).toHaveText("Full screen");
+  await resume.tap();
+  await page.locator("#xr-screen.plain-view").waitFor();
+  await page.locator('#xr-screen [data-action="exit"]').tap();
+  await page.waitForFunction(
+    () => !document.fullscreenElement && !document.querySelector("#app").inert,
+  );
+  await canvas.tap();
+  await expect(history).toHaveText("1 undo · 0 redo");
+  await page.locator('#header-save[data-state="autosaved"]').waitFor();
+  const options = page.locator("#recovery-selection option");
+  await expect(options).toHaveCount(draftCount + 1);
+  await expect(options.filter({ hasText: "Kept" })).toHaveCount(draftCount);
+  console.log("Phone recovery kept the draft, resumed the chosen view and autosaved new edits.");
+  await page.close();
+}
+
+async function restoreAndDiscard() {
+  const page = await fresh();
+  await page.locator("#viewport > canvas").first().click();
+  assert.equal(await reloadCheckpoint(page), 1);
+  await page.locator("#restore-recovery").click();
+  await page.locator("#confirm-recovery").click();
+  await expect(page.locator("#project-message")).toContainText("Recovery restored");
+  await expect(page.locator("#header-save")).toHaveAttribute("data-state", "autosaved");
+  await page.locator("#recovery-available summary").click();
+  await page.locator("#discard-recovery").click();
+  await page.locator("#confirm-recovery").click();
+  await expect(page.locator("#recovery-selection option")).toHaveCount(0);
+  await expect(page.locator("#header-save")).toHaveAttribute("data-state", "unsaved");
+  await expect(page.locator("#header-save-status")).toHaveText("Unsaved changes");
+  console.log("Restored and discarded the only checkpoint. Save status is unsaved.");
+  await page.close();
+}
+
+async function sculptPip() {
+  const page = await fresh("/about/");
+  const start = page.getByRole("link", { name: "Sculpt Pip" });
+  await expect(start).toHaveAttribute("href", "/?action=pip");
+  await start.click();
+  await expect(page.locator(".first-strokes")).toContainText("Wonky horn", { timeout: 20000 });
+  assert.equal(new URL(page.url()).search, "");
+  const { metadata } = await download(page);
+  const active = metadata.layers.find((layer) => layer.id === metadata.activeLayerId);
+  assert.equal(active?.name, "Wonky horn");
+  assert(!active.locked && active.visible);
+  console.log("About opened an editable Pip with the Wonky horn selected.");
+  await page.close();
+}
+
+try {
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  await touchEditor();
+  await restoreAndDiscard();
+  await sculptPip();
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await server.close();
+}

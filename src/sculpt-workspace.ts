@@ -21,9 +21,20 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   sphere.onclick = () => document.getElementById("new-project")!.click();
   let sweep: Animation | undefined;
   let finishTimer: number | undefined;
+  let pip = false;
+  let pipDismissed = false;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   function paintGuide() {
     if (finishTimer !== undefined) return;
+    if (pip) {
+      tips.hidden = pipDismissed;
+      tips.querySelector("strong")!.textContent = "Sculpt Pip";
+      tips.querySelector("span")!.textContent = "";
+      tips.querySelector("p")!.textContent =
+        "Try Add on the Wonky horn. Use Layers to choose another part, or Undo to try again.";
+      sphere.hidden = true;
+      return;
+    }
     tips.hidden = !desktopGuide.text;
     if (tips.hidden) return;
     const advice = selectionAdvice(target);
@@ -34,9 +45,13 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
     tips.querySelector("p")!.textContent =
       !advice && !brushActive
         ? "Choose Sculpt to return to your brush."
-        : first && !adding
-          ? "Choose Add. Hold on the sphere for one eye, then repeat beside it."
-          : desktopGuide.prompt(target);
+        : !advice && desktopGuide.action === "inspect" && navigator.maxTouchPoints > 0
+          ? "Drag empty space to turn the clay. Pinch to zoom or slide two fingers to pan."
+          : !advice && desktopGuide.action === "undo" && navigator.maxTouchPoints > 0
+            ? "Tap with two fingers to undo. Redo brings your change back."
+            : first && !adding
+              ? "Choose Add. Hold on the sphere for one eye, then repeat beside it."
+              : desktopGuide.prompt(target);
   }
   desktopGuide.changed = (advanced) => {
     window.clearTimeout(finishTimer);
@@ -66,6 +81,12 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   };
   paintGuide();
   tips.querySelector("button")!.onclick = () => {
+    if (pip) {
+      pipDismissed = true;
+      tips.hidden = true;
+      sculpt.focus();
+      return;
+    }
     desktopGuide.reset(true);
     sculpt.focus();
   };
@@ -97,6 +118,10 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
     );
   }
   function finishStarter() {
+    if (pip) {
+      pip = false;
+      paintGuide();
+    }
     if (!starter) return;
     starter = false;
     layoutLayers();
@@ -172,6 +197,7 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   sculpt.onclick = activateSculpt;
   layout();
   document.getElementById("replay-guide")!.onclick = () => {
+    pip = false;
     desktopGuide.reset();
     headsetGuide.reset();
     activateSculpt();
@@ -188,6 +214,12 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   }
   return {
     show,
+    pip: () => {
+      pip = true;
+      pipDismissed = false;
+      activateSculpt();
+      paintGuide();
+    },
     layoutLayers,
     updateGuide,
     finishStarter,

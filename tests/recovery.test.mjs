@@ -120,6 +120,126 @@ test("startup never silently restores or overwrites recovery; discard unblocks c
     f.c.dispose();
   }
 });
+test("keep drafts resumes autosave for pending edits without pruning any previous draft, even after reload", async () => {
+  const f = controller();
+  try {
+    for (const id of ["one", "two", "three"])
+      await f.s.write(record(id), new Uint8Array(32).fill(42).buffer, signal());
+    await f.c.init();
+    f.key("edited while blocked");
+    await f.c.tick(100000);
+    assert(f.c.blocked);
+    await f.c.keepDrafts();
+    assert(!f.c.blocked);
+    assert.equal(f.c.lastSuccess, 0);
+    assert(f.c.records.every((r) => r.kept));
+    await f.c.tick(106000);
+    assert.equal(f.count(), 1);
+    assert(f.c.hasCheckpoint("p", "edited while blocked"));
+    for (let i = 1; i <= 4; i++) {
+      f.key(`edit ${i}`);
+      await f.c.tick(106000 + i * 30000, true);
+    }
+    const records = await f.s.list();
+    assert.deepEqual(
+      records.filter((r) => !r.kept).map((r) => r.revision),
+      ["edit 4", "edit 3", "edit 2"],
+    );
+    for (const id of ["one", "two", "three"]) {
+      const draft = await f.s.read(id);
+      assert(draft.record.kept);
+      assert.deepEqual(new Uint8Array(draft.data), new Uint8Array(32).fill(42));
+    }
+    const reloaded = controller(f.s);
+    await reloaded.c.init();
+    assert(reloaded.c.blocked);
+    await reloaded.c.discard("one");
+    assert(reloaded.c.blocked);
+    assert.equal((await f.s.list()).length, 5);
+    await reloaded.c.keepDrafts();
+    const keptOnly = controller(f.s);
+    await keptOnly.c.init();
+    assert(!keptOnly.c.blocked);
+    assert.equal(keptOnly.c.lastSuccess, 0);
+    await keptOnly.c.discard();
+    assert.deepEqual(await f.s.list(), []);
+    reloaded.c.dispose();
+    keptOnly.c.dispose();
+  } finally {
+    f.c.dispose();
+  }
+});
+test("reopening a sample with the same edit counter cannot claim a prior draft as a save", async () => {
+  const f = controller();
+  try {
+    await f.s.write(record("edit 1"), new ArrayBuffer(32), signal());
+    await f.s.write(
+      { ...record("other"), projectId: "other-project" },
+      new ArrayBuffer(32),
+      signal(),
+    );
+    await f.c.init();
+    f.key("sample with starting selection");
+    f.c.replaceProject();
+    await f.c.keepDrafts();
+    await f.c.tick(100000, true);
+    assert.equal(f.count(), 0);
+    f.key("edit 1");
+    assert(!f.c.hasCheckpoint("p", "edit 1"));
+    await f.c.tick(110000, true);
+    assert(f.c.hasCheckpoint("p", "edit 1"));
+    f.c.replaceProject();
+    assert(!f.c.hasCheckpoint("p", "edit 1"));
+    assert.equal(f.c.lastSuccess, 0);
+    for (let i = 2; i < 7; i++) {
+      f.key(`edit ${i}`);
+      await f.c.tick(110000 + i * 30000, true);
+    }
+    assert((await f.s.read("edit 1")).record.kept);
+    assert((await f.s.read("other")).record.kept);
+  } finally {
+    f.c.dispose();
+  }
+});
+test("a restored revision is only saved while its specific source checkpoint exists", async () => {
+  const f = controller();
+  try {
+    for (const id of ["first", "restored"])
+      await f.s.write(record(id), new ArrayBuffer(32), signal());
+    await f.c.init();
+    f.key("rebuilt revision");
+    f.c.restored((await f.s.read("restored")).record);
+    assert(f.c.hasCheckpoint("p", "rebuilt revision"));
+    assert(!f.c.hasCheckpoint("other", "rebuilt revision"));
+    assert(!f.c.hasCheckpoint("p", "unsaved edit"));
+    await f.c.discard("first");
+    assert(f.c.hasCheckpoint("p", "rebuilt revision"));
+    await f.c.discard("restored");
+    assert(!f.c.hasCheckpoint("p", "rebuilt revision"));
+    assert.equal(f.c.lastSuccess, 0);
+    assert.deepEqual(await f.s.list(), []);
+  } finally {
+    f.c.dispose();
+  }
+});
+test("a failed keep transaction pins nothing and keeps the startup choice open", async () => {
+  const f = controller();
+  try {
+    for (const id of ["missing", "present"])
+      await f.s.write(record(id), new ArrayBuffer(32), signal());
+    await f.c.init();
+    await f.s.clear("missing");
+    await assert.rejects(f.c.keepDrafts(), /failed/);
+    assert(f.c.blocked);
+    assert(f.c.warning);
+    assert(!(await f.s.read("present")).record.kept);
+    f.key("changed");
+    await f.c.tick(100000, true);
+    assert.equal(f.count(), 0);
+  } finally {
+    f.c.dispose();
+  }
+});
 test("IndexedDB commit/pruning are atomic, bounded to three snapshots and byte budget; interrupted transaction keeps previous payload", async () => {
   const s = store();
   try {

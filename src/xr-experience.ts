@@ -1,4 +1,7 @@
-import { type Matrix4, type Object3D, Quaternion, type WebGLRenderer } from "three";
+import { type Group, type Matrix4, type Object3D, Quaternion, type WebGLRenderer } from "three";
+import { XROcclusion } from "./xr-occlusion";
+import { TrackedARControls } from "./xr-tracked-ar";
+import "./xr-tracked-ar.css";
 import { quietClay } from "./clay-audio";
 import { FactoryControllerModelProvider } from "./controller-model-provider";
 import { ControllerModels } from "./controller-models";
@@ -38,13 +41,14 @@ import { XRTubeTool } from "./xr-tube-tool";
 import { VR_UI_SCALES, validateVRUIScale } from "./xr-ui-style";
 import type { XRInspectionPort } from "./xr-visual-inspection";
 export type XRExperienceHooks = {
+  components?: Group;
   inspection?: XRInspectionPort;
   precision?: PrecisionTools;
   projectBrowser?: import("./project-browser").ProjectBrowser;
   projectAction?: (action: import("./xr-world-menu").ProjectAction) => Promise<void>;
   projectStatus?: () => string;
   entryResolvable?: () => boolean;
-  resolveEntry?: () => void;
+  resolveEntry?: (resumeCamera?: () => void, label?: string) => void;
   blockedReason?: () => string;
   stability?: () => string;
   canEnter: () => boolean;
@@ -68,6 +72,8 @@ export type XRExperienceHooks = {
 export class XRExperience {
   readonly session: XRSessionController;
   readonly screen?: XRScreenInput;
+  readonly tracking?: TrackedARControls;
+  private readonly occlusion = new XROcclusion();
   readonly phone?: PhonePassthrough;
   private readonly grabRotation = new Quaternion();
   readonly roles = new XRControllerRoles();
@@ -170,7 +176,14 @@ export class XRExperience {
         () => !!this.sizing?.changing,
         rig.workspaceRoot,
       );
-    if (this.clay) this.clay.session.onCommit = (mode) => headsetGuide.mark(mode);
+    if (this.clay)
+      this.clay.session.onCommit = (mode, point) =>
+        headsetGuide.stroke(
+          mode,
+          hooks.layers!().active.layer.id,
+          point,
+          this.clay!.session.localRadius,
+        );
     if (hooks.tools && hooks.layers && this.clay) {
       this.move = new XRMoveTool(
         hooks.layers,
@@ -343,6 +356,16 @@ export class XRExperience {
         },
         () => (this.phone?.active ? this.phone.exit() : void this.session.exit()),
       );
+    if (this.screen && hooks.layers && hooks.components) {
+      this.tracking = new TrackedARControls(
+        rig,
+        this.screen,
+        hooks.layers,
+        hooks.components,
+        this.occlusion,
+      );
+      this.screen.tracking = this.tracking;
+    }
     this.session = new XRSessionController(renderer.xr, {
       screenOverlay: navigator.maxTouchPoints > 0 ? this.screen?.root : undefined,
       arFailed: () => this.phone?.show(true),
@@ -351,6 +374,8 @@ export class XRExperience {
         this.statsSession?.addEventListener("visibilitychange", this.pauseFrames);
         this.applyUIScale();
         this.rig.enter(hooks.hidden, this.session.activeEnvironment ?? "studio");
+        if (this.session.activeEnvironment === "passthrough" && this.statsSession)
+          this.occlusion.start(this.statsSession, rig.trackingOrigin);
         this.sculpture = hooks.sculptureInfo?.() ?? this.sculpture;
         rig.controllerTracking.add(this.performancePanel.mesh, this.shortcutView.mesh);
         this.shortcutView.start();
@@ -375,6 +400,7 @@ export class XRExperience {
         this.shortcutView.stop();
         this.performancePanel.stop();
         this.screen?.stop();
+        this.occlusion.stop();
         this.controllers.stop();
         hooks.lighting?.stop();
         hooks.references?.clear();
@@ -394,6 +420,13 @@ export class XRExperience {
       });
     if (navigator.maxTouchPoints > 0 && this.screen) {
       this.phone = new PhonePassthrough(this, this.screen, hooks);
+      // Some phones advertise both immersive modes. Prefer the handheld
+      // view initially, while preserving any subsequent choice of Studio.
+      if (
+        this.compactEntry.matches ||
+        window.matchMedia("(max-height: 620px) and (pointer: coarse)").matches
+      )
+        this.session.environment = "passthrough";
     }
     this.button.addEventListener("click", () => this.toggleEntry());
     const resizeEntry = () => this.updateEntryLabel();
@@ -556,8 +589,10 @@ export class XRExperience {
   frame(time: number, frame: XRFrame): void {
     this.applyUIScale();
     const reference = this.renderer.xr.getReferenceSpace(),
-      pose = reference ? frame.getViewerPose(reference) : null;
+      pose = reference ? (frame.getViewerPose(reference) ?? null) : null;
+    this.occlusion.frame(frame, pose);
     if (this.screen?.overlay) {
+      this.tracking?.update(frame, reference, pose);
       this.screen.frame(pose?.views[0]);
       this.rig.controllerTracking.visible = !!pose && performance.now() < this.screen.outlineUntil;
       if (this.rig.controllerTracking.visible) this.selection?.showScreenSelection();

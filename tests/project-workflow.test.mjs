@@ -87,8 +87,15 @@ test("recovery entry owns its confirmation and retains one dialog through restor
   assert.match(flow, /await restoreCheckpoint\(/);
   assert.match(flow, /entryRecoveryStatus.textContent\s*=\s*message\(error\)/);
   assert.doesNotMatch(flow, /window.confirm|confirm-recovery.*click/);
-  assert.match(flow, /entryRecoveryEnter\.textContent = xrExperience!\.button\.textContent/);
-  assert.match(flow, /entryRecoveryDialog.close\(\);\s*xrExperience!\.toggleEntry\(\)/);
+  assert.match(flow, /await recovery\.keepDrafts\(\)/);
+  assert.match(
+    source,
+    /entryRecoveryEnter\.textContent = resume \? label : xrExperience!\.button\.textContent/,
+  );
+  assert.match(
+    flow,
+    /entryRecoveryDialog.close\(\);\s*if \(resumeEntry\) resumeEntry\(\);\s*else xrExperience!\.toggleEntry\(\)/,
+  );
   const xr = readFileSync("src/xr-experience.ts", "utf8");
   const toggle = xr.slice(xr.indexOf("toggleEntry(): void"), xr.indexOf("get blocking()"));
   assert.match(toggle, /this\.phone\.show\(\)/);

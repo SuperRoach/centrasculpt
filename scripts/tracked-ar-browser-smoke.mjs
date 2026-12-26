@@ -1,0 +1,562 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "@playwright/test";
+import { preview } from "vite";
+
+const host = "127.0.0.1",
+  port = 5376;
+const server = await preview({ preview: { host, port, strictPort: true } });
+let browser;
+try {
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.error(e.message);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error") {
+      errors.push(m.text());
+      console.error(m.text());
+    }
+  });
+  await page.addInitScript(() => {
+    window.XRWebGLBinding = undefined;
+    window.XRRigidTransform = class {
+      constructor(position, orientation) {
+        this.position = position;
+        this.orientation = orientation;
+      }
+    };
+    WebGL2RenderingContext.prototype.makeXRCompatible = async () => {};
+    window.XRWebGLLayer = class {
+      framebufferWidth = innerWidth;
+      framebufferHeight = innerHeight;
+      framebuffer = null;
+      getViewport() {
+        return { x: 0, y: 0, width: innerWidth, height: innerHeight };
+      }
+    };
+    const transform = {
+      position: { x: 0, y: 0, z: 0 },
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    };
+    const view = {
+      transform,
+      projectionMatrix: new Float32Array([
+        2.5, 0, 0, 0, 0, 1.2, 0, 0, 0, 0, -1, -1, 0, 0, -0.02, 0,
+      ]),
+    };
+    const data = new Uint16Array([300, 3000, 300, 3000]);
+    // A broad plane of millimetre depth values. Move it in front of the
+    // supporting wall to test contact feedback while occlusion is off.
+    const plane = new Uint16Array(96 * 96);
+    window.hitX = 0;
+    window.hitFrames = 0;
+    window.cancelled = 0;
+    const persistent = new Map();
+    const light = {
+      primaryLightDirection: { x: 0, y: 0.3, z: 1 },
+      primaryLightIntensity: { x: 0.1, y: 0.2, z: 3 },
+      sphericalHarmonicsCoefficients: new Float32Array([1, 1, 1, ...Array(24).fill(0)]),
+    };
+    window.sample = (mode = "alpha") =>
+      new Promise((resolve) => {
+        window.sampleMode = mode;
+        window.readRow = resolve;
+      });
+    class Session extends EventTarget {
+      environmentBlendMode = "alpha-blend";
+      visibilityState = "visible";
+      inputSources = [];
+      domOverlayState = { type: "screen" };
+      enabledFeatures = [
+        "depth-sensing",
+        "dom-overlay",
+        ...(window.noSurface ? [] : ["hit-test"]),
+        ...(window.basicAR ? [] : ["anchors", "light-estimation"]),
+      ];
+      trackedAnchors = new Set();
+      async requestLightProbe() {
+        return { probeSpace: { transform } };
+      }
+      anchor(pose) {
+        const anchor = {
+          anchorSpace: { transform: pose },
+          delete: () => this.trackedAnchors.delete(anchor),
+          async requestPersistentHandle() {
+            persistent.set("wall", pose);
+            return "wall";
+          },
+        };
+        this.trackedAnchors.add(anchor);
+        return anchor;
+      }
+      async restorePersistentAnchor(handle) {
+        const pose = persistent.get(handle);
+        if (!pose || pose.position.z !== -1.2) throw new Error("Missing saved wall anchor");
+        // The next session has a new origin. Restoring should move the model
+        // off the right of the display, rather than reuse stale coordinates.
+        return this.anchor({ ...pose, position: { ...pose.position, x: 2 } });
+      }
+      async deletePersistentAnchor(handle) {
+        if (!persistent.delete(handle)) throw new Error("Unknown anchor");
+        this.trackedAnchors.clear();
+      }
+      depthUsage = "cpu-optimized";
+      depthDataFormat = "luminance-alpha";
+      async requestReferenceSpace(kind) {
+        const space = new EventTarget();
+        if (kind !== "viewer") window.referenceSpace = space;
+        return space;
+      }
+      async requestHitTestSource() {
+        window.hitFrames = 0;
+        return {
+          cancel() {
+            window.cancelled++;
+          },
+        };
+      }
+      updateRenderState() {}
+      requestAnimationFrame(callback) {
+        return requestAnimationFrame((time) => {
+          callback(time, {
+            session: this,
+            createAnchor: async (pose) => this.anchor(pose),
+            trackedAnchors: this.trackedAnchors,
+            getPose: (space) => space,
+            getLightEstimate: () => (window.missingLight ? null : light),
+            getViewerPose: () => ({ transform, views: [view] }),
+            getDepthInformation: () =>
+              window.missing
+                ? null
+                : {
+                    width: window.planeMM ? 96 : 2,
+                    height: window.planeMM ? 96 : 2,
+                    data: window.planeMM ? plane.fill(window.planeMM).buffer : data.buffer,
+                    rawValueToMeters: 0.001,
+                    normDepthBufferFromNormView: transform,
+                  },
+            getHitTestResults: () => {
+              window.hitFrames++;
+              const hit = window.wall
+                ? {
+                    position: { x: window.hitX, y: 0, z: -1.2 },
+                    orientation: { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 },
+                  }
+                : {
+                    position: { x: window.hitX, y: -0.26, z: -0.95 },
+                    orientation: transform.orientation,
+                  };
+              return [{ getPose: () => ({ transform: hit }) }];
+            },
+          });
+          if (!window.readRow) return;
+          const gl = document.querySelector("#viewport > canvas").getContext("webgl2");
+          if (window.sampleMode === "shadow") {
+            const pixels = new Uint8Array(innerWidth * innerHeight * 4);
+            gl.readPixels(0, 0, innerWidth, innerHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            let partial = 0;
+            for (let i = 3; i < pixels.length; i += 4) {
+              if (pixels[i] > 4 && pixels[i] < 160) partial++;
+            }
+            window.readRow(partial);
+            window.readRow = null;
+            return;
+          }
+          const bytes = new Uint8Array(innerWidth * 4);
+          gl.readPixels(
+            0,
+            Math.floor(innerHeight / 2),
+            innerWidth,
+            1,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            bytes,
+          );
+          if (window.sampleMode === "colour") {
+            window.readRow(bytes.reduce((sum, byte, i) => sum + (i % 4 === 2 ? byte : 0), 0));
+            window.readRow = null;
+            return;
+          }
+          const alpha = bytes.filter((_, i) => i % 4 === 3);
+          window.readRow([
+            alpha.slice(0, 195).filter((v) => v > 0).length,
+            alpha.slice(195).filter((v) => v > 0).length,
+          ]);
+          window.readRow = null;
+        });
+      }
+      cancelAnimationFrame(id) {
+        cancelAnimationFrame(id);
+      }
+      async end() {
+        this.dispatchEvent(new Event("end"));
+      }
+    }
+    Object.defineProperty(navigator, "xr", {
+      value: {
+        isSessionSupported: async (mode) => ["immersive-vr", "immersive-ar"].includes(mode),
+        requestSession: async (mode, options) => {
+          if (mode !== "immersive-ar") throw new Error("Phone selected the wrong XR mode");
+          if (
+            !options.optionalFeatures.includes("hit-test") ||
+            !options.optionalFeatures.includes("anchors") ||
+            !options.optionalFeatures.includes("light-estimation") ||
+            !options.optionalFeatures.includes("depth-sensing") ||
+            !options.depthSensing.usagePreference.includes("cpu-optimized")
+          )
+            throw new Error("Missing optional AR features");
+          options.domOverlay.root.style.zIndex = "100000";
+          return new Session();
+        },
+      },
+    });
+  });
+  await page.goto(`http://${host}:${port}/`);
+  await page.getByRole("button", { name: "Enter AR", exact: true }).click();
+  const root = page.locator("#xr-screen");
+  await root.waitFor();
+  const settings = () => root.locator('[data-action="settings"]').tap();
+  const control = (name) => root.locator(`[data-ar="${name}"]`);
+  const row = async () => page.evaluate(() => window.sample());
+  const anchors = () => root.locator("summary").filter({ hasText: "Anchors" }).tap();
+  const anchorState = root.locator("[data-anchor-state]");
+  await settings();
+  await control("occlude").filter({ hasText: "On" }).waitFor();
+  assert.equal(await control("fit").getAttribute("aria-pressed"), "true");
+  const covered = await row();
+  console.log("Rendered opaque pixels per half with near real object on left", covered);
+  assert.ok(covered[0] <= 1 && covered[1] > 50);
+  // Only the DOM overlay is part of the simulated XR session.
+  await root.locator("#xr-settings").screenshot({ path: "work/tracked-ar-settings.png" });
+  await settings();
+  const choose = async (name) => {
+    await root.locator('[data-action="tools"]').tap();
+    await root.getByRole("button", { name, exact: true }).tap();
+  };
+  await choose("Add");
+  await page.touchscreen.tap(140, 422);
+  await root.getByRole("button", { name: "Undo", exact: true }).tap();
+  assert.equal(
+    await root.locator(":scope > output").textContent(),
+    "Nothing to undo",
+    "covered clay is protected",
+  );
+  await choose("Inspect");
+  await page.touchscreen.tap(250, 422);
+  assert.match(
+    await root.locator(":scope > output").textContent(),
+    /Selected/,
+    "visible clay is selectable",
+  );
+  await page.touchscreen.tap(140, 422);
+  assert.doesNotMatch(
+    await root.locator(":scope > output").textContent(),
+    /Selected/,
+    "covered clay is hidden",
+  );
+  await choose("Inspect");
+  await settings();
+  await control("occlude").tap();
+  const clear = await row();
+  console.log("Occlusion off", clear);
+  assert.ok(clear[0] > 50 && clear[1] > 50);
+
+  // Read rendered blue values to check both the probe and the studio fallback.
+  const colour = () => page.evaluate(() => window.sample("colour"));
+  const studio = await colour();
+  await control("light").filter({ hasText: "Off" }).tap();
+  await control("light").filter({ hasText: "On" }).waitFor();
+  assert.notEqual(await colour(), studio, "Room lighting affects the rendered clay");
+  await page.evaluate(() => {
+    window.missingLight = true;
+  });
+  await control("light").filter({ hasText: "Waiting" }).waitFor();
+  assert.equal(await colour(), studio, "Expired light readings restore studio lighting");
+  await control("light").tap();
+  await control("light").filter({ hasText: "Off" }).waitFor();
+  await control("occlude").tap();
+  await page.evaluate(() => {
+    window.missing = true;
+  });
+  assert.deepEqual(await row(), clear, "missing depth clears mask");
+  await control("actual").tap();
+  const actual = await row();
+  console.log("Actual size", actual);
+  assert.ok(actual[0] > 0 && actual[0] < clear[0]);
+  await settings();
+  assert.equal(await control("actual").getAttribute("aria-pressed"), "true");
+  await control("fit").tap();
+  assert.deepEqual(await row(), clear);
+  await settings();
+  await control("place").tap();
+  await root.getByText("Tap to place on the ring").waitFor();
+  await page.touchscreen.tap(195, 422);
+  await page.waitForFunction(() => window.cancelled === 1);
+
+  // Two hits in reference space produce a distance without scaling the model.
+  await settings();
+  await root.locator("summary").filter({ hasText: "Surfaces & measurements" }).tap();
+  assert.equal(await control("surface").inputValue(), "auto");
+  await control("measure").tap();
+  await root.getByText("Tap to mark the first spot").waitFor();
+  await page.touchscreen.tap(195, 422);
+  await page.evaluate(() => {
+    window.hitX = 0.3;
+  });
+  await root.getByText(/≈ 30 cm.*Tap to finish/).waitFor();
+  await page.touchscreen.tap(195, 422);
+  await page.waitForFunction(() => window.cancelled === 2);
+  await page.evaluate(() => {
+    window.hitX = 0;
+  });
+  await root.getByText("≈ 30 cm", { exact: true }).waitFor();
+  await settings();
+  await control("measure").filter({ hasText: "Clear measurement" }).tap();
+  await control("measure").filter({ hasText: "Measure distance" }).waitFor();
+
+  // A horizontal surface must not be accepted while looking for a wall.
+  await control("surface").selectOption("wall");
+  await control("place").tap();
+  await page.waitForFunction(() => window.hitFrames >= 2);
+  await root.getByText(/Aim at a wall/).waitFor();
+  await page.touchscreen.tap(195, 422);
+  assert.equal(await page.evaluate(() => window.cancelled), 2);
+  await page.evaluate(() => {
+    window.wall = true;
+    window.planeMM = 1200;
+    window.missing = false;
+  });
+  await root.getByText("Tap to place on the ring").waitFor();
+  await page.touchscreen.tap(195, 422);
+  await page.waitForFunction(() => window.cancelled === 3);
+  await settings();
+  await anchors();
+  await control("save-anchor").tap();
+  await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
+  assert.ok(await control("forget-anchor").isVisible());
+  await control("occlude").filter({ hasText: "On" }).tap();
+  await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
+  const state = root.locator("[data-depth-state]");
+  const partialPixels = () => page.evaluate(() => window.sample("shadow"));
+  const unshadowed = await partialPixels();
+  await control("shadow").tap();
+  assert.equal(await control("shadow").getAttribute("aria-pressed"), "true");
+  assert.ok(
+    (await partialPixels()) > unshadowed + 100,
+    "A shadow should extend beyond the clay on the wall",
+  );
+  await control("collision").tap();
+  await page.evaluate(() => {
+    window.planeMM = 950;
+  });
+  await state.filter({ hasText: /Possible overlap/ }).waitFor();
+  await page.evaluate(() => {
+    window.missing = true;
+  });
+  await state.filter({ hasText: /Waiting for depth/ }).waitFor();
+  assert.equal(await partialPixels(), unshadowed, "Lost depth leaves no stale shadow");
+  await control("collision").tap();
+  await control("shadow").tap();
+
+  // The scanner can request independent depth samples while occlusion is off.
+  await control("scan").tap();
+  await settings();
+  const scan = root.locator("[data-scan-state]");
+  await scan.filter({ hasText: /^0 points .*Scanning/ }).waitFor();
+  await page.evaluate(() => {
+    window.planeMM = 1200;
+    window.missing = false;
+  });
+  await scan.filter({ hasText: /^[1-9].*points .*Scanning/ }).waitFor();
+  await control("points").tap();
+  assert.equal(await control("points").getAttribute("aria-pressed"), "false");
+  const downloading = page.waitForEvent("download");
+  await control("export").tap();
+  const download = await downloading;
+  assert.match(download.suggestedFilename(), /\.ply$/);
+  const ply = await readFile(await download.path(), "utf8");
+  const [header, body] = ply.trimEnd().split("end_header\n");
+  assert.match(header, /^ply\nformat ascii 1\.0/);
+  const vertices = body.split("\n");
+  assert.equal(vertices.length, Number(header.match(/element vertex (\d+)/)[1]));
+  assert.ok(vertices.length > 100);
+  assert.ok(
+    vertices.every((line) => {
+      const xyz = line.split(" ").map(Number);
+      return xyz.length === 3 && xyz.every(Number.isFinite) && Math.abs(xyz[2] + 1.2) < 1e-5;
+    }),
+    "Every point should be on the simulated wall, measured in metres",
+  );
+  await scan.filter({ hasText: "Paused" }).waitFor();
+  assert.match(await page.textContent("#history-info"), /^0 undo · 0 redo$/);
+  await control("convert").tap();
+  const history = (text) =>
+    page.waitForFunction(
+      (expected) => document.querySelector("#history-info").textContent === expected,
+      text,
+    );
+  await history("1 undo · 0 redo");
+  await root.getByRole("button", { name: "Undo", exact: true }).waitFor();
+  assert.equal(await control("actual").getAttribute("aria-pressed"), "true");
+  const wall = await row();
+  await root.locator('[data-action="undo"]').tap();
+  await history("0 undo · 1 redo");
+  const withoutScan = await row();
+  assert.ok(wall[0] > withoutScan[0] && wall[1] > withoutScan[1], "Undo removes the wall layer");
+  await root.locator('[data-action="redo"]').tap();
+  await history("1 undo · 0 redo");
+  assert.deepEqual(await row(), wall, "Redo restores the wall at the same scale");
+
+  // Tap away from the small original model to sculpt only the wall. The
+  // desktop history display refreshes after undo while XR owns brush edits.
+  await page.touchscreen.tap(88, 422);
+  await root.locator(":scope > output").filter({ hasText: "Selected Room scan" }).waitFor();
+  await choose("Add");
+  await page.touchscreen.tap(88, 422);
+  await root.getByRole("button", { name: "Undo", exact: true }).tap();
+  await history("1 undo · 1 redo");
+  assert.deepEqual(await row(), wall, "Undoing Add leaves the scan intact");
+  await root.locator('[data-action="redo"]').tap();
+  await history("2 undo · 0 redo");
+  await root.locator('[data-action="undo"]').tap();
+  await history("1 undo · 1 redo");
+  await root.locator('[data-action="undo"]').tap();
+  await history("0 undo · 2 redo");
+  assert.deepEqual(await row(), withoutScan, "The second undo removes the scan");
+  await settings();
+  await control("clear").tap();
+  assert.ok(await control("export").isHidden());
+  assert.ok(await control("convert").isHidden());
+  assert.equal(await scan.textContent(), "");
+
+  // A reset invalidates every saved point in the old reference space.
+  await settings();
+  await choose("Add");
+  await settings();
+  await control("scan").tap();
+  await root.getByText("Inspect", { exact: true }).first().waitFor();
+  await root.locator(".ar-message").filter({ hasText: "Scanning" }).waitFor();
+  await choose("Smooth");
+  await settings();
+  await scan.filter({ hasText: "Paused" }).waitFor();
+  await control("scan").tap();
+  await settings();
+  await scan.filter({ hasText: /^[1-9].*points .*Scanning/ }).waitFor();
+  await root.locator("#xr-settings").screenshot({ path: "work/tracked-ar-scan.png" });
+  // Reset in the same task as Convert, before the mesh builder can resume.
+  await control("convert").evaluate((button) => {
+    button.click();
+    window.referenceSpace.dispatchEvent(new Event("reset"));
+  });
+  await root.locator(":scope > output").filter({ hasText: "Scan conversion cancelled" }).waitFor();
+  await settings();
+  await control("scan").filter({ hasText: "Start room scan" }).waitFor();
+  assert.equal(await scan.textContent(), "");
+  assert.ok(await control("export").isHidden());
+  const exit = async () => {
+    await root.locator('[data-action="exit"]').tap();
+    await root.waitFor({ state: "hidden" });
+  };
+  const enter = async () => {
+    await page.getByRole("button", { name: "Enter AR", exact: true }).click();
+    await root.waitFor();
+    await settings();
+  };
+  await exit();
+  await history("0 undo · 2 redo");
+
+  // A handle is valid across sessions. This runtime relocalises its wall
+  // outside the camera view, proving the fresh pose was actually applied.
+  await enter();
+  await control("light").filter({ hasText: "Off" }).waitFor();
+  await control("actual").tap();
+  await settings();
+  assert.equal(await control("actual").getAttribute("aria-pressed"), "true");
+  await anchors();
+  assert.ok((await row())[1] > 0);
+  await control("restore-anchor").tap();
+  if (await root.locator("#xr-settings").isHidden()) await settings();
+  await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
+  assert.equal(await control("fit").getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await row(), [0, 0]);
+  await control("forget-anchor").tap();
+  await anchorState.filter({ hasText: "Saved anchor removed" }).waitFor();
+  assert.ok(await control("restore-anchor").isHidden());
+  await exit();
+
+  // Without native anchors, reidentify the same two marks in the same order.
+  await page.evaluate(() => {
+    window.basicAR = true;
+  });
+  const marks = async (action, start, message) => {
+    await page.evaluate((x) => {
+      window.hitX = x;
+    }, start);
+    await control(action).tap();
+    await root.getByText("Tap the first mark").waitFor();
+    await row();
+    await page.touchscreen.tap(195, 422);
+    await root.getByText("Tap the second mark").waitFor();
+    await page.evaluate((x) => {
+      window.hitX = x;
+    }, start + 0.3);
+    await row();
+    await page.touchscreen.tap(195, 422);
+    await root.getByText(message).waitFor();
+  };
+  await enter();
+  assert.ok(await control("light").isHidden());
+  await control("actual").tap();
+  await settings();
+  await control("place").tap();
+  await root.getByText("Tap to place on the ring").waitFor();
+  await page.touchscreen.tap(195, 422);
+  await settings();
+  await anchors();
+  await anchorState.filter({ hasText: "Native anchors unavailable" }).waitFor();
+  assert.ok(await control("save-anchor").isHidden());
+  await marks("save-marks", 0, "Marks saved on this device");
+  await exit();
+  await enter();
+  await anchors();
+  assert.equal(await control("fit").getAttribute("aria-pressed"), "true");
+  assert.ok((await row())[1] > 50);
+  await marks("restore-marks", 2, "Aligned to marks");
+  assert.equal(await control("actual").getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await row(), [0, 0]);
+  await settings();
+  await control("forget-marks").tap();
+  assert.ok(await control("restore-marks").isHidden());
+  await exit();
+
+  await page.evaluate(() => {
+    window.noSurface = true;
+  });
+  await enter();
+  assert.ok(await root.locator("summary").filter({ hasText: "Anchors" }).isHidden());
+  await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
+  assert.ok(await control("shadow").isHidden());
+  assert.ok(await control("place").isHidden());
+  assert.ok(await control("scan").isVisible());
+  assert.ok(await control("collision").isVisible());
+  assert.ok(await control("export").isHidden());
+  await exit();
+  await history("0 undo · 2 redo");
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS phone AR, depth mask, size, snapping, distance, shadows, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
+  );
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -4,6 +4,7 @@ import { Matrix4, PerspectiveCamera, Scene, Vector3 } from "three";
 import { EditorToolState } from "../work/test-build/editor-tool-state.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
+import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { XRSceneRig } from "../work/test-build/xr-scene.mjs";
 import { XRScreenInput } from "../work/test-build/xr-screen-input.mjs";
@@ -17,9 +18,25 @@ class Element extends EventTarget {
   querySelectorAll() {
     return [];
   }
-  querySelector() {
-    return null;
+  children = new Map();
+  hidden = true;
+  parentElement = { lastElementChild: {} };
+  dataset = {};
+  style = { setProperty() {} };
+  querySelector(key) {
+    if (!this.children.has(key)) {
+      const element = new Element();
+      if (key.includes("radius")) element.dataset.field = "radius";
+      if (key.includes("strength")) element.dataset.field = "strength";
+      this.children.set(key, element);
+    }
+    return this.children.get(key);
   }
+  get valueAsNumber() {
+    return Number(this.value);
+  }
+  after() {}
+  focus() {}
   setAttribute() {}
   setPointerCapture() {}
 }
@@ -51,6 +68,7 @@ function fixture(t, overlay) {
   const tools = new EditorToolState({
     layers: () => layers,
     settings: () => settings,
+    setSettings: (next) => Object.assign(settings, next),
     busy: () => false,
     shape: { sync() {} },
     changed() {},
@@ -169,7 +187,7 @@ function moving(t) {
   return { ...f, view };
 }
 
-for (const mode of ["add", "subtract", "move"]) {
+for (const mode of ["add", "subtract", "smooth", "move"]) {
   test("Empty-space rotation crosses clay and preserves " + mode, (t) => {
     const { pointer, layers, b, rig, press } = moving(t);
     press({ mode });
@@ -285,4 +303,72 @@ test("Move refuses locked clay and occluded selections", (t) => {
   pointer("pointerup", 240);
   assert.equal(layers.previewing, false);
   assert.ok(rig.workspaceRoot.quaternion.equals(rotation));
+});
+
+test("Paint commits through the staged brush, and Undo and Redo restore colour independently of geometry", (t) => {
+  const { pointer, layers, b, press, screen, view } = moving(t);
+  const geometry = b.volume.values.slice();
+  press({ mode: "paint" });
+  press({ colour: "#7655bf" });
+  assert.equal(layers.paintColour, "#7655bf");
+  pointer("pointerdown", 200);
+  pointer("pointermove", 205);
+  pointer("pointerup", 205);
+  for (let i = 0; i < 100 && layers.drawing; i++) screen.frame(view);
+  assert.equal(layers.drawing, false);
+  assert.equal(layers.undoCount, 1);
+  assert.equal(sculptPaint(b.volume).empty, false);
+  assert.deepEqual(b.volume.values, geometry);
+  press({ action: "undo" });
+  assert.equal(sculptPaint(b.volume).empty, true);
+  press({ action: "redo" });
+  assert.equal(sculptPaint(b.volume).empty, false);
+});
+
+test("Brush size and strength update the shared settings, independent of Move", (t) => {
+  const { tools, screen, press } = moving(t);
+  const size = screen.root.querySelector('[data-field="radius"]');
+  const strength = screen.root.querySelector('[data-field="strength"]');
+  for (const mode of ["add", "subtract", "smooth", "paint"]) {
+    press({ mode });
+    size.value = "0.285";
+    size.oninput();
+    strength.value = "0.48";
+    strength.oninput();
+    assert.equal(tools.port.settings().radius, 0.285);
+    assert.equal(tools.port.settings().strength, 0.48);
+  }
+  press({ mode: "move" });
+  size.value = "0.45";
+  size.oninput();
+  assert.equal(tools.port.settings().radius, 0.285);
+});
+
+test("Two-finger tap cancels the live dab and undoes once, while a pinch preserves history", (t) => {
+  const { press, pointer, layers, rig } = moving(t);
+  press({ mode: "add" });
+  pointer("pointerdown", 200);
+  pointer("pointerup", 200);
+  assert.equal(layers.undoCount, 1);
+  for (const pinch of [true, false]) {
+    const before = rig.workspaceRoot.matrix.clone();
+    pointer("pointerdown", 200);
+    pointer("pointerdown", 260, 400, 2);
+    pointer("pointermove", pinch ? 278 : 265, 400, 2);
+    pointer("pointermove", 196);
+    pointer("pointerup", pinch ? 278 : 260, 400, 2);
+    pointer("pointerup", 200);
+    assert.equal(layers.undoCount, pinch ? 1 : 0);
+    assert.equal(rig.workspaceRoot.matrix.equals(before), !pinch);
+    assert.equal(layers.drawing, false);
+  }
+});
+
+test("Phone editing can switch out of Boolean Preview for one session", (t) => {
+  const { press, screen, layers } = moving(t);
+  layers.viewMode = "boolean";
+  press({ action: "separate" });
+  assert.equal(layers.viewMode, "separate");
+  screen.stop();
+  assert.equal(layers.viewMode, "boolean");
 });

@@ -23,6 +23,7 @@ export class RecoveryController {
   lastCopyMs = 0;
   temporaryBytes = 0;
   active = false;
+  private liveCheckpoint?: { id: string; key: string };
   private observed = "";
   private dirty = false;
   private dirtySince = 0;
@@ -57,9 +58,10 @@ export class RecoveryController {
       if (this.disposed) return;
       this.enabled = enabled;
       this.records = records;
-      this.blocked = records.length > 0;
-      this.lastSuccess = records[0]?.createdAt ?? 0;
-      this.lastBytes = records[0]?.bytes ?? 0;
+      const pending = records.find((r) => !r.kept);
+      this.blocked = !!pending;
+      this.lastSuccess = pending?.createdAt ?? 0;
+      this.lastBytes = pending?.bytes ?? 0;
       this.observed = this.hooks.key();
     } catch (error) {
       this.warning = error instanceof Error ? error.message : String(error);
@@ -132,6 +134,7 @@ export class RecoveryController {
         };
         await this.store.write(record, encoded.data, abort.signal);
         if (epoch !== this.epoch || this.disposed) return;
+        this.liveCheckpoint = { id: record.id, key: revision };
         this.lastSuccess = now;
         this.lastBytes = record.bytes;
         this.lastMs = performance.now() - start;
@@ -166,6 +169,8 @@ export class RecoveryController {
   replaceProject(): void {
     this.epoch++;
     this.cancelJob();
+    this.liveCheckpoint = undefined;
+    this.lastSuccess = this.lastBytes = 0;
     this.observed = this.hooks.key();
     this.dirty = false;
     this.retryAt = 0;
@@ -184,28 +189,57 @@ export class RecoveryController {
     }
     this.hooks.changed();
   }
-  async discard(): Promise<void> {
-    this.epoch++;
-    this.cancelJob();
-    await this.settle();
+  async keepDrafts(): Promise<void> {
+    if (!this.blocked) return;
     try {
-      await this.store.clear();
-      this.records = [];
+      await this.store.keep(this.records.filter((r) => !r.kept).map((r) => r.id));
+      this.records = this.records.map((r) => ({ ...r, kept: true }));
       this.blocked = false;
       this.lastSuccess = this.lastBytes = 0;
       this.warning = "";
     } catch (error) {
       this.warning = String(error);
+      throw error;
+    } finally {
+      this.hooks.changed();
     }
-    this.hooks.changed();
+  }
+  async discard(id?: string): Promise<void> {
+    this.epoch++;
+    this.cancelJob();
+    await this.settle();
+    try {
+      await this.store.clear(id);
+      this.records = id === undefined ? [] : this.records.filter((r) => r.id !== id);
+      this.blocked &&= this.records.some((r) => !r.kept);
+      if (!this.liveCheckpoint || id === undefined || id === this.liveCheckpoint.id) {
+        this.liveCheckpoint = undefined;
+        this.lastSuccess = this.lastBytes = 0;
+      }
+      this.warning = "";
+    } catch (error) {
+      this.warning = String(error);
+      throw error;
+    } finally {
+      this.hooks.changed();
+    }
   }
   restored(record: RecoveryRecord): void {
     this.replaceProject();
+    this.liveCheckpoint = { id: record.id, key: this.observed };
     this.warning = "";
     this.blocked = false;
     this.lastSuccess = record.createdAt;
     this.lastBytes = record.bytes;
     this.hooks.changed();
+  }
+  /** Reopening the same file restarts its edit counter. Only a write or restore
+   * in this live scene can establish that its exact contents are in recovery. */
+  hasCheckpoint(projectId: string, key: string): boolean {
+    const saved = this.liveCheckpoint;
+    return (
+      saved?.key === key && this.records.some((r) => r.projectId === projectId && r.id === saved.id)
+    );
   }
   status(now = Date.now()): string {
     const minutes = Math.max(0, Math.floor((now - this.lastSuccess) / 60000));
@@ -230,8 +264,8 @@ export class RecoveryController {
         ? `Autosave ${this.enabled ? "on" : "off"} · recovery warning: ${this.warning}`
         : this.blocked
           ? this.enabled
-            ? "Recovery available · choose Restore or Discard; autosave paused."
-            : "Autosave off · recovery available; checkpoints kept until Restore or Discard."
+            ? "Autosave paused · keep, restore or discard your drafts."
+            : "Autosave off · keep, restore or discard your drafts."
           : !this.enabled
             ? "Autosave off · manual saves are separate."
             : this.active

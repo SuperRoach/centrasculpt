@@ -202,6 +202,69 @@ test("holder proposal and documented tool arguments validate against CURRENT exe
     if (m) tools[m[1]].schema.parse(JSON.parse(m[2].replaceAll("&quot;", '"')));
   }
 });
+test("phone guide covers camera settings, the printed size and the camera exit", async () => {
+  const phone = pages.find((page) => page.id === "quest").body.split('id="mobile-passthrough"')[1];
+  const controls = await read("../src/camera-controls.ts");
+  const labels = [...controls.matchAll(/button\("[^"]+", "([^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(labels.includes("Camera tracking") && labels.includes("AI occlusion"));
+  for (const label of labels) assert.ok(phone.includes(label), `Missing phone control ${label}`);
+  const [, size] = (await read("../src/camera-marker.ts")).match(/MARKER_MM = (\d+)/);
+  assert.ok(phone.includes(`${size} mm`));
+  assert.match(phone, /100%/);
+  assert.match(phone, /camera stays on/i);
+  assert.match(phone, /Resume camera/);
+  assert.match(phone, /stop the camera/i);
+});
+test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
+  const guide = pages.find((page) => page.id === "quest").body.split('id="tracked-ar"')[1];
+  const controls = await read("../src/xr-tracked-ar.ts") + await read("../src/xr-depth-tools.ts");
+  const scan = await read("../src/xr-room-scan.ts");
+  for (const label of [
+    "Place on surface", "Surfaces &amp; measurements", "Table or floor", "Wall",
+    "Measure distance", "Clear measurement", "Contact shadow", "Collision alerts",
+    "Start room scan", "Show scan points", "Pause scan", "Resume scan",
+    "Export points (.ply)", "Clear scan",
+  ]) {
+    assert.ok(controls.includes(label), `Check renamed AR control ${label}`);
+    assert.ok(guide.includes(label), `Missing AR control ${label}`);
+  }
+  const capacity = Number(scan.match(/const capacity = ([\d_]+)/)[1].replaceAll("_", ""));
+  const cm = Number(scan.match(/const cellMetres = ([\d.]+)/)[1]) * 100;
+  assert.ok(guide.includes(capacity.toLocaleString("en-AU")));
+  assert.ok(guide.includes(`${cm} cm`));
+  assert.match(guide, /positions in metres/);
+  assert.match(guide, /leaving AR.*tracking space.*erases/);
+});
+test("tracked AR guide distinguishes saved placement, temporary lights and editable clay", async () => {
+  const guide = pages.find((page) => page.id === "quest").body;
+  const sectionText = (section) => guide.split(`id="${section}"`)[1]?.split("<h")[0];
+  for (const [section, file, labels] of [
+    ["ar-anchors", "xr-anchor-panel", [
+      "Save anchor", "Return to anchor", "Forget anchor",
+      "Save with two marks", "Align to marks", "Forget marks",
+    ]],
+    ["ar-light", "xr-tracked-ar", ["Match room lighting"]],
+    ["ar-scan-clay", "xr-depth-tools", ["Convert to clay"]],
+  ]) {
+    const passage = sectionText(section);
+    assert.ok(passage, `Missing phone guide section ${section}`);
+    const controls = await read(`../src/${file}.ts`);
+    for (const label of labels) {
+      assert.ok(controls.includes(label), `Check renamed AR control ${label}`);
+      assert.ok(passage.includes(label), `Missing ${label} in ${section}`);
+    }
+  }
+  const [, spacing] = (await read("../src/xr-alignment.ts")).match(/Pick marks ([^.]+) apart/);
+  const anchors = sectionText("ar-anchors");
+  assert.ok(anchors.includes(`${spacing} apart`));
+  assert.match(anchors, /same order/);
+  assert.match(anchors, /save the project separately/i);
+  assert.match(sectionText("ar-light"), /studio lights/i);
+  const [, layer] = (await read("../src/xr-scan-clay.ts")).match(/name: "([^"]+)"/);
+  const clay = sectionText("ar-scan-clay");
+  assert.ok(clay.includes(`<strong>${layer}</strong> layer`));
+  for (const term of ["Undo", "Clear scan", ".form"]) assert.ok(clay.includes(term), term);
+});
 test("documentation source facts still match app bindings and limits", async () => {
   assert.match(await read("../src/clay-volume.ts"), /DEFAULT_CLAY_BACKEND: ClayBackend = "sparse"/);
   assert.match(await read("../src/personal-shape-ui.ts"), /open.textContent = "My Shapes"/);

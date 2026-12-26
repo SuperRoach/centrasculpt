@@ -4,12 +4,16 @@ import {
   type EnclosureField,
 } from "./enclosure-controls";
 import { enclosureFeatureUI } from "./enclosure-feature-ui";
+import { validateEnclosure } from "./enclosure-recipe";
 import { enclosureSizingUI } from "./enclosure-sizing-ui";
+import { exportFilename } from "./export-filename";
+import { RAIL_GAPS_MM, railSamplePlate } from "./rail-samples";
 export function enclosureUI(
   tools: EnclosureControls,
   host: HTMLElement,
   busy: () => boolean,
   frame: () => void,
+  download: (blob: Blob, name: string) => void,
 ) {
   const panel = document.createElement("details"),
     title = document.createElement("summary");
@@ -218,6 +222,67 @@ export function enclosureUI(
     ].append(row);
     inputs.push(input);
   }
+  const samples = document.createElement("details");
+  samples.className = "enclosure-section";
+  samples.id = "rail-samples";
+  samples.innerHTML = `<summary>Print rail fit samples</summary>
+    <p>Test three per-side gaps on short, full-width sections of this draft. These check sliding fit only. Retention bumps, stops and other details are omitted.</p>
+    <section>
+      <label>Bed width (mm)<input type="number" min="20" max="5000" step="any" value="256"></label>
+      <label>Bed depth (mm)<input type="number" min="20" max="5000" step="any" value="256"></label>
+    </section>
+    <p class="sample-status" role="status"></p>
+    <p>Print at 100% with grooves facing up. Match the grooves on each rail and lid, then choose the best sliding fit for the draft.</p>`;
+  body.append(samples);
+  const [bedWidth, bedDepth] = samples.querySelectorAll("input");
+  const [sampleStatus] = samples.querySelectorAll(".sample-status");
+  const [clearance] = inputs.filter((input) => input.dataset.enclosureField === "clearanceMm");
+  const [bedSettings] = samples.querySelectorAll("section");
+  let preparing = false;
+  const prepare = action(bedSettings, "Download fit samples · 3MF", async () => {
+    if (preparing) return;
+    preparing = true;
+    const p = structuredClone(tools.parameters);
+    const project = tools.layers().project;
+    const bed = { width: bedWidth.valueAsNumber, depth: bedDepth.valueAsNumber };
+    sampleStatus.textContent = "Checking six sample meshes…";
+    try {
+      const archive = await railSamplePlate(p, bed);
+      if (
+        tools.layers().project !== project ||
+        JSON.stringify(p) !== JSON.stringify(tools.parameters)
+      )
+        throw new Error("Draft changed. Download the samples again.");
+      download(
+        new Blob([archive], { type: "model/3mf" }),
+        exportFilename(`${p.name} rail samples`, "3mf"),
+      );
+      sampleStatus.textContent =
+        "Three pairs prepared. Check the first layer and supports in your slicer.";
+    } catch (error) {
+      sampleStatus.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      preparing = false;
+    }
+  });
+  prepare.className = "primary-action";
+  const choices = document.createElement("div");
+  choices.style.display = "grid";
+  choices.setAttribute("role", "group");
+  choices.setAttribute("aria-label", "Use sample clearance");
+  samples.append(choices);
+  const useGap = RAIL_GAPS_MM.map((gap, i) =>
+    action(choices, `${i + 1} groove${i ? "s" : ""} · Use ${gap.toFixed(2)} mm`, () => {
+      clearance.value = String(gap);
+      clearance.dispatchEvent(new Event("input"));
+      sampleStatus.textContent = `Draft updated. ${live.checked ? "" : "Preview changes first. "}Choose ${tools.mode === "Update" ? "Apply changes" : "Create enclosure"} to keep it.`;
+    }),
+  );
+  let sampleKey = "";
+  let unavailableGap = "";
+  const invalidGaps = new Set<HTMLButtonElement>();
+  bedSettings.oninput = () => sync();
+  samples.ontoggle = () => sync();
   const dimensions = document.createElement("div"),
     dimensionsLabel = document.createElement("span"),
     dimensionsValue = document.createElement("strong");
@@ -342,6 +407,41 @@ export function enclosureUI(
       inputs.some(
         (i) => !i.parentElement!.hidden && (!i.value.trim() || !Number.isFinite(Number(i.value))),
       ) || !name.value.trim();
+    samples.hidden = !sliding;
+    if (samples.open && panel.open && sliding) {
+      const p = tools.parameters;
+      const signature = JSON.stringify([
+        displayedProject.id,
+        p,
+        invalid,
+        bedWidth.value,
+        bedDepth.value,
+      ]);
+      if (sampleKey !== signature) {
+        sampleKey = signature;
+        unavailableGap = "";
+        invalidGaps.clear();
+        for (const [i, button] of useGap.entries()) {
+          const gap = RAIL_GAPS_MM[i];
+          button.setAttribute("aria-pressed", String(p.lid.clearanceMm === gap));
+          button.title = "";
+          try {
+            validateEnclosure({ ...p, lid: { ...p.lid, clearanceMm: gap } });
+          } catch (error) {
+            invalidGaps.add(button);
+            button.title = error instanceof Error ? error.message : String(error);
+            unavailableGap ||= `The ${gap.toFixed(2)} mm sample needs different dimensions. ${button.title}`;
+          }
+        }
+        sampleStatus.textContent = invalid
+          ? "Fill in the housing measurements first."
+          : unavailableGap;
+      }
+      bedWidth.disabled = bedDepth.disabled = preparing;
+      prepare.disabled ||= invalid || preparing || !!unavailableGap;
+      const locked = invalid || preparing || tools.featureReady || tools.liveKind === "feature";
+      for (const button of useGap) button.disabled ||= locked || invalidGaps.has(button);
+    }
     sizing.sync(panel.open && guide.open, busy() || tools.pending, invalid);
     if (panel.open && guide.open) {
       const creating = tools.mode === "Create";

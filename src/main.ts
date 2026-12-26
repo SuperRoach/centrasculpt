@@ -96,6 +96,7 @@ import { prepareLibrary } from "./library-worker-client";
 import { LightRig } from "./light-rig";
 import { lightingUI } from "./lighting-ui";
 import { ModellingAPI, type ModellingCommand } from "./modelling-api";
+import type { PlateOrientation } from "./print-plate";
 import { mountPrintPlate, type PlateEntry, plateEntry } from "./print-plate-ui";
 import { cameraForProjectSave, MAX_PROJECT_BYTES, type ProjectSettings } from "./project";
 import { ProjectBrowser } from "./project-browser";
@@ -117,6 +118,7 @@ import { DEFAULT_RESOLUTION } from "./resolution";
 import { SAVE_LABELS, saveState } from "./save-status";
 import { mountRegions } from "./sculpt-detail-ui";
 import { desktopGuide, headsetGuide, sculptTarget, selectionAdvice } from "./sculpt-guide";
+import { bindSculptTouch } from "./sculpt-touch";
 import { mountWorkspace } from "./sculpt-workspace";
 import { reflectPoint } from "./sdf";
 import { applyKeyShadowState, fitKeyShadowFrustum, shouldCastKeyShadow } from "./shadows";
@@ -194,8 +196,7 @@ let layers = new IndependentLayers(
   }),
   display,
 );
-let restoredSaveKey = "",
-  manualSaveError = "";
+let manualSaveError = "";
 let libraryAbort = new AbortController();
 let projectLoadAbort: AbortController | undefined;
 let loadingProject = false;
@@ -295,7 +296,7 @@ ui.viewport.append(renderer.domElement);
 renderer.domElement.tabIndex = 0;
 renderer.domElement.setAttribute(
   "aria-label",
-  "Sculpture. Tap or drag to brush. Right-drag to orbit, or use Flip view.",
+  "Sculpture. Tap or drag to brush. Right-drag or drag empty space on touch to orbit. Pinch to zoom, slide two fingers to pan or tap with two fingers to undo.",
 );
 let cameraView: CameraView = "Perspective";
 let flipped = false;
@@ -584,7 +585,8 @@ const desktopStroke = new ClayStrokeSession(
   () => layers,
   () => refresh(),
 );
-desktopStroke.onCommit = (mode) => desktopGuide.mark(mode);
+desktopStroke.onCommit = (mode, point) =>
+  desktopGuide.stroke(mode, layers.active.layer.id, point, desktopStroke.localRadius);
 // A captured desktop pointer stays valid across slow frames. Bound the clay time
 // for each sample so a stall neither deposits a large dab nor loses the stroke.
 // Tracking gaps in XR still go through the session's normal interruption checks.
@@ -1170,7 +1172,52 @@ async function addDetail(point: THREE.Vector3) {
     refresh();
   }
 }
-renderer.domElement.addEventListener("pointerdown", (e) => {
+const releaseTouch = bindSculptTouch(renderer.domElement, {
+  camera,
+  controls: () => controls,
+  ready: () =>
+    !!workspace?.sculpting &&
+    !regionsUI?.placing &&
+    !detailTarget &&
+    !primitivePreview?.active &&
+    !precision?.primitives.placing &&
+    !precision?.active &&
+    !precision?.primitives.assembly.ownsPointer &&
+    !lighting.desktopVisible &&
+    !inspection?.desktop &&
+    !shapeGhost.model.enabled &&
+    editorTools?.active !== "tube" &&
+    editorTools?.active !== "edit-spline" &&
+    !desktopStroke.active &&
+    activePointer === null &&
+    input.canSculpt(layers.active.layer.editable, loadingProject || ui.modalOpen || xrBlocked()),
+  hit: (e) => {
+    updatePointer(e);
+    return !!brushHit()?.face;
+  },
+  begin: beginPointer,
+  move: (e) => {
+    if (activePointer === e.pointerId) moveBrush(e);
+  },
+  end: (commit) => {
+    if (activePointer === null) return;
+    // Keep capture until both fingers are up, even after rolling back the first dab.
+    activePointer = null;
+    if (!commit) desktopStroke.cancel();
+    stopSculpt(commit);
+    pointerInside = false;
+    cursor.visible = false;
+  },
+  orbit: () => {
+    cameraView = "Perspective";
+    flipped = false;
+    syncCameraBar(cameraView, flipped);
+    desktopGuide.mark("inspect");
+  },
+  undo: () => changeHistory(false),
+});
+renderer.domElement.addEventListener("pointerdown", beginPointer);
+function beginPointer(e: PointerEvent) {
   if (!e.isPrimary || activePointer !== null) return;
   if (workspace?.sculpting && e.button === 0 && regionsUI?.placing) {
     updatePointer(e);
@@ -1292,7 +1339,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     controls.enabled = input.cameraEnabled;
     ui.status(message(error));
   }
-});
+}
 renderer.domElement.addEventListener("pointerup", (event) => {
   if (activePointer !== null && event.pointerId !== activePointer) {
     // OrbitControls listens on the document and never saw this secondary press.
@@ -2403,7 +2450,6 @@ async function openProjectFile(
     if (previewWarning) ui.projectMessage(`Project opened.${previewWarning}`, true);
     recovery?.replaceProject();
     manualSaveError = "";
-    restoredSaveKey = expectedProjectId ? recoveryKey() : "";
     if (!libraryOpen) projectBrowser.adopted(null, project.name);
     return true;
   } catch (error) {
@@ -2830,7 +2876,13 @@ async function exportSculpt(scope: "visible" | "selected" | "composite") {
                     name,
                     result.data,
                     report,
-                    scope === "selected" ? layers.active.layer : undefined,
+                    scope === "selected"
+                      ? layers.project.layerStack.get(
+                          selected?.activeLayerId ?? layers.project.activeLayerId,
+                        )
+                      : sources.length === 1 && sources[0].layerId
+                        ? layers.project.layerStack.get(sources[0].layerId)
+                        : undefined,
                   ),
                 ],
                 name,
@@ -3009,6 +3061,8 @@ function exportMessage(text: string, error = false) {
 }
 let plateEntries: PlateEntry[] | undefined;
 let releasePlate: (() => void) | undefined;
+let plateCheck: PlateOrientation | undefined;
+let profileControls: ReturnType<typeof import("./manufacturing-ui").mountManufacturing>;
 function preparePlate(entries: PlateEntry[], name: string, memory: ExportMemoryChoice) {
   const source = layers,
     revision = source.sourceRevision,
@@ -3036,9 +3090,21 @@ function preparePlate(entries: PlateEntry[], name: string, memory: ExportMemoryC
     projectBrowser.file?.directory,
     available,
     current,
+    {
+      select(orientation) {
+        plateCheck = orientation;
+        if (manufacturing.open) profileControls?.refresh();
+        else manufacturing.open = true;
+      },
+      changed(id, axis, onChecked) {
+        if (plateCheck?.id === id && plateCheck.axis !== axis) plateCheck = undefined;
+        return profileControls?.faceChanged(id, axis, onChecked) ?? false;
+      },
+    },
   );
 }
 function clearPreparedExport() {
+  plateCheck = undefined;
   releasePlate?.();
   releasePlate = undefined;
   for (const url of partDownloadURLs) URL.revokeObjectURL(url);
@@ -3134,13 +3200,19 @@ manufacturing.ontoggle = async function loadProfiles() {
   manufacturing.ontoggle = null;
   try {
     const { mountManufacturing } = await import("./manufacturing-ui");
-    mountManufacturing(
+    profileControls = mountManufacturing(
       manufacturing,
       () => layers,
       () => loadingProject || xrBlocked(),
       download,
+      () => {
+        const selection = plateCheck;
+        plateCheck = undefined;
+        return selection;
+      },
     );
   } catch {
+    plateCheck = undefined;
     manufacturing.open = false;
     manufacturing.ontoggle = loadProfiles;
     exportMessage("Unable to load manufacturing profiles. Open the panel to retry.", true);
@@ -4039,6 +4111,7 @@ enclosureControlsUI = enclosureUI(
     const bounds = new THREE.Box3().setFromObject(precision.primitives.enclosure.preview);
     if (!bounds.isEmpty()) frameAgentBounds(camera, controls, bounds);
   },
+  download,
 );
 const enclosureViewportGuide = new EnclosureViewportGuide(ui.viewport);
 xrRig.sculptureRoot.add(enclosureViewportGuide.group);
@@ -4464,6 +4537,7 @@ xrExperience = new XRExperience(
   renderer,
   xrRig,
   {
+    components: componentView.group,
     precision,
     inspection,
     projectBrowser,
@@ -4574,10 +4648,11 @@ xrExperience = new XRExperience(
       !!recovery?.initialized &&
       recovery.enabled &&
       recovery.blocked &&
+      !restoringRecovery &&
       !loadingProject &&
       !ui.modalOpen &&
       layers.recoveryReady,
-    resolveEntry: () => showEntryRecovery(),
+    resolveEntry: (resume, label) => showEntryRecovery(resume, label),
     canEnter: () =>
       !!recovery?.initialized &&
       (!recovery.blocked || !recovery.enabled) &&
@@ -4651,11 +4726,30 @@ xrExperience = new XRExperience(
 );
 void xrExperience.check();
 const recoveryPanel = document.getElementById("recovery-slot")!;
-recoveryPanel.innerHTML =
-  '<section class="recovery-panel"><label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE · RECOVERY ONLY</label><p id="recovery-status" role="status">Checking local recovery…</p><details id="recovery-available" hidden><summary>Recovery checkpoints <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary><select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select><div class="recovery-actions"><button id="discard-recovery" type="button" aria-label="Discard all recovery checkpoints" title="Discard all recovery checkpoints"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button><button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 4v6h6m2-2v5l3 2"/></svg></button></div><div id="recovery-confirm" hidden><p id="recovery-confirm-text"></p><div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div></div></details></section>';
+recoveryPanel.innerHTML = `
+  <section class="recovery-panel">
+    <label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE · RECOVERY ONLY</label>
+    <p id="recovery-status" role="status">Checking local recovery…</p>
+    <details id="recovery-available" hidden>
+      <summary>Recovery checkpoints <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary>
+      <button id="keep-recovery" type="button" hidden title="Keep these drafts in this browser and continue working on the open project">Keep drafts and continue</button>
+      <select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select>
+      <div class="recovery-actions">
+        <button id="discard-recovery" type="button" aria-label="Discard selected checkpoint" title="Discard selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button>
+        <button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 10V4m0 6h6m2-2v5l3 2"/></svg></button>
+      </div>
+      <div id="recovery-confirm" hidden>
+        <p id="recovery-confirm-text"></p>
+        <div hidden><label><input id="discard-all-recovery" type="checkbox"> Discard all checkpoints, including kept drafts</label></div>
+        <div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div>
+      </div>
+    </details>
+  </section>`;
 const recoveryStatus = document.getElementById("recovery-status")!,
   recoveryAvailable = document.getElementById("recovery-available")!,
   recoverySelect = document.querySelector<HTMLSelectElement>("#recovery-selection")!,
+  keepRecovery = document.querySelector<HTMLButtonElement>("#keep-recovery")!,
+  discardAll = document.querySelector<HTMLInputElement>("#discard-all-recovery")!,
   autosaveEnabled = document.querySelector<HTMLInputElement>("#autosave-enabled")!,
   recoveryConfirm = document.getElementById("recovery-confirm")!;
 let recoveryAction: "restore" | "discard" | null = null,
@@ -4694,14 +4788,13 @@ const starterLayers = layers,
 function updateSaveIndicator(): void {
   const button = document.querySelector<HTMLButtonElement>("#header-save")!;
   const key = recoveryKey(),
-    record = recovery?.records.find((r) => r.projectId === layers.project.id && r.revision === key),
     file = projectBrowser.file,
     onDisk = file?.key === key,
     recoveryWarning = !onDisk && projectBrowser.savedKey !== key ? recovery?.warning : undefined;
   const state = saveState({
     key,
     manualKey: onDisk ? key : projectBrowser.savedKey,
-    autosaveKey: record?.revision ?? restoredSaveKey,
+    autosaveKey: recovery?.hasCheckpoint(layers.project.id, key) ? key : undefined,
     saving: projectBrowser.saving || !!recovery?.active,
     editing: !layers.recoveryReady,
     error: projectBrowser.error || !!manualSaveError || !!recoveryWarning,
@@ -4762,7 +4855,7 @@ function updateRecoveryUI(): void {
   info.setAttribute("aria-label", recovery.status());
   autosaveEnabled.checked = recovery.enabled;
   autosaveEnabled.disabled = !recovery.initialized || xrBlocked();
-  const key = JSON.stringify(recovery.records.map((r) => [r.id, r.createdAt]));
+  const key = JSON.stringify(recovery.records.map((r) => [r.id, r.createdAt, r.kept]));
   if (key !== recoveryListKey) {
     const selected = recoverySelect.value;
     recoveryListKey = key;
@@ -4770,7 +4863,7 @@ function updateRecoveryUI(): void {
       ...recovery.records.map(
         (r) =>
           new Option(
-            `${r.projectName} · ${recoveryDateLabel(r.createdAt)} · ${(r.bytes / 1048576).toFixed(1)}mb`,
+            `${r.kept ? "Kept · " : ""}${r.projectName} · ${recoveryDateLabel(r.createdAt)} · ${(r.bytes / 1048576).toFixed(1)} MiB`,
             r.id,
           ),
       ),
@@ -4778,13 +4871,19 @@ function updateRecoveryUI(): void {
     if (recovery.records.some((r) => r.id === selected)) recoverySelect.value = selected;
   }
   recoveryAvailable.hidden = !recovery.records.length;
+  keepRecovery.hidden = !recovery.blocked;
   if (recoveryWasBlocked !== recovery.blocked) {
     (recoveryAvailable as HTMLDetailsElement).open = recovery.blocked;
     recoveryWasBlocked = recovery.blocked;
   }
-  for (const id of ["restore-recovery", "discard-recovery", "confirm-recovery"])
+  recoverySelect.disabled = !!recoveryAction || restoringRecovery;
+  for (const id of ["keep-recovery", "restore-recovery", "discard-recovery", "confirm-recovery"])
     document.querySelector<HTMLButtonElement>(`#${id}`)!.disabled =
-      loadingProject || xrBlocked() || !layers.recoveryReady;
+      loadingProject ||
+      restoringRecovery ||
+      xrBlocked() ||
+      !layers.recoveryReady ||
+      (!!recoveryAction && id !== "confirm-recovery");
 }
 function recoveryDateLabel(timestamp: number): string {
   const date = new Date(timestamp),
@@ -4877,12 +4976,13 @@ const detachable = detachableWindows({
 const printer = printerPanel(desktopPort);
 const handoff = questHandoff({
   ...desktopPort,
-  async encode() {
+  download: (copy) => download(copy, copy.name),
+  async encode(signal) {
     const { port, name } = projectBrowser,
       key = port.key();
     if (projectBrowser.busy || !port.ready() || xrBlocked())
       throw new Error("Finish the current edit first.");
-    const data = renameNative(await port.encode(), name);
+    const data = renameNative(await port.encode(signal), name);
     if (!port.ready() || port.key() !== key)
       throw new Error("Project changed. Start the transfer again.");
     return { name: suggestedProjectName(projectBrowser.file?.name ?? name), data };
@@ -4894,19 +4994,48 @@ void startup
     const action = url.searchParams.get("action");
     if (
       !action ||
-      !["new", "recent", "library", "handoff"].includes(action) ||
+      !["new", "recent", "library", "handoff", "pip"].includes(action) ||
       url.searchParams.has("open")
     )
       return;
     url.searchParams.delete("action");
     history.replaceState(history.state, "", url);
     if (!desktopPort.ready()) return;
+    if (action === "pip") return openPip();
     if (action === "recent") files.workspace();
     else if (action === "handoff") handoff.show();
     else if (action === "library") libraryButton.click();
     else document.getElementById("new-project")!.click();
   })
   .catch(() => desktopPort.notify("Project startup failed.", true));
+async function openPip() {
+  const original = layers,
+    revision = original.sourceRevision;
+  ui.toast("Opening Pip…");
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}about/pip.form`);
+    if (!response.ok) throw new Error("Pip is unavailable");
+    const bytes = await response.arrayBuffer();
+    if (!desktopPort.ready() || layers !== original || original.sourceRevision !== revision) {
+      desktopPort.notify("Project changed. Open Pip again from About when ready.");
+      return;
+    }
+    if (!(await openProjectFile(new File([], "Pip.form"), bytes))) return;
+    const horn = layers.project.layerStack.layers.find((layer) => layer.name === "Wonky horn");
+    if (horn) {
+      layers.select(horn.id);
+      refresh();
+      workspace?.pip();
+      // The sample's starting selection is part of the initial scene, not a user edit.
+      recovery?.replaceProject();
+    }
+  } catch {
+    desktopPort.notify(
+      "Couldn’t open Pip. Download Pip.form from About and open it in Pliant.",
+      true,
+    );
+  }
+}
 autosaveEnabled.addEventListener(
   "change",
   () => void recovery!.setEnabled(autosaveEnabled.checked),
@@ -4916,15 +5045,19 @@ for (const action of ["restore", "discard"] as const)
     recovery?.cancelJob();
     recoveryAction = action;
     recoveryChoice = recoverySelect.value;
+    discardAll.checked = false;
+    discardAll.parentElement!.hidden = action !== "discard" || recovery!.records.length < 2;
     recoveryConfirm.hidden = false;
     document.getElementById("recovery-confirm-text")!.textContent =
       action === "restore"
         ? "Replace the currently open project with this checkpoint?"
-        : "Permanently discard all local recovery checkpoints? Manual files are kept.";
+        : "Permanently discard this checkpoint? Your open project and manual files stay safe.";
+    updateRecoveryUI();
   });
 document.getElementById("cancel-recovery-action")!.addEventListener("click", () => {
   recoveryAction = null;
   recoveryConfirm.hidden = true;
+  updateRecoveryUI();
 });
 async function restoreCheckpoint(choice: string): Promise<boolean> {
   const source = layers,
@@ -4963,47 +5096,89 @@ async function restoreCheckpoint(choice: string): Promise<boolean> {
     updateRecoveryUI();
   }
 }
-document.getElementById("confirm-recovery")!.addEventListener(
-  "click",
-  () =>
-    void (async () => {
-      if (loadingProject || xrBlocked() || !layers.recoveryReady) return;
-      const action = recoveryAction;
-      recoveryAction = null;
-      recoveryConfirm.hidden = true;
-      try {
-        if (action === "discard") await recovery!.discard();
-        else if (action === "restore") await restoreCheckpoint(recoveryChoice);
-      } catch (error) {
-        recovery!.warning = message(error);
-        updateRecoveryUI();
-      }
-    })(),
-);
+async function applyRecoveryChoice(action: "keep" | "restore" | "discard") {
+  if (loadingProject || restoringRecovery || xrBlocked() || !layers.recoveryReady) return;
+  recoveryAction = null;
+  recoveryConfirm.hidden = true;
+  restoringRecovery = true;
+  updateRecoveryUI();
+  try {
+    if (action === "discard")
+      await recovery!.discard(discardAll.checked ? undefined : recoveryChoice);
+    else if (action === "restore") await restoreCheckpoint(recoveryChoice);
+    else {
+      await recovery!.keepDrafts();
+      ui.toast("Drafts kept in Recovery checkpoints.");
+    }
+  } catch (error) {
+    recovery!.warning = message(error);
+  } finally {
+    restoringRecovery = false;
+    updateRecoveryUI();
+  }
+}
+keepRecovery.addEventListener("click", () => void applyRecoveryChoice("keep"));
+document.getElementById("confirm-recovery")!.addEventListener("click", () => {
+  if (recoveryAction) void applyRecoveryChoice(recoveryAction);
+});
 // Recovery choices run before XR entry; a later Enter click supplies a fresh browser gesture.
 const entryRecoveryDialog = document.createElement("dialog");
 entryRecoveryDialog.id = "entry-recovery-dialog";
 entryRecoveryDialog.setAttribute("aria-labelledby", "entry-recovery-title");
-entryRecoveryDialog.innerHTML =
-  '<form><h2 id="entry-recovery-title">Pick up where you left off?</h2><p class="recovery-intro">A saved sculpture is ready to restore.</p><label for="entry-recovery-choice">Saved sculpture</label><select id="entry-recovery-choice"></select><details class="recovery-entry-details"><summary>What happens to my work?</summary><p>Restore replaces the open project and starts fresh Undo history. Save any current work first.</p><p>Discard permanently deletes all local recovery saves. Your open project and manual files stay safe.</p></details><div class="dialog-actions"><button class="recovery-primary" value="restore" autofocus>Restore</button><button class="recovery-secondary" value="discard">Discard and continue</button><button class="recovery-cancel" value="cancel">Cancel</button></div><p id="entry-recovery-status" role="status"></p><button type="button" id="entry-recovery-enter" hidden>Enter VR</button></form>';
+entryRecoveryDialog.innerHTML = `
+  <form>
+    <h2 id="entry-recovery-title">Pick up where you left off?</h2>
+    <p class="recovery-intro">Continue with your open project or restore a saved sculpture.</p>
+    <label for="entry-recovery-choice">Saved sculpture</label>
+    <select id="entry-recovery-choice"></select>
+    <div class="dialog-actions">
+      <button class="recovery-primary" value="keep" autofocus>Keep drafts and continue</button>
+      <button class="recovery-secondary" value="restore">Restore</button>
+      <button class="recovery-cancel" value="cancel">Cancel</button>
+    </div>
+    <details class="recovery-entry-details">
+      <summary>What happens to my work?</summary>
+      <p>Keep drafts leaves your project open and resumes autosave. Your drafts stay in Recovery checkpoints in this browser until you discard them.</p>
+      <p>Restore replaces the open project and starts fresh Undo history. Save any current work first.</p>
+      <p>Discard permanently deletes all local checkpoints, including kept drafts. Your open project and manual files stay safe.</p>
+      <button class="recovery-secondary" value="discard">Discard and continue</button>
+    </details>
+    <p id="entry-recovery-status" role="status"></p>
+    <button type="button" id="entry-recovery-enter" hidden>Enter VR</button>
+  </form>`;
 document.body.append(entryRecoveryDialog);
-function showEntryRecovery(): void {
+let resumeEntry: (() => void) | undefined;
+function showEntryRecovery(resume?: () => void, label = "Use camera"): void {
   if (
     !recovery?.blocked ||
     !recovery.enabled ||
+    restoringRecovery ||
     loadingProject ||
     ui.modalOpen ||
     !layers.recoveryReady
   )
     return;
   recovery.cancelJob();
+  // A pending inline choice must not keep autosave paused after this dialog closes.
+  recoveryAction = null;
+  recoveryConfirm.hidden = true;
+  updateRecoveryUI();
+  resumeEntry = resume;
+  entryRecoveryEnter.textContent = resume ? label : xrExperience!.button.textContent;
   const select = entryRecoveryDialog.querySelector<HTMLSelectElement>("select")!;
   select.replaceChildren(
     ...recovery.records.map(
-      (r) => new Option(`${r.projectName} · ${recoveryDateLabel(r.createdAt)}`, r.id),
+      (r) =>
+        new Option(
+          `${r.kept ? "Kept · " : ""}${r.projectName} · ${recoveryDateLabel(r.createdAt)}`,
+          r.id,
+        ),
     ),
   );
   select.value = recoverySelect.value;
+  const details = entryRecoveryDialog.querySelector("details")!;
+  details.open = false;
+  details.hidden = false;
   entryRecoveryDialog.querySelector<HTMLElement>(".dialog-actions")!.hidden = false;
   entryRecoveryDialog
     .querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button,select")
@@ -5029,7 +5204,7 @@ entryRecoveryDialog.querySelector("form")!.addEventListener("submit", (event) =>
     entryRecoveryDialog.close();
     return;
   }
-  if (action !== "restore" && action !== "discard") return;
+  if (action !== "restore" && action !== "discard" && action !== "keep") return;
   void (async () => {
     entryRecoveryBusy = true;
     const controls = entryRecoveryDialog.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
@@ -5039,7 +5214,11 @@ entryRecoveryDialog.querySelector("form")!.addEventListener("submit", (event) =>
       control.disabled = true;
     });
     entryRecoveryStatus.textContent =
-      action === "restore" ? "Restoring saved sculpture…" : "Discarding recovery checkpoints…";
+      action === "restore"
+        ? "Restoring saved sculpture…"
+        : action === "keep"
+          ? "Keeping drafts…"
+          : "Discarding recovery checkpoints…";
     try {
       if (!recovery?.blocked || loadingProject || xrBlocked() || !layers.recoveryReady)
         throw new Error("Finish the current edit, then try again.");
@@ -5047,6 +5226,7 @@ entryRecoveryDialog.querySelector("form")!.addEventListener("submit", (event) =>
         await restoreCheckpoint(
           entryRecoveryDialog.querySelector<HTMLSelectElement>("select")!.value,
         );
+      else if (action === "keep") await recovery.keepDrafts();
       else await recovery.discard();
       if (booleanPreview) {
         entryRecoveryStatus.textContent = "Preparing Boolean preview…";
@@ -5055,9 +5235,11 @@ entryRecoveryDialog.querySelector("form")!.addEventListener("submit", (event) =>
       entryRecoveryStatus.textContent =
         action === "restore"
           ? "Saved sculpture restored. Ready to continue."
-          : "Recovery cleared. Your current sculpture is ready.";
+          : action === "keep"
+            ? "Drafts kept. Autosave has resumed for your open project."
+            : "Recovery cleared. Your current sculpture is ready.";
       entryRecoveryDialog.querySelector<HTMLElement>(".dialog-actions")!.hidden = true;
-      entryRecoveryEnter.textContent = xrExperience!.button.textContent;
+      entryRecoveryDialog.querySelector("details")!.hidden = true;
       entryRecoveryEnter.hidden = false;
       entryRecoveryEnter.disabled = false;
       entryRecoveryEnter.focus();
@@ -5081,7 +5263,8 @@ entryRecoveryEnter.addEventListener("click", () => {
   )
     return;
   entryRecoveryDialog.close();
-  xrExperience!.toggleEntry();
+  if (resumeEntry) resumeEntry();
+  else xrExperience!.toggleEntry();
 });
 function interruptSession(reason: string): void {
   primitivePreview?.cancel();
@@ -5131,6 +5314,7 @@ import.meta.hot?.dispose(() => {
   handoff.dispose();
   disposeInstall();
   disposeSavePress();
+  releaseTouch();
   primitivePreview?.dispose();
   enclosureViewportGuide.dispose();
   clearInterval(recoveryTimer);
@@ -5378,7 +5562,14 @@ renderer.setAnimationLoop((now, frame) => {
     transformPreview.sync(layers, !xrBlocked());
     layers.updateMaskOverlays();
     layers.renderXR(
-      () => renderer.render(scene, camera),
+      () => {
+        const tracking = xrExperience!.tracking;
+        if (tracking && xrExperience!.screen?.trackedAR)
+          tracking.render(() => renderer.render(scene, camera));
+        else if (xrExperience!.screen?.cameraEffects)
+          xrExperience!.screen.cameraEffects.lighting.render(() => renderer.render(scene, camera));
+        else renderer.render(scene, camera);
+      },
       !loadingProject && performance.now() - cpuStart < 5,
     );
     xrExperience!.finishFrame(performance.now() - cpuStart);

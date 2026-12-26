@@ -2,6 +2,30 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="ar-shelf-return"></a>
+
+## 26 December 2026 · G11 · Return to the shelf
+
+In the working copy based on `f223c1f`, the phone guide still said scans stayed out of the project. The shelf exercise in `quest.html#tracked-ar` now shows how to keep an editable shell, remove it with Undo or export the original points. It also explains how to save a spot, find it again with two marks when saved anchors are unavailable and compare the clay with the light by a window. The lighting guide links to the phone example.
+
+Checked the instructions against the AR controls, alignment limits, room light states and scan conversion code. The three focused phone guide tests passed. G11 stays open for a physical trial across two visits with the same project.
+
+<a id="phone-tracked-ar"></a>
+
+## 26 December 2026 · G09 · Check a shelf in tracked AR
+
+The tabletop example in `quest.html#tracked-ar` stopped at placement. The working copy based on `f223c1f` also offers wall placement, two-point measurements and a temporary scan. The revised example walks through a shelf fit, a ring that lands on the wrong surface, an approximate overlap alert and exporting a point cloud before leaving AR. The README and What’s New point to the same controls.
+
+Checked the labels against the tracked AR and depth panels, the limits against the room sampler and the export units against the PLY writer. All 14 guide tests and 21 quick tests passed. The new source check covers the labels, scan limits, units and loss of temporary points. G09 remains open for a physical trial of Pliant and a check of a downloaded file.
+
+<a id="phone-camera"></a>
+
+## 26 December 2026 · G08 · Try a phone camera
+
+The previous phone instructions said the clay always stayed fixed to the screen. In the working copy based on `f223c1f`, the camera starts this way and Settings offers tracking. The home page and the Quest and phone guide now lead to a book-cover exercise. It explains how to recover tracking, return to a saved view, try a printed square, freeze the picture and stop the camera. The installation guide flags optional downloads before going offline.
+
+Checked the instructions against the phone entry, touch controls, camera settings, saved spot and marker source. The guide build indexed 31 pages. All 13 guide tests passed, including the check for camera control labels, printed size and exit instructions. A physical phone, printed scale and reader comprehension remain unverified. G08 stays open for that trial.
+
 ## 21 December 2026 · Pliant field guide
 
 The desktop tour now points out the two blobs that open the project menu. All four tutorials and the installation steps use the name shown in the editor. The `install` walkthrough captured the workspace, project menu and offline status together from `editor-OY9NLnlD` at 2× scale.

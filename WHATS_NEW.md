@@ -1,3 +1,27 @@
+### Sculpting on a phone · 26 December 2026
+
+- Drag on clay to sculpt or on empty space to rotate. Pinch to zoom, slide two fingers to pan and tap with two fingers to undo.
+- Open the arrow beside Fit all and choose Full screen to sculpt without a camera. Tap or drag the tool wheel to choose a brush. Open Settings for size, strength and paint colour.
+- Without native AR, choose AR options → Use camera. Aim at a printed page, turn on Camera tracking in Settings and choose Place model. Tap where you want the clay. Try Gyro assist as you tilt the phone.
+- For detail work, Freeze camera holds the background still while you sculpt. Choose Resume camera to go live again. Exit stops the camera.
+- Under Tracking & placement, Save spot keeps a small greyscale image from when tracking started and your current placement in this browser. Choose Return to spot to line it up again or Forget spot to delete it.
+- For an approximate size preview, print the marker at 100%, check the black square measures 80 mm and turn on Printed marker. Choose Actual size once the marker is in view.
+- AI occlusion lets people hide the clay. In Light & depth, try Scene depth for nearby objects, or add Contact shadows and Match lighting. Raise Near cutoff if too much clay disappears. Video stays on your phone.
+- In Hands & performance, turn on Hand gestures and close Settings. Pinch in the air over the clay to move it, or pinch with both hands to turn and resize it. Battery saver slows camera analysis.
+- When a compact phone supports both modes, Enter AR comes first. Use the arrow to switch to Studio. Open Settings in AR for Actual size, Fit or Exploded view.
+- Try Place on surface on a table, floor or wall. Under Surfaces & measurements, choose where the ring snaps or tap Measure distance to estimate a gap between two spots.
+- After placing the model, try Settings → Anchors → Save anchor where available. Next time you're in the same room, choose Return to anchor. Save your project separately.
+- For manual alignment, choose Save with two marks and tap two fixed spots on one flat surface at least 15 cm apart. Next time, choose Align to marks and tap them in the same order.
+- In tracked AR, turn on Match room lighting where available. The clay picks up the colour and direction of light in the room. Studio lighting returns if tracking drops out.
+- With live depth, nearby objects can hide clay. Open Depth tools for a contact shadow or a warning when a real object may overlap your model.
+- In Depth tools, choose Start room scan and move slowly over a tabletop. Convert to clay adds an editable Room scan layer at actual size. Sculpt on the rough shell or tap Undo to remove it.
+- Choose Export points (.ply) to keep the original points in metres. Leaving AR or a tracking space reset clears the points. Your new clay stays in the project.
+- Choose Keep drafts and continue to leave recovery copies in this browser and start fresh. Discard individual checkpoints when you no longer need them.
+- Choose Sculpt Pip on the About page to start with the Wonky horn selected. The first sculpt lesson now waits for two separate bumps.
+- In a slide-on lid draft, open Print rail fit samples to download three labelled rail and lid pairs together as a 3MF plate.
+- Use the orientation of a part on a 3MF plate to set the direction for a manufacturing check. Recheck after changing the face on the bed.
+- When Quest pairing is unavailable, download or open a .form copy. On supported devices you can also prepare the file and share it through your device’s share menu.
+
 ### Pliant 0.8 · 22 December 2026
 
 - Open the Pliant menu for your everyday file actions. Choose More options for recent files, import, Quest handoff, detachable panels, printer settings and sculpting tips.

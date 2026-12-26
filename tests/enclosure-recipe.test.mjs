@@ -844,6 +844,32 @@ const settleLive = async (
     await new Promise((resolve) => setTimeout(resolve, 15));
   assert.ok(done(), controls.feedback);
 };
+test("slide-on preview uses calibrated model units for the tapered rails and lid", async (t) => {
+  const { layers } = createHeadlessEditor();
+  const c = new EnclosureControls(() => layers);
+  t.after(() => {
+    c.dispose();
+    layers.dispose();
+  });
+  const mm = 80;
+  layers.display.precision.millimetresPerUnit = mm;
+  c.setLidType("slide-on");
+  c.set("innerWidthMm", 48);
+  c.set("clearanceMm", 0.1);
+  c.requestPreview();
+  const { sources } = enclosurePlan(c.parameters);
+  for (const role of ["railSlot", "lid"]) {
+    const mesh = c.preview.getObjectByName(role);
+    assert(mesh, c.feedback);
+    mesh.geometry.computeBoundingBox();
+    const { min, max } = mesh.geometry.boundingBox;
+    near((max.x - min.x) * mesh.scale.x * mm, sources[role].source.bottomWidth);
+    near(mesh.position.y * mm, sources[role].y);
+  }
+  await settleLive(c, () => c.ready);
+  assert.equal(layers.undoCount, 0);
+});
+
 test("automatic enclosure preview coalesces changes, cleans edges and keeps invalid drafts out of history", async (t) => {
   const { layers, api } = createHeadlessEditor();
   const c = new EnclosureControls(() => layers);

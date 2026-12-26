@@ -1,8 +1,10 @@
+import { CameraEffects } from "./camera-effects";
+import { viewIcon } from "./view-controls";
 import type { XRExperience, XRExperienceHooks } from "./xr-experience";
 import type { XRScreenInput } from "./xr-screen-input";
 
-/** Touch-only help and an opt-in, screen-fixed camera background. WebXR owns
- * tracked sessions. Camera view never requests XR or creates a synthetic pose. */
+/** Optional camera assistance runs only in the live video view.
+ * Native immersive sessions and full-screen sculpting remain independent. */
 export class PhonePassthrough {
   private readonly dialog = document.createElement("dialog");
   private readonly message: HTMLElement;
@@ -10,14 +12,16 @@ export class PhonePassthrough {
   private readonly camera: HTMLButtonElement;
   private readonly events = new AbortController();
   private readonly app = document.getElementById("app")!;
+  private readonly fullScreen = document.createElement("button");
   private pending?: HTMLVideoElement;
   private view?: {
-    video: HTMLVideoElement;
+    video?: HTMLVideoElement;
     parent: Node;
     sibling: Node | null;
     inert: boolean;
     width: number;
     height: number;
+    fullscreen: boolean;
   };
 
   constructor(
@@ -36,9 +40,10 @@ export class PhonePassthrough {
       <button type="button" class="ar-retry">Check again</button>
       <div class="camera-option">
         <h3>Camera view</h3>
-        <p>Sculpt over live video from your camera. The clay stays on screen as you move your phone. Video stays on this device.</p>
+        <p>Sculpt over live video. Open Settings for camera tracking and AI occlusion. Video stays on this device.</p>
         <button type="button" class="ar-camera">Use camera</button>
       </div>
+      <button type="button" class="ar-full-screen">Full screen without camera</button>
       <button type="button" class="ar-close">Close</button>`;
     document.body.append(this.dialog);
     this.message = this.dialog.querySelector('[role="status"]')!;
@@ -55,6 +60,13 @@ export class PhonePassthrough {
       } else void this.recheck();
     };
     this.camera.onclick = () => void this.start();
+    this.fullScreen.id = "sculpt-full-screen";
+    this.fullScreen.type = "button";
+    this.fullScreen.innerHTML = `${viewIcon("fit")}Full screen`;
+    document.getElementById("framing-options")?.append(this.fullScreen);
+    this.fullScreen.onclick = () => this.startFullScreen();
+    this.dialog.querySelector<HTMLButtonElement>(".ar-full-screen")!.onclick = () =>
+      this.startFullScreen();
     const options = { signal: this.events.signal };
     document.addEventListener(
       "visibilitychange",
@@ -65,6 +77,16 @@ export class PhonePassthrough {
       options,
     );
     window.addEventListener("pagehide", () => this.exit(), options);
+    document.addEventListener(
+      "fullscreenchange",
+      () => {
+        if (document.fullscreenElement === this.screen.root) {
+          if (this.view && !this.view.video) this.view.fullscreen = true;
+          else void document.exitFullscreen().catch(() => {});
+        } else if (this.view?.fullscreen) this.exit();
+      },
+      options,
+    );
     navigator.xr?.addEventListener?.(
       "devicechange",
       () => {
@@ -75,7 +97,7 @@ export class PhonePassthrough {
     window.addEventListener(
       "keydown",
       (event) => {
-        if (this.active && event.key === "Escape") this.exit();
+        if (this.active && event.key === "Escape" && !this.screen.closeSettings()) this.exit();
       },
       options,
     );
@@ -104,7 +126,7 @@ export class PhonePassthrough {
         ? "AR couldn’t start. Allow augmented reality in your browser’s site settings, then try again."
         : this.supported
           ? "Passthrough is available. Tap Enter AR to start."
-          : "This browser hasn’t found support for tracked AR.";
+          : "This browser hasn’t found native AR. You can still use camera tracking.";
     this.retry.disabled = false;
     this.retry.textContent = this.supported ? "Enter AR" : "Check again";
     this.dialog.querySelector<HTMLElement>(".ar-setup")!.hidden =
@@ -122,17 +144,30 @@ export class PhonePassthrough {
     this.cancelRequest();
     this.dialog.close();
   }
-  private async start() {
-    if (this.pending || this.xr.blocking) return;
+  private ready(camera: boolean) {
+    if (this.xr.blocking) return false;
     this.close();
-    if (!this.hooks.canEnter()) {
-      if (this.hooks.entryResolvable?.()) this.hooks.resolveEntry?.();
-      else {
-        this.show();
-        this.message.textContent = this.hooks.blockedReason?.() ?? "Finish the current edit first.";
-      }
-      return;
+    if (this.hooks.canEnter()) return true;
+    if (this.hooks.entryResolvable?.())
+      this.hooks.resolveEntry?.(
+        () => (camera ? void this.start() : this.startFullScreen()),
+        camera ? "Use camera" : "Full screen",
+      );
+    else {
+      this.show();
+      this.message.textContent = this.hooks.blockedReason?.() ?? "Finish the current edit first.";
     }
+    return false;
+  }
+  private startFullScreen() {
+    if (!this.ready(false)) return;
+    this.mount();
+    // The same surface fills the viewport when the browser declines fullscreen.
+    if (document.fullscreenEnabled && !document.fullscreenElement)
+      void this.screen.root.requestFullscreen().catch(() => {});
+  }
+  private async start() {
+    if (this.pending || !this.ready(true)) return;
     const video = document.createElement("video");
     video.muted = video.playsInline = true;
     this.pending = video;
@@ -154,24 +189,9 @@ export class PhonePassthrough {
         this.show();
         return;
       }
-      const canvas = this.xr.renderer.domElement;
-      this.view = {
-        video,
-        parent: canvas.parentNode!,
-        sibling: canvas.nextSibling,
-        inert: this.app.inert,
-        width: 0,
-        height: 0,
-      };
       video.srcObject = stream;
       for (const track of stream.getVideoTracks()) track.onended = () => this.exit();
-      this.hooks.lockDesktop(true);
-      this.xr.rig.enter(this.hooks.hidden, "passthrough");
-      this.screen.root.classList.add("camera-view");
-      this.screen.root.prepend(video, canvas);
-      this.app.inert = true;
-      this.screen.startCamera();
-      this.frame();
+      this.mount(video);
       await video.play();
     } catch (error) {
       if (this.pending !== video && this.view?.video !== video) return;
@@ -183,6 +203,28 @@ export class PhonePassthrough {
           : "Camera unavailable. Close other apps using the camera and try again.";
     }
   }
+  private mount(video?: HTMLVideoElement) {
+    const canvas = this.xr.renderer.domElement;
+    this.view = {
+      video,
+      parent: canvas.parentNode!,
+      sibling: canvas.nextSibling,
+      inert: this.app.inert,
+      width: 0,
+      height: 0,
+      fullscreen: false,
+    };
+    this.hooks.lockDesktop(true);
+    this.xr.rig.enter(this.hooks.hidden, "passthrough");
+    this.screen.root.classList.add("camera-view");
+    this.screen.root.classList.toggle("plain-view", !video);
+    this.screen.root.prepend(canvas);
+    if (video) this.screen.root.prepend(video);
+    this.app.inert = true;
+    this.screen.startCamera(!!video);
+    if (video) this.screen.cameraEffects = new CameraEffects(this.screen, this.xr.rig, video);
+    this.frame();
+  }
   frame() {
     const view = this.view;
     if (!view) return;
@@ -190,6 +232,7 @@ export class PhonePassthrough {
     const { camera } = this.xr.rig;
     if (!width || !height) return;
     if (width !== view.width || height !== view.height) {
+      this.screen.interruptCameraGesture(width > height !== view.width > view.height);
       view.width = width;
       view.height = height;
       this.xr.renderer.setSize(width, height, false);
@@ -198,6 +241,7 @@ export class PhonePassthrough {
       camera.zoom = 1;
       camera.updateProjectionMatrix();
     }
+    this.screen.cameraEffects?.frame(width, height);
     this.screen.cameraFrame(camera);
   }
   exit() {
@@ -205,31 +249,38 @@ export class PhonePassthrough {
     const view = this.view;
     if (!view) return;
     this.view = undefined;
+    if (document.fullscreenElement === this.screen.root)
+      void document.exitFullscreen().catch(() => {});
     const { video, parent, sibling } = view;
-    const stream = video.srcObject as MediaStream;
-    for (const track of stream.getTracks()) {
-      track.onended = null;
-      track.stop();
+    if (video) {
+      const stream = video.srcObject as MediaStream;
+      for (const track of stream.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+      video.srcObject = null;
+      video.remove();
     }
-    video.srcObject = null;
-    video.remove();
     parent.insertBefore(
       this.xr.renderer.domElement,
       sibling?.parentNode === parent ? sibling : null,
     );
     this.app.inert = view.inert;
-    this.screen.root.classList.remove("camera-view");
+    this.screen.root.classList.remove("camera-view", "plain-view");
     this.screen.stop();
     this.hooks.references?.clear();
     this.hooks.tools?.clearMoveSelection();
     this.xr.rig.exit();
     this.hooks.restored();
     this.hooks.lockDesktop(false);
-    this.xr.button.focus({ preventScroll: true });
+    (video ? this.xr.button : document.getElementById("fit-options"))?.focus({
+      preventScroll: true,
+    });
   }
   dispose() {
     this.events.abort();
     this.exit();
     this.dialog.remove();
+    this.fullScreen.remove();
   }
 }

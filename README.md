@@ -131,27 +131,163 @@ npm run dev:https
 
 This uses port **5174** and requires the TLS configuration described in the guides. The headset must trust the certificate issuer; trusting it on your computer alone is insufficient.
 
-### Phone passthrough
+### Sculpt on a phone
 
-On a phone with immersive WebXR AR, open the HTTPS site, choose **Separate Layers**,
-then **Passthrough → Enter Passthrough**. With screen overlay support, the model starts
-in front of the phone. **Recenter** brings it back into the current view.
+Open the arrow beside **Fit all** and choose **Full screen** to sculpt without a camera.
+For tracked AR, open the HTTPS site on a compatible phone and choose **Enter AR**.
+If native AR is unavailable, open **AR options → Use camera** on the HTTPS site.
+The model starts fixed on screen over live video.
+In Boolean preview, choose **Settings → Edit separate layers** before sculpting.
 
 - **Inspect** starts selected. Tap a visible part to select and briefly outline its layer.
-  Drag with one finger to rotate the view. Pinch to zoom or slide two fingers to move it.
-- Choose **Add** or **Subtract** and tap or drag on the selected editable clay.
-  Each stroke uses the current brush size and strength. **Undo** uses the project history.
-- Choose **Move** to reshape the selected clay. Set **Size** to control how much clay
+  Drag with one finger to rotate the view. Pinch to zoom, slide two fingers to pan or tap
+  with two fingers to undo. These two-finger gestures also work on the regular sculpt canvas.
+- Tap the tool button or drag from it to choose **Add**, **Subtract**, **Smooth** or **Paint**.
+  Adjust the brush and paint colour in **Settings**. Drag on clay to sculpt or on empty space
+  to rotate. A second finger cancels the current stroke.
+- Choose **Move** to reshape the selected clay. Set **Move brush size** to control how much clay
   the brush grabs. **Drag** pulls sideways, **Depth** pulls toward you on an upward
   swipe and pushes away on a downward swipe, **Elastic** gives a softer pull, and
   **Twist** turns the area as you drag left or right. Lift to apply one undoable edit.
   A second finger cancels the preview and starts view navigation. While the change
   is being applied, **Cancel** stops it.
-- **Exit AR** restores the desktop view and keeps your edits. Save as usual.
+- Tap the **×** to return to the editor with your edits. Save as usual.
+
+#### Camera view without ARCore
+
+You can sculpt as soon as you allow camera access. Tracking and AI start off.
+To try placing the clay on your desk, lay down a printed page in good light.
+
+1. Aim at the page and turn on **Settings → Camera tracking**. Hold still until it says **On**.
+2. Choose **Place model**, then tap where you want the clay. Move slowly and keep the page
+   in view. Pliant estimates how the page shifts, turns and tilts. If you see **Weak tracking**,
+   slow down or add light. Losing the page pauses sculpting. Aim back at it or choose
+   **Recenter** to start again.
+3. For fine detail, choose **Freeze camera** and sculpt against a still image.
+   **Resume camera** brings back live video. The camera stays on until you exit.
+
+**Tracking & placement** in Settings offers three ways to help the clay stay put.
+
+- **Gyro assist** uses phone motion between camera frames. Your browser may ask for permission.
+- With **Printed marker** off, choose **Save spot**. This browser keeps a small greyscale image
+  from when tracking started and the model's placement at the moment you save. Each save
+  replaces the previous spot. Later, choose **Return to spot** and match the original view,
+  screen size and phone orientation. **Forget spot** deletes the saved image and placement.
+  Save your project separately.
+- For a size preview, choose **Download marker**. Print at 100% and check the black square
+  measures 80 mm across. Turn on **Printed marker** and show the whole card, including the
+  white border. Once it tracks, **Actual size** gives an approximate preview. Pinch to
+  resize freely. Use the project's dimensions for precise measurements.
+
+To let people appear in front of the clay, turn on **AI occlusion**. It can also put a
+distant person in front. With **Camera tracking** on and **Printed marker** off, objects
+that move into the original view can hide the clay too. Start with a clear page.
+Taps and brushes skip hidden clay.
+
+- Under **Light & depth**, try **Contact shadows** and **Match lighting** to help the clay
+  blend into the room. **Scene depth** estimates which objects are close enough to hide it.
+  Raise **Near cutoff** if too much clay disappears. This estimate can lag or miss edges
+  and doesn't measure distance.
+- Under **Hands & performance**, turn on **Hand gestures** and close Settings. In view of
+  the camera, pinch your thumb and index finger together over the clay to move the model.
+  Pinch with both hands to turn or resize it. These gestures leave the sculpt itself unchanged.
+  Pliant slows camera analysis automatically when the phone is busy. **Battery saver** keeps
+  it at the slower rate.
+
+**Video stays on your device.** Only **Save spot** keeps a camera image after you exit.
+First use downloads about 14 MB for **AI occlusion**, up to 22 MB for **Hand gestures**
+and about 42 MB for **Scene depth**. Hands and people share some files.
+With browser storage available, the same build can reuse downloads offline.
+If a download fails, tap the option marked **Retry** when online. Camera tracking and
+touch sculpting still work.
+
+#### Native tracked AR
+
+When both modes are available, compact touch screens start with **Enter AR**.
+Use the arrow beside it to switch between **Studio** and **Passthrough**.
+Open **Settings** in AR to try these tools. Availability varies by phone and browser.
+
+- **Fit** starts the model at a comfortable viewing size. **Actual size** uses the project's
+  millimetres per unit and locks pinch zoom until you choose **Fit** or **Recenter**.
+- Choose **Place on surface**, aim the ring where the model's base should sit and tap.
+  If the ring keeps jumping to the wall, open **Surfaces & measurements → Snap to**.
+  Change **Automatic** to **Table or floor** or **Wall**. **Recenter** brings the model
+  back in front of you.
+- In **Surfaces & measurements**, choose **Measure distance**. Aim the ring at each
+  end of a shelf and tap once at each end. You'll see the estimated straight-line distance
+  to the nearest centimetre, independent of model scale. Choose **Clear measurement** to
+  start again. Check tight fits with a tape measure.
+- **Exploded view** separates visible parts and references for inspection. Choose a brush
+  to reassemble them. Project geometry and exports stay unchanged.
+- Turn on **Match room lighting** so the clay picks up the colour and direction of
+  light in the room. **Waiting** changes to **On** when readings arrive.
+  If tracking or readings drop out, studio lighting returns. Tap **Retry** if prompted.
+  This only changes the AR preview.
+- **Occlusion** lets nearby objects hide the clay behind them. Touches skip those hidden
+  surfaces. This is on by default when the browser supplies CPU-readable WebXR depth.
+  If a depth frame is missing, the clay remains visible.
+
+**Return to a placement**
+
+After **Place on surface**, open **Settings → Anchors**. A phone can track the model
+during this visit even if it can't remember the spot for next time.
+
+- If **Save anchor** appears, wait for tracking to settle and tap it. Next time,
+  reopen the project in the same browser and enter AR in the same room. Choose
+  **Return to anchor** and aim back at the original surface while the phone finds it.
+- For manual alignment, choose **Save with two marks**. Aim the ring at two fixed
+  points on one flat surface, 15 cm to 10 m apart, and tap each in turn. Try two
+  small pieces of tape on a desk. Next time, choose **Align to marks** and tap
+  the same points in the same order.
+
+This browser can keep one placement per method. Reopen the same project to restore
+the model's contact point and size as you saved them. Choose **Actual size** for
+room scans if you saved the placement in **Fit**. Use **Forget anchor** or
+**Forget marks** to make room for a new placement. Save the project separately.
+
+**Scan a surface and sculpt it**
+
+With live depth, try **Settings → Depth tools**. Turn on **Contact shadow** after
+placing the model. If surface placement is unavailable, the shadow control stays
+hidden. You can still scan and use **Collision alerts** to flag possible overlap
+with real objects. Alerts check part bounds, so hollow areas can give false alarms.
+
+**Start room scan** switches to **Inspect**. Move slowly to collect up to 64,000
+points, one per 4 cm cube of space. Choosing a brush, measuring, placing the model
+or tapping **Recenter** pauses collection. Reopen **Depth tools** to pause, resume
+or toggle **Show scan points**. Hiding the preview lets you keep collecting points.
+
+- Choose **Convert to clay** to add a separate **Room scan** layer at **Actual size**.
+  Try **Smooth** on a tabletop or **Add** to build on it. The phone adapts the brush
+  size to the spacing of the scan samples. The clay forms a rough shell
+  around visible surfaces. Gaps can remain where the phone couldn't see. If there
+  are too few points, resume the scan and cover a wider patch. To remove the layer
+  right after conversion, tap **Undo**. Save your `.form` project to keep the clay.
+- **Export points (.ply)** pauses collection and downloads the original 3D positions
+  in metres, without photos or colours. Both the clay and the points can reveal your
+  room layout, so check what you're sharing.
+
+Temporary points disappear when you choose **Clear scan**, leave AR or the tracking
+space resets. Any clay you've already made stays in the project.
 
 Browsers that provide only WebXR screen rays support tap selection without the toolbar.
-To test the toolbar with simulated AR, run `npm run build` followed by
-`node scripts/xr-screen-browser-smoke.mjs` with Playwright Chromium installed.
+
+#### Phone browser checks
+
+With Playwright Chromium installed, run `npm run build` first. These checks use simulated
+input or local images. They don't need camera access.
+
+- Run `node scripts/xr-screen-browser-smoke.mjs` and `node scripts/tracked-ar-browser-smoke.mjs`
+  for the native AR controls.
+- Run `node scripts/camera-fallback-browser-smoke.mjs` for live camera tracking and occlusion.
+- Run `node scripts/camera-ai-browser-smoke.mjs` for the people and scene depth workers.
+  Optionally pass a local portrait JPEG path as the first argument.
+- Run `node scripts/camera-hands-browser-smoke.mjs` for the hand tracker. Optionally pass
+  a local JPEG path showing hands.
+
+The worker checks cover model loading, blank frames and requests for local files.
+See [camera model sources and licences](public/camera-ai/MODELS.md). The distribution
+includes these notices under `camera-ai/`.
 
 ## Saves, exports and deployment
 
@@ -168,9 +304,13 @@ The browser build is written to `dist/` and can be served by a static web host. 
 
 ## Print an enclosure and lid together
 
+For a slide-on lid, open **Build → Enclosure → Print rail fit samples**. Download one 3MF and print it at 100% with the grooves facing up. Match the rail and lid by groove count. One, two and three grooves mean 0.10, 0.15 and 0.20 mm per side. Choose the best fit in the panel, review the draft, then create the enclosure or apply the changes. These short samples preserve the full rail span and taper. They test straight sliding fit only and omit the stops, retention bumps and other features.
+
 Choose **Export… → 3MF → All visible parts**. Each visible printable part becomes a separate named mesh in one millimetre-scale file. Generated enclosure bases and lids are already marked. For other assemblies use **Assembly / Fit** to mark each printable part. Without marked parts, a visible export produces a single object.
 
 Pliant measures the flat faces that can touch the bed and favours the outside of an enclosure when contact areas are close. Usually the base stays upright and the lid flips onto its outer face. Override the bed face for each part if the finish, supports or strength need a different orientation. Dark green shows estimated contact. These rotations and translations apply to the export only.
+
+Choose **Check this orientation** on a part to open Manufacturing profiles with its build direction selected. Review the profile, then choose **Inspect model**. Changing the bed face can invalidate earlier bridge and overhang results. Run the check again for the new direction. The check samples the editable model and supports the six sculpture axes. Inspect angled faces and combined exports in your slicer.
 
 The rectangular bed defaults to 256 × 256 mm. Set the usable width and depth for your printer. Pliant keeps 5 mm around the plate and 6 mm between bounding boxes. If it cannot fit the objects, hide some parts or change the orientation. It never shrinks them to fit. Check height, keep-out zones, print supports, material and the first layer in your slicer.
 

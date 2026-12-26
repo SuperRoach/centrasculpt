@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { version } from "./package.json";
+import { cameraAIPlugin } from "./scripts/camera-ai-vite.mjs";
 import { docsPlugin } from "./scripts/docs-vite.mjs";
 import { lanHostnames } from "./scripts/hostnames.mjs";
 import { pwaPlugin } from "./scripts/pwa-vite.mjs";
@@ -16,6 +17,7 @@ export default defineConfig(async ({ command }) => {
     base: command === "build" ? process.env.CENTRA_PAGES_BASE : undefined,
     plugins: [
       docsPlugin(),
+      cameraAIPlugin(),
       socialPlugin(),
       {
         name: "pliant-startup",

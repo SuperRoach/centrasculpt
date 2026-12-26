@@ -76,6 +76,7 @@ export function selectionAdvice(target: Target, xr = false) {
 }
 
 export class SculptGuide {
+  private eye?: { layer: string; x: number; y: number; z: number; radius: number };
   private completed = new Set<string>();
   private key: string;
   private device: 1 | 2;
@@ -113,6 +114,10 @@ export class SculptGuide {
     return steps.find(([id]) => !this.completed.has(id))?.[0];
   }
   get text() {
+    if (this.eye && this.action === "add")
+      return this.device === 2
+        ? "Tool trigger beside the first eye"
+        : "One eye down. Add a second bump beside it.";
     return steps.find(([id]) => !this.completed.has(id))?.[this.device] ?? "";
   }
   prompt(target: Target, opposite = false) {
@@ -146,12 +151,38 @@ export class SculptGuide {
     return steps.length;
   }
   changed?: (advanced: boolean) => void;
+  /** Only committed, separated dabs count. A partial pair belongs to this layer and session. */
+  stroke(
+    mode: string,
+    layer: string,
+    point: { x: number; y: number; z: number } | undefined,
+    radius: number,
+  ) {
+    if (mode === "add" && this.action === "add") {
+      if (!point) return;
+      if (!this.eye || this.eye.layer !== layer) {
+        this.eye = { layer, x: point.x, y: point.y, z: point.z, radius };
+        this.changed?.(true);
+        return;
+      }
+      const { x, y, z } = this.eye;
+      if (Math.hypot(point.x - x, point.y - y, point.z - z) < Math.min(radius, this.eye.radius))
+        return;
+      this.eye = undefined;
+    }
+    this.mark(mode);
+  }
   mark(action: string) {
+    if (action === "undo" && this.eye) {
+      this.eye = undefined;
+      this.changed?.(false);
+    }
     if (this.completed.has(action) || !steps.some(([id]) => id === action)) return;
     this.completed.add(action);
     this.publish(true);
   }
   reset(dismiss = false) {
+    this.eye = undefined;
     this.completed = new Set(dismiss ? steps.map(([id]) => id) : []);
     this.publish(false);
   }

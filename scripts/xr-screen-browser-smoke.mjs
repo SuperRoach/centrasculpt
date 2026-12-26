@@ -6,7 +6,27 @@ import { preview } from "vite";
 // session manager and the editor's default clay project.
 const host = "127.0.0.1",
   port = 5317;
-const server = await preview({ preview: { host, port, strictPort: true } });
+const capture = process.argv.includes("--capture");
+const server = await preview({
+  build: {
+    outDir: process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "dist",
+  },
+  preview: { host, port, strictPort: true },
+});
+function touchButtons(screen) {
+  const action = (label) => screen.getByRole("button", { name: label, exact: true });
+  return async (label) => {
+    if (["Inspect", "Add", "Subtract", "Move", "Paint", "Smooth"].includes(label)) {
+      await screen.locator('[data-action="tools"]').tap();
+    } else if (
+      ["Recenter", "Drag", "Depth", "Elastic", "Twist"].includes(label) &&
+      !(await action(label).isVisible())
+    ) {
+      await action("Settings").tap();
+    }
+    await action(label).tap();
+  };
+}
 let browser;
 try {
   browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
@@ -90,8 +110,8 @@ try {
   assert.equal(await page.locator("#xr-environment").inputValue(), "passthrough");
   assert.ok(await page.locator(".xr-switch").isHidden());
   const screen = page.locator("#xr-screen");
-  const status = screen.locator("output");
-  const press = (label) => screen.getByRole("button", { name: label, exact: true }).tap();
+  const status = screen.locator(":scope > output");
+  const press = touchButtons(screen);
   await page.locator("#enter-vr").click();
   await screen.waitFor();
   await page.evaluate(
@@ -121,7 +141,8 @@ try {
       };
     });
     const { width, height } = page.viewportSize();
-    assert.equal(layout.primary, 7);
+    assert.equal(layout.primary, 1);
+    assert.equal(layout.targets.length, 5);
     assert.ok(layout.centerClear, `Clay obscured at ${width}x${height}`);
     for (const button of layout.targets) {
       const { x, y, width: w, height: h } = button;
@@ -147,8 +168,8 @@ try {
   const tools = screen.locator(".xr-tools");
   const initial = await tools.boundingBox();
   const symbol = await tools.locator(".fluid-symbol").first().boundingBox();
-  // Hold the bridge between the icon and its caption.
-  await touch("touchStart", [symbol.x + symbol.width / 2, symbol.y + symbol.height + 1]);
+  // Hold the wheel trigger to verify that the bottom rail stays put.
+  await touch("touchStart", [symbol.x + symbol.width / 2, symbol.y + symbol.height / 2]);
   await page.waitForFunction(
     () => getComputedStyle(document.querySelector("#xr-screen")).animationPlayState === "paused",
   );
@@ -170,6 +191,32 @@ try {
   assert.match(await status.innerText(), /Selected/);
   await press("Undo");
   assert.equal(await status.innerText(), "Nothing to undo");
+  await press("Add");
+  // A pinch that dismisses a popup must never draw with its second finger.
+  for (const action of ["settings", "tools"]) {
+    const button = screen.locator(`[data-action="${action}"]`);
+    await button.tap();
+    assert.equal(await button.getAttribute("aria-expanded"), "true");
+    await touch("touchStart", [28, 250]);
+    await touch("touchStart", [28, 250], [195, 422]);
+    await touch("touchMove", [18, 250], [210, 422]);
+    await touch("touchEnd");
+    assert.equal(await button.getAttribute("aria-expanded"), "false");
+    await press("Undo");
+    assert.equal(await status.innerText(), "Nothing to undo", `Pinch drew through ${action}`);
+  }
+  await press("Settings");
+  const slider = screen.getByLabel("Brush size");
+  await slider.tap({ trial: true });
+  const size = await slider.inputValue();
+  const box = await slider.boundingBox();
+  const finger = [box.x + box.width / 2, box.y + box.height / 2];
+  await touch("touchStart", finger);
+  await touch("touchStart", finger, [28, 250]);
+  await touch("touchEnd");
+  assert.ok(await slider.isVisible(), "Second finger closed settings during slider adjustment");
+  await slider.fill(size);
+  await press("Settings");
   for (const label of ["Add", "Subtract"]) {
     await press(label);
     await touch("touchStart", [28, 250]);
@@ -208,8 +255,44 @@ try {
   await touch("touchEnd");
   assert.match(await status.innerText(), /Drag to rotate/);
   await press("Recenter");
+  const active = screen.locator('[data-action="tools"]');
+  const picker = await active.boundingBox();
+  await touch("touchStart", [picker.x + 26, picker.y + 26]);
+  await touch("touchMove", [picker.x + 26, picker.y - 14]);
+  const smooth = screen.locator('[data-mode="smooth"]');
+  await smooth.waitFor();
+  const target = await smooth.boundingBox();
+  await touch("touchMove", [target.x + target.width / 2, target.y + target.height / 2]);
+  await touch("touchEnd");
+  assert.equal(await smooth.getAttribute("aria-pressed"), "true");
+  assert.equal(await active.getAttribute("aria-expanded"), "false");
+  await press("Paint");
+  await press("Settings");
+  assert.ok(
+    await screen.locator('[data-action="settings"]').evaluate((button) => {
+      const style = getComputedStyle(button);
+      return style.color !== style.backgroundColor;
+    }),
+    "Settings icon blends into the button",
+  );
+  await press("Purple");
+  assert.equal(await screen.getByLabel("Paint colour").inputValue(), "#7655bf");
+  await screen.getByLabel("Strength").fill("0.6");
+  await screen.getByLabel("Brush size").fill("0.22");
+  if (capture) await page.screenshot({ path: "work/phone-paint.png" });
+  await press("Settings");
+  await page.touchscreen.tap(195, 422);
+  await press("Undo");
+  assert.equal(await status.innerText(), "Undone");
+  await press("Redo");
+  assert.equal(await status.innerText(), "Redone");
+  await touch("touchStart", [180, 422], [230, 422]);
+  await touch("touchEnd");
+  assert.equal(await status.innerText(), "Undone");
   await press("Move");
+  await press("Settings");
   await screen.getByRole("slider", { name: "Move brush size" }).fill("0.35");
+  await press("Settings");
   await page.touchscreen.tap(195, 422);
   await press("Undo");
   assert.equal(await status.innerText(), "Nothing to undo");
@@ -240,12 +323,30 @@ try {
     await page.setViewportSize({ width, height });
     await press("Inspect");
     await checkLayout();
-    const move = screen.getByRole("button", { name: "Move", exact: true });
-    const before = await move.boundingBox();
-    await press("Move");
-    await screen.getByRole("slider").waitFor();
+    await screen.locator('[data-action="tools"]').tap();
+    const choices = await screen.locator("#xr-wheel button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { left, top, width, height } = button.getBoundingClientRect();
+        return (
+          width >= 44 &&
+          height >= 44 &&
+          left >= 0 &&
+          top >= 0 &&
+          left + width <= innerWidth &&
+          top + height <= innerHeight &&
+          document.elementFromPoint(left + width / 2, top + height / 2)?.closest("button") ===
+            button
+        );
+      }),
+    );
+    assert.deepEqual(choices, Array(6).fill(true), `Picker at ${width}×${height}`);
+    if (capture && (width === 568 || width === 320))
+      await page.screenshot({ path: `work/phone-wheel-${width}.png` });
+    await screen.getByRole("button", { name: "Move", exact: true }).tap();
+    await press("Settings");
+    await screen.getByRole("slider", { name: "Move brush size" }).waitFor();
+    await press("Settings");
     await checkLayout();
-    assert.deepEqual(await move.boundingBox(), before);
     assert.ok(
       await screen.evaluate((root) =>
         root
@@ -259,10 +360,7 @@ try {
   await page.locator("#enter-vr").click();
   await screen.waitFor();
   await checkLayout(80);
-  assert.equal(
-    await screen.getByRole("button", { name: "Inspect", exact: true }).getAttribute("aria-pressed"),
-    "true",
-  );
+  assert.equal(await screen.locator('[data-mode="inspect"]').getAttribute("aria-pressed"), "true");
   await press("Exit AR");
   await screen.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
@@ -311,8 +409,27 @@ async function checkPhoneOptions(browser) {
   const entry = page.locator("#enter-vr");
   const dialog = page.locator("#phone-ar");
   const screen = page.locator("#xr-screen");
-  const press = (label) => screen.getByRole("button", { name: label, exact: true }).tap();
+  const press = touchButtons(screen);
   const useCamera = () => dialog.getByRole("button", { name: "Use camera" }).tap();
+  await page.locator("#header-save:enabled").waitFor();
+  await page.locator("#fit-options").tap();
+  await page.locator("#sculpt-full-screen").tap();
+  await screen.waitFor();
+  assert.equal(await screen.locator("video").count(), 0);
+  if (capture) {
+    await page.screenshot({ path: "work/phone-full.png" });
+    await screen.locator('[data-action="tools"]').tap();
+    await page.screenshot({ path: "work/phone-tools.png", animations: "disabled" });
+    await screen.locator('[data-action="tools"]').tap();
+  }
+  await press("Add");
+  await page.touchscreen.tap(180, 390);
+  await press("Undo");
+  assert.equal(await screen.locator(":scope > output").innerText(), "Undone");
+  await press("Exit full screen");
+  await page.waitForFunction(() => document.fullscreenElement === null);
+  await screen.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => window.cameraCalls.length), 0);
   await page.getByRole("button", { name: "AR options" }).tap();
   await dialog.waitFor();
   assert.match(await dialog.innerText(), /Google Play Services for AR/);
@@ -334,11 +451,11 @@ async function checkPhoneOptions(browser) {
   assert.equal(requested.audio, false);
   assert.equal(requested.video.facingMode.ideal, "environment");
   await page.touchscreen.tap(180, 390);
-  assert.match(await screen.locator("output").innerText(), /Selected/);
+  assert.match(await screen.locator(":scope > output").innerText(), /Selected/);
   await press("Add");
   await page.touchscreen.tap(180, 390);
   await press("Undo");
-  assert.equal(await screen.locator("output").innerText(), "Undone");
+  assert.equal(await screen.locator(":scope > output").innerText(), "Undone");
   await press("Move");
   await press("Elastic");
   const client = await page.context().newCDPSession(page);
@@ -353,7 +470,7 @@ async function checkPhoneOptions(browser) {
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   assert.equal(await screen.locator('[data-move="elastic"]').getAttribute("aria-pressed"), "true");
   await press("Undo");
-  assert.equal(await screen.locator("output").innerText(), "Nothing to undo");
+  assert.equal(await screen.locator(":scope > output").innerText(), "Nothing to undo");
   await client.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [{ x: 180, y: 390 }],
@@ -373,7 +490,7 @@ async function checkPhoneOptions(browser) {
   );
   await press("Inspect");
   await page.touchscreen.tap(390, 180);
-  assert.match(await screen.locator("output").innerText(), /Selected/);
+  assert.match(await screen.locator(":scope > output").innerText(), /Selected/);
   await press("Exit");
   await screen.waitFor({ state: "hidden" });
   await page.locator("#viewport canvas").first().waitFor();
