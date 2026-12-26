@@ -117,3 +117,52 @@ test("one depth read supports a rotated scan independently of occlusion and drop
   depth.stop();
   assert.equal(depth.sampling, false);
 });
+
+test("occlusion rounds depth corners without inventing ranges or changing scans", () => {
+  const { camera, view } = fixture();
+  const depth = new XROcclusion();
+  const session = {
+    visibilityState: "visible",
+    depthUsage: "cpu-optimized",
+    depthDataFormat: "float32",
+  };
+  const sensor = new Float32Array([0.25, 3, 3, 3]);
+  const info = {
+    width: 2,
+    height: 2,
+    data: sensor.buffer,
+    rawValueToMeters: 1,
+    normDepthBufferFromNormView: { matrix: new Matrix4().elements },
+  };
+  const frame = { session, getDepthInformation: () => info };
+  const parent = new Group();
+  depth.start(session, parent);
+  depth.sampling = true;
+  const read = () => depth.frame(frame, { views: [view] });
+  read();
+  const at = (u, z) => {
+    const ray = new Vector3(2 * u - 1, 1 - 2 * u, 0).applyMatrix4(camera.projectionMatrixInverse);
+    return camera.localToWorld(ray.multiplyScalar(-z / ray.z));
+  };
+  const corner = at(0.48, 2.9);
+  assert.equal(depth.sample.meters(0.48, 0.48), 0.25);
+  assert.ok(depth.covers(at(0.3, 0.3), camera));
+  assert.ok(depth.clearAt(corner, camera), "three wall samples round the hand corner");
+  assert.ok(depth.covers(at(0.48, 3.1), camera));
+  depth.reduced = true;
+  read();
+  assert.ok(parent.children[0].children[0].material.uniforms.reduced.value);
+  assert.ok(depth.covers(corner, camera), "reduced quality uses the nearest sample");
+  depth.reduced = false;
+  sensor.set([3, 0.25, 0.25, 0.25]);
+  read();
+  assert.ok(depth.covers(at(0.48, 0.3), camera), "no averaged depth between hand and wall");
+  sensor[1] = Infinity;
+  read();
+  assert.ok(depth.clearAt(corner, camera), "bad neighbours revert to nearest");
+  sensor[0] = NaN;
+  read();
+  assert.equal(depth.clearAt(corner, camera), false);
+  assert.equal(depth.covers(corner, camera), false);
+  depth.stop();
+});

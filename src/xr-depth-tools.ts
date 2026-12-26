@@ -4,6 +4,7 @@ import type { XROcclusion } from "./xr-occlusion";
 import { XRRoomScan } from "./xr-room-scan";
 import type { XRSceneRig } from "./xr-scene";
 import type { XRScreenInput } from "./xr-screen-input";
+import type { ShadowLight } from "./xr-shadow-shape";
 
 function exportScan(scan: XRRoomScan) {
   const file = new Blob([scan.ply()], { type: "application/octet-stream" });
@@ -20,6 +21,7 @@ function exportScan(scan: XRRoomScan) {
 /** Shares the runtime's CPU buffer with occlusion. Only an explicit conversion
  * takes a snapshot of the measured points into the project. */
 export class XRDepthTools {
+  light?: ShadowLight;
   readonly panel = document.createElement("details");
   private readonly controls: Record<string, HTMLButtonElement> = {};
   private readonly status: HTMLElement;
@@ -210,6 +212,8 @@ export class XRDepthTools {
       exploded ? undefined : sample,
       this.grounded ? point : undefined,
       rotation,
+      this.light,
+      this.depth.reduced,
     );
     if (this.panel.open && !this.screen.settingsPanel.hidden && now - this.lastSync >= 250) {
       this.lastSync = now;
@@ -224,6 +228,7 @@ export class XRDepthTools {
   }
   suspend(resetSpace = false) {
     this.tracking = this.scanning = this.collision = this.grounded = false;
+    this.light = undefined;
     this.contacts.clear();
     if (this.room) this.room.points.visible = false;
     if (resetSpace) this.clearScan();

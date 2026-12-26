@@ -1,4 +1,5 @@
 import { type Group, type Matrix4, type Object3D, Quaternion, type WebGLRenderer } from "three";
+import { ARFrameQuality } from "./xr-ar-quality";
 import { XROcclusion } from "./xr-occlusion";
 import { TrackedARControls } from "./xr-tracked-ar";
 import "./xr-tracked-ar.css";
@@ -74,6 +75,7 @@ export class XRExperience {
   readonly screen?: XRScreenInput;
   readonly tracking?: TrackedARControls;
   private readonly occlusion = new XROcclusion();
+  private readonly arQuality = new ARFrameQuality();
   readonly phone?: PhonePassthrough;
   private readonly grabRotation = new Quaternion();
   readonly roles = new XRControllerRoles();
@@ -112,6 +114,7 @@ export class XRExperience {
   private statsSession: XRSession | null = null;
   private readonly pauseFrames = () => {
     if (this.statsSession?.visibilityState !== "visible") {
+      this.arQuality.pause();
       this.screen?.suspend();
       quietClay();
       this.stats.pause();
@@ -363,6 +366,7 @@ export class XRExperience {
         hooks.layers,
         hooks.components,
         this.occlusion,
+        renderer,
       );
       this.screen.tracking = this.tracking;
     }
@@ -388,6 +392,7 @@ export class XRExperience {
         this.lastPerformance = -Infinity;
         this.lastWorkingAreaCheck = -Infinity;
         this.workingAreaWarning = this.workingAreaAdvice = "";
+        this.arQuality.reset();
         this.stats.reset();
         this.framesWithPose = 0;
       },
@@ -601,7 +606,12 @@ export class XRExperience {
         (source) => source.targetRayMode === "tracked-pointer",
       );
     if (phoneWithoutOverlay) this.occlusion.enabled = false;
-    this.occlusion.frame(frame, pose);
+    const phoneAR = this.screen?.overlay && this.session.activeEnvironment === "passthrough";
+    if (phoneAR && pose && !pose.emulatedPosition && frame.session.visibilityState === "visible")
+      this.arQuality.frame(time, (frame.session as XRSession & { frameRate?: number }).frameRate);
+    else this.arQuality.pause();
+    this.occlusion.reduced = !!phoneAR && this.arQuality.reduced;
+    this.occlusion.frame(frame, pose, phoneAR && this.tracking?.checkingEdge);
     if (this.screen && (this.screen.overlay || phoneWithoutOverlay)) {
       if (this.screen.overlay) this.tracking?.update(frame, reference, pose);
       this.screen.frame(pose?.views[0], pose?.emulatedPosition);

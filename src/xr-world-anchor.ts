@@ -81,6 +81,9 @@ export class XRWorldAnchor {
   get hasAnchor() {
     return !!this.anchor;
   }
+  get tracking() {
+    return this.located;
+  }
   get restoredPin(): ModelPin | undefined {
     return this.attachedToSlot && this.slot?.pin ? copyPin(this.slot.pin) : undefined;
   }

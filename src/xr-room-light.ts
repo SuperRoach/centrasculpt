@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   DirectionalLight,
+  Euler,
   Group,
   HemisphereLight,
   LightProbe,
@@ -10,12 +11,16 @@ import {
   Scene,
   SphericalHarmonics3,
   Vector3,
+  WebGLCubeRenderTarget,
+  type WebGLRenderer,
 } from "three";
 import type { XRSceneRig } from "./xr-scene";
 
 // The installed WebXR types omit this optional module. Keep the additions
 // local so runtimes without the feature don't have to implement it.
-type Probe = { probeSpace?: XRSpace };
+type Probe = { probeSpace?: XRSpace } & Partial<
+  Pick<EventTarget, "addEventListener" | "removeEventListener">
+>;
 type LightingSession = XRSession & { requestLightProbe?(): Promise<Probe> };
 type Estimate = {
   sphericalHarmonicsCoefficients: Float32Array;
@@ -108,10 +113,94 @@ class RoomEstimate {
   }
 }
 
-/** Temporary lighting for the native AR draw only. No camera pixels, reflection
- * textures, light settings or saved model transforms are changed or retained. */
+type ReflectionBinding = {
+  getReflectionCubeMap?(probe: Probe): WebGLTexture | null;
+};
+
+/** Use the runtime's optional reflection map only during an AR draw. Its
+ * texture stays on the GPU. Three filters a small copy for rough materials. */
+class RoomReflections {
+  private probe?: Probe;
+  private binding?: ReflectionBinding;
+  private target?: WebGLCubeRenderTarget;
+  private changed = false;
+  private last = -Infinity;
+  private readonly dirty = () => {
+    this.changed = true;
+  };
+
+  constructor(private readonly renderer?: WebGLRenderer) {}
+
+  start(probe: Probe) {
+    if (!this.renderer || !probe.addEventListener || !probe.removeEventListener) return;
+    try {
+      const binding = this.renderer.xr.getBinding() as ReflectionBinding | null;
+      if (!binding?.getReflectionCubeMap) return;
+      this.binding = binding;
+      this.probe = probe;
+      probe.addEventListener("reflectionchange", this.dirty);
+      this.dirty();
+    } catch {
+      this.stop();
+    }
+  }
+
+  update(now: number) {
+    if (!this.renderer || !this.probe || !this.changed || now - this.last < 1000) return;
+    this.changed = false;
+    this.last = now;
+    try {
+      const texture = this.binding?.getReflectionCubeMap?.(this.probe);
+      if (!texture) {
+        this.release();
+        return;
+      }
+      // Use the same external-texture binding as Three's XREstimatedLight.
+      // Three creates its filtered map on first use and owns its disposal.
+      const refresh = !!this.target;
+      this.target ??= new WebGLCubeRenderTarget(32);
+      const cube = this.target.texture;
+      const properties = this.renderer.properties.get(cube) as { __webglTexture?: WebGLTexture };
+      properties.__webglTexture = texture;
+      if (refresh) cube.needsPMREMUpdate = true;
+    } catch {
+      // Optional reflections must never disable the ordinary light estimate.
+      this.stop();
+    }
+  }
+
+  get texture() {
+    return this.target?.texture;
+  }
+
+  private release() {
+    if (!this.target) return;
+    const { texture } = this.target;
+    this.renderer?.properties.remove(texture);
+    texture.dispose();
+    this.target.dispose();
+    this.target = undefined;
+  }
+
+  suspend() {
+    this.release();
+    this.last = -Infinity;
+    this.changed = !!this.probe;
+  }
+
+  stop() {
+    this.probe?.removeEventListener?.("reflectionchange", this.dirty);
+    this.binding = this.probe = undefined;
+    this.suspend();
+  }
+}
+
+/** The room light and reflections never change saved project settings. */
 export class XRRoomLight {
   private readonly scene?: Scene;
+  private readonly reflections: RoomReflections;
+  private readonly studioRotation = new Euler();
+  private readonly cast = { direction: new Vector3(), strength: 0 };
   private readonly studio: {
     light: DirectionalLight | HemisphereLight | AmbientLight;
     intensity: number;
@@ -122,6 +211,7 @@ export class XRRoomLight {
   private readonly estimate = new RoomEstimate();
   private readonly colour = new Vector3();
   private readonly orientation = new Quaternion();
+  private readonly probeOrientation = new Quaternion();
   private readonly delta = new Quaternion();
   private readonly step = new Quaternion();
   private session?: LightingSession;
@@ -131,11 +221,20 @@ export class XRRoomLight {
   private failed = false;
   private last?: number;
 
-  constructor(rig: XRSceneRig) {
+  constructor(rig: XRSceneRig, renderer?: WebGLRenderer) {
+    this.reflections = new RoomReflections(renderer);
     const scene = rig.trackingOrigin.parent;
     if (scene instanceof Scene) this.scene = scene;
     this.group.name = "AR room lighting";
     this.group.add(this.key, this.key.target, this.sky);
+  }
+  get shadowLight() {
+    if (this.last === undefined || !(this.key.intensity > 0)) return undefined;
+    this.cast.direction.copy(this.key.position);
+    const sky = this.sky.sh.coefficients[0];
+    this.cast.strength =
+      this.key.intensity / (this.key.intensity + Math.max(0.4, sky.x, sky.y, sky.z));
+    return this.cast;
   }
   get supported() {
     return !!this.session;
@@ -173,6 +272,7 @@ export class XRRoomLight {
     this.requested = false;
     this.failed = failed;
     this.probe = undefined;
+    this.reflections.stop();
     this.suspend();
   }
   async toggle() {
@@ -190,11 +290,13 @@ export class XRRoomLight {
       if (generation !== this.generation) return;
       if (!probe) return this.reset(true);
       this.probe = probe;
+      this.reflections.start(probe);
     } catch {
       if (generation === this.generation) this.reset(true);
     }
   }
   suspend() {
+    this.reflections.suspend();
     this.last = undefined;
   }
   stop() {
@@ -217,24 +319,29 @@ export class XRRoomLight {
       !Number.isFinite(now)
     )
       return this.suspend();
-    if (this.last !== undefined && (now - this.last > staleMs || now < this.last)) this.suspend();
+    // Discard stale lighting if no fresh estimate arrives. A slow first shader
+    // compile can span the timeout even though the next frame is valid.
+    const stale = this.last !== undefined && (now - this.last > staleMs || now < this.last);
     try {
       if (!frame.getLightEstimate) return this.reset(true);
       const estimate = frame.getLightEstimate(this.probe);
       if (!estimate) return;
-      this.orientation.identity();
+      this.probeOrientation.identity();
       const space = this.probe.probeSpace;
       if (space) {
         const pose = frame.getPose(space, reference);
         if (!pose) return;
-        this.orientation.copy(pose.transform.orientation);
-        const length = this.orientation.length();
+        this.probeOrientation.copy(pose.transform.orientation);
+        const length = this.probeOrientation.length();
         if (!Number.isFinite(length) || length < 1e-6) return;
-        this.orientation.normalize();
+        this.probeOrientation.normalize();
       }
-      if (!this.estimate.read(estimate, this.orientation)) return;
-      const blend = this.last === undefined ? 1 : 1 - Math.exp(-(now - this.last) / 220);
+      if (!this.estimate.read(estimate, this.probeOrientation)) return;
+      // Keep the previous reflection aligned until the complete reading is valid.
+      this.orientation.copy(this.probeOrientation);
+      const blend = stale || this.last === undefined ? 1 : 1 - Math.exp(-(now - this.last) / 220);
       this.last = now;
+      this.reflections.update(now);
       this.sky.sh.lerp(this.estimate.ambient, blend);
       const { rgb, direction } = this.estimate;
       if (rgb.lengthSq() > 0) {
@@ -253,24 +360,35 @@ export class XRRoomLight {
     } catch {
       // Some runtimes throw when tracking is interrupted.
       this.suspend();
+    } finally {
+      if (stale && this.last !== now) this.suspend();
     }
   }
   render(draw: () => void) {
     const scene = this.scene;
     if (!scene || this.last === undefined || this.group.parent) return draw();
     const environment = scene.environmentIntensity;
+    const original = scene.environment;
+    const reflection = this.reflections.texture;
+    this.studioRotation.copy(scene.environmentRotation);
     try {
       // Leave a little fill for dark rooms and materials with weak indirect lighting.
       for (const saved of this.studio) {
         saved.intensity = saved.light.intensity;
         saved.light.intensity *= 0.28;
       }
-      scene.environmentIntensity *= 0.4;
+      if (reflection) {
+        scene.environment = reflection;
+        scene.environmentRotation.setFromQuaternion(this.orientation);
+        scene.environmentIntensity *= original ? 0.8 : 0.24;
+      } else scene.environmentIntensity *= 0.4;
       scene.add(this.group);
       draw();
     } finally {
       this.group.removeFromParent();
       for (const saved of this.studio) saved.light.intensity = saved.intensity;
+      scene.environment = original;
+      scene.environmentRotation.copy(this.studioRotation);
       scene.environmentIntensity = environment;
     }
   }

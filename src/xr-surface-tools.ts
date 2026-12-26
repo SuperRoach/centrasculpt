@@ -12,12 +12,77 @@ import {
   Vector3,
 } from "three";
 
+import type { SurfacePose } from "./xr-alignment";
+import type { DepthSample } from "./xr-depth-sample";
+
 type Point = { x: number; y: number; z: number };
 export type SurfaceMode = "auto" | "horizontal" | "wall";
 const up = new Vector3(0, 1, 0);
 
 function finite(point: Point) {
   return Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z);
+}
+
+/** Filter hand shake without delaying a new hit, deliberate move or surface change.
+ * Measurement and alignment use raw poses. */
+export function aimSurface(
+  reticle: { position: Vector3; quaternion: Quaternion },
+  hit: SurfacePose,
+  elapsed: number,
+) {
+  const { position, quaternion } = reticle;
+  const distance = position.distanceTo(hit.point);
+  const angle = quaternion.angleTo(hit.rotation);
+  if (!(elapsed > 0 && elapsed < 180) || distance >= 0.04 || angle >= 0.24) {
+    position.copy(hit.point);
+    quaternion.copy(hit.rotation);
+    return;
+  }
+  const follow = Math.max(distance / 0.04, angle / 0.24);
+  const gain = 1 - Math.exp(-elapsed / 65) * (1 - follow * follow);
+  position.lerp(hit.point, gain);
+  quaternion.slerp(hit.rotation, gain);
+}
+
+export class PlacementPulses {
+  private ready = false;
+  signal(event: "ready" | "placed", host = window) {
+    if (event === "ready" && this.ready) return;
+    this.ready = true;
+    try {
+      if (!host.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+        host.navigator.vibrate?.(event === "ready" ? 9 : 18);
+    } catch {
+      // Placement still works when the browser blocks vibration.
+    }
+  }
+}
+
+/** Require solid support at the start of a slide and a measured drop at the
+ * destination. Missing samples, a hand in front or a wall don't count. */
+export function pastTableEdge(depth: DepthSample, start: Vector3, surface: SurfacePlacement) {
+  const pixels = Math.min(depth.width, depth.height);
+  const normal = up.clone().applyQuaternion(surface.rotation);
+  if (pixels < 24 || normal.y < 0.9 || start.distanceToSquared(surface.contact) < 0.04 ** 2)
+    return false;
+  const uv = new Vector3();
+  const point = new Vector3();
+  const step = 1.5 / pixels;
+  const patch = (target: Vector3, drop: boolean) => {
+    if (!depth.project(target, uv) || uv.z > 3) return false;
+    let matches = 0;
+    for (let i = 0; i < 5; i++) {
+      const u = uv.x + (i === 1 ? step : i === 2 ? -step : 0);
+      const v = uv.y + (i === 3 ? step : i === 4 ? -step : 0);
+      if (depth.worldPoint(u, v, point)) {
+        const height = normal.dot(point.sub(surface.contact));
+        if (drop ? height < -0.09 : Math.abs(height) <= 0.035) matches++;
+      }
+      if (i === 0 && !matches) return false;
+    }
+    return matches >= 4;
+  };
+  return patch(start, false) && patch(surface.contact, true);
 }
 
 /** Keep the physical anchor at its original point. Slides change only the
@@ -27,6 +92,46 @@ export class SurfacePlacement {
   readonly rotation = new Quaternion();
   readonly contact = new Vector3();
   private readonly shift = new Vector3();
+  private lostAt?: number;
+  private recovery?: { start: number; from: SurfacePose; target: SurfacePose };
+
+  interrupt(now: number) {
+    this.lostAt ??= now;
+    this.recovery = undefined;
+  }
+
+  // The runtime can stop reporting changes as soon as a pose steadies.
+  // Finish the correction from its last known update while located.
+  resume(pose: SurfacePose | undefined, now: number): SurfacePose | undefined {
+    if (this.lostAt !== undefined) {
+      if (pose && now - this.lostAt < 1200)
+        this.recovery = {
+          start: now,
+          from: { point: this.point.clone(), rotation: this.rotation.clone() },
+          target: pose,
+        };
+      this.lostAt = undefined;
+    }
+    const recovery = this.recovery;
+    if (!recovery) return pose;
+    if (pose) recovery.target = pose;
+    const { from, target } = recovery;
+    const t = (now - recovery.start) / 140;
+    if (
+      t >= 1 ||
+      t < 0 ||
+      from.point.distanceToSquared(target.point) > 0.1 ** 2 ||
+      from.rotation.angleTo(target.rotation) > 0.3
+    ) {
+      this.recovery = undefined;
+      return target;
+    }
+    const gain = t * t * (3 - 2 * t);
+    return {
+      point: new Vector3().lerpVectors(from.point, target.point, gain),
+      rotation: new Quaternion().slerpQuaternions(from.rotation, target.rotation, gain),
+    };
+  }
 
   constructor(point: Vector3, rotation: Quaternion, offset?: number[]) {
     if (offset) this.shift.set(offset[0], 0, offset[1]);

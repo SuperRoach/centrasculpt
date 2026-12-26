@@ -2,6 +2,16 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="ar-room-effects"></a>
+
+## 27 December 2026 · G09 · Follow the light across the table
+
+The Xiaomi 17 Ultra user confirmed that 0.9.6 showed a shadow before the tap. The new exercise explains how to check the direction of the cast shadow, look for separate shadows under feet and try reflections with Glossy. The guide also covers the two vibrations, the table edge hint, brief tracking loss and changes in detail.
+
+All 17 guide tests passed. Chromium checked all 31 routes, accessibility, search, themes, keyboard use and narrow screens.
+
+On a phone, try a bright window on one side of the table. Check the shadow falls away from the window, slide the clay across the edge, then bring it back. Pass a book in front of the clay and check the outline. Briefly cover the camera and aim back at the table. These hardware checks remain open.
+
 <a id="ar-shadow-preview"></a>
 
 ## 26 December 2026 · G09 · Preview the shadow before placing the clay

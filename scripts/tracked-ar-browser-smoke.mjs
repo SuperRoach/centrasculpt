@@ -27,7 +27,43 @@ try {
     }
   });
   await page.addInitScript(() => {
-    window.XRWebGLBinding = undefined;
+    // A tiny real GL cube keeps the optional probe path testable in software WebGL.
+    window.XRWebGLBinding = class {
+      constructor(_session, gl) {
+        this.gl = gl;
+      }
+      getReflectionCubeMap() {
+        if (!window.reflection) return null;
+        const gl = this.gl;
+        const previous = gl.getParameter(gl.TEXTURE_BINDING_CUBE_MAP);
+        const cube = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        for (let face = 0; face < 6; face++)
+          gl.texImage2D(
+            gl.TEXTURE_CUBE_MAP_POSITIVE_X + face,
+            0,
+            gl.RGBA,
+            1,
+            1,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            new Uint8Array(window.reflection),
+          );
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, previous);
+        window.reflected = window.reflection[2];
+        return cube;
+      }
+    };
+    window.reflected = null;
+    window.pulses = [];
+    Object.defineProperty(navigator, "vibrate", {
+      value: (ms) => {
+        window.pulses.push(ms);
+        return true;
+      },
+    });
     window.XRRigidTransform = class {
       constructor(position, orientation) {
         this.position = position;
@@ -71,6 +107,7 @@ try {
       const z = 820 / (1 + ((2 * row + 1) / 48 - 1) / 1.2);
       desk.fill(Math.round(z + (row % 2 ? -18 : 18)), row * 48, (row + 1) * 48);
     }
+    const edgeDesk = desk.map((mm, i) => (i % 48 >= 28 ? mm + 500 : mm));
     window.hitX = 0;
     window.hitFrames = 0;
     window.wall = true;
@@ -106,7 +143,9 @@ try {
       trackedAnchors = new Set();
       async requestLightProbe() {
         if (window.rejectProbe) throw new DOMException("No light probe", "NotSupportedError");
-        return { probeSpace: { transform } };
+        const probe = Object.assign(new EventTarget(), { probeSpace: { transform } });
+        window.changeReflection = () => probe.dispatchEvent(new Event("reflectionchange"));
+        return probe;
       }
       anchor(pose) {
         const anchor = {
@@ -163,7 +202,16 @@ try {
             },
             trackedAnchors: window.anchorLost ? new Set() : this.trackedAnchors,
             getPose: (space) => space,
-            getLightEstimate: () => (window.missingLight ? null : light),
+            getLightEstimate: () =>
+              window.missingLight
+                ? null
+                : window.sideLight
+                  ? {
+                      ...light,
+                      primaryLightDirection: { x: window.sideLight, y: 1, z: 0 },
+                      primaryLightIntensity: { x: 1, y: 1, z: 1 },
+                    }
+                  : light,
             getViewerPose: () => {
               if (window.desk) return { transform: tilt, views: [{ ...view, transform: tilt }] };
               if (!window.poseLost) return { transform, views: [view] };
@@ -177,7 +225,7 @@ try {
                   ? {
                       width: 48,
                       height: 48,
-                      data: desk.buffer,
+                      data: window.edgeDesk ? edgeDesk.buffer : desk.buffer,
                       rawValueToMeters: 0.001,
                       normDepthBufferFromNormView: transform,
                     }
@@ -361,10 +409,16 @@ try {
   // A consistent flat depth patch can find the wall before native hit tests.
   await ready.waitFor();
   assert.ok(await centre(), "Delayed near depth cannot hide the floating model");
+  assert.equal(
+    await page.evaluate(() => window.pulses.length),
+    1,
+    "One pulse for the first valid target",
+  );
   await page.touchscreen.tap(195, 422);
   await placed.filter({ hasText: "Placed on surface" }).waitFor();
   assert.ok(await target.isHidden());
   assert.ok(await centre());
+  assert.equal(await page.evaluate(() => window.pulses.length), 2, "One more pulse on placement");
   await exit();
   await page.evaluate(() => {
     window.noHits = false;
@@ -967,12 +1021,83 @@ try {
   assert.ok(slid.x < actualDesk.x - 15, "Actual size allows sliding");
   assert.ok(Math.abs(slid.area / actualDesk.area - 1) < 0.05, "Actual size ignores pinch scaling");
   assert.ok((await deskShadow()) > 10, "Actual size keeps the shadow");
-  await client.detach();
+
   await settings();
   await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
   await control("forget-anchor").tap();
   await anchorState.filter({ hasText: "Saved anchor removed" }).waitFor();
   await exit();
+
+  // The edge warning still works when the user turns both visual effects off.
+  await enter(false);
+  await ready.waitFor();
+  await page.touchscreen.tap(195, 422);
+  await placed.waitFor();
+  await settings();
+  await control("occlude").filter({ hasText: "On" }).tap();
+  await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
+  await control("shadow").tap();
+  await settings();
+  await page.evaluate(() => {
+    window.edgeDesk = true;
+  });
+  await touch("touchStart", [115, 375], [245, 375]);
+  await touch("touchMove", [195, 375], [325, 375]);
+  const warning = placement.filter({ hasText: "Past the table edge" });
+  await warning.waitFor();
+  const overEdge = await footprint();
+  assert.ok(overEdge.x > 245, "The hint does not clamp the slide");
+  await touch("touchMove", [115, 375], [245, 375]);
+  await warning.waitFor({ state: "hidden" });
+  await touch("touchEnd");
+  await page.evaluate(() => {
+    window.edgeDesk = false;
+  });
+  await client.detach();
+  await exit();
+
+  // Move a simulated lamp while keeping the desk, clay and phone still.
+  // Settle for a fresh estimate on each side so no timing assumption is needed.
+  const lamp = async (side) => {
+    await page.evaluate((x) => {
+      window.sideLight = x;
+    }, side);
+    await enter(false);
+    await ready.waitFor();
+    const state = await footprint();
+    await exit();
+    return state;
+  };
+  const fromLeft = await lamp(-1);
+  const fromRight = await lamp(1);
+  assert.ok(Math.abs(fromLeft.x - fromRight.x) < 2, "The lamp doesn't move the model");
+  assert.ok(fromLeft.shadowX > fromRight.shadowX + 8, "The shadow falls away from the light");
+  console.log(
+    "Shadow centres with a lamp on the left and right",
+    fromLeft.shadowX,
+    fromRight.shadowX,
+  );
+
+  // Hold direct light constant and change only the reflection texture.
+  await page.evaluate(() => {
+    window.reflection = [0, 0, 0, 255];
+  });
+  await enter(false);
+  await ready.waitFor();
+  await page.waitForFunction(() => window.reflected === 0);
+  const dark = await colour();
+  await page.evaluate(() => {
+    window.reflection = [0, 0, 255, 255];
+    window.changeReflection();
+  });
+  await page.waitForFunction(() => window.reflected === 255);
+  const sky = await colour();
+  assert.ok(sky > dark + 50, "Blue room reflections reach the rendered clay");
+  await exit();
+  await page.evaluate(() => {
+    window.reflection = null;
+    window.sideLight = 0;
+  });
 
   // A runtime may advertise hit tests but return no hits or reject the source.
   // In both cases a close real surface must not hide the floating fallback.

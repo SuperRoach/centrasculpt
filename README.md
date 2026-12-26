@@ -214,6 +214,8 @@ On phones with surface detection, a **dashed ring** means Pliant is looking.
 Aim at your desk and move the phone slowly. A **solid mint** ring marks a spot
 you can use. With live depth, you can preview the contact shadow before you tap.
 Tap the ring to place the clay and lock it to that spot, even if there’s no shadow.
+Hold your phone still to let the ring settle. On supported phones, you’ll feel a short
+vibration when the spot is ready and another when you place the clay.
 
 Want to sculpt without placing the clay? Tap elsewhere, drag or open Settings
 or the tool menu to dismiss the ring.
@@ -221,6 +223,9 @@ or the tool menu to dismiss the ring.
 Once the clay is on your desk, use **Inspect** to try a few spots. Drag with one
 finger to rotate it, pinch to resize it or slide two fingers side by side to
 move it along the desk. Pliant keeps tracking the placement.
+If you see **Past the table edge · Slide back**, slide the clay back over the desk. This
+hint needs a clear depth reading. If tracking briefly drops, aim back at the same spot
+and let the clay settle.
 
 To lift the clay back into a floating view, choose **Settings → Recenter**.
 To move to another surface, choose **Settings → Place on surface**. The clay follows
@@ -245,10 +250,13 @@ a flat surface while it waits for the phone’s own surface detection.
   colour and direction of the light as **Waiting** changes to **On**. Studio lighting returns
   if tracking or readings drop out. In **Settings**, tap **Retry** if prompted or
   turn the effect off to compare. This only changes the AR preview.
+  For room reflections, tap the cube in the editor and choose **Shading → Glossy** before
+  entering AR. Some phones can match the light without showing reflections.
 - With live depth, **Occlusion** lets nearby objects hide the clay behind them.
   It starts off when you enter AR or choose **Recenter**. It can switch on after
   surface placement if the phone has a clear depth reading. Toggle it in Settings
   to compare. Touches skip hidden clay.
+  Move a book in front of the clay and watch how the clay follows the book’s edge.
 
 **Return to a placement**
 
@@ -276,6 +284,11 @@ With live depth and surface placement, **Contact shadow** is on by default.
 Try turning, resizing or sliding the clay. The soft shadow follows it wherever
 your phone can measure the desk beneath it. If depth readings stop, the shadow
 disappears until they return. Turn it off under **Settings → Depth tools** to compare.
+
+Try a model with two feet. Look for a small shadow under each foot. If your phone can
+tell the main light comes from a window on the left, look for a longer shadow to the
+right. If the view slows down, Pliant briefly simplifies the shadows and occlusion.
+Detail returns as the view steadies.
 
 If surface placement is unavailable, the shadow control stays hidden. With live
 depth you can still scan and use **Collision alerts** to flag possible overlap

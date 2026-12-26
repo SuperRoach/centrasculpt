@@ -17,6 +17,7 @@ import {
 } from "three";
 import type { DepthSample } from "./xr-depth-sample";
 import type { XRSceneRig } from "./xr-scene";
+import { type ShadowLight, ShadowShape } from "./xr-shadow-shape";
 
 const supportTolerance = 0.025;
 const gridLimit = 36;
@@ -89,29 +90,30 @@ function blur(values: Float32Array, index: number, step: number) {
 // Keep the shadow on the actual hit plane. The depth mask is sampled separately
 // so a noisy table can't clip stripes out of the shadow in the depth buffer.
 class SupportShadow {
+  private readonly shape = new ShadowShape();
   private readonly geometry = new PlaneGeometry(1, 1, shadowSegments, shadowSegments).rotateX(
     -Math.PI / 2,
   );
   private readonly mesh = new Mesh(
     this.geometry,
     new ShaderMaterial({
+      uniforms: { shadowShape: { value: this.shape.texture } },
       vertexShader: `
         attribute float support;
         varying float coverage;
         varying vec2 patchPosition;
         void main() {
           coverage = support;
-          patchPosition = position.xz * 2.;
+          patchPosition = position.xz + .5;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         }`,
       fragmentShader: `
+        uniform sampler2D shadowShape;
         varying float coverage;
         varying vec2 patchPosition;
         void main() {
-          float r2 = dot(patchPosition, patchPosition);
-          float shadow = .23 * exp(-4.2 * r2) + .35 * exp(-15. * r2);
-          float edge = 1. - smoothstep(.65, 1., r2);
-          gl_FragColor = vec4(0., 0., 0., shadow * edge * smoothstep(.24, .76, coverage));
+          float shade = texture2D(shadowShape, patchPosition).r;
+          gl_FragColor = vec4(0., 0., 0., shade * smoothstep(.24, .76, coverage));
         }`,
       // Composite behind existing clay, including its antialiased outline.
       blending: CustomBlending,
@@ -145,18 +147,26 @@ class SupportShadow {
   hide() {
     this.mesh.visible = false;
   }
-  update(depth: DepthSample, support: Matrix4, foot: Box3) {
+  update(
+    depth: DepthSample,
+    support: Matrix4,
+    toLocal: Matrix4,
+    fromWorld: Matrix4,
+    objects: Mesh[],
+    bounds: Box3,
+    light: ShadowLight | undefined,
+    reduced: boolean,
+  ) {
     const { mesh, point, uv, coverage, samples, horizontal, normal } = this;
-    const size = foot.getSize(point);
-    const span = Math.max(size.x, size.z);
-    if (!(span > 0)) return;
-    mesh.scale.set(2.4 * Math.max(size.x, 0.15 * span), 1, 2.4 * Math.max(size.z, 0.15 * span));
+    if (!this.shape.draw(objects, fromWorld, toLocal, bounds, mesh, light, reduced)) return;
     mesh.quaternion.setFromRotationMatrix(support);
-    foot.getCenter(mesh.position).setY(0).applyMatrix4(support);
+    mesh.position.applyMatrix4(support);
     mesh.updateMatrix();
     normal.setFromMatrixColumn(support, 1);
     const offset = normal.dot(mesh.position);
     for (let i = 0; i < samples.length; i++) {
+      // Sample a checkerboard at reduced quality to avoid skipping whole stripes.
+      if (reduced && i & 1) continue;
       point.fromBufferAttribute(this.geometry.attributes.position, i).applyMatrix4(mesh.matrix);
       samples[i] = 0;
       if (depth.project(point, uv) && depth.worldPoint(uv.x, uv.y, point)) {
@@ -165,6 +175,16 @@ class SupportShadow {
         const gap = Math.abs(normal.dot(point) - offset);
         const tolerance = MathUtils.clamp(0.018 * uv.z, 0.015, 0.035);
         samples[i] = 1 - MathUtils.smoothstep(gap, tolerance, 3 * tolerance);
+      }
+    }
+    if (reduced) {
+      for (let i = 1; i < samples.length; i += 2) {
+        const col = i % shadowStride;
+        samples[i] = !col
+          ? samples[i + 1]
+          : col === shadowSegments
+            ? samples[i - 1]
+            : (samples[i - 1] + samples[i + 1]) * 0.5;
       }
     }
     for (let row = 0; row < samples.length; row += shadowStride)
@@ -182,6 +202,7 @@ class SupportShadow {
     this.mesh.removeFromParent();
     this.mesh.material.dispose();
     this.geometry.dispose();
+    this.shape.texture.dispose();
   }
 }
 
@@ -198,6 +219,7 @@ export class XRContacts {
   private readonly bounds = new Box3();
   private readonly foot = new Box3();
   private readonly boxes: Box3[] = [];
+  private readonly objects: Mesh[] = [];
   private readonly bands = Array.from({ length: 16 }, () => [] as Box3[]);
   private count = 0;
   private readonly point = new Vector3();
@@ -226,12 +248,19 @@ export class XRContacts {
         .applyMatrix4(this.matrix.multiplyMatrices(this.localFromWorld, object.matrixWorld));
       if (!Number.isFinite(box.min.lengthSq() + box.max.lengthSq())) return;
       this.count++;
+      if (this.shadows) this.objects.push(object);
       this.bounds.union(box);
       if (box.min.y <= supportTolerance && box.max.y >= -supportTolerance) this.foot.union(box);
     });
   }
 
-  update(depth: DepthSample | undefined | null, surface?: Vector3, rotation?: Quaternion): boolean {
+  update(
+    depth: DepthSample | undefined | null,
+    surface?: Vector3,
+    rotation?: Quaternion,
+    light?: ShadowLight,
+    reduced = false,
+  ): boolean {
     this.clear();
     const shadow = this.shadows && !!surface;
     if (!depth || !(depth.width > 0 && depth.height > 0) || (!shadow && !this.collisions))
@@ -244,8 +273,18 @@ export class XRContacts {
     if (!this.count) return false;
     if (shadow && !this.foot.isEmpty()) {
       this.shadow ??= new SupportShadow(this.rig);
-      this.shadow.update(depth, this.toTracking, this.foot);
+      this.shadow.update(
+        depth,
+        this.toTracking,
+        this.toLocal,
+        this.localFromWorld,
+        this.objects,
+        this.bounds,
+        light,
+        reduced,
+      );
     }
+    this.objects.length = 0;
     return this.collisions && this.intersects(depth, !!surface);
   }
 

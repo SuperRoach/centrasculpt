@@ -11,6 +11,7 @@ import {
   RingGeometry,
   type Vector2,
   Vector3,
+  type WebGLRenderer,
 } from "three";
 import { partOwner } from "./assembly";
 import type { IndependentLayers } from "./independent-layers";
@@ -24,7 +25,15 @@ import { XRRoomLight } from "./xr-room-light";
 import { scanClay } from "./xr-scan-clay";
 import { phoneViewCentre, type XRSceneRig } from "./xr-scene";
 import type { ScreenTracking, XRScreenInput } from "./xr-screen-input";
-import { type SurfaceMode, SurfacePlacement, snapSurface, XRMeasure } from "./xr-surface-tools";
+import {
+  aimSurface,
+  PlacementPulses,
+  pastTableEdge,
+  type SurfaceMode,
+  SurfacePlacement,
+  snapSurface,
+  XRMeasure,
+} from "./xr-surface-tools";
 
 export function presentationSize(
   rig: XRSceneRig,
@@ -235,6 +244,8 @@ export class TrackedARControls implements ScreenTracking {
   private placing = false;
   private preview?: PlacementPreview;
   private lastHit = -Infinity;
+  private pulses?: PlacementPulses;
+  private slide?: { from: Vector3; expires: number; drops: number };
   private canPlace = false;
   private autoOcclude = true;
   private fitted = true;
@@ -257,6 +268,7 @@ export class TrackedARControls implements ScreenTracking {
     private readonly layers: () => IndependentLayers,
     components: Group,
     private readonly depth: XROcclusion,
+    renderer?: WebGLRenderer,
   ) {
     this.panel.hidden = true;
     this.panel.className = "ar-presentation";
@@ -292,7 +304,7 @@ export class TrackedARControls implements ScreenTracking {
       if (this.measuring || this.measure?.complete) this.cancelPlacement();
       else void this.requestPlacement("measure");
     };
-    this.roomLight = new XRRoomLight(rig);
+    this.roomLight = new XRRoomLight(rig, renderer);
     this.light = find("light");
     this.lightState = this.light.querySelector("small")!;
     this.light.onclick = () => {
@@ -376,7 +388,9 @@ export class TrackedARControls implements ScreenTracking {
   }
   private showHint() {
     const text = this.depthTools.hint(
-      this.instruction || (this.returning ? this.anchors.world.status : ""),
+      this.slide && this.slide.drops >= 2
+        ? "Past the table edge · Slide back"
+        : this.instruction || (this.returning ? this.anchors.world.status : ""),
     );
     if (this.message.textContent === text) return;
     this.message.textContent = text;
@@ -614,10 +628,14 @@ export class TrackedARControls implements ScreenTracking {
     if (this.offsets.length) this.notice("Exploded view · Choose a brush to reassemble");
     else if (actual && !this.aiming) this.notice("Actual size · Choose Fit to zoom");
   }
+  get checkingEdge() {
+    return !!this.slide;
+  }
   beginSurfaceGesture(a: Vector2, b: Vector2) {
     const surface = this.surface;
     if (!surface || this.placing) return;
     const gesture = surface.beginGesture(a, b);
+    const slide = { from: surface.contact.clone(), expires: 0, drops: 0 };
     const root = this.rig.workspaceRoot;
     const initial = root.scale.x;
     const fitted = this.fitted;
@@ -628,6 +646,10 @@ export class TrackedARControls implements ScreenTracking {
       if (this.measure?.complete) this.cancelPlacement();
       const { clientWidth, clientHeight } = this.screen.root;
       const ratio = gesture(first, second, this.camera, clientWidth, clientHeight);
+      if (this.depth.supported) {
+        slide.expires = performance.now() + 1250;
+        this.slide = slide;
+      }
       const scale = this.realSize ? initial : Math.min(max, Math.max(min, initial * ratio));
       const fit = fitted && Math.abs(scale / initial - 1) < 1e-6;
       if (this.fitted !== fit) {
@@ -711,6 +733,7 @@ export class TrackedARControls implements ScreenTracking {
   }
   private cancelPlacement(keepDistance = false) {
     this.clearPreview();
+    this.pulses = this.slide = undefined;
     this.depth.previewing = false;
     this.floatingOnly = false;
     this.quick = false;
@@ -745,6 +768,7 @@ export class TrackedARControls implements ScreenTracking {
     this.reticle.material.visible = !this.quick;
     this.measuring = mode === "measure";
     this.depth.previewing = mode === "entry" || mode === "preview";
+    if (mode === "entry" || mode === "preview") this.pulses = new PlacementPulses();
     if (this.measuring && !this.measure) {
       this.measure = new XRMeasure();
       this.rig.trackingOrigin.add(this.measure.group);
@@ -813,11 +837,18 @@ export class TrackedARControls implements ScreenTracking {
     }
     const tracked = !!pose && !pose.emulatedPosition && frame.session.visibilityState === "visible";
     this.canPlace = tracked && !!reference;
-    this.roomLight.update(frame, reference, tracked);
+    const now = performance.now();
+    this.roomLight.update(frame, reference, tracked, now);
+    this.depthTools.light = this.roomLight.shadowLight;
     if (!this.screen.settingsPanel.hidden) this.syncLighting();
     if (!this.screen.editingWorkspace && !this.aiming) {
       const world = this.anchors.world;
-      const anchor = world.update(frame, reference, tracked);
+      const located = world.tracking;
+      let anchor = world.update(frame, reference, tracked);
+      if (this.surface) {
+        if (world.tracking) anchor = this.surface.resume(anchor, now);
+        else if (located) this.surface.interrupt(now);
+      }
       if (anchor) {
         const applied = this.placeAt(anchor, false, this.foot ? undefined : world.restoredPin);
         if (this.returning) {
@@ -838,6 +869,14 @@ export class TrackedARControls implements ScreenTracking {
         this.surface?.rotation ?? this.rig.workspaceRoot.quaternion,
         !!this.offsets.length,
       );
+    // Touch events arrive between XR frames. Wait for two live readings
+    // before warning and leave the slide under the user's control.
+    if (this.slide) {
+      const sample = this.depth.sample;
+      if (!this.canPlace || !this.surface || now > this.slide.expires) this.slide = undefined;
+      else if (sample && pastTableEdge(sample, this.slide.from, this.surface)) this.slide.drops++;
+      else this.slide.drops = 0;
+    }
     this.showHint();
     if (this.actual.disabled !== !tracked)
       this.actual.disabled = this.place.disabled = this.measureButton.disabled = !tracked;
@@ -852,7 +891,6 @@ export class TrackedARControls implements ScreenTracking {
       return;
     }
     if (!this.source && !this.aiming) return;
-    const now = performance.now();
     // Briefly tolerate absent hit results during touch-down. Never reuse
     // a hit across tracking loss, reference resets, or a change of filter.
     this.reticle.visible = this.aiming && now - this.lastHit < 180;
@@ -881,8 +919,13 @@ export class TrackedARControls implements ScreenTracking {
     }
     surface ??= this.estimateSurface(now, pose.transform.position);
     if (surface) {
-      this.reticle.position.copy(surface.point);
-      this.reticle.quaternion.copy(surface.rotation);
+      if (this.aiming) {
+        aimSurface(this.reticle, surface, now - this.lastHit);
+        if (this.screen.settingsPanel.hidden) this.pulses?.signal("ready");
+      } else {
+        this.reticle.position.copy(surface.point);
+        this.reticle.quaternion.copy(surface.rotation);
+      }
       this.reticle.visible = true;
       this.lastHit = now;
     }
@@ -963,6 +1006,7 @@ export class TrackedARControls implements ScreenTracking {
         // Depth is read before the next update. Arm the shadow on this tap.
         this.depthTools.setGrounded(true);
         this.anchors.world.place(this.surface.point, this.surface.rotation);
+        this.pulses?.signal("placed");
       } else this.detach();
       this.cancelPlacement();
       const where = hit ? "Placed on surface" : "Placed in front";

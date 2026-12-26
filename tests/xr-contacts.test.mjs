@@ -12,6 +12,7 @@ import {
   SphereGeometry,
   Vector3,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { settleRotation, XRContacts } from "../work/test-build/xr-contacts.mjs";
 import { FrameDepth } from "../work/test-build/xr-depth-sample.mjs";
 import { XRSceneRig } from "../work/test-build/xr-scene.mjs";
@@ -306,4 +307,97 @@ test("missing frames, lifted models and exit release the contact patch", (t) => 
   update(() => 1);
   assert.notEqual(shadow(), mesh);
   assert.ok(shadow().visible);
+});
+
+function opacity(mesh, surface, x) {
+  const { width, height, data } = mesh.material.uniforms.shadowShape.value.image;
+  const local = new Vector3(x, 0, 0)
+    .applyQuaternion(mesh.quaternion)
+    .add(surface)
+    .sub(mesh.position)
+    .applyQuaternion(mesh.quaternion.clone().invert());
+  const col = Math.floor((local.x / mesh.scale.x + 0.5) * width);
+  const row = Math.floor((local.z / mesh.scale.z + 0.5) * height);
+  return data[row * width + col];
+}
+
+test("one low-poly mesh has distinct feet and a filled base on each side", (t) => {
+  const { contacts, shadow, clay, surface, update } = setup(t);
+  const parts = [
+    new BoxGeometry(10, 18, 12).translate(-15, -1, 0),
+    new BoxGeometry(10, 18, 12).translate(15, -1, 0),
+    new BoxGeometry(40, 2, 12).translate(0, 9, 0),
+  ];
+  clay.geometry.dispose();
+  clay.geometry = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  contacts.shadows = true;
+  update(() => 1);
+  const mesh = shadow();
+  const gap = opacity(mesh, surface, 0);
+  for (const x of [-0.15, 0.15]) {
+    assert.ok(
+      opacity(mesh, surface, x) > gap + 60,
+      "contact follows the feet, including face interiors",
+    );
+  }
+  clay.geometry.setDrawRange(0, 36);
+  update(() => 1);
+  assert.ok(opacity(mesh, surface, -0.15) > opacity(mesh, surface, 0.15) + 60);
+});
+
+for (const wall of [false, true]) {
+  test(`room light casts away from its source on a ${wall ? "wall" : "desk"}`, (t) => {
+    const { contacts, depth, shadow, surface, rotation, update } = setup(t, wall);
+    contacts.shadows = true;
+    update(() => 1);
+    const mesh = shadow();
+    const neutral = opacity(mesh, surface, 0.29);
+    for (const side of [1, -1]) {
+      const direction = new Vector3(side, 1, 0).normalize().applyQuaternion(rotation);
+      contacts.update(depth, surface, rotation, { direction, strength: 1 });
+      const dark = opacity(mesh, surface, -side * 0.29);
+      const light = opacity(mesh, surface, side * 0.29);
+      assert.ok(dark > light + 25 && dark > neutral + 25);
+      assert.ok(opacity(mesh, surface, 0) > dark, "contact remains darkest under the base");
+    }
+    for (const source of [
+      undefined,
+      { direction: new Vector3(1, 1, 0), strength: 0 },
+      { direction: new Vector3(1, -1, 0).applyQuaternion(rotation), strength: 1 },
+      { direction: new Vector3(NaN, 0, 0), strength: 1 },
+    ]) {
+      contacts.update(depth, surface, rotation, source);
+      assert.equal(opacity(mesh, surface, 0.29), neutral, "no stale direction");
+    }
+    let disposed = false;
+    mesh.material.uniforms.shadowShape.value.addEventListener("dispose", () => {
+      disposed = true;
+    });
+    contacts.dispose();
+    assert.ok(disposed);
+  });
+}
+
+test("reduced shadow quality halves depth work and keeps contact, cast and edge clipping", (t) => {
+  const { contacts, depth, shadow, surface, rotation, update } = setup(t);
+  contacts.shadows = true;
+  let reads = 0;
+  update((u) => {
+    reads++;
+    return u < 0.5 ? 1 : 1.5;
+  });
+  const full = reads;
+  reads = 0;
+  const direction = new Vector3(1, 1, 0);
+  contacts.update(depth, surface, rotation, { direction, strength: 1 }, true);
+  const mesh = shadow();
+  assert.ok(reads <= Math.ceil(full / 2));
+  assert.ok(mesh.visible);
+  assert.ok(opacity(mesh, surface, -0.29) > opacity(mesh, surface, 0.29) + 25);
+  const support = mesh.geometry.getAttribute("support");
+  assert.ok(support.getX(12 * 25 + 6) > 0.9);
+  assert.ok(support.getX(12 * 25 + 19) < 0.1);
+  contacts.update(null, surface, rotation, { direction, strength: 1 }, true);
+  assert.equal(mesh.visible, false);
 });

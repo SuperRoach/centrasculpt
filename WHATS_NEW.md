@@ -1,3 +1,11 @@
+### Pliant 0.9.7 · 27 December 2026
+
+- Aim at a table. The ring steadies as you hold still. On supported phones, a short vibration tells you when a spot is ready and another confirms your tap.
+- Try a model with two feet. With live depth, each foot can cast its own soft shadow. With a light source to one side, look for a longer shadow on the other side.
+- Choose Glossy before entering AR to see room reflections where available. Move your hand in front of the clay to try the smoother occlusion edges.
+- Slide two fingers towards the edge of a desk. Pliant can warn you when it detects a drop. If tracking briefly cuts out, aim back at the same spot to let the model settle again.
+- Pliant eases back on shadow and depth effects if the view slows down, then restores detail when it runs smoothly again.
+
 ### Pliant 0.9.6 · 26 December 2026
 
 - When the first ring turns solid mint, look for a soft shadow under the clay. It previews where the model will sit if your phone can measure the surface.

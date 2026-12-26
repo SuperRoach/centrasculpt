@@ -240,6 +240,8 @@ test("the phone guide shows the model before optional surface placement and expl
   assert.match(preview, /live depth.*preview.*shadow.*before you tap/i);
   assert.match(preview, /tap the ring.*place.*lock.*even if.*no shadow/i);
   assert.match(preview, /tap elsewhere/i);
+  assert.match(preview, /vibration.*ready.*place the clay/);
+  assert.match(start, /table edge.*Slide back.*tracking briefly drops/);
   assert.ok(start.indexOf("Tap anywhere in the view") > place);
   assert.match(start, /Tap to place in front.*floating/);
   assert.match(start, /Settings → Recenter.*floating view/);
@@ -251,6 +253,7 @@ test("the phone guide shows the model before optional surface placement and expl
   assert.match(shadow, /Contact shadow<\/strong> is on by default.*soft shadow/);
   assert.match(shadow, /pinch.*slide.*two fingers.*soft shadow follows.*measure the shelf/);
   assert.doesNotMatch(shadow, /pan or zoom releases/);
+  assert.match(shadow, /each foot.*window.*right/);
   assert.match(shadow, /depth readings stop.*turn it off.*Settings → Depth tools/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
@@ -301,6 +304,7 @@ test("tracked AR guide distinguishes saved placement, temporary lights and edita
   const light = sectionText("ar-light");
   assert.match(light, /Match room lighting<\/strong> is on by default.*Waiting.*On.*Retry/);
   assert.match(light, /studio lights.*turn the option off/i);
+  assert.match(light, /Glossy.*before entering AR/);
   const [, layer] = (await read("../src/xr-scan-clay.ts")).match(/name: "([^"]+)"/);
   const clay = sectionText("ar-scan-clay");
   assert.ok(clay.includes(`<strong>${layer}</strong> layer`));

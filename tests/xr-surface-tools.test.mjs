@@ -10,13 +10,134 @@ import {
   Vector2,
   Vector3,
 } from "three";
-import { SurfacePlacement, snapSurface, XRMeasure } from "../work/test-build/xr-surface-tools.mjs";
+import {
+  aimSurface,
+  PlacementPulses,
+  pastTableEdge,
+  SurfacePlacement,
+  snapSurface,
+  XRMeasure,
+} from "../work/test-build/xr-surface-tools.mjs";
 import { anchorModel } from "../work/test-build/xr-tracked-ar.mjs";
 
 const x = new Vector3(1, 0, 0);
 const y = new Vector3(0, 1, 0);
 const z = new Vector3(0, 0, 1);
 const origin = new Vector3();
+
+test("ring damps jitter but follows a deliberate move or new surface immediately", () => {
+  const reticle = { position: origin.clone(), quaternion: new Quaternion() };
+  const pose = {
+    point: new Vector3(0.006, 0, 0),
+    rotation: new Quaternion().setFromAxisAngle(y, 0.04),
+  };
+  aimSurface(reticle, pose, 16);
+  assert.ok(reticle.position.x > 0 && reticle.position.x < 0.003);
+  assert.ok(reticle.quaternion.angleTo(pose.rotation) > 0.02);
+  assert.equal(pose.point.x, 0.006);
+  pose.point.x = 0.1;
+  aimSurface(reticle, pose, 16);
+  near(reticle.position, pose.point);
+  pose.point.y = 0.004;
+  aimSurface(reticle, pose, Infinity);
+  near(reticle.position, pose.point);
+  pose.rotation.setFromAxisAngle(x, Math.PI / 2);
+  aimSurface(reticle, pose, 16);
+  assert.ok(reticle.quaternion.equals(pose.rotation));
+});
+
+test("a placement signals readiness once and respects vibration restrictions", () => {
+  const results = [];
+  const phone = {
+    navigator: { vibrate: (ms) => results.push(ms) },
+    matchMedia: () => ({ matches: false }),
+  };
+  const pulses = new PlacementPulses();
+  pulses.signal("ready", phone);
+  pulses.signal("ready", phone);
+  pulses.signal("placed", phone);
+  assert.deepEqual(results, [9, 18]);
+  phone.matchMedia = () => ({ matches: true });
+  new PlacementPulses().signal("placed", phone);
+  assert.deepEqual(results, [9, 18]);
+  const denied = {
+    navigator: {
+      vibrate: () => {
+        throw Error("Permission denied");
+      },
+    },
+  };
+  assert.doesNotThrow(() => new PlacementPulses().signal("ready", denied));
+  assert.doesNotThrow(() => new PlacementPulses().signal("ready", { navigator: {} }));
+});
+
+test("edge hints require a measured tabletop and a broad drop below the shifted base", () => {
+  const plane = new SurfacePlacement(origin, new Quaternion(), [0.25, 0]);
+  const sample = (height) => ({
+    width: 64,
+    height: 64,
+    project: (p, out) => !!out.set(p.x + 0.4, 0.5, 1),
+    worldPoint: (u, v, out) => {
+      const d = height(u, v);
+      if (d === undefined) return false;
+      out.set(u, d, v);
+      return true;
+    },
+  });
+  const edge = (height) => pastTableEdge(sample(height), origin, plane);
+  assert.equal(
+    edge((u) => (u > 0.55 ? -0.3 : 0)),
+    true,
+  );
+  assert.equal(
+    edge((u) => (u > 0.55 ? -0.03 : 0)),
+    false,
+  );
+  assert.equal(
+    edge((u) => (u > 0.55 ? 0.3 : 0)),
+    false,
+  );
+  assert.equal(
+    edge((u) => (u > 0.55 ? undefined : 0)),
+    false,
+  );
+  assert.equal(
+    edge((u, v) => (u === 0.65 && v === 0.5 ? -0.3 : 0)),
+    false,
+  );
+  assert.equal(
+    edge(() => -0.3),
+    false,
+  );
+  near(plane.contact, new Vector3(0.25, 0, 0));
+  plane.refine(origin, new Quaternion().setFromAxisAngle(x, Math.PI / 2));
+  assert.equal(
+    edge((u) => (u > 0.55 ? -0.3 : 0)),
+    false,
+  );
+});
+
+test("brief anchor loss eases to the fresh pose without changing the slide offset", () => {
+  const plane = new SurfacePlacement(origin, new Quaternion(), [0.08, 0.02]);
+  const pose = {
+    point: new Vector3(0.04, 0, 0),
+    rotation: new Quaternion().setFromAxisAngle(y, 0.1),
+  };
+  assert.equal(plane.resume(pose, 0), pose);
+  plane.interrupt(10);
+  near(plane.resume(pose, 220).point, origin);
+  const halfway = plane.resume(undefined, 290);
+  near(halfway.point, new Vector3(0.02, 0, 0));
+  assert.ok(Math.abs(halfway.rotation.angleTo(pose.rotation) - 0.05) < 1e-6);
+  assert.equal(plane.resume(undefined, 360), pose);
+  assert.equal(plane.resume(undefined, 370), undefined);
+  assert.deepEqual(plane.offset, [0.08, 0.02]);
+  plane.interrupt(400);
+  assert.equal(plane.resume(pose, 2500), pose);
+  plane.interrupt(2510);
+  pose.point.x = 0.4;
+  assert.equal(plane.resume(pose, 2580), pose);
+});
 
 function hit(normal, position, twist = 0) {
   return {
