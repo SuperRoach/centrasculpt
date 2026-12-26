@@ -262,9 +262,13 @@ room scans if you saved the placement in **Fit**. Use **Forget anchor** or
 
 **Scan a surface and sculpt it**
 
-With live depth and surface placement, **Contact shadow** is on by default. Place the
-model and look for a soft shadow where the clay meets your desk. The shadow disappears if
-depth readings stop. Turn it off under **Settings → Depth tools** to compare.
+With live depth and surface placement, **Contact shadow** is on by default. Place the clay
+on your desk. In **Inspect**, drag with one finger to rotate it in place. Look for a soft
+shadow where the clay meets the desk. The shadow disappears if depth readings stop.
+Turn it off under **Settings → Depth tools** to compare.
+
+Panning or zooming with two fingers releases the clay from the desk. Choose
+**Settings → Place on surface** to set it down again.
 
 If surface placement is unavailable, the shadow control stays hidden. With live
 depth you can still scan and use **Collision alerts** to flag possible overlap

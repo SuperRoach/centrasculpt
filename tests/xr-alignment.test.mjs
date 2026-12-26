@@ -75,9 +75,29 @@ test("manual storage retains just the two-mark relation and model pin, survives 
     "span",
     "wall",
   ]);
+  const tilted = { ...pin, foot: [...pin.foot], rotation: wall.toArray() };
+  const rotated = encodeAlignment(pose(2, 1, -1), pose(2, 1, 0), pose(2.5, 1, 0), tilted);
+  tilted.foot[0] = 4;
+  tilted.rotation.fill(0);
+  storeAlignment(rotated);
+  const saved = savedAlignment();
+  assert.deepEqual(saved.pin, { ...pin, rotation: wall.toArray() });
+  // Only the surface follows the new reference space. The tilt stays local.
+  const surface = alignPlacement(saved, pose(0, 0, 0), pose(0, 0, -0.5));
+  assert.ok(surface.rotation.angleTo(yaw(Math.PI / 2)) < 1e-6);
+  assert.deepEqual(saved.pin.rotation, wall.toArray());
   storeAlignment();
   assert.equal(savedAlignment(), undefined);
-  for (const bad of [{ scale: -2 }, { actual: "true" }, { foot: [1, 2, null] }, { project: "" }]) {
+  for (const bad of [
+    { scale: -2 },
+    { actual: "true" },
+    { foot: [1, 2, null] },
+    { project: "" },
+    { rotation: null },
+    { rotation: [0, 0, 1] },
+    { rotation: [0, 0, 0, NaN] },
+    { rotation: [0, 0, 1, 1] },
+  ]) {
     assert.equal(validPin({ ...pin, ...bad }), false);
     contents = JSON.stringify({ ...record, pin: { ...pin, ...bad } });
     assert.equal(savedAlignment(), undefined);

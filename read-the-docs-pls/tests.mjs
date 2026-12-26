@@ -241,9 +241,12 @@ test("the phone guide shows the model before optional surface placement and expl
   assert.ok(start.indexOf("Tap anywhere in the view") > place);
   assert.match(start, /Tap to place in front.*floating/);
   assert.match(start, /Settings → Recenter/);
+  assert.match(start, /Pinch zoom stays locked at actual size.*Fit.*Recenter/);
   assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> starts off.*Recenter.*pauses while you aim/);
   const shadow = guide.split('id="ar-depth"')[1].split('id="ar-room-scan"')[0];
   assert.match(shadow, /Contact shadow<\/strong> is on by default.*soft shadow/);
+  assert.match(shadow, /Inspect<\/strong>.*one finger.*rotate.*shadow.*meets the shelf/);
+  assert.match(shadow, /two fingers.*pan or zoom.*Settings → Place on surface/);
   assert.match(shadow, /depth readings stop.*turn it off.*Settings → Depth tools/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {

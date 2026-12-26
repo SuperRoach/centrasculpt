@@ -284,7 +284,7 @@ test("save, return in a fresh tracking space and forget act only on the opaque s
 test("model pins are private snapshots of project-local data, available before the first pose", async (t) => {
   const { records, control, session, place, update, frame, restored } = fixture(t);
   await place();
-  const input = { ...pin, foot: [...pin.foot], point, rotation };
+  const input = { ...pin, foot: [...pin.foot], point, surfaceRotation: rotation };
   const saving = control.save(input);
   input.foot[0] = 99;
   await saving;
@@ -310,6 +310,23 @@ test("model pins are private snapshots of project-local data, available before t
   assert.equal(records.size, 0);
 });
 
+test("a model rotation stays local to its native anchor across sessions", async (t) => {
+  const { records, control, session, place, update } = fixture(t);
+  await place();
+  const tilt = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.6).toArray();
+  const input = { ...pin, rotation: [...tilt] };
+  const saving = control.save(input);
+  input.rotation.fill(0);
+  await saving;
+  assert.deepEqual(JSON.parse(records.get(key)).pin.rotation, tilt);
+  control.start(session);
+  await control.restore();
+  assert.ok(update().rotation.equals(rotation));
+  assert.deepEqual(control.restoredPin, { ...pin, rotation: tilt });
+  control.restoredPin.rotation.fill(0);
+  assert.deepEqual(control.restoredPin.rotation, tilt);
+});
+
 test("invalid pins cannot be saved or applied, but a valid handle can still be forgotten", async (t) => {
   const { control, place, session, records, released, source } = fixture(t);
   await place();
@@ -319,6 +336,8 @@ test("invalid pins cannot be saved or applied, but a valid handle can still be f
     return handle;
   };
   await control.save({ ...pin, foot: [1, 2, NaN] });
+  await control.save({ ...pin, rotation: [0, 0, 0, 0] });
+  await control.save({ ...pin, rotation });
   assert.equal(requested, false);
   assert.equal(records.size, 0);
   assert.ok(control.canSave);

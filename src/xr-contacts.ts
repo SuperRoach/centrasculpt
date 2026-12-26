@@ -26,6 +26,50 @@ function draws(material: Material) {
   return material.visible && material.colorWrite && (!material.transparent || material.opacity > 0);
 }
 
+function visibleClay(object: Mesh, rig: XRSceneRig) {
+  const { material, geometry } = object;
+  return (
+    object.layers.test(rig.camera.layers) &&
+    (Array.isArray(material) ? material.some(draws) : draws(material)) &&
+    geometry.drawRange.count > 0 &&
+    geometry.index?.count !== 0
+  );
+}
+
+/** After a drag, move only along the support normal. A rotated bounding box
+ * would lift a sphere off the desk, so use boxes to skip higher chunks and
+ * measure the lowest drawn vertex in the remaining ones. */
+export function settleRotation(rig: XRSceneRig, surface: Vector3, support: Quaternion) {
+  const plane = new Matrix4().makeRotationFromQuaternion(support).setPosition(surface).invert();
+  const matrix = new Matrix4();
+  const box = new Box3();
+  let lowest = Infinity;
+  rig.sculptureRoot.traverseVisible((object) => {
+    if (!(object instanceof Mesh) || !visibleClay(object, rig)) return;
+    const { geometry } = object;
+    const {
+      index,
+      drawRange,
+      attributes: { position },
+    } = geometry;
+    if (!position) return;
+    matrix.multiplyMatrices(plane, object.matrixWorld);
+    if (geometry.boundingBox && box.copy(geometry.boundingBox).applyMatrix4(matrix).min.y >= lowest)
+      return;
+    const m = matrix.elements;
+    const end = Math.min(index?.count ?? position.count, drawRange.start + drawRange.count);
+    for (let i = drawRange.start; i < end; i++) {
+      const j = index ? index.getX(i) : i;
+      const y = m[1] * position.getX(j) + m[5] * position.getY(j) + m[9] * position.getZ(j) + m[13];
+      if (y < lowest) lowest = y;
+    }
+  });
+  if (!Number.isFinite(lowest)) return;
+  const root = rig.workspaceRoot;
+  root.position.addScaledVector(new Vector3(0, 1, 0).applyQuaternion(support), -lowest);
+  root.updateWorldMatrix(true, true);
+}
+
 const shadowSegments = 24;
 const shadowStride = shadowSegments + 1;
 
@@ -162,7 +206,7 @@ export class XRContacts {
   constructor(private readonly rig: XRSceneRig) {}
 
   private collect() {
-    const { trackingOrigin, turntable, sculptureRoot, camera } = this.rig;
+    const { trackingOrigin, turntable, sculptureRoot } = this.rig;
     trackingOrigin.updateWorldMatrix(true, false);
     // Propagate changes through the manually managed turntable matrix.
     turntable.group.updateWorldMatrix(true, true, true);
@@ -171,14 +215,8 @@ export class XRContacts {
     this.foot.makeEmpty();
     this.count = 0;
     sculptureRoot.traverseVisible((object) => {
-      if (!(object instanceof Mesh) || !object.layers.test(camera.layers)) return;
-      const { geometry, material } = object;
-      if (
-        !(Array.isArray(material) ? material.some(draws) : draws(material)) ||
-        !geometry.drawRange.count ||
-        geometry.index?.count === 0
-      )
-        return;
+      if (!(object instanceof Mesh) || !visibleClay(object, this.rig)) return;
+      const { geometry } = object;
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) return;
       this.boxes[this.count] ??= new Box3();

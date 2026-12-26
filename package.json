@@ -1,7 +1,7 @@
 {
   "name": "sdf-sculpt-studio",
   "private": true,
-  "version": "0.9.3",
+  "version": "0.9.4",
   "type": "module",
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",

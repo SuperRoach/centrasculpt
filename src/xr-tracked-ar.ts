@@ -7,7 +7,7 @@ import {
   MeshBasicMaterial,
   type Object3D,
   type PerspectiveCamera,
-  type Quaternion,
+  Quaternion,
   RingGeometry,
   type Vector2,
   Vector3,
@@ -16,6 +16,7 @@ import { partOwner } from "./assembly";
 import type { IndependentLayers } from "./independent-layers";
 import type { ModelPin, SurfacePose } from "./xr-alignment";
 import { XRAnchorPanel } from "./xr-anchor-panel";
+import { settleRotation } from "./xr-contacts";
 import { depthSurface } from "./xr-depth-surface";
 import { XRDepthTools } from "./xr-depth-tools";
 import type { XROcclusion } from "./xr-occlusion";
@@ -47,10 +48,21 @@ export function anchorModel(rig: XRSceneRig, surface: Vector3, rotation: Quatern
   return true;
 }
 
-function pinModel(rig: XRSceneRig, foot: Vector3, surface: Vector3, rotation: Quaternion) {
+function pinModel(
+  rig: XRSceneRig,
+  foot: Vector3,
+  surface: Vector3,
+  rotation: Quaternion,
+  relative?: Quaternion,
+) {
   const root = rig.workspaceRoot;
   root.quaternion.copy(rotation);
-  root.position.copy(foot).multiplyScalar(-root.scale.x).applyQuaternion(rotation).add(surface);
+  if (relative) root.quaternion.multiply(relative);
+  root.position
+    .copy(foot)
+    .multiplyScalar(-root.scale.x)
+    .applyQuaternion(root.quaternion)
+    .add(surface);
   root.updateWorldMatrix(true, true);
 }
 
@@ -231,6 +243,9 @@ export class TrackedARControls implements ScreenTracking {
   private camera?: PerspectiveCamera;
   private surface?: Vector3;
   private foot?: Vector3;
+  // The real plane stays fixed while the model turns relative to it.
+  private readonly supportRotation = new Quaternion();
+  private readonly modelRotation = new Quaternion();
   private returning = false;
   private realSize = false;
   private offsets: ReturnType<typeof explodedParts> = [];
@@ -297,6 +312,7 @@ export class TrackedARControls implements ScreenTracking {
         this.foot && {
           project: this.layers().project.id,
           foot: this.foot.toArray(),
+          rotation: this.modelRotation.toArray(),
           scale: this.rig.workspaceRoot.scale.x,
           actual: this.realSize,
         },
@@ -594,8 +610,15 @@ export class TrackedARControls implements ScreenTracking {
       this.fitted = false;
       this.fit.setAttribute("aria-pressed", "false");
     }
-    if (this.surface || this.anchors.world.busy || this.anchors.world.hasAnchor) this.detach();
+    if (this.returning || (pinch && this.surface)) this.detach();
     return true;
+  }
+  rotated() {
+    if (!this.surface || !this.foot) return;
+    const root = this.rig.workspaceRoot;
+    settleRotation(this.rig, this.surface, this.supportRotation);
+    this.modelRotation.copy(this.supportRotation).invert().multiply(root.quaternion).normalize();
+    root.worldToLocal(this.foot.copy(this.surface));
   }
   private detach() {
     this.returning = false;
@@ -608,6 +631,8 @@ export class TrackedARControls implements ScreenTracking {
     // Recomputing the base would shift the model as clay is added or removed.
     if (pin && pin.project === this.layers().project.id) {
       this.foot = new Vector3().fromArray(pin.foot);
+      if (pin.rotation) this.modelRotation.fromArray(pin.rotation).normalize();
+      else this.modelRotation.identity();
       this.realSize = pin.actual;
       this.fitted =
         !pin.actual &&
@@ -616,15 +641,18 @@ export class TrackedARControls implements ScreenTracking {
       this.rig.workspaceRoot.scale.setScalar(
         pin.actual ? this.layers().display.precision.millimetresPerUnit / 1000 : pin.scale,
       );
-      pinModel(this.rig, this.foot, point, rotation);
+      pinModel(this.rig, this.foot, point, rotation, this.modelRotation);
     } else if (!create && this.foot) {
-      pinModel(this.rig, this.foot, point, rotation);
+      this.supportRotation.copy(rotation);
+      pinModel(this.rig, this.foot, point, rotation, this.modelRotation);
       this.surface = point;
       return true;
     } else {
       if (!anchorModel(this.rig, point, rotation)) return false;
+      this.modelRotation.identity();
       this.foot = this.rig.workspaceRoot.worldToLocal(point.clone());
     }
+    this.supportRotation.copy(rotation);
     this.surface = point;
     if (create) this.anchors.world.place(point, rotation);
     this.sync();
@@ -757,7 +785,7 @@ export class TrackedARControls implements ScreenTracking {
     this.depthTools.update(
       tracked && !!reference,
       this.aiming ? undefined : this.surface,
-      this.rig.workspaceRoot.quaternion,
+      this.surface ? this.supportRotation : this.rig.workspaceRoot.quaternion,
       !!this.offsets.length,
     );
     this.showHint();
@@ -878,6 +906,8 @@ export class TrackedARControls implements ScreenTracking {
       this.preview = undefined;
       if (hit) {
         this.surface = this.reticle.position.clone();
+        this.supportRotation.copy(this.reticle.quaternion);
+        this.modelRotation.identity();
         this.foot = this.rig.workspaceRoot.worldToLocal(this.surface.clone());
         // Depth is read before the next update. Arm the shadow on this tap.
         this.depthTools.setGrounded(true);
@@ -902,7 +932,7 @@ export class TrackedARControls implements ScreenTracking {
       if (this.anchors.aiming) {
         const result = this.anchors.tap(
           pose,
-          this.surface && { point: this.surface, rotation: this.rig.workspaceRoot.quaternion },
+          this.surface && { point: this.surface, rotation: this.supportRotation },
         );
         if (!result) this.notice(this.anchors.instruction);
         else {

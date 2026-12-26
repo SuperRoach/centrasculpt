@@ -9,9 +9,10 @@ import {
   PerspectiveCamera,
   Quaternion,
   Scene,
+  SphereGeometry,
   Vector3,
 } from "three";
-import { XRContacts } from "../work/test-build/xr-contacts.mjs";
+import { settleRotation, XRContacts } from "../work/test-build/xr-contacts.mjs";
 import { FrameDepth } from "../work/test-build/xr-depth-sample.mjs";
 import { XRSceneRig } from "../work/test-build/xr-scene.mjs";
 import { anchorModel } from "../work/test-build/xr-tracked-ar.mjs";
@@ -51,11 +52,49 @@ function setup(t, wall = false) {
     clay.geometry.dispose();
     clay.material.dispose();
   });
-  return { rig, contacts, shadow, clay, normal, surface, update, depth };
+  return { rig, contacts, shadow, clay, normal, surface, rotation, update, depth };
 }
 
 for (const wall of [false, true]) {
   const name = wall ? "wall" : "table";
+  test(`turning rounded clay preserves actual contact and a flat shadow on the ${name}`, (t) => {
+    const { rig, contacts, shadow, clay, normal, surface, rotation, update } = setup(t, wall);
+    clay.geometry.dispose();
+    clay.geometry = new SphereGeometry(10, 32, 24);
+    clay.scale.set(1.5, 1, 0.7);
+    const hidden = new Mesh(new BoxGeometry(80, 80, 80));
+    hidden.material.colorWrite = false;
+    rig.sculptureRoot.add(hidden);
+    t.after(() => {
+      hidden.geometry.dispose();
+      hidden.material.dispose();
+    });
+    const root = rig.workspaceRoot;
+    contacts.shadows = true;
+    for (const angle of [0.7, -0.2, 1.85, 0]) {
+      root.quaternion
+        .copy(rotation)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), angle));
+      root.updateWorldMatrix(true, true);
+      const before = root.quaternion.clone();
+      settleRotation(rig, surface, rotation);
+      const point = new Vector3();
+      const positions = clay.geometry.attributes.position;
+      let min = Infinity;
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(clay.matrixWorld);
+        min = Math.min(min, point.sub(surface).dot(normal));
+      }
+      assert.ok(Math.abs(min) < 1e-7, "clay neither floats above nor crosses the plane");
+      assert.ok(root.position.clone().sub(surface).projectOnPlane(normal).length() < 1e-7);
+      assert.ok(root.quaternion.equals(before));
+      assert.equal(root.scale.x, 0.01);
+      update(() => 1);
+      assert.ok(shadow().visible);
+      assert.ok(shadow().quaternion.angleTo(rotation) < 1e-7);
+      assert.ok(shadow().position.distanceTo(surface) < 1e-7);
+    }
+  });
   test(`contact shadow follows the ${name}, cuts off at the edge and does not alter clay`, (t) => {
     const { rig, contacts, shadow, clay, normal, surface, update, depth } = setup(t, wall);
     const before = rig.workspaceRoot.matrixWorld.clone();

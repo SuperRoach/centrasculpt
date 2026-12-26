@@ -6,7 +6,15 @@ const up = new Vector3(0, 1, 0);
 export type SurfacePose = { point: Vector3; rotation: Quaternion };
 // The local point touched by the anchor remains stable when the project's
 // bounds change. It is meaningful only for the project that was placed.
-export type ModelPin = { project: string; foot: number[]; scale: number; actual: boolean };
+export type ModelPin = {
+  project: string;
+  foot: number[];
+  scale: number;
+  actual: boolean;
+  // Model orientation relative to the surface, in x, y, z, w order.
+  // Older placements use the surface orientation directly.
+  rotation?: number[];
+};
 type Alignment = {
   span: number;
   offset: number[];
@@ -19,6 +27,16 @@ function tuple(values: number[], size: number) {
   return Array.isArray(values) && values.length === size && values.every(Number.isFinite);
 }
 
+function unitQuaternion(values: number[]) {
+  return tuple(values, 4) && Math.abs(1 - Math.hypot(...values)) < 1e-5;
+}
+
+export function copyPin({ project, foot, scale, actual, rotation }: ModelPin): ModelPin {
+  const pin: ModelPin = { project, foot: [...foot], scale, actual };
+  if (rotation) pin.rotation = [...rotation];
+  return pin;
+}
+
 export function validPin(pin: ModelPin): boolean {
   return (
     !!pin &&
@@ -27,6 +45,7 @@ export function validPin(pin: ModelPin): boolean {
     pin.project.length <= 256 &&
     tuple(pin.foot, 3) &&
     Math.hypot(...pin.foot) <= 1e7 &&
+    (pin.rotation === undefined || unitQuaternion(pin.rotation)) &&
     Number.isFinite(pin.scale) &&
     pin.scale > 1e-10 &&
     pin.scale <= 1e6 &&
@@ -58,8 +77,7 @@ function valid(data: Alignment) {
     typeof data.wall === "boolean" &&
     tuple(data.offset, 3) &&
     Math.hypot(...data.offset) < 30 &&
-    tuple(data.rotation, 4) &&
-    Math.abs(1 - Math.hypot(...data.rotation)) < 1e-5
+    unitQuaternion(data.rotation)
   );
 }
 
@@ -81,6 +99,7 @@ export function encodeAlignment(
     rotation: inverse.multiply(surface.rotation).toArray(),
   };
   if (!valid(data)) throw Error("Choose marks closer to the model.");
+  if (pin) data.pin = copyPin(pin);
   return data;
 }
 

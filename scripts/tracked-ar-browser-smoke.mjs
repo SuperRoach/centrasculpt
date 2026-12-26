@@ -122,6 +122,7 @@ try {
       }
       async restorePersistentAnchor(handle) {
         const pose = persistent.get(handle);
+        if (window.desk && pose) return this.anchor(pose);
         if (!pose || pose.position.z !== -1.2) throw new Error("Missing saved wall anchor");
         // The next session has a new origin. Restoring should move the model
         // off the right of the display, rather than reuse stale coordinates.
@@ -157,7 +158,7 @@ try {
           callback(time, {
             session: this,
             createAnchor: async (pose) => this.anchor(pose),
-            trackedAnchors: this.trackedAnchors,
+            trackedAnchors: window.anchorLost ? new Set() : this.trackedAnchors,
             getPose: (space) => space,
             getLightEstimate: () => (window.missingLight ? null : light),
             getViewerPose: () => {
@@ -167,16 +168,16 @@ try {
               return null;
             },
             getDepthInformation: () =>
-              window.desk
-                ? {
-                    width: 48,
-                    height: 48,
-                    data: desk.buffer,
-                    rawValueToMeters: 0.001,
-                    normDepthBufferFromNormView: transform,
-                  }
-                : window.missing
-                  ? null
+              window.missing
+                ? null
+                : window.desk
+                  ? {
+                      width: 48,
+                      height: 48,
+                      data: desk.buffer,
+                      rawValueToMeters: 0.001,
+                      normDepthBufferFromNormView: transform,
+                    }
                   : {
                       width: window.planeMM ? 96 : 2,
                       height: window.planeMM ? 96 : 2,
@@ -776,6 +777,77 @@ try {
     "Tilted desk shadow, 48×48 noisy depth, visible rows:",
     fade.filter((a) => a > 6).length,
   );
+
+  // Real one-finger drags on the clay must retain the desk beneath it. Sample
+  // below the current silhouette so a moving edge can't pass for a shadow.
+  await control("occlude").tap();
+  await control("occlude").filter({ hasText: "On" }).waitFor();
+  await settings();
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, ...points) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  const deskShadow = async () => {
+    const column = await profile();
+    const bottom = column.findLastIndex((a) => a > 240);
+    assert.ok(bottom > 0, "Clay stays in view");
+    return column.slice(bottom + 3).filter((a) => a > 6 && a < 160).length;
+  };
+  const beforeDrag = await colour();
+  await touch("touchStart", [165, 320]);
+  await touch("touchMove", [220, 320]);
+  assert.ok((await deskShadow()) > 20, "Contact shadow survives a horizontal drag");
+  await touch("touchMove", [240, 395]);
+  await touch("touchEnd");
+  assert.ok((await deskShadow()) > 20, "Shadow stays on the desk after tilting the clay");
+  const afterDrag = await colour();
+  assert.notEqual(afterDrag, beforeDrag, "The drag changed the rendered clay");
+  await settings();
+  await control("occlude").filter({ hasText: "On" }).waitFor();
+  await anchors();
+  assert.ok(await control("save-anchor").isEnabled(), "Rotation retains the native anchor");
+  await page.evaluate(() => {
+    window.anchorLost = true;
+  });
+  await anchorState.filter({ hasText: "Finding anchor" }).waitFor();
+  await page.evaluate(() => {
+    window.anchorLost = false;
+  });
+  await anchorState.filter({ hasText: "Anchored. Save" }).waitFor();
+  assert.equal(await colour(), afterDrag, "Reacquiring the anchor preserves the rotation");
+  await control("save-anchor").tap();
+  await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
+  await settings();
+  await page.evaluate(() => {
+    window.missing = true;
+  });
+  assert.equal(await deskShadow(), 0, "Rotated clay leaves no stale shadow when depth drops");
+  await page.evaluate(() => {
+    window.missing = false;
+  });
+  assert.ok((await deskShadow()) > 20, "The shadow returns with live depth");
+
+  // A deliberate two-finger pan frees the model.
+  await touch("touchStart", [135, 340], [255, 340]);
+  await touch("touchMove", [155, 310], [275, 310]);
+  await touch("touchEnd");
+  assert.equal(await deskShadow(), 0, "Moving away from the surface releases its shadow");
+  await settings();
+  await anchorState.filter({ hasText: "Return to your saved anchor" }).waitFor();
+  await client.detach();
+  await exit();
+
+  await enter();
+  await anchors();
+  await control("restore-anchor").tap();
+  if (await root.locator("#xr-settings").isHidden()) await settings();
+  await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
+  assert.ok((await deskShadow()) > 20, "A restored, rotated model still casts a shadow");
+  assert.equal(await colour(), afterDrag, "A new session restores the saved angle");
+  await control("forget-anchor").tap();
+  await anchorState.filter({ hasText: "Saved anchor removed" }).waitFor();
   await exit();
 
   // A runtime may advertise hit tests but return no hits or reject the source.
@@ -832,7 +904,7 @@ try {
   await history("0 undo · 2 redo");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS phone AR, visible on entry, optional placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
+    "PASS phone AR, visible on entry, optional placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows through rotation, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
   );
 } finally {
   await browser?.close();

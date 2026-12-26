@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="ar-shadow-rotation"></a>
+
+## 26 December 2026 · G09 · Keep the shadow while turning the clay
+
+In 0.9.3 (`b46f827`), a one-finger drag released the placement and the contact shadow disappeared. The README and `quest.html#ar-depth` now explain how to rotate in place with **Inspect** and how to put the clay back after a two-finger pan or zoom.
+
+All 17 guide tests passed. Chromium checked 31 routes, search, themes, keyboard use, accessibility and narrow screens. The phone trial is still open. Place the clay on a shelf, turn it with one finger and watch the shadow. Pan with two fingers, then choose **Place on surface** and check that the shadow returns.
+
 <a id="ar-preview-defaults"></a>
 
 ## 26 December 2026 · G09 and G11 · Light and shadow on entry

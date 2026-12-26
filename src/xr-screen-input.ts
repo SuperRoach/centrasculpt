@@ -21,6 +21,7 @@ export interface ScreenTracking {
   covers(point: Vector3, camera: PerspectiveCamera): boolean;
   reset(): void;
   navigate(pinch: boolean): boolean;
+  rotated(): void;
   editing(): void;
   suspend(): void;
 }
@@ -653,5 +654,6 @@ export class XRScreenInput {
     }
     root.position.add(centre);
     root.updateWorldMatrix(true, true);
+    if (!other && delta.lengthSq() && this.trackedAR) this.tracking?.rotated();
   }
 }

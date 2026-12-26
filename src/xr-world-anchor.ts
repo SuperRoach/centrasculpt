@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from "three";
-import { type ModelPin, validPin } from "./xr-alignment";
+import { copyPin, type ModelPin, validPin } from "./xr-alignment";
 
 // Site storage holds a native handle and optional project-local model data.
 // Only the browser can locate the real surface in a later XR session.
@@ -12,10 +12,6 @@ const retryDelays = [150, 400];
 
 function validHandle(value: string | null): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 256 && !/\s/.test(value);
-}
-
-function copyPin({ project, foot, scale, actual }: ModelPin): ModelPin {
-  return { project, foot: [...foot], scale, actual };
 }
 
 function readSlot(): Slot | undefined {

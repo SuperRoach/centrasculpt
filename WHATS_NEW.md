@@ -1,3 +1,8 @@
+### Pliant 0.9.4 · 26 December 2026
+
+- After placing the clay in AR, drag with one finger in Inspect to turn it on the spot. With live depth, the contact shadow stays on the surface as you turn.
+- A two-finger pan or pinch frees the model. Choose Settings → Place on surface to set it down again.
+
 ### Pliant 0.9.3 · 26 December 2026
 
 - Enter AR on a supported phone and the clay automatically picks up the light in your room. Place it on a desk to see a soft contact shadow when depth readings are available.
