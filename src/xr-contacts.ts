@@ -1,15 +1,18 @@
 import {
   Box3,
   BufferAttribute,
+  CustomBlending,
   DoubleSide,
   DynamicDrawUsage,
   type Material,
   MathUtils,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
+  OneFactor,
+  OneMinusDstAlphaFactor,
   PlaneGeometry,
   type Quaternion,
+  ShaderMaterial,
   Vector3,
 } from "three";
 import type { DepthSample } from "./xr-depth-sample";
@@ -23,49 +26,83 @@ function draws(material: Material) {
   return material.visible && material.colorWrite && (!material.transparent || material.opacity > 0);
 }
 
-// The contact patch lives on the hit-test plane. Attenuate each vertex where
-// the live depth disagrees, so the shadow trails off at a desk edge or a hand.
+const shadowSegments = 24;
+const shadowStride = shadowSegments + 1;
+
+// A five-tap binomial filter in each direction suppresses depth stripes and
+// isolated missing pixels. Two rows around the rim feather out to zero.
+function blur(values: Float32Array, index: number, step: number) {
+  return (
+    (values[index - 2 * step] +
+      4 * values[index - step] +
+      6 * values[index] +
+      4 * values[index + step] +
+      values[index + 2 * step]) /
+    16
+  );
+}
+
+// Keep the shadow on the actual hit plane. The depth mask is sampled separately
+// so a noisy table can't clip stripes out of the shadow in the depth buffer.
 class SupportShadow {
-  private readonly geometry = new PlaneGeometry(1, 1, 24, 24).rotateX(-Math.PI / 2);
+  private readonly geometry = new PlaneGeometry(1, 1, shadowSegments, shadowSegments).rotateX(
+    -Math.PI / 2,
+  );
   private readonly mesh = new Mesh(
     this.geometry,
-    new MeshBasicMaterial({
-      color: 0,
-      vertexColors: true,
+    new ShaderMaterial({
+      vertexShader: `
+        attribute float support;
+        varying float coverage;
+        varying vec2 patchPosition;
+        void main() {
+          coverage = support;
+          patchPosition = position.xz * 2.;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        varying float coverage;
+        varying vec2 patchPosition;
+        void main() {
+          float r2 = dot(patchPosition, patchPosition);
+          float shadow = .23 * exp(-4.2 * r2) + .35 * exp(-15. * r2);
+          float edge = 1. - smoothstep(.65, 1., r2);
+          gl_FragColor = vec4(0., 0., 0., shadow * edge * smoothstep(.24, .76, coverage));
+        }`,
+      // Composite behind existing clay, including its antialiased outline.
+      blending: CustomBlending,
+      blendSrc: OneMinusDstAlphaFactor,
+      blendDst: OneFactor,
       transparent: true,
+      depthTest: false,
       depthWrite: false,
       side: DoubleSide,
       forceSinglePass: true,
       toneMapped: false,
     }),
   );
-  private readonly colour = new BufferAttribute(
-    new Float32Array(this.geometry.attributes.position.count * 4),
-    4,
+  private readonly coverage = new BufferAttribute(
+    new Float32Array(this.geometry.attributes.position.count),
+    1,
   ).setUsage(DynamicDrawUsage);
-  private readonly falloff = new Float32Array(this.colour.count);
+  private readonly samples = new Float32Array(this.coverage.count);
+  private readonly horizontal = new Float32Array(this.coverage.count);
+  private readonly normal = new Vector3();
   private readonly point = new Vector3();
   private readonly uv = new Vector3();
   constructor(rig: XRSceneRig) {
-    this.geometry.setAttribute("color", this.colour);
+    this.geometry.setAttribute("support", this.coverage);
     this.mesh.name = "AR contact shadow";
     this.mesh.raycast = () => {};
     this.mesh.renderOrder = -1000;
     this.mesh.visible = false;
     rig.trackingOrigin.add(this.mesh);
-    const position = this.geometry.attributes.position;
-    for (let i = 0; i < position.count; i++) {
-      const r2 = 4 * (position.getX(i) ** 2 + position.getZ(i) ** 2);
-      this.falloff[i] =
-        (0.24 * Math.exp(-5 * r2) + 0.35 * Math.exp(-12 * r2)) *
-        (1 - MathUtils.smoothstep(r2, 0.7, 1));
-    }
   }
   hide() {
     this.mesh.visible = false;
   }
   update(depth: DepthSample, support: Matrix4, foot: Box3) {
-    const { mesh, point, uv, colour } = this;
+    const { mesh, point, uv, coverage, samples, horizontal, normal } = this;
     const size = foot.getSize(point);
     const span = Math.max(size.x, size.z);
     if (!(span > 0)) return;
@@ -73,23 +110,28 @@ class SupportShadow {
     mesh.quaternion.setFromRotationMatrix(support);
     foot.getCenter(mesh.position).setY(0).applyMatrix4(support);
     mesh.updateMatrix();
-    let visible = false;
-    for (let i = 0; i < colour.count; i++) {
+    normal.setFromMatrixColumn(support, 1);
+    const offset = normal.dot(mesh.position);
+    for (let i = 0; i < samples.length; i++) {
       point.fromBufferAttribute(this.geometry.attributes.position, i).applyMatrix4(mesh.matrix);
-      let alpha = 0;
-      if (this.falloff[i] && depth.project(point, uv)) {
-        const measured = depth.meters(uv.x, uv.y);
-        if (measured > 0) {
-          const tolerance = MathUtils.clamp(0.015 * uv.z, 0.012, 0.04);
-          alpha =
-            this.falloff[i] *
-            (1 - MathUtils.smoothstep(Math.abs(uv.z - measured), tolerance, 3 * tolerance));
-        }
+      samples[i] = 0;
+      if (depth.project(point, uv) && depth.worldPoint(uv.x, uv.y, point)) {
+        // Measure height perpendicular to the plane. At a shallow angle
+        // adjacent sensor rows can differ by several cm on a perfectly flat desk.
+        const gap = Math.abs(normal.dot(point) - offset);
+        const tolerance = MathUtils.clamp(0.018 * uv.z, 0.015, 0.035);
+        samples[i] = 1 - MathUtils.smoothstep(gap, tolerance, 3 * tolerance);
       }
-      colour.setW(i, alpha);
-      if (alpha > 0.005) visible = true;
     }
-    colour.needsUpdate = true;
+    for (let row = 0; row < samples.length; row += shadowStride)
+      for (let i = row + 2; i < row + shadowStride - 2; i++) horizontal[i] = blur(samples, i, 1);
+    let visible = false;
+    for (let i = 2 * shadowStride; i < samples.length - 2 * shadowStride; i++) {
+      const weight = blur(horizontal, i, shadowStride);
+      coverage.setX(i, weight);
+      if (weight > 0.24) visible = true;
+    }
+    coverage.needsUpdate = true;
     mesh.visible = visible;
   }
   dispose() {

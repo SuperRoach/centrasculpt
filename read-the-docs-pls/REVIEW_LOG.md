@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="first-phone-ring"></a>
+
+## 26 December 2026 · G09 · Spot the ring
+
+A reader on a Xiaomi 17 Ultra saw no ring at entry and shared a photo of a striped shadow beneath a sphere on a table. In 0.9.1, looking for a surface required opening Settings. The 0.9.2 guide in `quest.html#tracked-ar` explains when to tap the ring and how to skip placement. The shelf exercise keeps the separate **Place on surface** instructions for previewing another spot. The depth section suggests checking the shadow where the clay meets the shelf.
+
+All 17 guide tests passed. Chromium checks covered 31 routes, search, themes, keyboard use, accessibility and narrow screens. G09 stays open for a phone trial of the new ring and shadow on a real table.
+
 <a id="first-phone-view"></a>
 
 ## 26 December 2026 · G09 and G08 · See the clay first

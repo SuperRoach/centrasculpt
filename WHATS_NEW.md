@@ -1,3 +1,9 @@
+### Pliant 0.9.2 · 26 December 2026
+
+- Enter AR and aim at your desk. A dashed ring means Pliant is looking for a surface. When it turns solid mint, tap the ring to place the clay. Tap elsewhere to keep sculpting.
+- Depth readings can help Pliant spot a flat surface sooner. If tracking briefly drops while your phone sets an anchor, Pliant tries again.
+- Contact shadows have softer edges. After placing the clay, try Settings → Depth tools → Contact shadow.
+
 ### Pliant 0.9.1 · 26 December 2026
 
 - Enter AR or choose Use camera to see your model straight away. You can start sculpting without placing it first. Lost sight of the clay? Choose Settings → Recenter.

@@ -220,7 +220,7 @@ export class XROcclusion {
       if (
         count === 1 &&
         first?.mesh.visible &&
-        this.sampling &&
+        (this.sampling || !this.group.visible) &&
         first.image &&
         !pose.emulatedPosition
       )

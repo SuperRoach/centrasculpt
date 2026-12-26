@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BoxGeometry, Mesh, PerspectiveCamera, Quaternion, Scene, Vector3 } from "three";
+import {
+  BoxGeometry,
+  CustomBlending,
+  Mesh,
+  OneFactor,
+  OneMinusDstAlphaFactor,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  Vector3,
+} from "three";
 import { XRContacts } from "../work/test-build/xr-contacts.mjs";
 import { FrameDepth } from "../work/test-build/xr-depth-sample.mjs";
 import { XRSceneRig } from "../work/test-build/xr-scene.mjs";
@@ -57,21 +67,29 @@ for (const wall of [false, true]) {
     const mesh = shadow();
     assert.ok(mesh.visible);
     assert.equal(mesh.material.depthWrite, false);
+    assert.equal(mesh.material.depthTest, false, "the raw depth buffer must not slice the shadow");
+    assert.equal(mesh.material.blending, CustomBlending);
+    assert.equal(mesh.material.blendSrc, OneMinusDstAlphaFactor, "never darken opaque clay");
+    assert.equal(mesh.material.blendDst, OneFactor);
     assert.ok(mesh.position.distanceTo(surface) < 1e-6);
     assert.ok(new Vector3(0, 1, 0).applyQuaternion(mesh.quaternion).distanceTo(normal) < 1e-6);
-    const colours = mesh.geometry.getAttribute("color");
+    const support = mesh.geometry.getAttribute("support");
     const positions = mesh.geometry.getAttribute("position");
     const left = [],
       right = [];
     for (let i = 0; i < positions.count; i++) {
-      if (colours.getW(i) < 0.1) continue;
-      if (positions.getX(i) < -0.01) left.push(i);
-      if (positions.getX(i) > 0.01) right.push(i);
+      if (!support.getX(i)) continue;
+      if (positions.getX(i) < -0.07) left.push(i);
+      if (positions.getX(i) > 0.07) right.push(i);
     }
     assert.ok(left.length > 0 && right.length > 0);
     update((u) => (u < 0.5 ? 1 : 1.4));
-    assert.ok(left.every((i) => colours.getW(i) > 0.09));
-    assert.ok(right.every((i) => colours.getW(i) === 0));
+    assert.ok(left.every((i) => support.getX(i) > 0.9));
+    assert.ok(right.every((i) => support.getX(i) < 0.1));
+    assert.ok(
+      support.array.some((weight) => weight > 0.25 && weight < 0.75),
+      "feather the edge",
+    );
     update(() => 0.8);
     assert.equal(mesh.visible, false, "real object above the surface");
     update(() => 1);
@@ -125,6 +143,51 @@ for (const wall of [false, true]) {
     assert.equal(contacts.update(depth), false, "no cached collision");
   });
 }
+
+test("striped depth and missing rows leave an even contact patch, never a stale frame", (t) => {
+  const { shadow, contacts, update } = setup(t, true);
+  contacts.shadows = true;
+  update(() => 1);
+  const mesh = shadow();
+  const support = mesh.geometry.getAttribute("support");
+  const positions = mesh.geometry.getAttribute("position");
+  const rowPitch = mesh.scale.z / mesh.geometry.parameters.heightSegments;
+  const viewHeight = 2 * Math.tan((35 * Math.PI) / 180);
+  let reads = 0;
+  update((_, v) => {
+    reads++;
+    return Math.round(((v - 0.5) * viewHeight) / rowPitch) % 2 ? 0 : 1;
+  });
+  assert.ok(reads <= 625, "bounded depth reads even on a high resolution phone");
+  assert.ok(mesh.visible);
+  for (let i = 0; i < support.count; i++) {
+    if (Math.hypot(positions.getX(i), positions.getZ(i)) > 0.35) continue;
+    assert.equal(support.getX(i), 0.5, "interior rows share the same confidence");
+  }
+  update(() => 0);
+  assert.ok(!mesh.visible);
+});
+
+test("grazing views compare measured height perpendicular to the desk", (t) => {
+  const { rig, surface, shadow, contacts, update } = setup(t);
+  const tilt = (12 * Math.PI) / 180;
+  const height = Math.sin(tilt);
+  const camera = rig.camera;
+  camera.position.copy(surface).add(new Vector3(0, height, Math.cos(tilt)));
+  camera.lookAt(surface);
+  camera.updateMatrixWorld();
+  const viewSlope = Math.tan((35 * Math.PI) / 180) * Math.cos(tilt);
+  const desk = (v) => height / (height - (1 - 2 * v) * viewSlope);
+  contacts.shadows = true;
+  // 5 cm of view-depth disagreement here is only about 1 cm above the table.
+  update((_, v) => desk(v) - 0.05);
+  const mesh = shadow();
+  assert.ok(mesh.visible);
+  const support = mesh.geometry.getAttribute("support");
+  assert.ok(support.getX(Math.floor(support.count / 2)) > 0.99);
+  update((_, v) => desk(v) * 0.5);
+  assert.equal(mesh.visible, false, "a closer foreground must still suppress the patch");
+});
 
 test("only occupied visible bounds contribute to contact warnings", (t) => {
   const { rig, clay, contacts, update } = setup(t);

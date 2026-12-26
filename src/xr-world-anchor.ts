@@ -6,7 +6,9 @@ import { type ModelPin, validPin } from "./xr-alignment";
 const storageKey = "sculpt.xr-anchor.v1";
 type Slot = { handle: string; pin?: ModelPin };
 type Pose = { point: Vector3; rotation: Quaternion };
+type Placement = Pose & { reference?: XRReferenceSpace; retries: number; retryAt: number };
 type Operation = "creating" | "saving" | "restoring" | "forgetting";
+const retryDelays = [150, 400];
 
 function validHandle(value: string | null): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 256 && !/\s/.test(value);
@@ -50,7 +52,7 @@ export class XRWorldAnchor {
   private anchor?: XRAnchor;
   private slot?: Slot;
   private storage = false;
-  private pending?: Pose;
+  private pending?: Placement;
   private last?: Pose;
   private operation?: Operation;
   private generation = 0;
@@ -154,13 +156,15 @@ export class XRWorldAnchor {
       this.pending = {
         point: point.clone(),
         rotation: rotation.clone().normalize(),
+        retries: 0,
+        retryAt: 0,
       };
     this.changed();
   }
 
-  private async acquire(create: () => Promise<XRAnchor>, restoring: boolean) {
+  private async acquire(create: () => Promise<XRAnchor>, placement?: Placement) {
     const id = this.generation;
-    this.operation = restoring ? "restoring" : "creating";
+    this.operation = placement ? "creating" : "restoring";
     this.changed();
     try {
       const result = await create();
@@ -169,12 +173,24 @@ export class XRWorldAnchor {
         return;
       }
       this.anchor = result;
-      this.attachedToSlot = restoring;
-    } catch {
+      this.attachedToSlot = !placement;
+    } catch (error) {
       if (id !== this.generation) return;
-      this.message = restoring
-        ? "Couldn't restore the anchor. Return to the same area and retry."
-        : "Couldn't anchor here. The model stays where you placed it.";
+      // Native creation can fail while the phone is still mapping the table.
+      // Only retry on a later live frame, never from a timer or a stale frame.
+      if (
+        placement &&
+        error instanceof DOMException &&
+        error.name === "OperationError" &&
+        placement.retries < retryDelays.length
+      ) {
+        placement.retryAt = performance.now() + retryDelays[placement.retries++];
+        this.pending = placement;
+      } else {
+        this.message = placement
+          ? "Couldn't anchor here. The model stays where you placed it."
+          : "Couldn't restore the anchor. Return to the same area and retry.";
+      }
     }
     if (id === this.generation) {
       this.operation = undefined;
@@ -186,7 +202,16 @@ export class XRWorldAnchor {
     if (!this.session || frame.session !== this.session) return;
     const usable = tracked && this.session.visibilityState === "visible";
     if (this.pending && usable && reference) {
-      const { point, rotation } = this.pending;
+      const placement = this.pending;
+      if (placement.reference && placement.reference !== reference) {
+        this.pending = undefined;
+        this.message = "Tracking space changed. Place the model again.";
+        this.changed();
+        return;
+      }
+      if (performance.now() < placement.retryAt) return;
+      placement.reference = reference;
+      const { point, rotation } = placement;
       this.pending = undefined;
       void this.acquire(() => {
         if (!frame.createAnchor) throw new Error();
@@ -195,7 +220,7 @@ export class XRWorldAnchor {
           { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w },
         );
         return frame.createAnchor(pose, reference);
-      }, false);
+      }, placement);
     }
     if (!this.anchor) return;
     let valid = false;
@@ -289,7 +314,7 @@ export class XRWorldAnchor {
     if (this.attachedToSlot && this.located) return;
     const restore = session.restorePersistentAnchor.bind(session);
     this.clear();
-    await this.acquire(() => restore(handle), true);
+    await this.acquire(() => restore(handle));
   }
 
   private removeSlot(handle: string, id: number) {

@@ -34,3 +34,26 @@
   pointer-events:none;
 }
 #xr-screen:has(.ar-message:not([hidden])) > output { visibility:hidden; }
+
+#xr-screen .ar-target {
+  position: absolute;
+  pointer-events: none;
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+  border: 2px dashed white;
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 2px #091e1b99);
+}
+#xr-screen .ar-target.ready {
+  border: 3px solid var(--active);
+  box-shadow: 0 0 0 2px #152e2bc4, inset 0 0 0 2px #152e2bc4;
+}
+#xr-screen .ar-target.ready::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 3px);
+  border-radius: 50%;
+  background: var(--active);
+  box-shadow: 0 0 0 1px var(--ink);
+}

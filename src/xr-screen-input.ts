@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Quaternion, type Ray, Raycaster, Vector2, Vector3 } from "three";
+import { PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from "three";
 import type { CameraEffects } from "./camera-effects";
 import { ClayPathControls } from "./clay-path";
 import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS, ClayStrokeSession } from "./clay-stroke-session";
@@ -16,7 +16,8 @@ export interface ScreenTracking {
   start(session: XRSession): void;
   stop(): void;
   frame(camera: PerspectiveCamera): void;
-  tap(ray: Ray): boolean;
+  tap(point: Vector2): boolean;
+  dismissSearch(): void;
   covers(point: Vector3, camera: PerspectiveCamera): boolean;
   reset(): void;
   navigate(pinch: boolean): boolean;
@@ -104,8 +105,10 @@ export class XRScreenInput {
       }
       this.guard(() => {
         if (action === "exit") exit();
-        else if (action === "settings" || action === "tools") this.controls.toggle(action);
-        else if (button.dataset.camera) this.cameraEffects?.toggle(button.dataset.camera);
+        else if (action === "settings" || action === "tools") {
+          if (this.trackedAR) this.tracking?.dismissSearch();
+          this.controls.toggle(action);
+        } else if (button.dataset.camera) this.cameraEffects?.toggle(button.dataset.camera);
         else if (action === "reset") {
           this.closeSettings();
           this.cameraEffects?.recenter();
@@ -429,7 +432,7 @@ export class XRScreenInput {
     const layers = this.tools.port.layers();
     // Positioning only moves the workspace. A pending mesh rebuild must
     // not swallow the tap that confirms an already visible preview.
-    if (this.trackedAR && this.tracking?.tap(this.ray.ray)) return;
+    if (this.trackedAR && this.tracking?.tap(this.viewPoint)) return;
     if (this.cameraEffects?.tap(this.ray.ray)) return;
     if (this.tools.busy) return;
     if (layers.viewMode !== "separate") {

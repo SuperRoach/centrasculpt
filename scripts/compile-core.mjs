@@ -283,6 +283,7 @@ for (const name of [
   "xr-tracked-ar",
   "xr-occlusion",
   "xr-depth-sample",
+  "xr-depth-surface",
   "xr-alignment",
   "xr-scan-clay",
   "xr-world-anchor",

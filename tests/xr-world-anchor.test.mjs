@@ -133,6 +133,87 @@ test("anchor creation uses the snapped pose in a live XR frame and never writes 
   assert.equal(records.size, 0);
 });
 
+test("a temporary native failure retries the original placement only in a fresh tracked frame", async (t) => {
+  const { control, session, frame, reference, created, records, update } = fixture(t);
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const first = point.clone();
+  control.place(first, rotation);
+  const unavailable = {
+    session,
+    createAnchor: async () => {
+      throw new DOMException("Tracking recovering", "OperationError");
+    },
+  };
+  control.update(unavailable, reference, true);
+  first.set(5, 5, 5);
+  await Promise.resolve();
+  assert.equal(control.busy, true);
+  assert.equal(control.canSave, false);
+  now = 100;
+  update();
+  now = 160;
+  update(false);
+  session.visibilityState = "hidden";
+  update();
+  session.visibilityState = "visible";
+  control.update(frame, null, true);
+  assert.equal(created.length, 0);
+  update();
+  assert.equal(created.length, 1);
+  assert.deepEqual(Object.values(created[0].pose.position), point.toArray());
+  await Promise.resolve();
+  assert.ok(update().point.equals(point));
+  assert.equal(control.canSave, true);
+  assert.equal(records.size, 0);
+});
+
+test("retries stop after two attempts and never cross a reference space, detach or failed restore", async (t) => {
+  const { control, frame, reference, update, records, session } = fixture(t);
+  let now = 0;
+  let creates = 0;
+  t.mock.method(performance, "now", () => now);
+  frame.createAnchor = async () => {
+    creates++;
+    throw new DOMException("Tracking recovering", "OperationError");
+  };
+  control.place(point, rotation);
+  for (now of [0, 150, 300, 550, 1500, 3000]) {
+    update();
+    await Promise.resolve();
+  }
+  assert.equal(creates, 3);
+  assert.equal(control.busy, false);
+  assert.match(control.status, /Couldn't anchor/);
+
+  control.place(point, rotation);
+  update();
+  await Promise.resolve();
+  now += 500;
+  control.update(frame, {}, true);
+  assert.equal(control.busy, false);
+  assert.equal(creates, 4);
+
+  control.place(point, rotation);
+  control.update(frame, reference, true);
+  control.detach();
+  await Promise.resolve();
+  now += 500;
+  update();
+  assert.equal(creates, 5);
+  assert.equal(control.busy, false);
+
+  records.set(key, handle);
+  session.restorePersistentAnchor = async () => {
+    throw new DOMException("Unavailable", "OperationError");
+  };
+  control.start(session);
+  await control.restore();
+  assert.equal(control.busy, false);
+  assert.match(control.status, /Couldn't restore/);
+  assert.equal(control.saved, true);
+});
+
 test("missing tracking, emulation and invalid results never send stale poses", async (t) => {
   const { control, frame, session, place, update } = fixture(t);
   await place();

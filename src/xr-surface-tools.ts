@@ -22,7 +22,7 @@ function finite(point: Point) {
  * can change between frames, so build the other two axes from the viewer
  * and gravity. anchorModel rests the model's local -Y face on this plane. */
 export function snapSurface(
-  hit: Pick<XRRigidTransform, "position" | "orientation">,
+  hit: { position: Point; orientation: Point & { w: number } },
   viewer: Point,
   mode: SurfaceMode = "auto",
 ) {

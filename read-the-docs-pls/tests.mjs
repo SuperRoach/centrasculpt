@@ -232,12 +232,17 @@ test("the phone guide shows the model before optional surface placement and expl
   const start = guide.split('id="tracked-ar"')[1].split('id="ar-anchors"')[0];
   const entry = start.indexOf("Enter AR");
   const firstView = start.indexOf("appears in front of you");
+  const searching = start.indexOf("dashed ring");
+  const ready = start.indexOf("solid mint");
   const place = start.indexOf("Settings → Place on surface");
-  assert.ok(entry >= 0 && firstView > entry && place > firstView);
+  assert.ok(entry >= 0 && firstView > entry && searching > firstView && ready > searching && place > ready);
+  assert.match(start.slice(ready, place), /tap the ring.*place/i);
+  assert.match(start.slice(ready, place), /tap elsewhere/i);
   assert.ok(start.indexOf("Tap anywhere in the view") > place);
   assert.match(start, /Tap to place in front.*floating/);
   assert.match(start, /Settings → Recenter/);
   assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> starts off.*Recenter.*pauses while you aim/);
+  assert.match(guide.split('id="ar-depth"')[1], /Contact shadow<\/strong>.*soft shadow/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
   const guide = pages.find((page) => page.id === "quest").body.split('id="tracked-ar"')[1];

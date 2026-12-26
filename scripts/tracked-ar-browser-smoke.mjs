@@ -58,6 +58,19 @@ try {
     // A broad plane of millimetre depth values. Move it in front of the
     // supporting wall to test contact feedback while occlusion is off.
     const plane = new Uint16Array(96 * 96);
+    // A tilted phone at a desk, with low-resolution depth and alternating
+    // sensor rows in front of / behind an otherwise smooth support plane.
+    const s = Math.SQRT1_2;
+    const tilt = {
+      position: transform.position,
+      orientation: { x: -Math.sin(Math.PI / 8), y: 0, z: 0, w: Math.cos(Math.PI / 8) },
+      matrix: new Float32Array([1, 0, 0, 0, 0, s, -s, 0, 0, s, s, 0, 0, 0, 0, 1]),
+    };
+    const desk = new Uint16Array(48 * 48);
+    for (let row = 0; row < 48; row++) {
+      const z = 820 / (1 + ((2 * row + 1) / 48 - 1) / 1.2);
+      desk.fill(Math.round(z + (row % 2 ? -18 : 18)), row * 48, (row + 1) * 48);
+    }
     window.hitX = 0;
     window.hitFrames = 0;
     window.wall = true;
@@ -147,37 +160,58 @@ try {
             getPose: (space) => space,
             getLightEstimate: () => (window.missingLight ? null : light),
             getViewerPose: () => {
+              if (window.desk) return { transform: tilt, views: [{ ...view, transform: tilt }] };
               if (!window.poseLost) return { transform, views: [view] };
               window.lostFrames++;
               return null;
             },
             getDepthInformation: () =>
-              window.missing
-                ? null
-                : {
-                    width: window.planeMM ? 96 : 2,
-                    height: window.planeMM ? 96 : 2,
-                    data: window.planeMM ? plane.fill(window.planeMM).buffer : data.buffer,
+              window.desk
+                ? {
+                    width: 48,
+                    height: 48,
+                    data: desk.buffer,
                     rawValueToMeters: 0.001,
                     normDepthBufferFromNormView: transform,
-                  },
+                  }
+                : window.missing
+                  ? null
+                  : {
+                      width: window.planeMM ? 96 : 2,
+                      height: window.planeMM ? 96 : 2,
+                      data: window.planeMM ? plane.fill(window.planeMM).buffer : data.buffer,
+                      rawValueToMeters: 0.001,
+                      normDepthBufferFromNormView: transform,
+                    },
             getHitTestResults: () => {
               window.hitFrames++;
               if (window.noHits) return [];
-              const hit = window.wall
+              const hit = window.desk
                 ? {
-                    position: { x: window.hitX, y: 0, z: -window.wallMetres },
-                    orientation: { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 },
-                  }
-                : {
-                    position: { x: window.hitX, y: -0.26, z: -0.95 },
+                    position: { x: 0, y: -0.82 * s, z: -0.82 * s },
                     orientation: transform.orientation,
-                  };
+                  }
+                : window.wall
+                  ? {
+                      position: { x: window.hitX, y: 0, z: -window.wallMetres },
+                      orientation: { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 },
+                    }
+                  : {
+                      position: { x: window.hitX, y: -0.26, z: -0.95 },
+                      orientation: transform.orientation,
+                    };
               return [{ getPose: () => ({ transform: hit }) }];
             },
           });
           if (!window.readRow) return;
           const gl = document.querySelector("#viewport > canvas").getContext("webgl2");
+          if (window.sampleMode === "profile") {
+            const bytes = new Uint8Array(innerHeight * 4);
+            gl.readPixels(innerWidth / 2, 0, 1, innerHeight, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+            window.readRow(Array.from(bytes.filter((_, i) => i % 4 === 3)).reverse());
+            window.readRow = null;
+            return;
+          }
           if (window.sampleMode === "shadow") {
             const pixels = new Uint8Array(innerWidth * innerHeight * 4);
             gl.readPixels(0, 0, innerWidth, innerHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -280,21 +314,50 @@ try {
     );
   };
 
-  // No tap, surface scan or depth reading is needed for the initial model.
+  // The first view has clay and an optional target before the first hit.
+  const target = root.locator(".ar-target");
+  const searching = root.locator(".ar-target:not(.ready)");
+  const ready = root.locator(".ar-target.ready");
   await page.evaluate(() => {
     window.missing = true;
+    window.noHits = true;
   });
   await enter(false);
+  await searching.waitFor();
   assert.ok(await centre(), "Clay is visible at launch without a placement tap");
   assert.equal(await page.evaluate(() => window.exitRequests), 0);
+  await page.touchscreen.tap(195, 422);
+  assert.ok(await searching.isVisible(), "Early tap keeps looking");
+  assert.equal(await page.evaluate(() => window.newSources), 1);
   await page.evaluate(() => {
     window.missing = false;
   });
-  await row();
+  // A consistent flat depth patch can find the wall before native hit tests.
+  await ready.waitFor();
   assert.ok(await centre(), "Delayed near depth cannot hide the floating model");
-  assert.ok(await placement.isHidden());
-  assert.equal(await page.evaluate(() => window.newSources), 0);
+  await page.touchscreen.tap(195, 422);
+  await placed.filter({ hasText: "Placed on surface" }).waitFor();
+  assert.ok(await target.isHidden());
+  assert.ok(await centre());
+  await exit();
+  await page.evaluate(() => {
+    window.noHits = false;
+    window.missing = true;
+  });
+  await enter(false);
+  await ready.waitFor();
+  await page.touchscreen.tap(115, 422);
+  await target.waitFor({ state: "hidden" });
+  assert.match(await root.locator(":scope > output").textContent(), /Selected/);
+  assert.ok(await placed.isHidden());
+  await exit();
+  await page.evaluate(() => {
+    window.missing = false;
+  });
+  await enter(false);
+  await ready.waitFor();
   await settings();
+  assert.ok(await target.isHidden());
   await control("occlude").filter({ hasText: "Off" }).waitFor();
   await control("place").filter({ hasText: "Place on surface" }).tap();
   await ring.waitFor();
@@ -591,6 +654,7 @@ try {
     }, start);
     await control(action).tap();
     await root.getByText("Tap the first mark").waitFor();
+    assert.ok(await target.isHidden(), "Alignment uses only the measured surface ring");
     await row();
     await page.touchscreen.tap(195, 422);
     await root.getByText("Tap the second mark").waitFor();
@@ -646,15 +710,56 @@ try {
   await control("occlude").filter({ hasText: "Off" }).waitFor();
   await exit();
 
+  // The occlusion buffer must not cut stripes across a sloping tabletop.
+  await page.evaluate(() => {
+    window.desk = true;
+    window.noHits = false;
+    window.rejectSource = false;
+  });
+  await enter(false);
+  await ready.waitFor();
+  assert.ok(await centre());
+  await page.touchscreen.tap(195, 422);
+  await placed.filter({ hasText: "Placed on surface" }).waitFor();
+  await settings();
+  await control("occlude").filter({ hasText: "On" }).waitFor();
+  await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
+  const profile = () => page.evaluate(() => window.sample("profile"));
+  const plainDesk = await profile();
+  await control("shadow").tap();
+  const shadowedDesk = await profile();
+  const edge = plainDesk.findLastIndex((a) => a > 240);
+  assert.ok(edge > 0, "Clay is visible in the tilted view");
+  const fade = shadowedDesk.slice(edge + 3);
+  assert.ok(fade.filter((a) => a > 6).length > 20, "Visible shadow under the clay");
+  assert.ok(
+    fade.every((a, i) => !i || a <= fade[i - 1] + 2),
+    "Soft falloff without stripes",
+  );
+  assert.ok(
+    plainDesk.every((a, i) => a < 255 || shadowedDesk[i] === a),
+    "Shadow stays behind the clay",
+  );
+  await control("occlude").tap();
+  const withoutMask = (await profile()).slice(edge + 3);
+  assert.deepEqual(fade, withoutMask, "No gaps from the low-res occlusion mask");
+  console.log(
+    "Tilted desk shadow, 48×48 noisy depth, visible rows:",
+    fade.filter((a) => a > 6).length,
+  );
+  await exit();
+
   // A runtime may advertise hit tests but return no hits or reject the source.
   // In both cases a close real surface must not hide the floating fallback.
   for (const denied of [false, true]) {
     await page.evaluate((reject) => {
+      window.desk = false;
       window.hitX = 0;
       window.hitFrames = 0;
       window.noHits = true;
       window.rejectSource = reject;
-      window.planeMM = 300;
+      // A patch with only 2×2 pixels cannot establish a depth surface.
+      window.planeMM = 0;
     }, denied);
     await enter();
     await control("place").tap();

@@ -210,10 +210,16 @@ Tap **Enter AR**. The model appears in front of you, ready to sculpt.
 If you see **Enter Studio**, use the arrow beside it to select **Passthrough** first.
 Tap the sliders beside **×** to open **Settings**. Options depend on the phone and browser.
 
-To set the model on a shelf, choose **Settings → Place on surface** if available.
-Move slowly until the clay follows a ring. Aim the ring where the base should sit
-and tap anywhere in the view. Step to one side to check that the clay stays put.
-No ring yet? When you see **Tap to place in front**, tap for a floating preview.
+On phones with surface detection, a **dashed ring** means Pliant is looking.
+Aim at your desk and move the phone slowly. When the ring turns **solid mint**,
+tap the ring to place the clay. Want to sculpt instead? Tap elsewhere, drag or
+open Settings or the tool menu to dismiss the ring.
+
+To try another spot, choose **Settings → Place on surface**. The clay follows
+the ring so you can preview the spot. Tap anywhere in the view to confirm.
+If you see **Tap to place in front**, tapping leaves the model floating.
+On phones with depth sensing, Pliant can use steady depth readings to find
+a flat surface while it waits for the phone’s own surface detection.
 
 - If the ring keeps jumping to the wall, open **Surfaces & measurements → Snap to**
   and change **Automatic** to **Table or floor**.
@@ -239,6 +245,7 @@ No ring yet? When you see **Tap to place in front**, tap for a floating preview.
 
 After placing the model on a surface, open **Settings → Anchors**. A phone can track the model
 during this visit even if it can't remember the spot for next time.
+If the phone briefly loses tracking while creating an anchor, Pliant retries up to twice.
 
 - If **Save anchor** appears, wait for tracking to settle and tap it. Next time,
   reopen the project in the same browser and enter AR in the same room. Choose
@@ -255,8 +262,9 @@ room scans if you saved the placement in **Fit**. Use **Forget anchor** or
 
 **Scan a surface and sculpt it**
 
-With live depth, try **Settings → Depth tools**. Turn on **Contact shadow** after
-placing the model. If surface placement is unavailable, the shadow control stays
+With live depth, try **Settings → Depth tools**. After placing the model, turn on
+**Contact shadow** and look for a soft shadow where the clay meets the desk.
+If surface placement is unavailable, the shadow control stays
 hidden. You can still scan and use **Collision alerts** to flag possible overlap
 with real objects. Alerts check part bounds, so hollow areas can give false alarms.
 
