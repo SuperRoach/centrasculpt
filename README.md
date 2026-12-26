@@ -232,10 +232,10 @@ a flat surface while it waits for the phone’s own surface detection.
   start again. Check tight fits with a tape measure.
 - **Exploded view** separates visible parts and references for inspection. Choose a brush
   to reassemble them. Project geometry and exports stay unchanged.
-- Turn on **Match room lighting** so the clay picks up the colour and direction of
-  light in the room. **Waiting** changes to **On** when readings arrive.
-  If tracking or readings drop out, studio lighting returns. Tap **Retry** if prompted.
-  This only changes the AR preview.
+- On supported phones, **Match room lighting** is on by default. The clay picks up the
+  colour and direction of the light as **Waiting** changes to **On**. Studio lighting returns
+  if tracking or readings drop out. In **Settings**, tap **Retry** if prompted or
+  turn the effect off to compare. This only changes the AR preview.
 - With live depth, **Occlusion** lets nearby objects hide the clay behind them.
   It starts off when you enter AR or choose **Recenter**. It can switch on after
   surface placement if the phone has a clear depth reading. Toggle it in Settings
@@ -262,10 +262,12 @@ room scans if you saved the placement in **Fit**. Use **Forget anchor** or
 
 **Scan a surface and sculpt it**
 
-With live depth, try **Settings → Depth tools**. After placing the model, turn on
-**Contact shadow** and look for a soft shadow where the clay meets the desk.
-If surface placement is unavailable, the shadow control stays
-hidden. You can still scan and use **Collision alerts** to flag possible overlap
+With live depth and surface placement, **Contact shadow** is on by default. Place the
+model and look for a soft shadow where the clay meets your desk. The shadow disappears if
+depth readings stop. Turn it off under **Settings → Depth tools** to compare.
+
+If surface placement is unavailable, the shadow control stays hidden. With live
+depth you can still scan and use **Collision alerts** to flag possible overlap
 with real objects. Alerts check part bounds, so hollow areas can give false alarms.
 
 **Start room scan** switches to **Inspect**. Move slowly to collect up to 64,000

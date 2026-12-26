@@ -1,3 +1,8 @@
+### Pliant 0.9.3 · 26 December 2026
+
+- Enter AR on a supported phone and the clay automatically picks up the light in your room. Place it on a desk to see a soft contact shadow when depth readings are available.
+- To switch either effect off for this session, open Settings → Match room lighting or Settings → Depth tools → Contact shadow.
+
 ### Pliant 0.9.2 · 26 December 2026
 
 - Enter AR and aim at your desk. A dashed ring means Pliant is looking for a surface. When it turns solid mint, tap the ring to place the clay. Tap elsewhere to keep sculpting.

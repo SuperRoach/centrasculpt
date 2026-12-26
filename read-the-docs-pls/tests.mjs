@@ -242,7 +242,9 @@ test("the phone guide shows the model before optional surface placement and expl
   assert.match(start, /Tap to place in front.*floating/);
   assert.match(start, /Settings → Recenter/);
   assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> starts off.*Recenter.*pauses while you aim/);
-  assert.match(guide.split('id="ar-depth"')[1], /Contact shadow<\/strong>.*soft shadow/);
+  const shadow = guide.split('id="ar-depth"')[1].split('id="ar-room-scan"')[0];
+  assert.match(shadow, /Contact shadow<\/strong> is on by default.*soft shadow/);
+  assert.match(shadow, /depth readings stop.*turn it off.*Settings → Depth tools/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
   const guide = pages.find((page) => page.id === "quest").body.split('id="tracked-ar"')[1];
@@ -288,7 +290,9 @@ test("tracked AR guide distinguishes saved placement, temporary lights and edita
   assert.ok(anchors.includes(`${spacing} apart`));
   assert.match(anchors, /same order/);
   assert.match(anchors, /save the project separately/i);
-  assert.match(sectionText("ar-light"), /studio lights/i);
+  const light = sectionText("ar-light");
+  assert.match(light, /Match room lighting<\/strong> is on by default.*Waiting.*On.*Retry/);
+  assert.match(light, /studio lights.*turn the option off/i);
   const [, layer] = (await read("../src/xr-scan-clay.ts")).match(/name: "([^"]+)"/);
   const clay = sectionText("ar-scan-clay");
   assert.ok(clay.includes(`<strong>${layer}</strong> layer`));

@@ -41,7 +41,6 @@ function setup(t) {
       space === probe.probeSpace && reference === ref ? { transform: { orientation } } : null,
     getLightEstimate: (p) => (p === probe ? estimate : null),
   };
-  lighting.start(session);
   t.after(() => {
     lighting.stop();
     rig.exit();
@@ -52,37 +51,41 @@ function setup(t) {
   return { scene, lighting, key, sky, frame, estimate, orientation, room, session, update };
 }
 
-test("room light requires an explicit request, honours session grants and recovers from denial", async (t) => {
-  const { lighting, session, update } = setup(t);
-  assert.equal(lighting.status, "Off");
+test("room lighting starts only with a grant and a denied probe waits for a manual retry", async (t) => {
+  const { lighting, session, update, room } = setup(t);
   let attempts = 0;
   const request = session.requestLightProbe;
   session.requestLightProbe = async () => {
     if (++attempts === 1) throw Error("denied");
     return request();
   };
-  lighting.start({ ...session, enabledFeatures: [] });
+  await lighting.start({ ...session, enabledFeatures: [] });
   await lighting.toggle();
   assert.equal(lighting.supported, false);
-  lighting.start(session);
-  update(100);
   assert.equal(attempts, 0);
-  await lighting.toggle();
+  await lighting.start(session);
+  update(100);
+  update(105);
+  assert.equal(attempts, 1);
   assert.equal(lighting.status, "Retry");
   assert.equal(lighting.enabled, false);
+  lighting.render(() => assert.equal(room(), undefined));
   await lighting.toggle();
   assert.equal(lighting.status, "Waiting");
   update(110);
   assert.equal(lighting.status, "On");
   await lighting.toggle();
+  update(120);
   assert.equal(lighting.status, "Off");
+  assert.equal(attempts, 2);
+  lighting.render(() => assert.equal(room(), undefined));
   lighting.stop();
   assert.equal(lighting.status, "Unavailable");
 });
 
 test("the sun and all nine diffuse terms rotate from probe space, then restore after draw throws", async (t) => {
-  const { scene, lighting, estimate, orientation, room, key, sky, update } = setup(t);
-  await lighting.toggle();
+  const { scene, lighting, session, estimate, orientation, room, key, sky, update } = setup(t);
+  await lighting.start(session);
   orientation.setFromAxisAngle(new Vector3(1, 2, 3).normalize(), 1.3);
   const base = new SphericalHarmonics3().fromArray(estimate.sphericalHarmonicsCoefficients);
   update(0);
@@ -119,8 +122,8 @@ test("the sun and all nine diffuse terms rotate from probe space, then restore a
 });
 
 test("extreme light values stay bounded and rapid colour and direction changes are smoothed", async (t) => {
-  const { lighting, estimate, update, room } = setup(t);
-  await lighting.toggle();
+  const { lighting, session, estimate, update, room } = setup(t);
+  await lighting.start(session);
   estimate.primaryLightIntensity.set(1e8, 0, 0);
   estimate.sphericalHarmonicsCoefficients.fill(1e8);
   update(0);
@@ -137,8 +140,8 @@ test("extreme light values stay bounded and rapid colour and direction changes a
 });
 
 test("bad data, lapsed readings and lost tracking restore the studio", async (t) => {
-  const { lighting, estimate, update, frame, room } = setup(t);
-  await lighting.toggle();
+  const { lighting, session, estimate, update, frame, room } = setup(t);
+  await lighting.start(session);
   update(0);
   estimate.primaryLightIntensity.x = NaN;
   update(120);
@@ -163,17 +166,35 @@ test("bad data, lapsed readings and lost tracking restore the studio", async (t)
   lighting.render(() => assert.equal(room(), undefined));
 });
 
-test("late probe resolution after stop cannot illuminate a later session", async (t) => {
-  const { lighting, session, update } = setup(t);
+test("switching off cancels pending lighting for the session and the next session starts on", async (t) => {
+  const { lighting, session, frame, update, room } = setup(t);
   const pending = Promise.withResolvers();
-  const request = session.requestLightProbe;
-  session.requestLightProbe = () => pending.promise;
-  const start = lighting.toggle();
-  lighting.stop();
-  session.requestLightProbe = request;
-  lighting.start(session);
-  pending.resolve(await request());
+  frame.session = { ...session, requestLightProbe: () => pending.promise };
+  const start = lighting.start(frame.session);
+  assert.equal(lighting.status, "Waiting");
+  assert.equal(lighting.enabled, true);
+  lighting.render(() => assert.equal(room(), undefined));
+  await lighting.toggle();
+  pending.resolve(await session.requestLightProbe());
   await start;
   update(0);
   assert.equal(lighting.status, "Off");
+  lighting.render(() => assert.equal(room(), undefined));
+  lighting.stop();
+  frame.session = session;
+  await lighting.start(session);
+  update(0);
+  assert.equal(lighting.status, "On");
+});
+
+test("a late probe from a previous session cannot replace the current automatic probe", async (t) => {
+  const { lighting, session, update } = setup(t);
+  const pending = Promise.withResolvers();
+  const start = lighting.start({ ...session, requestLightProbe: () => pending.promise });
+  lighting.stop();
+  await lighting.start(session);
+  pending.resolve({ probeSpace: {} });
+  await start;
+  update(0);
+  assert.equal(lighting.status, "On");
 });

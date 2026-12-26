@@ -105,6 +105,7 @@ try {
       ];
       trackedAnchors = new Set();
       async requestLightProbe() {
+        if (window.rejectProbe) throw new DOMException("No light probe", "NotSupportedError");
         return { probeSpace: { transform } };
       }
       anchor(pose) {
@@ -359,6 +360,8 @@ try {
   await settings();
   assert.ok(await target.isHidden());
   await control("occlude").filter({ hasText: "Off" }).waitFor();
+  await control("light").filter({ hasText: "On" }).waitFor();
+  assert.equal(await control("light").getAttribute("aria-pressed"), "true");
   await control("place").filter({ hasText: "Place on surface" }).tap();
   await ring.waitFor();
   assert.ok(await centre(), "Close wall preview shows clay inside the ring");
@@ -430,9 +433,16 @@ try {
   console.log("Occlusion off", clear);
   assert.ok(clear[0] > 50 && clear[1] > 50);
 
-  // Read rendered blue values to check both the probe and the studio fallback.
+  // Compare the default room light with a manual opt-out and the studio fallback.
   const colour = () => page.evaluate(() => window.sample("colour"));
+  await control("light").filter({ hasText: "On" }).waitFor();
+  const room = await colour();
+  await control("light").tap();
+  await control("light").filter({ hasText: "Off" }).waitFor();
   const studio = await colour();
+  const blueChange = Math.abs(room - studio) / (clear[0] + clear[1]);
+  console.log("Average change in blue per clay pixel under a blue light", blueChange);
+  assert.ok(blueChange > 5, "The blue room light visibly changes the clay by default");
   await control("light").filter({ hasText: "Off" }).tap();
   await control("light").filter({ hasText: "On" }).waitFor();
   assert.notEqual(await colour(), studio, "Room lighting affects the rendered clay");
@@ -504,10 +514,16 @@ try {
   await anchorState.filter({ hasText: "Tracking saved anchor" }).waitFor();
   assert.ok(await control("forget-anchor").isVisible());
   await control("occlude").filter({ hasText: "On" }).tap();
+  await control("light").filter({ hasText: "Off" }).waitFor();
   await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
   const state = root.locator("[data-depth-state]");
   const partialPixels = () => page.evaluate(() => window.sample("shadow"));
+  assert.equal(await control("shadow").getAttribute("aria-pressed"), "true");
+  const wallShadow = await partialPixels();
+  await control("shadow").tap();
+  assert.equal(await control("shadow").getAttribute("aria-pressed"), "false");
   const unshadowed = await partialPixels();
+  assert.ok(wallShadow > unshadowed + 100, "Default shadow works with occlusion off");
   await control("shadow").tap();
   assert.equal(await control("shadow").getAttribute("aria-pressed"), "true");
   assert.ok(
@@ -628,7 +644,12 @@ try {
   // A handle is valid across sessions. This runtime relocalises its wall
   // outside the camera view, proving the fresh pose was actually applied.
   await enter();
-  await control("light").filter({ hasText: "Off" }).waitFor();
+  await control("light").filter({ hasText: "Waiting" }).waitFor();
+  assert.equal(await control("shadow").getAttribute("aria-pressed"), "true");
+  await page.evaluate(() => {
+    window.missingLight = false;
+  });
+  await control("light").filter({ hasText: "On" }).waitFor();
   await control("actual").tap();
   await settings();
   assert.equal(await control("actual").getAttribute("aria-pressed"), "true");
@@ -713,6 +734,7 @@ try {
   // The occlusion buffer must not cut stripes across a sloping tabletop.
   await page.evaluate(() => {
     window.desk = true;
+    window.basicAR = false;
     window.noHits = false;
     window.rejectSource = false;
   });
@@ -721,16 +743,23 @@ try {
   assert.ok(await centre());
   await page.touchscreen.tap(195, 422);
   await placed.filter({ hasText: "Placed on surface" }).waitFor();
+  // The shadow must already be present before Settings is opened.
+  const profile = () => page.evaluate(() => window.sample("profile"));
+  const shadowedDesk = await profile();
   await settings();
+  await control("light").filter({ hasText: "On" }).waitFor();
   await control("occlude").filter({ hasText: "On" }).waitFor();
   await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
-  const profile = () => page.evaluate(() => window.sample("profile"));
+  assert.equal(await control("shadow").getAttribute("aria-pressed"), "true");
+  await control("shadow").tap();
   const plainDesk = await profile();
   await control("shadow").tap();
-  const shadowedDesk = await profile();
   const edge = plainDesk.findLastIndex((a) => a > 240);
   assert.ok(edge > 0, "Clay is visible in the tilted view");
   const fade = shadowedDesk.slice(edge + 3);
+  const peakOpacity = Math.max(...fade) / 255;
+  console.log("Peak shadow opacity outside the clay", peakOpacity);
+  assert.ok(peakOpacity > 0.1, "The default shadow is visible next to the clay");
   assert.ok(fade.filter((a) => a > 6).length > 20, "Visible shadow under the clay");
   assert.ok(
     fade.every((a, i) => !i || a <= fade[i - 1] + 2),
@@ -782,6 +811,7 @@ try {
     window.rejectSource = false;
     window.planeMM = 1200;
     window.noSurface = true;
+    window.rejectProbe = true;
   });
   await enter(false);
   assert.ok(await placement.isHidden());
@@ -789,6 +819,8 @@ try {
   await page.touchscreen.tap(82, 565);
   assert.ok(await placed.isHidden());
   await settings();
+  await control("light").filter({ hasText: "Retry" }).waitFor();
+  assert.ok(await centre(), "A denied light probe leaves the clay visible");
   assert.ok(await root.locator("summary").filter({ hasText: "Anchors" }).isHidden());
   await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
   assert.ok(await control("shadow").isHidden());

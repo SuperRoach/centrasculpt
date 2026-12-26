@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="ar-preview-defaults"></a>
+
+## 26 December 2026 · G09 and G11 · Light and shadow on entry
+
+A reader on a Xiaomi 17 Ultra reported that occlusion worked automatically and asked for the same convenience for light and shadow. The working copy based on `c8a8117` updates the README and the shelf exercise in `quest.html#ar-light` and `quest.html#ar-depth`. On supported phones, look for light from the window and a soft shadow after placement. Both sections explain what happens if readings stop and how to switch each effect off.
+
+All 17 guide tests passed. Chromium checks covered 31 routes, search, themes, keyboard use, accessibility and narrow screens. G09 and G11 still need a phone trial to check the effects before opening Settings.
+
 <a id="first-phone-ring"></a>
 
 ## 26 December 2026 · G09 · Spot the ring

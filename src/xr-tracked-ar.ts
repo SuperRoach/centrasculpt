@@ -415,7 +415,8 @@ export class TrackedARControls implements ScreenTracking {
       !session.requestHitTestSource ||
       (!!session.enabledFeatures && !session.enabledFeatures.includes("hit-test"));
     this.surfaceTools.hidden = this.place.hidden;
-    this.roomLight.start(session);
+    // Keep the studio lights while the phone finds its first estimate.
+    void this.roomLight.start(session).then(() => this.syncLighting());
     this.light.hidden = !this.roomLight.supported;
     this.syncLighting();
     this.anchors.start(session, !this.place.hidden);
@@ -878,6 +879,8 @@ export class TrackedARControls implements ScreenTracking {
       if (hit) {
         this.surface = this.reticle.position.clone();
         this.foot = this.rig.workspaceRoot.worldToLocal(this.surface.clone());
+        // Depth is read before the next update. Arm the shadow on this tap.
+        this.depthTools.setGrounded(true);
         this.anchors.world.place(this.surface, this.reticle.quaternion);
       } else this.detach();
       this.cancelPlacement();

@@ -69,6 +69,7 @@ export class XRDepthTools {
 
   start(placement: boolean) {
     this.panel.hidden = !this.depth.supported;
+    this.contacts.shadows = this.depth.supported && placement;
     this.controls.shadow.hidden = !placement;
     this.panel.querySelector<HTMLElement>("[data-shadow-help]")!.hidden = !placement;
     this.sync();
@@ -132,8 +133,11 @@ export class XRDepthTools {
   }
 
   private sync() {
+    // A floating model has no contact surface. Avoid sampling depth solely
+    // for its shadow until placement, even when the setting is on.
     this.depth.sampling =
-      this.depth.supported && (this.scanning || this.contacts.shadows || this.contacts.collisions);
+      this.depth.supported &&
+      (this.scanning || (this.contacts.shadows && this.grounded) || this.contacts.collisions);
     this.toggle("shadow", this.contacts.shadows);
     this.toggle("collision", this.contacts.collisions);
     this.toggle("points", this.showPoints);
@@ -179,10 +183,16 @@ export class XRDepthTools {
     return this.depth.sample ? "Scanning · Pause in Settings" : "Scanning · Waiting for depth";
   }
 
+  setGrounded(grounded: boolean) {
+    if (this.grounded === grounded) return;
+    this.grounded = grounded;
+    this.sync();
+  }
+
   update(tracked: boolean, point?: Vector3, rotation?: Quaternion, exploded = false) {
     if (!this.depth.supported) return;
     this.tracking = tracked;
-    this.grounded = !!point && !exploded;
+    this.setGrounded(!!point && !exploded);
     const sample = tracked ? this.depth.sample : undefined;
     const now = performance.now();
     if (this.scanning && this.room && sample) {

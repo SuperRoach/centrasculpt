@@ -149,7 +149,7 @@ export class XRRoomLight {
     if (!this.enabled) return "Off";
     return this.last === undefined ? "Waiting" : "On";
   }
-  start(session: LightingSession) {
+  async start(session: LightingSession) {
     this.stop();
     if (
       !this.scene ||
@@ -166,6 +166,7 @@ export class XRRoomLight {
       )
         this.studio.push({ light, intensity: 0 });
     });
+    return this.request();
   }
   private reset(failed = false) {
     this.generation++;
@@ -176,6 +177,9 @@ export class XRRoomLight {
   }
   async toggle() {
     if (this.requested) return this.reset();
+    return this.request();
+  }
+  private async request() {
     const session = this.session;
     if (!session?.requestLightProbe) return;
     this.failed = false;
