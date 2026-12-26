@@ -2,69 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { capabilityRegistry, isWrite, validateCall } from "../scripts/agent-schemas.mjs";
 import { housingRecipe } from "../scripts/fixtures/intelligent-enclosure.mjs";
-import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
-import { AgentProposals, agentExecutor } from "../work/test-build/agent-access.mjs";
 import { inspectComponents } from "../work/test-build/agent-components.mjs";
 import { rankCorrections } from "../work/test-build/design-corrections.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { ModellingAPI } from "../work/test-build/modelling-api.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
-
-function setup(t, extra = {}) {
-  const { layers, api } = createHeadlessEditor();
-  t.after(() => layers.dispose());
-  const board = {
-    id: "board",
-    preset: "pi4",
-    positionMm: [0, 0, 0],
-    rotation: [0, 0, 0],
-    scale: 1,
-    visible: true,
-    opacity: 1,
-    ...extra,
-  };
-  layers.replaceComponentReferences([board]);
-  const opts = (options) => ({ expectedRevision: api.revision, ...options });
-  const snapshot = () =>
-    saveSculptProject(
-      layers.project,
-      layers.display.snapshot(layers.project.id, layers.project.layerStack.layers),
-    );
-  const grants = { editing: true, review: true };
-  const proposals = new AgentProposals();
-  const execute = agentExecutor(
-    layers,
-    () => grants.editing,
-    () => false,
-    () => {},
-    proposals,
-    undefined,
-    () => grants.review,
-  );
-  const call = (name, args) =>
-    execute(
-      { ...validateCall({ name, args }), id: "test", deadline: Date.now() + 30000 },
-      new AbortController().signal,
-    );
-  return {
-    layers,
-    api,
-    opts,
-    board,
-    recipe: housingRecipe(board.id),
-    snapshot,
-    grants,
-    proposals,
-    call,
-  };
-}
-function value(result) {
-  assert.equal(result.ok, true, JSON.stringify(result.error));
-  return result.value;
-}
-function close(a, b, epsilon = 1e-6) {
-  assert.ok(Math.abs(a - b) < epsilon, `${a} does not match ${b}`);
-}
+import { openSculptProject } from "../work/test-build/project.mjs";
+import {
+  close,
+  constrainedFixture,
+  correctionFixture,
+  setup,
+  value,
+} from "./intelligent-modelling-fixture.mjs";
 
 test("housing preview and apply agree on the PCB, posts, bores and USB cutout as one reversible build", async (t) => {
   const { api, layers, opts, board, recipe, snapshot } = setup(t);
@@ -452,21 +401,6 @@ test("a removed enclosure host cannot be replaced by an ordinary layer with the 
   assert.match(graph.warnings[0], /missing host/);
   assert.ok(!graph.relationships.some((r) => r.kind === "attached_to"));
 });
-
-async function constrainedFixture(t) {
-  const fixture = setup(t);
-  const { api, recipe, opts } = fixture;
-  const built = value(await api.design(recipe, opts()));
-  const { base, lid } = built.partIds;
-  const lock = {
-    type: "constrain-component",
-    componentId: recipe.componentId,
-    baseId: base,
-    lidId: lid,
-    constraints: { centreXZ: true, gapMm: 5, minWallMm: 2.5 },
-  };
-  return { ...fixture, built, base, lid, lock };
-}
 
 test("semantic inspection is read-only, revision-bound and scoped to a post and its direct neighbours", async (t) => {
   const { layers, api, opts, built, base, lock, snapshot } = await constrainedFixture(t);
@@ -930,23 +864,6 @@ test("raw source edits cannot silently break persistent board, wall or mounting 
   assert.equal(inspectComponents(layers).openings[0].stale, false);
 });
 
-async function correctionFixture(t) {
-  const fixture = await constrainedFixture(t);
-  const { api, opts, lock, base, lid } = fixture;
-  value(await api.design(lock, opts()));
-  const input = {
-    baseId: base,
-    lidId: lid,
-    componentId: "board",
-    featureId: "usb3",
-    screwDiameterMM: 1.8,
-    clearanceMM: 0.2,
-    minPostWallMM: 1.5,
-    minWallMM: 2.5,
-  };
-  return { ...fixture, input };
-}
-
 test("correction ranking compares new issues, resolved issues, confidence, intent and size before the stable key", () => {
   const plan = (candidateId, changes = {}) => ({
     recipe: { candidateId },
@@ -973,81 +890,6 @@ test("correction ranking compares new issues, resolved issues, confidence, inten
       expected,
     );
   }
-});
-
-test("corrections require an exact preview, preserve the constraint and all source links, and reopen with verified STL sections", async (t) => {
-  const { api, layers, input, opts, snapshot, base, lid } = await correctionFixture(t);
-  const original = snapshot(),
-    start = opts(),
-    count = layers.undoCount;
-  const before = api.enclosure.inspect(base, lid);
-  const { candidates, rejected } = value(await api.suggestCorrections(input, start));
-  assert.deepEqual(rejected, []);
-  assert.deepEqual(
-    candidates.map((c) => c.dimensionalChangeMM),
-    [0.2, 0.3, 0.4],
-  );
-  for (const c of candidates) {
-    assert.equal(c.resolved.length, 1);
-    assert.deepEqual(c.remaining, []);
-    assert.ok(c.minimumPostWallMM >= input.minPostWallMM);
-  }
-  const { recipe } = candidates[2];
-  assert.match((await api.applyCorrection(recipe, start)).error.message, /Preview/);
-  assert.equal(
-    (await api.previewCorrection({ ...recipe, candidateId: "mount:made-up:3:4" }, start)).error
-      .code,
-    "invalid_input",
-  );
-  const nominal = candidates[0].recipe;
-  value(await api.previewCorrection(nominal, start));
-  const failed = value(await api.previewCorrection(nominal, opts({ crossCheckSTL: true })));
-  assert.equal(failed.verification.status, "mesh_mismatch");
-  assert.equal(failed.verification.posts.mesh.screwPass, false);
-  assert.match((await api.applyCorrection(nominal, start)).error.message, /Preview/);
-  const preview = value(await api.previewCorrection(recipe, opts({ crossCheckSTL: true })));
-  assert.equal(preview.verification.status, "verified");
-  assert.equal(preview.verification.posts.mesh.measuredSections, 64);
-  assert.equal(preview.verification.posts.mesh.pass, true);
-  const screwPaths = preview.verification.access.filter((c) => c.kind === "screw_insertion");
-  assert.equal(screwPaths.length, 4);
-  for (const path of screwPaths) {
-    assert.equal(path.status, "clear");
-    close(path.minimumSampledClearanceMM, 0.3);
-  }
-  const changed = { ...recipe, input: { ...input, clearanceMM: 0.3 } };
-  assert.match((await api.applyCorrection(changed, start)).error.message, /Preview/);
-  assert.equal(api.revision, start.expectedRevision);
-  assert.equal(layers.undoCount, count);
-  assert.deepEqual(snapshot(), original);
-  const applied = value(await api.applyCorrection(recipe, start));
-  assert.deepEqual(applied.correction, preview.correction);
-  assert.equal(layers.undoCount, count + 1);
-  assert.equal((await api.applyCorrection(recipe, start)).error.code, "revision_conflict");
-  const after = api.enclosure.inspect(base, lid);
-  assert.deepEqual(after.constraints, before.constraints);
-  assert.deepEqual(after.features[1], before.features[1]);
-  assert.deepEqual(after.features[0].sourceIds, before.features[0].sourceIds);
-  assert.equal(after.features[0].definition.boreDiameterMm, 2.4);
-  layers.undo();
-  assert.deepEqual(api.enclosure.inspect(base, lid).features, before.features);
-  layers.undo(true);
-  assert.deepEqual(api.enclosure.inspect(base, lid).features, after.features);
-  const reopened = new IndependentLayers(openSculptProject(snapshot()));
-  t.after(() => reopened.dispose());
-  const read = new ModellingAPI(reopened, () => false);
-  const options = { expectedRevision: read.revision, crossCheckSTL: true };
-  const verified = value(await read.verifyCorrection(recipe, options));
-  assert.equal(verified.status, "verified");
-  assert.deepEqual(verified.posts.mesh, preview.verification.posts.mesh);
-  const unknown = value(
-    await read.verifyCorrection(
-      { ...recipe, input: { ...input, featureId: "missing" } },
-      { expectedRevision: read.revision },
-    ),
-  );
-  assert.equal(unknown.status, "insufficient_evidence");
-  assert.equal(unknown.coverage.requestedOpening, false);
 });
 
 test("a failed final check, cancellation and revoked correction permission roll back before commit and retain Redo", async (t) => {

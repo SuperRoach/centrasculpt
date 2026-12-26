@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import test from "node:test";
-import { applyTestConcurrency } from "../scripts/test-config.mjs";
+import { applyTestConcurrency, ciTestGroup } from "../scripts/test-config.mjs";
+
+test("CI isolates the built site checks and the four slowest suites", () => {
+  const files = readdirSync("tests")
+    .filter((name) => name.endsWith(".test.mjs"))
+    .sort();
+  const groups = Object.groupBy(files, ciTestGroup);
+  assert.deepEqual(groups.pages, ["docs-hosting.test.mjs", "pliant-sharing.test.mjs"]);
+  assert.deepEqual(groups.modelling, [
+    "assembly.test.mjs",
+    "correction-alternatives.test.mjs",
+    "intelligent-modelling-stl.test.mjs",
+    "intelligent-modelling.test.mjs",
+  ]);
+});
+
+test("new suites join stable CI ranges even next to explicitly assigned files", () => {
+  assert.equal(ciTestGroup("tests/assembly-analysis.test.mjs"), "a-e");
+  assert.equal(ciTestGroup("tests/f.test.mjs"), "f-p");
+  assert.equal(ciTestGroup("tests/pliant-sharing-extra.test.mjs"), "f-p");
+  assert.equal(ciTestGroup("tests/q.test.mjs"), "q-z");
+});
 
 test("test runner defaults to bounded concurrency four", () => {
   const configured = process.env.TEST_CONCURRENCY;

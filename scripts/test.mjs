@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { applyTestConcurrency } from "./test-config.mjs";
+import { applyTestConcurrency, ciTestGroup } from "./test-config.mjs";
 import { affectedTests } from "./test-selection.mjs";
 
 const started = performance.now(),
@@ -11,6 +11,7 @@ if (args.includes("--help")) {
   npm test -- move-worker               One matching test file
   npm test -- persistent-move rotation  Multiple matching files
   npm test -- move --test-name-pattern=abort
+  npm test -- --ci-group=modelling      One CI group (pages, modelling, a-e, f-p, q-z)
   npm run test:changed                  Affected tests for changes vs HEAD
   npm run test:worker                   Move contracts using actual worker module
   npm run test:quick                    Small smoke set
@@ -20,6 +21,11 @@ if (args.includes("--help")) {
 Set TEST_CONCURRENCY or pass --test-concurrency=N to bound parallel test files. Default: 4.`);
   process.exit(0);
 }
+// Require a standalone group selector so a filter or Node flag cannot narrow a CI run.
+const ciGroup =
+  args.length === 1 && args[0].startsWith("--ci-group=")
+    ? args.pop().slice("--ci-group=".length)
+    : undefined;
 const flags = args.filter((a) => a.startsWith("--") && a !== "--changed" && a !== "--worker");
 if (flags.some((a) => !/^--test-[\w-]+(?:=.*)?$/.test(a))) {
   console.error("Unsupported option. Use --help; Node options require --test-*=value.");
@@ -42,6 +48,13 @@ for (const filter of filters)
     process.exit(2);
   }
 let files = all.filter((f) => !filters.length || filters.some((filter) => f.includes(filter)));
+if (ciGroup !== undefined) {
+  files = all.filter((file) => ciTestGroup(file) === ciGroup);
+  if (!files.length) {
+    console.error(`Unknown or empty CI group: ${ciGroup}`);
+    process.exit(2);
+  }
+}
 if (args.includes("--changed")) {
   const diff = spawnSync("git", ["diff", "HEAD", "--name-only", "-z"], { encoding: "utf8" }),
     untracked = spawnSync("git", ["ls-files", "--others", "--exclude-standard", "-z"], {

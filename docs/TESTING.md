@@ -2,9 +2,27 @@
 
 `npm run test:full` (also `npm test`) runs every test file. Core TypeScript is transpiled to ignored `work/test-build/` modules; a content cache now rebuilds only changed modules. Cache keys include compiler version/options/source and verify output hashes, so missing or corrupted output is rebuilt. Transpilation does not replace type checking: use `npm run check` for format, lint, strict TypeScript, production build and the complete suite.
 
-The Pages workflow sets `CENTRA_PAGES_BASE` for `npm run check`. The build runs the strict TypeScript check once, then Vite produces the site at that path. Tests run against the same `dist/` that the workflow uploads. To reproduce a project Pages build locally, use `CENTRA_PAGES_BASE=/centrasculpt/ npm run check`.
+## Pages CI
 
-The full suite runs on one runner with four test files at a time. The large staged Boolean export suite uses the `large-` filename prefix so it starts earlier in alphabetical order and can overlap shorter files. `npm test -- staged-boolean-export` still selects it.
+The [Pages workflow](../.github/workflows/pages.yml) runs the build and four test jobs in parallel. Deployment on `main` waits for all five to pass. Each runner keeps the four-file concurrency limit.
+
+| Group | What runs |
+| --- | --- |
+| `pages` | `npm run check:build` checks formatting, lint and strict types, then builds once with the Pages base path and site URL. The hosting and sharing tests check the exact `dist/` uploaded for deployment. |
+| `modelling` | Assembly, correction alternatives and the two intelligent modelling suites start together, one per worker. |
+| `a-e`, `f-p`, `q-z` | The remaining files run by filename range. These jobs and `modelling` can start without a site build. |
+
+To reproduce a job, run `npm test -- --ci-group=modelling` with the relevant group name. The selector must be the only argument. For a project Pages build and site tests, run `CENTRA_PAGES_BASE=/centrasculpt/ npm run check:build` followed by `CENTRA_PAGES_BASE=/centrasculpt/ npm test -- --ci-group=pages`. Keep using `npm run check` for all checks locally.
+
+New `tests/*.test.mjs` files automatically join a range. Assign any new suite that reads the built site to `pages` in [test-config.mjs](../scripts/test-config.mjs) and update its [group test](../tests/test-config.test.mjs). If one job consistently finishes last, compare the per-job wall times and the slowest tests in the Actions logs before adjusting the ranges.
+
+### Timing comparison, 26 December 2026
+
+The [original GitHub build](https://github.com/SuperRoach/centrasculpt/actions/runs/51905349659/job/160478054404) spent 517 seconds in tests. Intelligent modelling accounted for about 277 seconds on one worker. Splitting the STL verification into a separate file lets it overlap the rest of that suite. `npm test -- intelligent-modelling` still runs both files.
+
+In a local replay on an M5 Pro with Node 22.24.0 and Pliant 0.9.0, `npm run check` took 159 seconds. The five jobs together took about 77 seconds when launched concurrently in separate copies. Both runs started with clean builds and passed the same 2,356 tests across 213 files. These times exclude runner queues, checkout, dependency installation, artifact upload and deployment. The parallel workflow requires five installations per run.
+
+## Local commands
 
 For short feedback loops:
 

@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, resolve } from "node:path";
 import { test } from "node:test";
 import { docsMiddleware } from "../scripts/docs-vite.mjs";
+import { ciTestGroup } from "../scripts/test-config.mjs";
 import { openSculptProject } from "../work/test-build/project.mjs";
+
+// Run this on the build runner so removing a matrix entry cannot skip the check itself.
+test("the Pages workflow schedules each test group exactly once", async () => {
+  const workflow = await readFile(".github/workflows/pages.yml", "utf8");
+  const matrix = workflow.match(/^\s+group:\s*\[([^\]]+)\]/m);
+  assert.ok(matrix, "Expected an inline group list in the test matrix");
+  const scheduled = matrix[1].split(",").map((group) => group.trim());
+  const files = (await readdir("tests")).filter((file) => file.endsWith(".test.mjs"));
+  const required = new Set(files.map(ciTestGroup));
+  assert.deepEqual(["pages", ...scheduled].sort(), [...required].sort());
+});
 
 test("built pages reference existing bundles at the configured Pages path", async () => {
   const base = process.env.CENTRA_PAGES_BASE;

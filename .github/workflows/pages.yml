@@ -25,18 +25,35 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
       - run: npm ci
-      - name: Validate source, build for Pages and run all tests
+      - name: Validate source, build for Pages and test the site
         env:
           CENTRA_PAGES_BASE: "${{ steps.pages.outputs.base_path }}/"
           PLIANT_SITE_URL: "${{ steps.pages.outputs.base_url }}"
-        run: npm run check
+        run: |
+          npm run check:build
+          npm test -- --ci-group=pages
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [modelling, a-e, f-p, q-z]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --ci-group=${{ matrix.group }}
+
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     permissions:
       pages: write
