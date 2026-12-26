@@ -74,7 +74,9 @@ export class CameraEffects {
   private pose?: CameraTracking;
   private reference?: CameraFrame;
   private returning?: NonNullable<ReturnType<typeof readSpot>>;
-  private placing = false;
+  // A first tap positions the clay in the image, even on a featureless view.
+  // Tracking stays opt-in and uses the same reference plane once enabled.
+  private placing = true;
   private weak = false;
   private actual?: number;
   private status = "";
@@ -182,6 +184,7 @@ export class CameraEffects {
             ? this.hands
             : undefined;
     if (worker) {
+      this.placing = false;
       if (worker.enabled) worker.stop();
       else worker.start();
       if (!this.people.enabled) this.motion = undefined;
@@ -200,15 +203,13 @@ export class CameraEffects {
       }
       void this.driver.toggleGyro();
     } else if (name === "place") {
-      if (this.track === "off" && !this.still) {
-        this.track = "searching";
-        this.recenter();
-      }
       this.placing = !this.placing;
       this.screen.inspect();
       this.screen.closeSettings();
-    } else if (name === "freeze") this.freeze();
-    else if (name === "download") downloadMarker();
+    } else if (name === "freeze") {
+      this.placing = false;
+      this.freeze();
+    } else if (name === "download") downloadMarker();
     else if (name === "size") {
       const root = this.rig.workspaceRoot;
       this.actual =
@@ -281,9 +282,9 @@ export class CameraEffects {
         error instanceof Error ? error.message : "Browser storage unavailable.";
     }
   }
-  recenter() {
+  recenter(keepPlacement = false) {
     this.resume();
-    this.placing = false;
+    if (!keepPlacement) this.placing = false;
     this.actual = undefined;
     this.reference = this.returning = undefined;
     this.weak = false;
@@ -381,7 +382,9 @@ export class CameraEffects {
       this.track === "lost" || this.track === "searching" || this.failed
         ? guide
         : this.placing
-          ? "Tap where you want the model."
+          ? this.track === "off"
+            ? "Tap to position · Tracking off"
+            : "Tap where you want the model."
           : frozen
             ? "Camera frozen · Resume in Settings"
             : this.weak
@@ -400,7 +403,8 @@ export class CameraEffects {
     if (dimensions !== this.source) {
       if (this.source) this.screen.interruptCameraGesture();
       this.source = dimensions;
-      this.recenter();
+      // The first camera frames can report 0 × 0 before metadata arrives.
+      this.recenter(true);
     }
     if (this.actual !== undefined && this.rig.workspaceRoot.scale.x !== this.actual) {
       this.actual = undefined;

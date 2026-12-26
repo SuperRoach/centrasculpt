@@ -77,10 +77,10 @@ function installCamera() {
 
 // Read the transparent Three.js layer in the render frame, before Chromium
 // clears its drawing buffer. Video and the settings panel are separate DOM layers.
-async function clayCentre(page, min = 0, max = 390) {
+async function clayCentre(page, min = 0, max = 390, tracking = "tracked") {
   const result = await page.waitForFunction(
-    ([left, right]) => {
-      if (document.querySelector("#xr-screen").dataset.cameraTrack !== "tracked") return false;
+    ([left, right, state]) => {
+      if (document.querySelector("#xr-screen").dataset.cameraTrack !== state) return false;
       const canvas = document.querySelector("#xr-screen > canvas");
       const gl = canvas.getContext("webgl2");
       if (gl.getParameter(gl.FRAMEBUFFER_BINDING)) return false;
@@ -100,7 +100,7 @@ async function clayCentre(page, min = 0, max = 390) {
       window.cameraFixture.centre = x;
       return x >= left && x <= right && x;
     },
-    [min, max],
+    [min, max, tracking],
     { polling: "raf" },
   );
   const centre = await result.jsonValue();
@@ -171,6 +171,24 @@ try {
   const request = await page.evaluate(() => window.cameraFixture.calls[0]);
   assert.equal(request.audio, false);
   assert.equal(request.video.facingMode.ideal, "environment");
+
+  // A blank stream has no trackable features. Tap directly in the camera view
+  // and then repeat via Settings without turning on image analysis.
+  const hint = screen.getByText("Tap to position · Tracking off");
+  await hint.waitFor();
+  await clayCentre(page, 189, 201, "off");
+  await page.touchscreen.tap(246, 422);
+  await hint.waitFor({ state: "hidden" });
+  await clayCentre(page, 228, 264, "off");
+  await settings.tap();
+  await panel.getByRole("button", { name: "Place model" }).tap();
+  await hint.waitFor();
+  await page.touchscreen.tap(144, 422);
+  await clayCentre(page, 126, 162, "off");
+  await settings.tap();
+  await panel.getByRole("button", { name: "Recenter" }).tap();
+  await clayCentre(page, 189, 201, "off");
+  assert.deepEqual(assets, []);
   await settings.tap();
   await trackState("off");
   assert.equal(await screen.getAttribute("data-camera-mask"), "off");

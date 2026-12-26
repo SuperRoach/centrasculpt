@@ -134,12 +134,12 @@ This uses port **5174** and requires the TLS configuration described in the guid
 ### Sculpt on a phone
 
 Open the arrow beside **Fit all** and choose **Full screen** to sculpt without a camera.
-For tracked AR, open the HTTPS site on a compatible phone and choose **Enter AR**.
-If native AR is unavailable, open **AR options → Use camera** on the HTTPS site.
-The model starts fixed on screen over live video.
+To see the clay on your desk, open the HTTPS site on your phone and tap **Enter AR**.
+Aim the ring at the desk and tap anywhere in the view to place the model.
+If you see **AR options** instead, choose **Use camera** and tap where you want the clay.
 In Boolean preview, choose **Settings → Edit separate layers** before sculpting.
 
-- **Inspect** starts selected. Tap a visible part to select and briefly outline its layer.
+- After placement, use **Inspect**. Tap a visible part to select and briefly outline its layer.
   Drag with one finger to rotate the view. Pinch to zoom, slide two fingers to pan or tap
   with two fingers to undo. These two-finger gestures also work on the regular sculpt canvas.
 - Tap the tool button or drag from it to choose **Add**, **Subtract**, **Smooth** or **Paint**.
@@ -155,8 +155,10 @@ In Boolean preview, choose **Settings → Edit separate layers** before sculptin
 
 #### Camera view without ARCore
 
-You can sculpt as soon as you allow camera access. Tracking and AI start off.
-To try placing the clay on your desk, lay down a printed page in good light.
+Allow camera access. When you see **Tap to position · Tracking off**, tap anywhere
+in the picture. The clay stays at that spot on the screen as you move your phone.
+Tracking and AI start off. To keep the clay on your desk as you move, lay down a
+printed page in good light.
 
 1. Aim at the page and turn on **Settings → Camera tracking**. Hold still until it says **On**.
 2. Choose **Place model**, then tap where you want the clay. Move slowly and keep the page
@@ -203,16 +205,23 @@ touch sculpting still work.
 
 #### Native tracked AR
 
-When both modes are available, compact touch screens start with **Enter AR**.
-Use the arrow beside it to switch between **Studio** and **Passthrough**.
-Open **Settings** in AR to try these tools. Availability varies by phone and browser.
+Tap **Enter AR** and aim at a shelf. On phones with surface detection, placement
+starts automatically. Move slowly until the model follows a ring. Aim the ring
+where the base should sit and tap anywhere in the view. Move to one side to
+check that the model stays put.
 
-- **Fit** starts the model at a comfortable viewing size. **Actual size** uses the project's
+If you see **Enter Studio**, use the arrow beside it to select **Passthrough** first.
+No ring yet? When you see **Tap to place in front**, tap for a floating preview.
+It has no surface anchor. Phones without surface detection start in this mode.
+Aim where you want the model to float and tap to leave it there.
+
+Tap the sliders beside **×** to open **Settings**. Options depend on the phone and browser.
+
+- **Place on surface** lets you try another spot. If the ring keeps jumping to the wall,
+  open **Surfaces & measurements → Snap to** and change **Automatic** to **Table or floor**.
+  Choose **Wall** to mount the model upright. **Recenter** brings it back into view.
+- **Fit** shrinks the preview on close surfaces. **Actual size** uses the project's
   millimetres per unit and locks pinch zoom until you choose **Fit** or **Recenter**.
-- Choose **Place on surface**, aim the ring where the model's base should sit and tap.
-  If the ring keeps jumping to the wall, open **Surfaces & measurements → Snap to**.
-  Change **Automatic** to **Table or floor** or **Wall**. **Recenter** brings the model
-  back in front of you.
 - In **Surfaces & measurements**, choose **Measure distance**. Aim the ring at each
   end of a shelf and tap once at each end. You'll see the estimated straight-line distance
   to the nearest centimetre, independent of model scale. Choose **Clear measurement** to
@@ -223,13 +232,14 @@ Open **Settings** in AR to try these tools. Availability varies by phone and bro
   light in the room. **Waiting** changes to **On** when readings arrive.
   If tracking or readings drop out, studio lighting returns. Tap **Retry** if prompted.
   This only changes the AR preview.
-- **Occlusion** lets nearby objects hide the clay behind them. Touches skip those hidden
-  surfaces. This is on by default when the browser supplies CPU-readable WebXR depth.
-  If a depth frame is missing, the clay remains visible.
+- With live depth, **Occlusion** lets nearby objects hide the clay behind them.
+  It pauses while you aim and normally resumes after surface placement. If depth
+  would hide the model, Pliant leaves it off. Toggle it in Settings to compare.
+  Touches skip hidden clay.
 
 **Return to a placement**
 
-After **Place on surface**, open **Settings → Anchors**. A phone can track the model
+After placing the model on a surface, open **Settings → Anchors**. A phone can track the model
 during this visit even if it can't remember the spot for next time.
 
 - If **Save anchor** appears, wait for tracking to settle and tap it. Next time,

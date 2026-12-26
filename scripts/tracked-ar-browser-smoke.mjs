@@ -60,7 +60,13 @@ try {
     const plane = new Uint16Array(96 * 96);
     window.hitX = 0;
     window.hitFrames = 0;
+    window.wall = true;
+    window.wallMetres = 0.36;
+    window.planeMM = 360;
+    window.rejected = false;
+    window.newSources = 0;
     window.cancelled = 0;
+    window.lostFrames = 0;
     const persistent = new Map();
     const light = {
       primaryLightDirection: { x: 0, y: 0.3, z: 1 },
@@ -119,6 +125,11 @@ try {
       }
       async requestHitTestSource() {
         window.hitFrames = 0;
+        if (window.rejectSource) {
+          window.rejected = true;
+          throw new DOMException("No surface tracking", "NotSupportedError");
+        }
+        window.newSources++;
         return {
           cancel() {
             window.cancelled++;
@@ -134,7 +145,11 @@ try {
             trackedAnchors: this.trackedAnchors,
             getPose: (space) => space,
             getLightEstimate: () => (window.missingLight ? null : light),
-            getViewerPose: () => ({ transform, views: [view] }),
+            getViewerPose: () => {
+              if (!window.poseLost) return { transform, views: [view] };
+              window.lostFrames++;
+              return null;
+            },
             getDepthInformation: () =>
               window.missing
                 ? null
@@ -147,9 +162,10 @@ try {
                   },
             getHitTestResults: () => {
               window.hitFrames++;
+              if (window.noHits) return [];
               const hit = window.wall
                 ? {
-                    position: { x: window.hitX, y: 0, z: -1.2 },
+                    position: { x: window.hitX, y: 0, z: -window.wallMetres },
                     orientation: { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 },
                   }
                 : {
@@ -188,6 +204,12 @@ try {
             return;
           }
           const alpha = bytes.filter((_, i) => i % 4 === 3);
+          if (window.sampleMode === "centre") {
+            // The thin ring cannot paint a solid patch across its hollow centre.
+            window.readRow(alpha.slice(175, 215).every((v) => v > 240));
+            window.readRow = null;
+            return;
+          }
           window.readRow([
             alpha.slice(0, 195).filter((v) => v > 0).length,
             alpha.slice(195).filter((v) => v > 0).length,
@@ -222,14 +244,61 @@ try {
     });
   });
   await page.goto(`http://${host}:${port}/`);
-  await page.getByRole("button", { name: "Enter AR", exact: true }).click();
   const root = page.locator("#xr-screen");
-  await root.waitFor();
   const settings = () => root.locator('[data-action="settings"]').tap();
   const control = (name) => root.locator(`[data-ar="${name}"]`);
   const row = async () => page.evaluate(() => window.sample());
+  const centre = () => page.evaluate(() => window.sample("centre"));
   const anchors = () => root.locator("summary").filter({ hasText: "Anchors" }).tap();
   const anchorState = root.locator("[data-anchor-state]");
+  const placement = root.locator(".ar-message");
+  const ring = placement.filter({ hasText: /Tap anywhere to place on the ring/i });
+  const placed = placement.filter({ hasText: /^Placed/i });
+  const enter = async (openSettings = true) => {
+    await page.getByRole("button", { name: "Enter AR", exact: true }).click();
+    await root.waitFor();
+    if (openSettings) await settings();
+  };
+  const exit = async () => {
+    await root.locator('[data-action="exit"]').tap();
+    await root.waitFor({ state: "hidden" });
+    assert.ok(
+      await page.evaluate(() => window.newSources === window.cancelled),
+      "Every hit-test source should have been released",
+    );
+  };
+
+  // First entry should show the model against a nearby wall without opening
+  // Settings. The old fixed fit could put the phone inside the clay.
+  await enter(false);
+  await ring.waitFor();
+  assert.ok(await centre(), "Close wall preview shows clay inside the ring");
+  await page.evaluate(() => {
+    window.poseLost = true;
+  });
+  await page.waitForFunction(() => window.lostFrames >= 2);
+  await page.touchscreen.tap(195, 422);
+  assert.ok(await placed.isHidden(), "A tap with tracking lost cannot commit a stale pose");
+  await page.evaluate(() => {
+    window.poseLost = false;
+  });
+  await ring.waitFor();
+  assert.ok(await centre(), "The preview returns after tracking resumes");
+  await page.touchscreen.tap(195, 422);
+  await placed.waitFor();
+  assert.ok(await centre(), "The model is still visible after placing it 36 cm away");
+  await settings();
+  await control("occlude").filter({ hasText: "On" }).waitFor();
+  await control("place").filter({ hasText: "Place on surface" }).waitFor();
+  await page.evaluate(() => {
+    window.wall = false;
+    window.wallMetres = 1.2;
+    window.planeMM = 0;
+  });
+  await root.locator('[data-action="reset"]').tap();
+  await row();
+  const released = await page.evaluate(() => window.cancelled);
+  assert.ok(released >= 1, "Committing the automatic placement cancels surface detection");
   await settings();
   await control("occlude").filter({ hasText: "On" }).waitFor();
   assert.equal(await control("fit").getAttribute("aria-pressed"), "true");
@@ -299,9 +368,9 @@ try {
   assert.deepEqual(await row(), clear);
   await settings();
   await control("place").tap();
-  await root.getByText("Tap to place on the ring").waitFor();
+  await ring.waitFor();
   await page.touchscreen.tap(195, 422);
-  await page.waitForFunction(() => window.cancelled === 1);
+  await page.waitForFunction((n) => window.cancelled === n, released + 1);
 
   // Two hits in reference space produce a distance without scaling the model.
   await settings();
@@ -315,7 +384,7 @@ try {
   });
   await root.getByText(/≈ 30 cm.*Tap to finish/).waitFor();
   await page.touchscreen.tap(195, 422);
-  await page.waitForFunction(() => window.cancelled === 2);
+  await page.waitForFunction((n) => window.cancelled === n, released + 2);
   await page.evaluate(() => {
     window.hitX = 0;
   });
@@ -330,15 +399,15 @@ try {
   await page.waitForFunction(() => window.hitFrames >= 2);
   await root.getByText(/Aim at a wall/).waitFor();
   await page.touchscreen.tap(195, 422);
-  assert.equal(await page.evaluate(() => window.cancelled), 2);
+  assert.equal(await page.evaluate(() => window.cancelled), released + 2);
   await page.evaluate(() => {
     window.wall = true;
     window.planeMM = 1200;
     window.missing = false;
   });
-  await root.getByText("Tap to place on the ring").waitFor();
+  await ring.waitFor();
   await page.touchscreen.tap(195, 422);
-  await page.waitForFunction(() => window.cancelled === 3);
+  await page.waitForFunction((n) => window.cancelled === n, released + 3);
   await settings();
   await anchors();
   await control("save-anchor").tap();
@@ -463,15 +532,6 @@ try {
   await control("scan").filter({ hasText: "Start room scan" }).waitFor();
   assert.equal(await scan.textContent(), "");
   assert.ok(await control("export").isHidden());
-  const exit = async () => {
-    await root.locator('[data-action="exit"]').tap();
-    await root.waitFor({ state: "hidden" });
-  };
-  const enter = async () => {
-    await page.getByRole("button", { name: "Enter AR", exact: true }).click();
-    await root.waitFor();
-    await settings();
-  };
   await exit();
   await history("0 undo · 2 redo");
 
@@ -517,10 +577,9 @@ try {
   await enter();
   assert.ok(await control("light").isHidden());
   await control("actual").tap();
-  await settings();
-  await control("place").tap();
-  await root.getByText("Tap to place on the ring").waitFor();
+  await ring.waitFor();
   await page.touchscreen.tap(195, 422);
+  await placed.waitFor();
   await settings();
   await anchors();
   await anchorState.filter({ hasText: "Native anchors unavailable" }).waitFor();
@@ -539,10 +598,61 @@ try {
   assert.ok(await control("restore-marks").isHidden());
   await exit();
 
+  // A false near-depth reading must not make a confirmed model vanish.
+  // Confirm away from screen centre to check that the ring owns the pose.
   await page.evaluate(() => {
+    window.hitX = 0;
+    window.wall = true;
+    window.wallMetres = 0.36;
+    window.planeMM = 120;
+  });
+  await enter(false);
+  await ring.waitFor();
+  assert.ok(await centre());
+  await page.touchscreen.tap(68, 550);
+  await placed.filter({ hasText: "Placed on surface · Occlusion off" }).waitFor();
+  assert.ok(await centre(), "A near depth error does not hide the confirmed model");
+  await settings();
+  await control("occlude").filter({ hasText: "Off" }).waitFor();
+  await exit();
+
+  // A runtime may advertise hit tests but return no hits or reject the source.
+  // In both cases a close real surface must not hide the floating fallback.
+  for (const denied of [false, true]) {
+    await page.evaluate((reject) => {
+      window.hitX = 0;
+      window.hitFrames = 0;
+      window.noHits = true;
+      window.rejectSource = reject;
+      window.planeMM = 300;
+    }, denied);
+    await enter(false);
+    if (denied) await page.waitForFunction(() => window.rejected);
+    else await page.waitForFunction(() => window.hitFrames >= 2);
+    await placement.filter({ hasText: /Tap to place in front/i }).waitFor();
+    assert.ok(await centre(), "No-hit preview is visible through nearby depth");
+    await page.touchscreen.tap(195, 422);
+    await placed.waitFor();
+    await page.evaluate(() => {
+      window.noHits = false;
+    });
+    assert.ok(await centre(), "Floating placement stays visible after the tap");
+    await settings();
+    await control("occlude").filter({ hasText: "Off" }).waitFor();
+    await exit();
+  }
+
+  await page.evaluate(() => {
+    window.rejectSource = false;
+    window.planeMM = 1200;
     window.noSurface = true;
   });
-  await enter();
+  await enter(false);
+  await placement.filter({ hasText: /Tap to place in front/i }).waitFor();
+  assert.ok(await centre(), "The ordinary floating view works without hit testing");
+  await page.touchscreen.tap(82, 565);
+  await placed.waitFor();
+  await settings();
   assert.ok(await root.locator("summary").filter({ hasText: "Anchors" }).isHidden());
   await root.locator("summary").filter({ hasText: "Depth tools" }).tap();
   assert.ok(await control("shadow").isHidden());
@@ -554,7 +664,7 @@ try {
   await history("0 undo · 2 redo");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS phone AR, depth mask, size, snapping, distance, shadows, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
+    "PASS phone AR, initial placement, close wall, tracking recovery, floating fallback, depth mask, size, snapping, distance, shadows, collisions, PLY, reset, scan clay history, lighting, saved anchors and two-mark alignment.",
   );
 } finally {
   await browser?.close();

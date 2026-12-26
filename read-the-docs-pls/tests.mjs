@@ -214,6 +214,20 @@ test("phone guide covers camera settings, the printed size and the camera exit",
   assert.match(phone, /camera stays on/i);
   assert.match(phone, /Resume camera/);
   assert.match(phone, /stop the camera/i);
+  const prompt = "Tap to position · Tracking off";
+  assert.ok((await read("../src/camera-effects.ts")).includes(prompt));
+  assert.ok(phone.split('id="camera-tracking"')[0].includes(prompt));
+});
+test("the phone guide starts with placement and explains how to recover without a ring", () => {
+  const guide = pages.find((page) => page.id === "quest").body;
+  const start = guide.split('id="tracked-ar"')[1].split('id="ar-anchors"')[0];
+  const entry = start.indexOf("Enter AR");
+  const firstTap = start.indexOf("Tap anywhere in the view");
+  assert.ok(entry >= 0 && firstTap > entry);
+  assert.ok(start.indexOf("Settings → Place on surface") > firstTap);
+  assert.match(start, /Tap to place in front.*floating/);
+  assert.match(start, /Settings → Recenter/);
+  assert.match(guide.split('id="ar-depth"')[1], /Occlusion<\/strong> pauses while you aim/);
 });
 test("tracked AR guide explains placement, measurement and keeping a room scan", async () => {
   const guide = pages.find((page) => page.id === "quest").body.split('id="tracked-ar"')[1];

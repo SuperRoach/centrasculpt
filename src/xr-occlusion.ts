@@ -171,6 +171,11 @@ export class XROcclusion {
   get active() {
     return !!this.planes[0]?.mesh.visible;
   }
+  // Keep reading the real depth during placement so we can check the
+  // intended location before making the mask visible again.
+  set previewing(value: boolean) {
+    this.group.visible = !value;
+  }
   covers(point: Vector3, camera: PerspectiveCamera) {
     return this.enabled && !!this.planes[0]?.covers(point, camera);
   }
@@ -223,6 +228,7 @@ export class XROcclusion {
     for (const p of this.planes) p.mesh.visible = false;
   }
   stop() {
+    this.previewing = false;
     this.sampling = false;
     this.frameDepth.clear();
     this.group.removeFromParent();

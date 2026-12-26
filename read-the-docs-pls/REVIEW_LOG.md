@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="first-phone-placement"></a>
+
+## 26 December 2026 · G09 and G08 · The first tap
+
+A reader using the release based on `1c2a47e` said, “I couldn't place and see it.” The previous shelf exercise sent readers to Settings before they could aim. The Pliant 0.9.0 guide starts with Enter AR and one tap when the clay follows the ring. It explains how to recognise a floating preview, recover with Recenter and try another surface. The Camera view instructions now start with positioning the clay while tracking is off.
+
+Checked the camera prompt against the controls. All four focused phone guide tests passed. A physical trial is still needed to check that readers can see the model close to a table and tell when it’s attached.
+
 <a id="ar-shelf-return"></a>
 
 ## 26 December 2026 · G11 · Return to the shelf

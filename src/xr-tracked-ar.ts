@@ -23,10 +23,17 @@ import type { XRSceneRig } from "./xr-scene";
 import type { ScreenTracking, XRScreenInput } from "./xr-screen-input";
 import { type SurfaceMode, snapSurface, XRMeasure } from "./xr-surface-tools";
 
-export function presentationSize(rig: XRSceneRig, camera: PerspectiveCamera, millimetres?: number) {
+export function presentationSize(
+  rig: XRSceneRig,
+  camera: PerspectiveCamera,
+  millimetres?: number,
+  surface?: Vector3,
+) {
   if (millimetres !== undefined) return millimetres / 1000;
   const p = camera.projectionMatrix.elements;
-  return rig.presentationScale * Math.min(1, 2 / Math.max(p[0], p[5]));
+  // A close wall can otherwise put the viewer inside a front-sided mesh.
+  const nearFit = surface ? Math.min(1, camera.position.distanceTo(surface) / 1.2) : 1;
+  return rig.presentationScale * Math.min(1, 2 / Math.max(p[0], p[5])) * nearFit;
 }
 
 export function anchorModel(rig: XRSceneRig, surface: Vector3, rotation: Quaternion) {
@@ -43,6 +50,51 @@ function pinModel(rig: XRSceneRig, foot: Vector3, surface: Vector3, rotation: Qu
   root.quaternion.copy(rotation);
   root.position.copy(foot).multiplyScalar(-root.scale.x).applyQuaternion(rotation).add(surface);
   root.updateWorldMatrix(true, true);
+}
+
+/** Only the presentation root moves while aiming. Cache the two pivots once
+ * per attempt so an empty hit frame never needs a full mesh traversal. */
+export class PlacementPreview {
+  readonly centre = new Vector3();
+  readonly foot = new Vector3();
+  readonly empty: boolean;
+  private readonly original: Matrix4;
+  private readonly target = new Vector3();
+  constructor(private rig: XRSceneRig) {
+    const bounds = rig.visibleBounds();
+    this.empty = bounds.isEmpty();
+    bounds.getCenter(this.centre);
+    this.foot.copy(this.centre);
+    if (!this.empty) this.foot.y = bounds.min.y;
+    rig.workspaceRoot.updateMatrix();
+    this.original = rig.workspaceRoot.matrix.clone();
+  }
+  show(
+    camera: PerspectiveCamera,
+    fit: boolean,
+    hit?: { position: Vector3; quaternion: Quaternion },
+  ) {
+    if (this.empty) return;
+    if (fit)
+      this.rig.workspaceRoot.scale.setScalar(
+        presentationSize(this.rig, camera, undefined, hit?.position),
+      );
+    if (hit) pinModel(this.rig, this.foot, hit.position, hit.quaternion);
+    else {
+      // Centre the floating alternative even with an off-axis phone lens.
+      const p = camera.projectionMatrix.elements;
+      this.target
+        .set(p[8] / p[0], p[9] / p[5], -1)
+        .multiplyScalar(0.95)
+        .applyMatrix4(camera.matrixWorld);
+      pinModel(this.rig, this.centre, this.target, camera.quaternion);
+    }
+  }
+  restore() {
+    const root = this.rig.workspaceRoot;
+    this.original.decompose(root.position, root.quaternion, root.scale);
+    root.updateWorldMatrix(true, true);
+  }
 }
 
 // Preview the calibrated transform without moving the workspace. Aborted or
@@ -165,7 +217,12 @@ export class TrackedARControls implements ScreenTracking {
     }),
   );
   private source?: XRHitTestSource;
+  private floatingOnly = false;
   private placing = false;
+  private preview?: PlacementPreview;
+  private lastHit = -Infinity;
+  private canPlace = false;
+  private fitted = true;
   private generation = 0;
   private session?: XRSession;
   private camera?: PerspectiveCamera;
@@ -210,6 +267,10 @@ export class TrackedARControls implements ScreenTracking {
     this.occlude = find("occlude");
     this.surfaceTools = this.panel.querySelector("details")!;
     this.mode = this.panel.querySelector("select")!;
+    this.mode.onchange = () => {
+      this.reticle.visible = false;
+      this.lastHit = -Infinity;
+    };
     this.measureButton = find("measure");
     this.measureButton.onclick = () => {
       if (this.measuring || this.measure?.complete) this.cancelPlacement();
@@ -299,27 +360,29 @@ export class TrackedARControls implements ScreenTracking {
     this.message.textContent = text;
     this.message.hidden = !text;
   }
+  get aiming() {
+    return this.placing && !this.measuring && !this.anchors.aiming;
+  }
   private surfaceHint() {
     if (this.anchors.aiming) return this.anchors.instruction;
+    if (this.floatingOnly) return "Tap to place in front";
     if (this.measuring)
       return this.measure?.started
         ? "Aim the ring at the second spot"
         : "Aim the ring at the first spot";
     if (this.mode.value === "wall") return "Aim at a wall · Move your phone slowly";
     if (this.mode.value === "horizontal") return "Aim at a table or floor · Move your phone slowly";
-    return "Aim at a table, floor or wall · Move your phone slowly";
+    return "Move slowly to find a surface · Tap to place in front";
+  }
+  private occlusionStatus() {
+    if (!this.depth.enabled) return "Off";
+    if (this.aiming) return "Paused";
+    return this.depth.active ? "On" : "Waiting for depth";
   }
   private sync() {
     this.anchors.sync(!!this.surface);
     this.actual.setAttribute("aria-pressed", String(this.realSize));
-    this.fit.setAttribute(
-      "aria-pressed",
-      String(
-        !this.realSize &&
-          !!this.camera &&
-          Math.abs(this.rig.workspaceRoot.scale.x - presentationSize(this.rig, this.camera)) < 1e-6,
-      ),
-    );
+    this.fit.setAttribute("aria-pressed", String(this.fitted));
     this.explode.setAttribute("aria-pressed", String(!!this.offsets.length));
     this.place.textContent =
       this.placing && !this.measuring ? "Cancel placement" : "Place on surface";
@@ -329,11 +392,7 @@ export class TrackedARControls implements ScreenTracking {
         ? "Cancel measurement"
         : "Measure distance";
     this.occlude.setAttribute("aria-pressed", String(this.depth.enabled));
-    this.depthState.textContent = !this.depth.enabled
-      ? "Off"
-      : this.depth.active
-        ? "On"
-        : "Waiting for depth";
+    this.depthState.textContent = this.occlusionStatus();
   }
   private syncLighting() {
     const { status, enabled } = this.roomLight;
@@ -358,6 +417,7 @@ export class TrackedARControls implements ScreenTracking {
     this.depthTools.start(!this.place.hidden);
     this.rig.trackingOrigin.add(this.reticle);
     this.reset();
+    void this.requestPlacement();
   }
   stop() {
     this.reset();
@@ -382,13 +442,25 @@ export class TrackedARControls implements ScreenTracking {
     this.roomLight.suspend();
     this.camera = undefined;
     this.realSize = false;
+    this.fitted = true;
+    this.canPlace = false;
     this.sync();
   }
   suspend() {
     this.roomLight.suspend();
     this.depthTools.suspend();
+    if (this.aiming) {
+      this.lostPose();
+      return;
+    }
     this.editing();
     this.showHint();
+  }
+  private lostPose() {
+    this.reticle.visible = false;
+    this.canPlace = false;
+    this.lastHit = -Infinity;
+    this.notice("Finding your position · Move your phone slowly");
   }
   editing() {
     if (this.returning) this.detach();
@@ -398,14 +470,17 @@ export class TrackedARControls implements ScreenTracking {
     this.sync();
   }
   private onReset = () => {
+    const retry = this.aiming;
     this.depthTools.suspend(true);
     this.reset();
     this.screen.resetTrackedView();
-    this.notice("Tracking space reset · Start again");
+    if (retry) void this.requestPlacement();
+    else this.notice("Tracking space reset · Start again");
   };
   frame(camera: PerspectiveCamera) {
     const count = this.layers().project.layerStack.layers.length;
     if (count !== this.layerCount) {
+      this.clearPreview();
       this.layerCount = count;
       const bounds = this.rig.visibleBounds();
       if (!bounds.isEmpty()) {
@@ -417,7 +492,13 @@ export class TrackedARControls implements ScreenTracking {
     }
     if (!this.camera) {
       this.camera = camera;
+      if (!this.aiming && this.blocked(this.rig.turntable.centre)) this.depth.enabled = false;
       this.sync();
+    }
+    if (this.aiming && this.canPlace) {
+      this.preview ??= new PlacementPreview(this.rig);
+      this.preview.show(camera, this.fitted, this.reticle.visible ? this.reticle : undefined);
+      if (this.preview.empty) this.notice("Show a model before placing it");
     }
     // While inspecting a separated assembly, only history actions can change the parts.
     if (
@@ -434,6 +515,7 @@ export class TrackedARControls implements ScreenTracking {
     if (added) {
       this.scaleAroundPivot(scale);
       this.realSize = true;
+      this.fitted = false;
       this.sync();
       this.notice("Room scan added · Actual size · Undo to remove");
     }
@@ -454,18 +536,21 @@ export class TrackedARControls implements ScreenTracking {
   }
   private resize(actual: boolean) {
     if (!this.camera) return;
-    this.cancelPlacement();
+    if (this.aiming) this.clearPreview();
+    else this.cancelPlacement();
     const scale = presentationSize(
       this.rig,
       this.camera,
       actual ? this.layers().display.precision.millimetresPerUnit : undefined,
+      this.surface,
     );
     this.scaleAroundPivot(scale);
     this.realSize = actual;
+    this.fitted = !actual;
     this.sync();
     this.screen.closeSettings();
     if (this.offsets.length) this.notice("Exploded view · Choose a brush to reassemble");
-    else if (actual) this.notice("Actual size · Choose Fit to zoom");
+    else if (actual && !this.aiming) this.notice("Actual size · Choose Fit to zoom");
   }
   navigate(pinch: boolean) {
     if (this.placing) return false;
@@ -474,7 +559,10 @@ export class TrackedARControls implements ScreenTracking {
       this.notice("Actual size · Choose Fit to zoom");
       return false;
     }
-    if (pinch) this.fit.setAttribute("aria-pressed", "false");
+    if (pinch) {
+      this.fitted = false;
+      this.fit.setAttribute("aria-pressed", "false");
+    }
     if (this.surface || this.anchors.world.busy || this.anchors.world.hasAnchor) this.detach();
     return true;
   }
@@ -490,6 +578,10 @@ export class TrackedARControls implements ScreenTracking {
     if (pin && pin.project === this.layers().project.id) {
       this.foot = new Vector3().fromArray(pin.foot);
       this.realSize = pin.actual;
+      this.fitted =
+        !pin.actual &&
+        !!this.camera &&
+        Math.abs(pin.scale - presentationSize(this.rig, this.camera, undefined, point)) < 1e-6;
       this.rig.workspaceRoot.scale.setScalar(
         pin.actual ? this.layers().display.precision.millimetresPerUnit / 1000 : pin.scale,
       );
@@ -507,13 +599,33 @@ export class TrackedARControls implements ScreenTracking {
     this.sync();
     return true;
   }
+  private blocked(centre: Vector3) {
+    return (
+      !!this.camera &&
+      this.depth.enabled &&
+      this.depth.covers(this.rig.workspaceRoot.localToWorld(centre.clone()), this.camera)
+    );
+  }
+  private clearPreview() {
+    this.preview?.restore();
+    this.preview = undefined;
+  }
   private cancelPlacement(keepDistance = false) {
+    this.clearPreview();
+    this.depth.previewing = false;
+    this.floatingOnly = false;
+    this.lastHit = -Infinity;
     ++this.generation;
     this.anchors.cancel();
     this.placing = false;
     this.measuring = false;
     if (!keepDistance) this.measure?.reset();
     this.reticle.visible = false;
+    this.releaseSource();
+    this.notice(keepDistance ? (this.measure?.label ?? "") : "");
+    this.sync();
+  }
+  private releaseSource() {
     const source = this.source;
     this.source = undefined;
     try {
@@ -521,22 +633,25 @@ export class TrackedARControls implements ScreenTracking {
     } catch {
       /* The runtime may have ended first. */
     }
-    this.notice(keepDistance ? (this.measure?.label ?? "") : "");
-    this.sync();
   }
   private async requestPlacement(measure = false, marks = false) {
     const session = this.session;
-    if (!session?.requestHitTestSource) return;
+    if (!session) return;
     this.editing();
     this.screen.inspect();
     this.placing = true;
     this.measuring = measure;
+    this.depth.previewing = !measure && !marks;
     if (measure && !this.measure) {
       this.measure = new XRMeasure();
       this.rig.trackingOrigin.add(this.measure.group);
     }
     const generation = this.generation;
     this.sync();
+    if (!session.requestHitTestSource || this.place.hidden) {
+      this.unavailable();
+      return;
+    }
     this.notice(marks ? this.anchors.instruction : this.surfaceHint());
     try {
       const space = await session.requestReferenceSpace("viewer");
@@ -547,6 +662,17 @@ export class TrackedARControls implements ScreenTracking {
       else this.source = source;
     } catch {
       if (generation !== this.generation) return;
+      this.unavailable();
+    }
+  }
+  private unavailable() {
+    if (this.aiming && this.mode.value === "auto") {
+      this.reticle.visible = false;
+      this.lastHit = -Infinity;
+      this.floatingOnly = true;
+      this.releaseSource();
+      this.notice(this.surfaceHint());
+    } else {
       this.cancelPlacement();
       this.notice("Surface detection unavailable · Recenter to reset");
     }
@@ -560,9 +686,10 @@ export class TrackedARControls implements ScreenTracking {
       reference.addEventListener?.("reset", this.onReset);
     }
     const tracked = !!pose && !pose.emulatedPosition && frame.session.visibilityState === "visible";
+    this.canPlace = tracked && !!reference;
     this.roomLight.update(frame, reference, tracked);
     if (!this.screen.settingsPanel.hidden) this.syncLighting();
-    if (!this.screen.editingWorkspace) {
+    if (!this.screen.editingWorkspace && !this.aiming) {
       const world = this.anchors.world;
       const anchor = world.update(frame, reference, tracked);
       if (anchor) {
@@ -578,7 +705,7 @@ export class TrackedARControls implements ScreenTracking {
     }
     this.depthTools.update(
       tracked && !!reference,
-      this.surface,
+      this.aiming ? undefined : this.surface,
       this.rig.workspaceRoot.quaternion,
       !!this.offsets.length,
     );
@@ -588,12 +715,21 @@ export class TrackedARControls implements ScreenTracking {
     if (!tracked && this.measure?.started) this.cancelPlacement();
     if (!tracked && this.placing) this.reticle.visible = false;
     if (!this.screen.settingsPanel.hidden && this.depth.supported) {
-      const state = !this.depth.enabled ? "Off" : this.depth.active ? "On" : "Waiting for depth";
+      const state = this.occlusionStatus();
       if (this.depthState.textContent !== state) this.depthState.textContent = state;
     }
-    if (!this.source) return;
-    this.reticle.visible = false;
-    if (!tracked || !reference || !pose) return;
+    if (!tracked || !reference || !pose) {
+      if (this.aiming) this.lostPose();
+      return;
+    }
+    if (!this.source) {
+      if (this.aiming) this.notice(this.surfaceHint());
+      return;
+    }
+    const now = performance.now();
+    // Briefly tolerate absent hit results during touch-down. Never reuse
+    // a hit across tracking loss, reference resets, or a change of filter.
+    this.reticle.visible = this.aiming && now - this.lastHit < 180;
     try {
       for (const hit of frame.getHitTestResults(this.source)) {
         const target = hit.getPose(reference);
@@ -604,9 +740,11 @@ export class TrackedARControls implements ScreenTracking {
           this.measuring || this.anchors.aiming ? "auto" : (this.mode.value as SurfaceMode),
         );
         if (!snap) continue;
+        if (this.aiming && snap.point.distanceTo(pose.transform.position) < 0.08) continue;
         this.reticle.position.copy(snap.point);
         this.reticle.quaternion.copy(snap.rotation);
         this.reticle.visible = true;
+        this.lastHit = now;
         break;
       }
       if (this.measuring)
@@ -615,7 +753,7 @@ export class TrackedARControls implements ScreenTracking {
         !this.reticle.visible || this.anchors.aiming
           ? this.surfaceHint()
           : !this.measuring
-            ? "Tap to place on the ring"
+            ? "Tap anywhere to place on the ring"
             : !this.measure?.started
               ? "Tap to mark the first spot"
               : this.measure.label
@@ -623,12 +761,37 @@ export class TrackedARControls implements ScreenTracking {
                 : "Move the ring to the second spot",
       );
     } catch {
-      this.cancelPlacement();
-      this.notice("Surface detection stopped");
+      this.unavailable();
     }
   }
   tap() {
-    if (!this.placing) return !!this.offsets.length;
+    if (!this.placing) {
+      // Let the next selection replace the placement confirmation immediately.
+      if (!this.offsets.length && !this.measure?.complete) this.notice("");
+      return !!this.offsets.length;
+    }
+    if (this.aiming) {
+      if (!this.canPlace || !this.preview || this.preview.empty) return true;
+      if (!this.reticle.visible && !this.floatingOnly && this.mode.value !== "auto") {
+        this.notice(this.surfaceHint());
+        return true;
+      }
+      const hit = this.reticle.visible;
+      const blocked = this.depth.enabled && (!hit || this.blocked(this.preview.centre));
+      // Keep the exact transform the user saw. Other ways out of placement
+      // restore the previous transform instead.
+      this.preview = undefined;
+      if (hit) {
+        this.surface = this.reticle.position.clone();
+        this.foot = this.rig.workspaceRoot.worldToLocal(this.surface.clone());
+        this.anchors.world.place(this.surface, this.reticle.quaternion);
+      } else this.detach();
+      if (blocked) this.depth.enabled = false;
+      this.cancelPlacement();
+      const where = hit ? "Placed on surface" : "Placed in front";
+      this.notice(blocked && this.depth.supported ? where + " · Occlusion off" : where);
+      return true;
+    }
     if (this.reticle.visible) {
       const point = this.reticle.position.clone();
       if (this.measuring && this.measure) {
@@ -652,9 +815,6 @@ export class TrackedARControls implements ScreenTracking {
         }
         return true;
       }
-      if (this.placeAt(pose)) {
-        this.cancelPlacement();
-      } else this.notice("Show a model before placing it");
     }
     return true;
   }

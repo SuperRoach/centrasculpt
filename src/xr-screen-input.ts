@@ -12,6 +12,7 @@ import { isTouchMode, type TouchMode, XRScreenControls } from "./xr-screen-contr
 import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
 
 export interface ScreenTracking {
+  readonly aiming: boolean;
   start(session: XRSession): void;
   stop(): void;
   frame(camera: PerspectiveCamera): void;
@@ -424,9 +425,11 @@ export class XRScreenInput {
   }
   private pick() {
     const layers = this.tools.port.layers();
-    if (this.tools.busy) return;
+    // Positioning only moves the workspace. A pending mesh rebuild must
+    // not swallow the tap that confirms an already visible preview.
     if (this.trackedAR && this.tracking?.tap(this.ray.ray)) return;
     if (this.cameraEffects?.tap(this.ray.ray)) return;
+    if (this.tools.busy) return;
     if (layers.viewMode !== "separate") {
       this.hint();
       return;
@@ -577,7 +580,9 @@ export class XRScreenInput {
         this.navigate(previous, point, previous === a ? b : a);
       }
     } else if (this.mode === "inspect" || this.backgroundDrag) {
-      if (!this.dragged && point.distanceToSquared(this.pressPoint) > 64) this.dragged = true;
+      const tapTolerance = this.trackedAR && this.tracking?.aiming ? 20 : 8;
+      if (!this.dragged && point.distanceToSquared(this.pressPoint) > tapTolerance * tapTolerance)
+        this.dragged = true;
       if (this.dragged) this.navigate(previous, point);
       else if (end && this.mode === "inspect") {
         this.aim(point);

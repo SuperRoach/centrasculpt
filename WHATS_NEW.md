@@ -1,3 +1,10 @@
+### Pliant 0.9.0 · 26 December 2026
+
+- Tap Enter AR and aim at your desk. On phones with surface detection, placement starts automatically. When the clay follows the ring, tap anywhere in the view to place it there.
+- No ring yet? Tap to place in front for a floating preview. Try Settings → Place on surface to find a new spot, or Recenter to bring the model back into view.
+- Fit shrinks the preview on close surfaces. Occlusion pauses while you aim so you can see what you’re placing.
+- In AR options → Use camera, tap where you want the clay. Tracking stays off until you turn it on.
+
 ### Sculpting on a phone · 26 December 2026
 
 - Drag on clay to sculpt or on empty space to rotate. Pinch to zoom, slide two fingers to pan and tap with two fingers to undo.

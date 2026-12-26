@@ -18,9 +18,70 @@ import {
   anchorModel,
   drawSeparated,
   explodedParts,
+  PlacementPreview,
   presentationSize,
   scanTransform,
 } from "../work/test-build/xr-tracked-ar.mjs";
+
+test("close placement previews fit in front of the lens and cancellation restores the original model", () => {
+  const camera = new PerspectiveCamera(50, 0.5, 0.01, 100);
+  const rig = new XRSceneRig(new Scene(), camera);
+  const model = new Mesh(new BoxGeometry(2, 2, 2));
+  model.position.set(5, 3, -2);
+  rig.sculptureRoot.add(model);
+  rig.enter([], "passthrough");
+  const root = rig.workspaceRoot;
+  root.position.set(0.3, -0.22, -1);
+  root.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), 0.6);
+  root.scale.setScalar(0.42);
+  root.updateWorldMatrix(true, true);
+  const before = root.matrixWorld.clone();
+  const preview = new PlacementPreview(rig);
+  assert.equal(preview.empty, false);
+  const wall = {
+    position: new Vector3(0, 0, -0.36),
+    quaternion: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2),
+  };
+  preview.show(camera, true, wall);
+  assert.ok(root.localToWorld(new Vector3(5, 2, -2)).distanceTo(wall.position) < 1e-7);
+  assert.ok(
+    root.localToWorld(new Vector3(5, 4, -2)).z < -0.1,
+    "nearest face stays in front of viewer",
+  );
+  const close = root.scale.x;
+  preview.show(camera, true, { ...wall, position: new Vector3(0, 0, -1.8) });
+  assert.ok(root.scale.x > close);
+  assert.equal(root.scale.x, presentationSize(rig, camera));
+  root.scale.setScalar(0.01);
+  preview.show(camera, false, wall);
+  assert.equal(root.scale.x, 0.01, "explicit size survives placement");
+  preview.restore();
+  assert.ok(before.elements.every((v, i) => Math.abs(v - root.matrixWorld.elements[i]) < 1e-7));
+  assert.deepEqual(model.position.toArray(), [5, 3, -2]);
+  rig.exit();
+  rig.dispose();
+});
+
+test("a floating preview follows a translated, off-axis phone view until tapped", () => {
+  const camera = new PerspectiveCamera(55, 0.5, 0.01, 100);
+  const rig = new XRSceneRig(new Scene(), camera);
+  rig.sculptureRoot.add(new Mesh(new BoxGeometry()));
+  rig.enter([], "passthrough");
+  camera.projectionMatrix.elements[8] = 0.12;
+  camera.projectionMatrix.elements[9] = -0.09;
+  const preview = new PlacementPreview(rig);
+  for (const offset of [0, 1.5, 3]) {
+    camera.position.set(offset, 0.14, 0.09);
+    camera.rotation.y = offset;
+    camera.updateMatrixWorld();
+    preview.show(camera, true);
+    const screen = rig.workspaceRoot.localToWorld(preview.centre.clone()).project(camera);
+    assert.ok(Math.abs(screen.x) < 1e-7 && Math.abs(screen.y) < 1e-7);
+    assert.ok(screen.z > -1 && screen.z < 1);
+  }
+  rig.exit();
+  rig.dispose();
+});
 
 test("scan conversion maps rotated and scaled preview points to project space at 1:1 without changing the view", () => {
   const rig = new XRSceneRig(new Scene(), new PerspectiveCamera());
@@ -191,6 +252,11 @@ test("missing, denied and partial stereo depths never leave a stale occluder", (
   const covered = (x, z) => depth.covers(new Vector3(x, 0, -z).add(camera.position), camera);
   assert.equal(covered(-0.1, 0.21), false, "allow a little tabletop noise");
   assert.equal(covered(-0.1, 0.22), true);
+  depth.previewing = true;
+  assert.equal(parent.children[0].visible, false);
+  assert.equal(covered(-0.1, 0.22), true, "depth is available to check a proposed placement");
+  depth.previewing = false;
+  assert.equal(parent.children[0].visible, true);
   assert.equal(covered(0.1, 0.22), false);
   depth.frame({ ...frame, getDepthInformation: (v) => (v === "right" ? null : sample) }, pose);
   assert.equal(covered(-0.1, 0.22), false, "stale depth cannot block touch");
