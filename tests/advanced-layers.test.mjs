@@ -112,6 +112,46 @@ for (const n of [64, 128, 192])
       l.dispose();
     }
   });
+for (const method of ["duplicate", "duplicateAsync"])
+  test(`${method} preserves grouping and colour and assigns independent modifier IDs in one undo step`, async () => {
+    const l = make(17);
+    try {
+      const { a, g, h } = grouped(l),
+        cutter = l.create(64, true, "dense");
+      l.setLayerColour(a.id, "#123456");
+      l.setArrayDefinition(a.id, {
+        id: "array",
+        kind: "linear",
+        enabled: true,
+        count: 2,
+        spacingModelUnits: 0.2,
+        axis: [1, 0, 0],
+        centered: false,
+      });
+      l.setBooleanModifiers(a.id, [
+        { id: "hole", sourceId: cutter.id, operation: "difference", enabled: true },
+      ]);
+      l.select(a.id);
+      const before = l.undoCount,
+        copy = await l[method](a.id),
+        copyMetadata = copy.metadata();
+      assert.equal(l.undoCount, before + 1);
+      assert.equal(h.parent(copy.id), g);
+      assert.equal(l.display.colour(l.project.id, copy.id, copy.order), "#123456");
+      assert.notEqual(copy.array.id, a.array.id);
+      assert.notEqual(copy.array.axis, a.array.axis);
+      assert.notEqual(copy.booleanModifiers[0].id, a.booleanModifiers[0].id);
+      assert.equal(copy.booleanModifiers[0].sourceId, cutter.id);
+      l.undo();
+      assert.equal(l.active.layer.id, a.id);
+      assert.equal(l.project.layerStack.layers.length, 2);
+      l.undo(true);
+      assert.deepEqual(l.active.layer.metadata(), copyMetadata);
+      assert.equal(h.parent(copy.id), g);
+    } finally {
+      l.dispose();
+    }
+  });
 test("expanded negative lattices duplicate with independent buffers and mask alignment", async () => {
   const l = make(64);
   try {
@@ -688,7 +728,7 @@ for (const hand of ["left", "right"])
     }
   });
 test("XR palette hierarchy pages, expansion, actions, parent choices and rename keyboard remain bounded", () => {
-  const { l, tools, menu } = setup();
+  const { l, menu } = setup();
   try {
     const a = l.active.layer,
       g = l.createGroup("Assembly");

@@ -16,7 +16,7 @@ Compared by content with the incoming checkpoint, preserving all earlier dirty P
 - [scripts/move-preview-browser.html](../scripts/move-preview-browser.html)
 - [scripts/persistent-move-browser.html](../scripts/persistent-move-browser.html)
 - [src/compositor.ts](../src/compositor.ts)
-- [src/deformation-contract.ts](../src/deformation-contract.ts)
+- `src/deformation-contract.ts` (retired in 0.10.0, see [Move worker](../src/move-worker-client.ts))
 - [src/deformation-reconstruction.ts](../src/deformation-reconstruction.ts)
 - [src/editor-tool-state.ts](../src/editor-tool-state.ts)
 - [src/history.ts](../src/history.ts)

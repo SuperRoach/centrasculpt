@@ -856,7 +856,6 @@ export class DesktopLayerPalette {
   private readonly semantics: ReturnType<typeof semanticUI>;
   private readonly host = document.createElement("div");
   private dragged: string | null = null;
-  private resample: { id: string; from: number; to: number } | null = null;
   private key = "";
   private abort?: AbortController;
   constructor(

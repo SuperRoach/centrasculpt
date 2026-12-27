@@ -34,6 +34,12 @@ const restore = (s: TransformSnapshot) => {
   s.object.updateMatrixWorld(true);
 };
 
+/** Leave room for controls on narrow phones without enlarging the headset fit. */
+export function phoneFitScale(rig: XRSceneRig, camera: PerspectiveCamera) {
+  const p = camera.projectionMatrix.elements;
+  return rig.presentationScale * Math.min(1, 2 / Math.max(p[0], p[5]));
+}
+
 /** The optical axis need not pass through the middle of a phone display. */
 export function phoneViewCentre(target: Vector3, camera: PerspectiveCamera) {
   const p = camera.projectionMatrix.elements;

@@ -12,10 +12,10 @@ import {
 import { canvasContext } from "../scripts/fixtures/canvas-context.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
-import { captureNavigationHandoff } from "../work/test-build/navigation-handoff.mjs";
 import { saveSculptProject } from "../work/test-build/project.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { WorkspaceGrab } from "../work/test-build/workspace-grab.mjs";
+import { WorkspaceNavigation } from "../work/test-build/workspace-navigation.mjs";
 import { XRControllerRoles } from "../work/test-build/xr-controller-roles.mjs";
 import { XRControllers } from "../work/test-build/xr-controllers.mjs";
 import { diagnosticAction, XRDiagnostics } from "../work/test-build/xr-diagnostics.mjs";
@@ -270,16 +270,16 @@ test("static diagnostics and help textures stop uploading when contents do not c
     panel.hints.mode = "always";
     panel.start();
     panel.place({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0, w: 1 });
-    panel.paint(0, [], 0.1);
+    panel.paint(0, []);
     const debugVersion = panel.mesh.material.map.version,
       hintVersion = panel.hints.mesh.material.map.version,
       paintCount = panel.paintCount;
-    for (let t = 100; t <= 1000; t += 100) panel.paint(t, [], t / 100);
+    for (let t = 100; t <= 1000; t += 100) panel.paint(t, []);
     assert.equal(panel.mesh.material.map.version, debugVersion);
     assert.equal(panel.hints.mesh.material.map.version, hintVersion);
     assert.equal(panel.paintCount, paintCount);
     panel.interaction = "workspace-grab";
-    panel.paint(1100, [], 0);
+    panel.paint(1100, []);
     assert(panel.mesh.material.map.version > debugVersion);
     assert(panel.hints.mesh.material.map.version > hintVersion);
   } finally {
@@ -296,32 +296,32 @@ test("debug footer exposes reset/performance and still preserves role and diagno
   assert.equal(diagnosticAction({ x: 0.75, y: 0.83 }), "toggle");
   assert.equal(diagnosticAction({ x: 0.625, y: 0.7 }, false), "reset");
 });
-test("handoff snapshots prepare a zero-jump reanchor without implementing two-hand interaction", () => {
-  const workspace = new Group(),
-    grab = new WorkspaceGrab(workspace),
-    s = support();
+test("joining and releasing a second grip preserves the workspace and snapshots both anchors", () => {
+  const workspace = new Group();
   workspace.position.set(0, 1.3, -0.9);
-  grab.step(s, pose(0));
-  s.buttons.grip.justPressed = false;
-  grab.step(s, pose(0.5));
-  const current = workspace.matrixWorld.clone(),
-    poses = [
-      { connectionId: 1, gripWorld: pose(0.5) },
-      { connectionId: 2, gripWorld: pose(0.9) },
-    ],
-    handoff = captureNavigationHandoff(workspace, grab.state, poses);
-  near(handoff.workspaceWorld.elements, current.elements);
-  assert.equal(handoff.from, "workspace-grab");
-  assert.equal(grab.state, "workspace-grab");
-  poses[0].gripWorld.elements[12] = 99;
-  assert.equal(handoff.participants[0].gripWorld.elements[12], 0.5);
-  const identityDelta = handoff.participants[0].gripWorld
-    .clone()
-    .multiply(handoff.participants[0].gripWorld.clone().invert())
-    .multiply(handoff.workspaceWorld);
-  near(identityDelta.elements, current.elements);
-  assert.throws(() => captureNavigationHandoff(workspace, "idle", [poses[0], poses[0]]));
-  assert.equal(grab.state, "workspace-grab");
+  const navigation = new WorkspaceNavigation(workspace);
+  const first = support();
+  const second = { ...support(), connectionId: 2, handedness: "right", role: "tool" };
+  navigation.step(first, pose(0));
+  first.buttons.grip.justPressed = false;
+  navigation.step(first, pose(0.5));
+  const current = workspace.matrixWorld.clone();
+  const a = pose(0.5),
+    b = pose(0.9);
+  // A duplicate connection cannot become a second owner.
+  navigation.step(first, a, { ...second, connectionId: 1 }, b);
+  assert.equal(navigation.state, "workspace-grab");
+  navigation.step(first, a, second, b);
+  assert.equal(navigation.state, "two-hand-grab");
+  near(workspace.matrixWorld.elements, current.elements);
+  a.elements[12] = b.elements[12] = 99;
+  near(navigation.startPoses[0].elements, pose(0.5).elements);
+  near(navigation.startPoses[1].elements, pose(0.9).elements);
+  second.buttons.grip.pressed = false;
+  navigation.step(first, pose(0.5), second, pose(0.9));
+  assert.equal(navigation.state, "workspace-grab");
+  navigation.step(first, pose(0.5));
+  near(workspace.matrixWorld.elements, current.elements);
 });
 class Session extends EventTarget {
   visibilityState = "visible";
@@ -412,10 +412,10 @@ test("diagnostic content caching invalidates when button availability changes at
     state.role = "support";
     state.tracked = state.gripTracked = true;
     state.buttons.primary.available = true;
-    panel.paint(0, input.states, 0);
+    panel.paint(0, input.states);
     const count = panel.paintCount;
     state.buttons.primary.available = false;
-    panel.paint(100, input.states, 0);
+    panel.paint(100, input.states);
     assert.equal(panel.paintCount, count + 1);
     assert(doc.draws.some((text) => text.includes("Primary n/a")));
   } finally {

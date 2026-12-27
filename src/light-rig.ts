@@ -70,7 +70,6 @@ export class LightRig {
   private world = new Vector3();
   private local = new Vector3();
   private inverse = new Matrix4();
-  private controllerInverse = new Matrix4();
   private readonly attachment = new Matrix4();
   private readonly bodyPose = new Matrix4();
   private readonly basis = new Matrix4();

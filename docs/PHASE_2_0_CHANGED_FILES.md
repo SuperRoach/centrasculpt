@@ -4,7 +4,7 @@ Generated from the working-tree diff against the clean incoming checkout. No com
 
 ## Implementation
 
-- [src/deformation-contract.ts](../src/deformation-contract.ts)
+- `src/deformation-contract.ts` (retired in 0.10.0, see [Move worker](../src/move-worker-client.ts))
 - [src/editor-tool-state.ts](../src/editor-tool-state.ts)
 - [src/independent-layers.ts](../src/independent-layers.ts)
 - [src/main.ts](../src/main.ts)

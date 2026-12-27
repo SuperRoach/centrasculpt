@@ -992,7 +992,7 @@ export class XRControllers {
         time < this.shortcuts.until;
       this.panel.support = this.roles.support;
     }
-    this.panel?.paint(time, this.input.states, this.inputMs);
+    this.panel?.paint(time, this.input.states);
     this.inputMs = performance.now() - start;
   }
   stop(): void {

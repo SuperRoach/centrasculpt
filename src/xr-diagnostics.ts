@@ -125,7 +125,7 @@ export class XRDiagnostics {
   invalidate(): void {
     this.lastPaint = -Infinity;
   }
-  paint(time: number, states: readonly XRControllerState[], inputMs: number): void {
+  paint(time: number, states: readonly XRControllerState[]): void {
     if (time - this.lastPaint < 100) return;
     this.lastPaint = time;
     this.hints.paint(this.demand, this.interaction, this.support, this.expanded);

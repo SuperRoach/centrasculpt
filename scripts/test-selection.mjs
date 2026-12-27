@@ -1,43 +1,72 @@
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import ts from "typescript";
-/** Conservative import closure: includes test helpers and dynamic relative imports. */
+
+function modulePath(file, specifier) {
+  const path = posix.join(posix.dirname(file), specifier.split("?")[0]);
+  if (path.startsWith("work/test-build/"))
+    return path.replace(/^work\/test-build\//, "src/").replace(/\.mjs$/, ".ts");
+  return !posix.extname(path) && existsSync(`${path}.ts`) ? `${path}.ts` : path;
+}
+
+// Literal reads are extra dependencies, not imports. Reading an entry point's
+// text cannot establish that any of its code has been exercised.
+function fileReads(file, source) {
+  const paths = [];
+  if (!source.includes("readFile")) return paths;
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  function visit(node) {
+    if (
+      ts.isCallExpression(node) &&
+      /^(?:.*\.)?readFile(?:Sync)?$/.test(node.expression.getText(tree))
+    ) {
+      const [arg] = node.arguments;
+      if (arg && ts.isStringLiteralLike(arg)) paths.push(posix.normalize(arg.text));
+      else if (arg && ts.isNewExpression(arg) && arg.expression.getText(tree) === "URL") {
+        const path = arg.arguments?.[0];
+        if (path && ts.isStringLiteralLike(path)) paths.push(modulePath(file, path.text));
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return paths;
+}
+
 export function affectedTests(files, changed) {
-  const memo = new Map();
-  const dependencies = (file) => {
-    if (memo.has(file)) return memo.get(file);
-    const result = new Set([file]);
-    memo.set(file, result);
-    if (!existsSync(file)) return result;
-    const imports = ts.preProcessFile(readFileSync(file, "utf8"), true, true).importedFiles;
-    for (const { fileName } of imports) {
-      if (!fileName.startsWith(".")) continue;
-      let path = posix.normalize(posix.join(posix.dirname(file), fileName));
-      if (path.startsWith("work/test-build/")) path = `src/${posix.basename(path, ".mjs")}.ts`;
-      else if (!posix.extname(path) && existsSync(`${path}.ts`)) path += ".ts";
-      // Build the closure separately below to handle cycles without incomplete memoization.
-      result.add(path);
-    }
-    return result;
-  };
-  const closure = (file) => {
-    const visited = new Set(),
-      pending = [file];
-    while (pending.length) {
-      const next = pending.pop();
-      if (visited.has(next)) continue;
-      visited.add(next);
-      for (const dep of dependencies(next)) if (!visited.has(dep)) pending.push(dep);
-    }
-    return visited;
-  };
-  const relevant = changed.filter(
-    (f) => !f.startsWith("docs/") && !f.startsWith("outputs/") && !/\.md$/.test(f),
-  );
-  if (relevant.some((f) => !f.startsWith("src/") && !f.startsWith("tests/"))) return files;
-  const closures = new Map(files.map((f) => [f, closure(f)]));
-  // Untested entry points/deleted imports/config changes cannot safely narrow the suite.
-  if (relevant.some((f) => !files.includes(f) && ![...closures.values()].some((set) => set.has(f))))
+  const inputs = changed.filter((path) => !path.startsWith("outputs/"));
+  if (!inputs.length) return [];
+  const isCode = (path) => path.startsWith("src/") || path.startsWith("tests/");
+  if (inputs.some((path) => !isCode(path) && !path.startsWith("docs/") && !path.endsWith(".md")))
     return files;
-  return files.filter((f) => relevant.some((changed) => closures.get(f).has(changed)));
+
+  // Walk each module once, then trace changes back to the tests. Both sets
+  // double as worklists, so cycles and shared helpers need no special cases.
+  const modules = new Set(files);
+  const consumers = new Map();
+  function link(input, file) {
+    if (!consumers.has(input)) consumers.set(input, new Set());
+    consumers.get(input).add(file);
+  }
+  for (const file of modules) {
+    if (!/\.[cm]?[jt]s$/.test(file) || !existsSync(file)) continue;
+    const source = readFileSync(file, "utf8");
+    for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+      if (!fileName.startsWith(".")) continue;
+      const path = modulePath(file, fileName);
+      modules.add(path);
+      link(path, file);
+    }
+    for (const path of fileReads(file, source)) link(path, file);
+  }
+
+  // Keep unknown source changes conservative. The release history ships
+  // inside the app, so it also needs a fallback if its direct test goes away.
+  if (inputs.some((path) => isCode(path) && !modules.has(path))) return files;
+  if (inputs.includes("WHATS_NEW.md") && !consumers.has("WHATS_NEW.md")) return files;
+  const affected = new Set(inputs);
+  for (const path of affected) {
+    for (const consumer of consumers.get(path) ?? []) affected.add(consumer);
+  }
+  return files.filter((file) => affected.has(file));
 }

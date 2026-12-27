@@ -1,24 +1,22 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import whatsNew from "../WHATS_NEW.md?raw";
+import { AppLifecycle } from "./app-lifecycle";
 import { partOwner } from "./assembly";
-import {
-  exportPartSTL,
-  partBounds,
-  previewAssembly,
-  restoreAssemblyPreview,
-  withExportMemory,
-} from "./assembly-tools";
+import { exportPartSTL, partBounds, previewAssembly } from "./assembly-tools";
 import { assemblyUI } from "./assembly-ui";
-import {
-  exportNeedsEvaluation,
-  exportResolution,
-  prepareBooleanExport,
-  selectedOverlayProject,
-} from "./boolean-export";
+import { type BakePlan, yieldBake } from "./bake";
+import { fineBrushMinimum } from "./brush-settings";
 import { installSound, land, quietClay, spray } from "./clay-audio";
+import { ClayStrokeSession } from "./clay-stroke-session";
 import { clayCreationOptions, newClayVolume } from "./clay-volume";
 import { ComponentTransformTool } from "./component-transform";
 import { componentUI } from "./component-ui";
 import { ComponentView } from "./component-view";
+import { installDesktopColourPicker } from "./desktop-colour-picker";
+import { mountDesktopExport } from "./desktop-export";
 import { desktopFiles } from "./desktop-files";
 import {
   type CameraView,
@@ -28,63 +26,20 @@ import {
 } from "./desktop-navigation";
 import { DesktopPreviewPerformance } from "./desktop-preview-performance";
 import { bindDesktopSavePress } from "./desktop-save-press";
+import { DesktopTubeTool } from "./desktop-tube-tool";
 import { detachableWindows } from "./detachable-windows";
 import { inspectRegion } from "./detail-inspection-ui";
+import { LayerDisplayPreferences } from "./display-preferences";
+import { requiredElement } from "./dom";
+import { EditorToolState } from "./editor-tool-state";
 import { EnclosureControls } from "./enclosure-controls";
 import { enclosureUI } from "./enclosure-ui";
 import { EnclosureViewportGuide } from "./enclosure-viewport-guide";
-import {
-  type AccuracyReport,
-  clearanceSummary,
-  describeAccuracy,
-  describeSlots,
-} from "./export-accuracy";
-import type { CurvedReductionOptions } from "./export-decimation";
-import { CURVED_TOLERANCES, curvedReductionSummary } from "./export-decimation";
-import { mountExportDialog } from "./export-dialog";
-import { exportCountEstimate } from "./export-estimate";
-import { createExportFeedback } from "./export-feedback";
 import { exportFilename } from "./export-filename";
 import { ExportWork } from "./export-mesh";
-import { exportFailure, exportInterruption } from "./export-outcome";
+import { exportInterruption } from "./export-outcome";
 import { setFluidCaption } from "./fluid-interface";
 import { startGraphics } from "./graphics-recovery";
-import { renameNative } from "./library-codec";
-import { questCapture } from "./performance-capture";
-import { installPersonalShapes } from "./personal-shape-ui";
-import { personalStampSource } from "./personal-stamp";
-import { exportSizing, physicalExportDimensionsMM, physicalGLBSources } from "./physical-units";
-import { PrecisionTools, selectionDimensions } from "./precision-tools";
-import { precisionUI } from "./precision-ui";
-import { PrimitiveDraftPreview } from "./primitive-preview";
-import { primitiveUI } from "./primitive-ui";
-import { printerPanel } from "./printer";
-import { suggestedProjectName } from "./project-files";
-import { renderProjectLibrary } from "./project-library-ui";
-import { folderExport } from "./project-workspace";
-import { questHandoff } from "./quest-handoff";
-import { TransformPreview } from "./transform-preview";
-import { mountCameraBar } from "./view-controls";
-import { mountReleaseNotice, mountWhatsNew, returningToPliant } from "./whats-new";
-
-Object.assign(window, { centraPerformance: questCapture });
-
-import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { AppLifecycle } from "./app-lifecycle";
-import { type BakePlan, yieldBake } from "./bake";
-import { fineBrushMinimum } from "./brush-settings";
-import { ClayStrokeSession } from "./clay-stroke-session";
-import { installDesktopColourPicker } from "./desktop-colour-picker";
-import { DesktopTubeTool } from "./desktop-tube-tool";
-import { LayerDisplayPreferences } from "./display-preferences";
-import { EditorToolState } from "./editor-tool-state";
-import { ExportBudget, type ExportMemoryChoice } from "./export-budget";
-import { exportGlbAsync } from "./export-client";
-import type { ExportQuality, ExportSource } from "./export-mesh";
-import { EXPORT_MEMORY_MAX, exportMemoryBudget } from "./export-mesh";
 import { IndependentLayers } from "./independent-layers";
 import { createInspectionPort } from "./inspection-port";
 import type { EditorMode } from "./interaction";
@@ -93,30 +48,40 @@ import { DesktopLayerPalette } from "./layer-palette";
 import { pickEditableLayer } from "./layer-picking";
 import type { LayerOperation } from "./layers";
 import { createBaseProject, SdfLayer } from "./layers";
+import { renameNative } from "./library-codec";
 import { prepareLibrary } from "./library-worker-client";
 import { LightRig } from "./light-rig";
 import { lightingUI } from "./lighting-ui";
 import { ModellingAPI, type ModellingCommand } from "./modelling-api";
-import type { PlateOrientation } from "./print-plate";
-import { mountPrintPlate, type PlateEntry, plateEntry } from "./print-plate-ui";
-import { cameraForProjectSave, MAX_PROJECT_BYTES, type ProjectSettings } from "./project";
+import { questCapture } from "./performance-capture";
+import { installPersonalShapes } from "./personal-shape-ui";
+import { personalStampSource } from "./personal-stamp";
+import { PrecisionTools } from "./precision-tools";
+import { precisionUI } from "./precision-ui";
+import { PrimitiveDraftPreview } from "./primitive-preview";
+import { primitiveUI } from "./primitive-ui";
+import { printerPanel } from "./printer";
+import { cameraForProjectSave, type ProjectSettings } from "./project";
 import { ProjectBrowser } from "./project-browser";
+import { suggestedProjectName } from "./project-files";
 import { ProjectLibrary } from "./project-library";
-import { checksum, encodeManualProject, RecoveryMemoryError } from "./project-snapshot";
-import { openMeshPlan, rebuildProjectMeshes, stagingView } from "./project-staging";
+import { renderProjectLibrary } from "./project-library-ui";
+import { mountProjectOpen } from "./project-open";
+import { encodeManualProject, RecoveryMemoryError } from "./project-snapshot";
+import { stagingView } from "./project-staging";
 import { captureProjectThumbnail } from "./project-thumbnail";
-import { hydrateProject } from "./project-transfer";
-import { leaveForProject } from "./project-workflow";
+import { leaveForProject, showProjectAction } from "./project-workflow";
 import { mountInstall } from "./pwa";
+import { questHandoff } from "./quest-handoff";
 import { RecoveryController } from "./recovery";
 import { encodeRecovery, evictEncodedRecords } from "./recovery-client";
 import { IndexedRecoveryStore } from "./recovery-store";
+import { mountRecoveryUI } from "./recovery-ui";
 import { ReferenceTransformTool } from "./reference-transform";
 import { referenceUI } from "./reference-ui";
 import { ReferenceView } from "./reference-view";
 import { RENDER_STYLES, type RenderStyle, validateRenderStyle } from "./render-style";
 import { DEFAULT_RESOLUTION } from "./resolution";
-import { SAVE_LABELS, saveState } from "./save-status";
 import { mountRegions } from "./sculpt-detail-ui";
 import { desktopGuide, headsetGuide, sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { bindSculptTouch } from "./sculpt-touch";
@@ -128,7 +93,7 @@ import { ShapeGhost } from "./shape-preview";
 import { ShapeRotationTool } from "./shape-rotation";
 import { createShapeLibraryUI } from "./shape-ui";
 import type { ShapeDefinition } from "./shapes";
-import { SDF_PAGE_MEMORY, SparseSDFVolume } from "./sparse-sdf";
+import { SparseSDFVolume } from "./sparse-sdf";
 import { StabilityMetrics } from "./stability-metrics";
 import {
   hitInParentSpace,
@@ -146,20 +111,25 @@ import {
   transformMatrix,
   uniformScale,
 } from "./transform";
+import { TransformPreview } from "./transform-preview";
 import {
   LayerTransformTools,
   rotateAxisForShortcut,
   translateAxisForShortcut,
 } from "./transform-tools";
 import { createUI } from "./ui";
+import { mountCameraBar } from "./view-controls";
 import { createViewportTools, type WorkspaceTool } from "./viewport-tools";
 import { isLegacyCubicGrid, volumeLabel } from "./volume-store";
+import { mountReleaseNotice, mountWhatsNew, returningToPliant } from "./whats-new";
 import { worldSettingsUI } from "./world-settings-ui";
 import { XRBrushPreview } from "./xr-brush-preview";
 import { XRExperience } from "./xr-experience";
 import { XRMirrorPlane } from "./xr-mirror-plane";
 import { countVisibleMeshes } from "./xr-performance";
 import { XRSceneRig } from "./xr-scene";
+
+Object.assign(window, { centraPerformance: questCapture });
 
 let renderEmulatorFrame: ((time: number) => void) | null = null;
 if (
@@ -201,9 +171,7 @@ let layers = new IndependentLayers(
   }),
   display,
 );
-let manualSaveError = "";
 let libraryAbort = new AbortController();
-let projectLoadAbort: AbortController | undefined;
 let loadingProject = false;
 let recovery: RecoveryController | undefined;
 const stabilityMetrics = new StabilityMetrics();
@@ -565,7 +533,7 @@ function refresh() {
   regionsUI?.sync();
   synchronizeShadows(true);
   layers.personalStamp = shapeGhost.model.definition.personal;
-  exportEstimate();
+  desktopExport.estimate();
   syncView();
   ui.layerRows(layers.project.layerStack.layers, layers.project.activeLayerId, (layer) =>
     display.colour(layers.project.id, layer.id, layer.order),
@@ -2247,187 +2215,91 @@ document.getElementById("open-project")!.addEventListener("click", () => {
   projectFile.value = "";
   projectFile.click();
 });
-function projectLoadFeedback(action: "open" | "import") {
-  const operation = new AbortController();
-  projectLoadAbort = operation;
-  const signal = AbortSignal.any([libraryAbort.signal, operation.signal]);
-  const status = document.createElement("p");
-  status.setAttribute("role", "status");
-  status.textContent = "Validating project data…";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = `Cancel project ${action}`;
-  cancel.onclick = () => operation.abort();
-  const host =
-    document.querySelector("dialog[open]:modal") ??
-    document.getElementById("project-message")!.parentElement!;
-  status.className = "opening-status";
-  cancel.className = "opening-cancel";
-  host.append(status, cancel);
-  return {
-    signal,
-    current: () => projectLoadAbort === operation && !signal.aborted,
-    progress: (text: string) => {
-      status.textContent = text;
-    },
-    finish: () => {
-      status.remove();
-      cancel.remove();
-      if (projectLoadAbort === operation) projectLoadAbort = undefined;
-    },
-  };
-}
-let openingView: ReturnType<typeof stagingView> | undefined;
-async function openProjectFile(
-  file: File,
-  buffer?: ArrayBuffer,
-  expectedProjectId?: string,
-  libraryOpen = false,
-  replacementConfirmed = false,
-): Promise<boolean> {
-  if (loadingProject || projectLoadAbort || (!libraryOpen && xrBlocked()) || !layers.recoveryReady)
-    return false;
-  if (
-    !replacementConfirmed &&
-    !libraryOpen &&
-    projectBrowser.dirty &&
-    !projectBrowser.port.pristine?.() &&
-    !window.confirm("Replace unsaved work? Cancel and Save first to keep your edits.")
-  )
-    return false;
-  evictEncodedRecords();
-  recovery?.cancelJob();
-  xrExperience?.screen?.suspend();
-  xrExperience?.controllers.suspend();
-  precision?.start(0);
-  editorTools?.clearMoveSelection();
-  stop();
-  loadingProject = true;
-  ui.projectBusy(true);
-  syncTransformUI();
-  transformTools?.sync();
-  ui.projectMessage("Validating all layer data…");
-  let candidate: IndependentLayers | undefined;
-  let releaseDisplayCache: (() => void) | undefined;
-  let previewWarning = "";
-  let restoreOldMeshes = false,
-    restoreOldAssembly = false;
-  const oldAssemblyPreview = layers.assemblyPreviewActive;
-  const { signal, progress, finish, current } = projectLoadFeedback("open");
-  try {
-    if (
-      libraryOpen &&
-      libraryDialog.open &&
-      !xrBlocked() &&
-      new URLSearchParams(location.search).get("deferHiddenMeshes") === "1"
-    ) {
-      openingView = stagingView(libraryDialog, renderer, camera, scene, controls);
-    }
-    await recovery?.settle();
-    if (file.size > MAX_PROJECT_BYTES)
-      throw new Error("Project file exceeds the supported size limit.");
-    const prepared = await prepareLibrary(
-      { kind: "decode", data: buffer ?? (await file.arrayBuffer()) },
-      signal,
-      (completed, total) => progress(`Preparing project layers · ${completed}/${total}`),
-    );
-    const snapshot = prepared.snapshot!;
-    if (expectedProjectId && snapshot.id !== expectedProjectId)
-      throw new Error("Recovery project identity does not match its record.");
-    // The existing Boolean display mesh is rebuildable. Stop its background work and
-    // reclaim its allocation while keeping the old project, sources and Undo intact.
-    if (prepared.nativeBudget) releaseDisplayCache = await layers.composite.releaseForExport();
-    if (!current()) throw new Error("Project open cancelled.");
-    const memoryLimit = 256 * 1024 ** 2;
-    const availableStagingBytes = () =>
-      memoryLimit - layers.trackedBytes - layers.composite.trackedBytes;
-    let stagingBudget = prepared.nativeBudget ? availableStagingBytes() : undefined;
-    const assertStagingBytes = (bytes: number) => {
-      if (stagingBudget === undefined || bytes <= stagingBudget) return;
-      if (!restoreOldMeshes && bytes <= memoryLimit) {
-        restoreOldMeshes = true;
-        layers.releaseProjectDisplayMeshes();
-        clearPreparedExport();
-        stagingBudget = availableStagingBytes();
-        if (bytes <= stagingBudget) return;
-      }
-      throw new Error(
-        "Opening this project exceeds the editor memory budget. Try opening it from a fresh Pliant tab.",
-      );
-    };
-    if (prepared.nativeBudget)
-      assertStagingBytes(
-        snapshot.layers.reduce(
-          (sum, layer) =>
-            sum +
-            2 * (layer.values?.byteLength ?? 0) +
-            (layer.adaptive?.words.byteLength ?? 0) +
-            (layer.sparse?.pages.size ?? 0) * SDF_PAGE_MEMORY,
-          0,
-        ),
-      );
-    const project = hydrateProject(snapshot);
-    if (libraryOpen) project.name = file.name.replace(/\.form$/i, "");
-    candidate = new IndependentLayers(project, new LayerDisplayPreferences(), true);
-    const checkStaging = () => {
-      if (!current()) throw new Error("Project open cancelled.");
-      if (candidate && prepared.nativeBudget)
-        assertStagingBytes(candidate.trackedBytes + candidate.composite.trackedBytes);
-    };
-    checkStaging();
-    progress("Rebuilding viewport meshes…");
-    const plan = openMeshPlan(project);
-    await rebuildProjectMeshes(candidate, checkStaging, plan.required, assertStagingBytes);
-    checkStaging();
-    if (openingView && (plan.hidden.length || candidate.display.assemblyPreview)) {
-      progress("Source preview · Right-drag to orbit while the project opens");
-      openingView.preview(candidate);
-      openingView.render();
-    }
-    await rebuildProjectMeshes(candidate, checkStaging, plan.hidden, assertStagingBytes);
-    checkStaging();
-    // Two evaluated rail assemblies need more than the open budget. Keep
-    // both source projects, but only one reconstructible assembly preview.
-    if (
-      prepared.nativeBudget &&
-      candidate.display.assemblyPreview &&
-      layers.assemblyPreviewActive
-    ) {
-      restoreOldAssembly = true;
-      layers.clearAssemblyPreview();
-      layers.syncPresentation();
-      stagingBudget = availableStagingBytes();
-    }
-    candidate.viewMode = project.layerStack.layers.some((l) => l.visible && l.adaptive)
-      ? "separate"
-      : project.layerStack.layers.some((l) => l.detail && l.visible)
-        ? "boolean"
-        : layers.viewMode;
-    try {
-      await restoreAssemblyPreview(candidate, signal, stagingBudget);
-    } catch (error) {
-      if (signal.aborted) throw error;
-      previewWarning = ` Assembly preview could not be rebuilt: ${message(error)} Use Assembly → Show assembly preview to retry.`;
-    }
-    checkStaging();
+
+// Read through these getters after every project swap. Long-running jobs capture
+// their source once and check identity again before publishing their result.
+const desktopExport = mountDesktopExport({
+  get layers() {
+    return layers;
+  },
+  get recovery() {
+    return recovery;
+  },
+  get busy() {
+    return loadingProject;
+  },
+  set busy(value: boolean) {
+    loadingProject = value;
+  },
+  get directory() {
+    return projectBrowser.file?.directory;
+  },
+  ui,
+  xrBlocked,
+  refresh,
+  message,
+  paint,
+  stop,
+  download,
+  syncView,
+  syncTransformUI,
+  syncTools: () => transformTools?.sync(),
+});
+const projectOpen = mountProjectOpen(projectFile, {
+  get layers() {
+    return layers;
+  },
+  get recovery() {
+    return recovery;
+  },
+  get busy() {
+    return loadingProject;
+  },
+  set busy(value: boolean) {
+    loadingProject = value;
+  },
+  get signal() {
+    return libraryAbort.signal;
+  },
+  get browser() {
+    return projectBrowser;
+  },
+  ui,
+  xrBlocked,
+  refresh,
+  message,
+  showProjectBrowser,
+  libraryOpen: () => libraryDialog.open,
+  stage: () => stagingView(libraryDialog, renderer, camera, scene, controls),
+  clearExport: desktopExport.clear,
+  syncTools() {
+    syncTransformUI();
+    transformTools?.sync();
+  },
+  suspendEditing() {
+    xrExperience?.screen?.suspend();
+    xrExperience?.controllers.suspend();
+    precision?.start(0);
+    editorTools?.clearMoveSelection();
+    stop();
+  },
+  adopt(candidate) {
     references.clear();
     referenceEditor?.finish();
     inspection?.close();
-    xrExperience!.rig.sculptureRoot.remove(layers.group, layers.composite.group);
+    xrRig.sculptureRoot.remove(layers.group, layers.composite.group);
     layers.dispose();
     layers = candidate;
-    candidate = undefined;
-    restoreOldMeshes = restoreOldAssembly = false;
+  },
+  refreshProject() {
+    const { project } = layers;
     layers.setUndoMeshCacheEnabled(undoMeshCache.checked);
-    clearPreparedExport();
+    desktopExport.clear();
     display = layers.display;
-    layers.interruptBackground = () => {
-      evictEncodedRecords();
-      recovery?.cancelJob();
-    };
+    layers.interruptBackground = interruptBackground;
     shapeGhost.reset();
     layers.composite.setQuality(Number(compositeQuality.value));
-    xrExperience!.rig.sculptureRoot.add(layers.group, layers.composite.group);
+    xrRig.sculptureRoot.add(layers.group, layers.composite.group);
     syncView();
     document.querySelector<HTMLInputElement>("#radius")!.max = "0.5";
     ui.setMinimumRadius(0.12);
@@ -2446,831 +2318,11 @@ async function openProjectFile(
     cursor.visible = false;
     pointerInside = false;
     lastRebuild = performance.now();
-    ui.projectMessage(
-      `Opened ${file.name}: ${project.layerStack.layers.length} independent layers. History starts fresh.`,
-    );
-    ui.status(previewWarning ? "Project opened · review assembly preview" : "Project opened");
-    if (previewWarning) ui.projectMessage(`Project opened.${previewWarning}`, true);
-    recovery?.replaceProject();
-    manualSaveError = "";
-    if (!libraryOpen) projectBrowser.adopted(null, project.name);
-    return true;
-  } catch (error) {
-    ui.projectMessage(`Open failed: ${message(error)} Current project kept.`, true);
-    if (libraryOpen) throw error;
-    return false;
-  } finally {
-    openingView?.dispose();
-    openingView = undefined;
-    candidate?.dispose();
-    releaseDisplayCache?.();
-    if (restoreOldMeshes || restoreOldAssembly) {
-      progress("Restoring the current project view…");
-      try {
-        if (restoreOldMeshes) await rebuildProjectMeshes(layers, () => {});
-        if (oldAssemblyPreview) await previewAssembly(layers, undefined, undefined, true);
-      } catch (error) {
-        ui.status(`Current project kept. View rebuild failed: ${message(error)}`);
-      }
-    }
-    finish();
-    loadingProject = false;
-    refresh();
-    ui.projectBusy(false);
-    projectFile.value = "";
-  }
-}
-projectFile.addEventListener("change", () => {
-  const file = projectFile.files?.[0];
-  projectFile.value = "";
-  if (!file || loadingProject || projectLoadAbort) return;
-  void projectBrowser.run(async () => {
-    if (file.size > MAX_PROJECT_BYTES)
-      throw new Error("Project file exceeds the supported size limit.");
-    const { signal, progress, finish } = projectLoadFeedback("import");
-    try {
-      const prepared = await prepareLibrary(
-        {
-          kind: "import",
-          data: await file.arrayBuffer(),
-          name: file.name.replace(/\.form$/i, "").slice(0, 80) || "Imported project",
-        },
-        signal,
-        (completed, total) => progress(`Preparing project layers · ${completed}/${total}`),
-      );
-      await projectBrowser.store.put(prepared.record!, prepared.data, null, signal);
-      projectBrowser.selected = prepared.record!.id;
-      await projectBrowser.refresh();
-      projectBrowser.status =
-        "Imported into this browser. Select Open when ready; current edits are kept.";
-      showProjectBrowser();
-    } finally {
-      finish();
-    }
-  });
+  },
 });
-let exportAbort: AbortController | null = null;
-const cancelExport = document.querySelector<HTMLButtonElement>("#cancel-export")!;
-const exportMemory = document.querySelector<HTMLSelectElement>("#export-memory")!;
-const exportResolutionControl = document.querySelector<HTMLSelectElement>("#export-resolution")!;
-exportResolutionControl.addEventListener("change", () => {
-  if (precision)
-    precision.primitives.assembly.exportResolution = exportResolution(
-      Number(exportResolutionControl.value),
-    );
-  clearPreparedExport();
-  exportSummary.textContent = `Boolean export maximum: ${exportResolutionControl.value}³. Exact dimensions and evaluation resolution appear before encoding.`;
-});
-const selectedExportMemory = (): ExportMemoryChoice =>
-  exportMemory.value === "auto" ? "auto" : exportMemoryBudget(Number(exportMemory.value));
-cancelExport.addEventListener("click", () => exportAbort?.abort("user"));
-window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && exportAbort) {
-    event.preventDefault();
-    exportAbort.abort("user");
-  }
-});
-function exportEstimate(): void {
-  const evaluated = exportNeedsEvaluation(layers.project, "visible", exportFormat.value !== "glb");
-  const count = layers.project.layerStack.layers.reduce(
-    (n, l) => n + (l.visible ? layers.runtime(l.id).displayTriangles : 0),
-    0,
-  );
-  const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
-    .value as ExportQuality;
-  const estimate = exportCountEstimate(count, quality, evaluated);
-  document.getElementById("export-estimate")!.textContent =
-    `${estimate.text} Unified Boolean requires evaluation regardless of source count. No remeshing for estimates. Measured final counts appear after preparation. Memory admission is checked during preparation.`;
-}
-document.getElementById("export-quality")!.addEventListener("change", () => {
-  clearPreparedExport();
-  exportEstimate();
-});
-exportMemory.addEventListener("change", () => {
-  clearPreparedExport();
-  exportMessage("");
-  exportEstimate();
-});
-
-function selectedCurvedReduction(): CurvedReductionOptions | undefined {
-  if (exportFormat.value !== "stl") return;
-  const local =
-    document.querySelector<HTMLSelectElement>("#export-quality")!.value === "high" &&
-    document.querySelector<HTMLInputElement>("#export-curved-detail")!.checked;
-  if (!local && !document.querySelector<HTMLInputElement>("#export-curved")!.checked) return;
-  const index = Number(document.querySelector<HTMLInputElement>("#export-curved-tolerance")!.value);
-  return {
-    toleranceMM: CURVED_TOLERANCES[index],
-    ...(local && { method: "detail" as const }),
-  };
-}
-
-async function exportSculpt(scope: "visible" | "selected" | "composite") {
-  const plate = exportFormat.value === "3mf";
-  // Reuse the calibrated, topology-checked print pipeline before packaging.
-  const format = plate ? "stl" : exportFormat.value;
-  if (plate && printSizing.value !== "actual")
-    return exportMessage("3MF requires actual size.", true);
-  if (format !== "stl" && format !== "glb") {
-    exportMessage("Choose STL, 3MF or GLB.", true);
-    return;
-  }
-  let stlMM = format === "stl" ? Number(printSize.value) : undefined;
-  let calibratedLongestMM = 0;
-  if (loadingProject || xrBlocked()) return;
-  const quality = document.querySelector<HTMLSelectElement>("#export-quality")!
-    .value as ExportQuality;
-  const memoryChoice = selectedExportMemory();
-  const refineSlots = slotControl.checked;
-  const refineSlotFaces = refineSlots && slotFaceControl.checked;
-  if (
-    refineSlots &&
-    (format === "glb"
-      ? scope !== "composite"
-      : scope === "composite" || !layers.project.layerStack.layers.some((l) => l.assemblyPart))
-  ) {
-    exportMessage(
-      "Local slot refinement requires printable STL parts or Unified Boolean GLB. Turn it off for this scope.",
-      true,
-    );
-    return;
-  }
-  if (
-    refinePartEdges.checked &&
-    (scope === "composite" || !layers.project.layerStack.layers.some((l) => l.assemblyPart))
-  ) {
-    exportMessage(
-      "Surface refinement requires printable STL parts. Turn it off for this scope.",
-      true,
-    );
-    return;
-  }
-  stop();
-  if (
-    format === "stl" &&
-    scope !== "composite" &&
-    layers.project.layerStack.layers.some((l) => l.assemblyPart)
-  ) {
-    if (printSizing.value !== "actual") {
-      exportMessage(
-        "Printable parts retain calibrated assembly dimensions. Choose 1:1, or Unified Boolean to scale the whole assembly together.",
-        true,
-      );
-      return;
-    }
-    if (document.querySelector<HTMLInputElement>("#export-curved")!.checked) {
-      exportMessage(
-        "Printable parts use calibrated STL. Turn off legacy curved reduction or choose Unified Boolean.",
-        true,
-      );
-      return;
-    }
-    const assembly = precision!.primitives.assembly;
-    assembly.exportQuality = quality;
-    assembly.exportMemoryLimit = memoryChoice;
-    assembly.exportResolution = exportResolution(Number(exportResolutionControl.value));
-    if (scope === "selected") {
-      const owner = partOwner(layers.project.layerStack, layers.project.activeLayerId);
-      if (!owner) {
-        exportMessage(
-          "Select an object in a printable part, or use Assembly / Fit to assign it.",
-          true,
-        );
-        return;
-      }
-      assembly.partA = owner;
-    }
-    clearPreparedExport();
-    loadingProject = true;
-    exportAbort = new AbortController();
-    exportAbort.signal.addEventListener("abort", () => void assembly.run("cancel"), { once: true });
-    cancelExport.style.visibility = "visible";
-    ui.projectBusy(true, true);
-    exportFeedback.start();
-    exportMessage(plate ? "Preparing 3MF parts…" : "Preparing STL export…");
-    const signal = exportAbort.signal;
-    try {
-      recovery?.cancelJob();
-      await recovery?.settle();
-      await paint();
-      if (signal.aborted) throw new Error("Export cancelled.");
-      if (plate) plateEntries = [];
-      const expected = scope === "selected" ? 1 : assembly.parts.filter((p) => p.visible).length;
-      await assembly.run(scope === "selected" ? "export" : "export-all");
-      if (plateEntries) {
-        if (signal.aborted || !expected || plateEntries.length !== expected)
-          throw new Error(signal.aborted ? "3MF export cancelled." : assembly.status);
-        preparePlate(plateEntries, layers.project.name, memoryChoice);
-      } else
-        exportMessage(assembly.status, !signal.aborted && !/STLs? ready\./.test(assembly.status));
-    } catch (error) {
-      exportMessage(message(error), true);
-    } finally {
-      if (plateEntries && !releasePlate) partDownloadBytes = 0;
-      plateEntries = undefined;
-      exportFeedback.stop();
-      exportAbort = null;
-      cancelExport.style.visibility = "hidden";
-      loadingProject = false;
-      ui.projectBusy(false);
-      printSize.disabled = printSizing.value === "actual";
-      refresh();
-    }
-    return;
-  }
-  // Resolve the default only after calibrated assembly exports have returned.
-  const curvedReduction = selectedCurvedReduction();
-  clearPreparedExport();
-  const name =
-    scope === "selected"
-      ? layers.active.layer.name
-      : scope === "composite"
-        ? `${layers.project.name}-boolean`
-        : layers.project.name;
-  const filename = exportFilename(name, format);
-  if (layers.deforming || layers.previewing) {
-    exportMessage("Finish or cancel Move before exporting.", true);
-    return;
-  }
-  recovery?.cancelJob();
-  loadingProject = true;
-  exportAbort = new AbortController();
-  const signal = exportAbort.signal;
-  ui.projectBusy(true, true);
-  syncTransformUI();
-  transformTools?.sync();
-  cancelExport.style.visibility = "visible";
-  exportFeedback.start();
-  exportMessage("Preparing sculpture…");
-  let exportStage = "preparation";
-  try {
-    const budget = new ExportBudget(quality, memoryChoice);
-    await recovery?.settle();
-    if (signal.aborted) throw new Error("Export cancelled.");
-    await paint();
-    await withExportMemory(
-      layers,
-      async () => {
-        let prepared: Awaited<ReturnType<typeof prepareBooleanExport>> | undefined;
-        try {
-          let sources: ExportSource[];
-          const selected =
-            scope === "selected" && stlMM !== undefined
-              ? selectedOverlayProject(layers.project)
-              : undefined;
-          if (
-            !selected &&
-            scope === "selected" &&
-            layers.project.layerStack.layers.some(
-              (l) => l.booleanModifiers?.length || l.array?.enabled,
-            )
-          )
-            throw new Error("Choose visible Boolean result export for scenes with live modifiers.");
-          if (selected || exportNeedsEvaluation(layers.project, scope, stlMM !== undefined)) {
-            exportMessage("Preparing a memory-bounded Boolean export…");
-            prepared = await prepareBooleanExport(
-              layers,
-              selected ?? layers.project,
-              signal,
-              stlMM !== undefined,
-              (p) => {
-                exportStage = p.stage;
-                exportFeedback.progress(p);
-                exportMessage(
-                  `${p.stage} · ${Math.round((100 * p.completed) / Math.max(1, p.total))}% of stage`,
-                );
-              },
-              budget,
-              exportResolution(Number(exportResolutionControl.value)),
-              true,
-              undefined,
-              undefined,
-              { refineSlots, refineSlotFaces },
-            );
-            sources = prepared.sources;
-          } else
-            sources = layers.exportSources(
-              scope === "selected" ? "selected" : "visible",
-              stlMM === undefined,
-            );
-          // Both preparation paths already omit paint for STL. Keep the
-          // committed chunk indices that describe each triangle's corners.
-          const actualDimensions = physicalExportDimensionsMM(
-            sources,
-            display.precision.millimetresPerUnit,
-          );
-          calibratedLongestMM = Math.max(...actualDimensions);
-          const sizing = exportSizing(
-            actualDimensions,
-            printSizing.value === "actual" ? "actual" : "target",
-            Number(printSize.value),
-          );
-          exportSummary.textContent = `${scope === "composite" && prepared ? "Unified evaluated SDF" : prepared ? `${scope} · evaluated SDF` : scope} · ${printSizing.value === "actual" ? "Actual size (1:1)" : "Scale to target"} · Actual ${actualDimensions.map((n) => n.toFixed(3)).join(" × ")} mm → Export ${sizing.dimensionsMM.map((n) => n.toFixed(3)).join(" × ")} mm · ${sizing.scale.toFixed(6)}× · ${quality}${prepared ? ` · evaluated ${prepared.resolution}³ · max ${exportResolutionControl.value}³${prepared.profile.evaluation.capped ? " · Warning: sample target capped at selected maximum; inspect spacing in print report" : ""}` : " · committed surface"}`;
-          await paint();
-          if (stlMM !== undefined) stlMM = sizing.longestMM;
-          else
-            sources = physicalGLBSources(
-              sources,
-              display.precision.millimetresPerUnit * sizing.scale,
-            );
-          exportStage = "mesh encoding";
-          const maxBytes = budget.encoderBytes(
-            sources,
-            format,
-            prepared?.retainedBytes ?? (() => layers.trackedBytes),
-            prepared ? (shortfall) => layers.reclaimExportDisplayBytes(shortfall) : undefined,
-            curvedReduction,
-          );
-          exportSummary.textContent += ` · ${budget.automatic ? "Auto memory" : "Memory"} ${budget.limit / 1048576} MiB`;
-          const result = await exportGlbAsync(sources, quality, {
-            signal,
-            stlMM,
-            curvedReduction,
-            maxBytes,
-            progress: (p) => {
-              exportStage = p.stage;
-              exportFeedback.progress(p);
-              exportMessage(
-                `${p.stage} · ${Math.round((100 * p.completed) / Math.max(1, p.total))}% of stage · Cancel available`,
-              );
-            },
-          });
-          const actualTriangles =
-            result.report?.triangles ?? result.stats.reduce((n, stat) => n + stat.triangles, 0);
-          exportSummary.textContent += ` · ${format.toUpperCase()} · Actual generated ${actualTriangles.toLocaleString()} triangles · ${Math.ceil(result.estimatedBytes / 1048576)} MiB encoder admission estimate`;
-          const slots = prepared?.profile.refinement?.slots;
-          if (slots && prepared)
-            exportSummary.textContent +=
-              " · " +
-              describeSlots(
-                slots,
-                prepared.sources[0].step * display.precision.millimetresPerUnit * sizing.scale,
-              );
-          if (prepared && result.stats[0]) {
-            result.stats[0].inputTriangles += prepared.removedTriangles;
-            result.stats[0].planarRemoved += prepared.removedTriangles;
-            result.stats[0].maxPlanarDeviation = Math.max(
-              result.stats[0].maxPlanarDeviation,
-              prepared.maxPlanarDeviation,
-            );
-            if (result.report && stlMM !== undefined)
-              result.report.effectiveResolutionMM =
-                (Math.max(...prepared.sources.map((source) => source.step)) *
-                  stlMM *
-                  display.precision.millimetresPerUnit) /
-                calibratedLongestMM;
-          }
-          if (signal.aborted) throw new Error("Export cancelled.");
-          exportProfile.textContent = JSON.stringify(
-            {
-              scope,
-              format,
-              quality,
-              backend: result.backend,
-              memoryBudgetBytes: budget.limit,
-              automaticMemory: budget.automatic,
-              encoderAdmissionBytes: result.estimatedBytes,
-              geometryBytes: result.geometryBytes,
-              outputBytes: result.data.byteLength,
-              preparation: prepared?.profile,
-              encodingWallMs: result.milliseconds,
-              stagesWallMs: result.timings,
-              note: "Sampling/meshing are compositor compute times. Other stages are elapsed wall time including cooperative waits. Worker round trip overlaps encoding; do not sum. Admission/derived bytes are not process RSS. Download preparation excludes browser disk write.",
-            },
-            null,
-            2,
-          );
-          const encodedView = new DataView(result.data);
-          if (
-            format === "stl"
-              ? result.data.byteLength < 84 ||
-                !result.report ||
-                84 + encodedView.getUint32(80, true) * 50 !== result.data.byteLength
-              : result.data.byteLength < 12 || encodedView.getUint32(0, true) !== 0x46546c67
-          )
-            throw new Error("Export format mismatch. No file downloaded.");
-          if (stlMM !== undefined) {
-            const report = result.report!;
-            printReport.textContent = [
-              `${printSizing.value === "actual" ? "Project physical scale" : "Target size override"} · calibrated scope longest ${calibratedLongestMM.toFixed(3)} mm · export ${(stlMM / calibratedLongestMM).toFixed(6)}× project scale`,
-              `Physical size: ${report.dimensions.map((n) => n.toFixed(3)).join(" × ")} mm`,
-              ...(report.effectiveResolutionMM === undefined
-                ? []
-                : [`Boolean evaluation spacing: ${report.effectiveResolutionMM.toFixed(4)} mm`]),
-              ...(report.planarPatchDeviationMM === undefined
-                ? []
-                : [
-                    `Whole-region pass round-off bound: ${report.planarPatchDeviationMM.toPrecision(3)} mm (sampling and local cleanup excluded)`,
-                  ]),
-              `${report.triangles.toLocaleString()} triangles · ${report.components} connected surfaces`,
-              ...(report.curvedReduction ? [curvedReductionSummary(report.curvedReduction)] : []),
-              `Open edges: ${report.boundaryEdges} · Non-manifold edges: ${report.nonManifoldEdges} · Winding conflicts: ${report.inconsistentEdges}`,
-              `Degenerate triangles: ${report.degenerateTriangles} · Inward surfaces: ${report.invertedComponents}`,
-              ...report.blocking.map((s) => "BLOCKED: " + s),
-              ...report.warnings.map((s) => "WARNING: " + s),
-              ...report.unsupported.map((s) => "NOT CHECKED / LIMIT: " + s),
-            ].join("\n");
-            if (report.blocking.length)
-              throw new Error("STL blocked: " + report.blocking.join(" "));
-            if (plate) {
-              preparePlate(
-                [
-                  plateEntry(
-                    name,
-                    result.data,
-                    report,
-                    scope === "selected"
-                      ? layers.project.layerStack.get(
-                          selected?.activeLayerId ?? layers.project.activeLayerId,
-                        )
-                      : sources.length === 1 && sources[0].layerId
-                        ? layers.project.layerStack.get(sources[0].layerId)
-                        : undefined,
-                  ),
-                ],
-                name,
-                memoryChoice,
-              );
-              return;
-            }
-            const attachment = {
-              name: filename.replace(/\.stl$/i, "-print-report.json"),
-              data: new Blob(
-                [
-                  JSON.stringify(
-                    { ...report, scope, targetLongestMM: stlMM, quality, repairs: result.stats },
-                    null,
-                    2,
-                  ),
-                ],
-                { type: "application/json" },
-              ),
-            };
-            prepareExportDownload(result.data, name, filename, "stl", actualTriangles, attachment);
-            printReportDownload.hidden = false;
-            printReportDownload.onclick = () => download(attachment.data, attachment.name);
-            if (report.curvedReduction)
-              exportSummary.textContent += ` · ${curvedReductionSummary(report.curvedReduction)}`;
-            if (report.warnings.length) {
-              exportMessage("Print warnings in Extra info.");
-            } else {
-              exportMessage("");
-            }
-            return;
-          }
-          prepareExportDownload(result.data, name, filename, "glb", actualTriangles);
-          exportMessage("");
-        } finally {
-          prepared?.dispose();
-        }
-      },
-      (warning) => exportMessage(warning, true),
-    );
-  } catch (error) {
-    const failure = exportFailure(error, exportStage, signal.aborted, signal.reason);
-    exportMessage(failure.text, failure.error);
-  } finally {
-    exportFeedback.stop();
-    exportAbort = null;
-    cancelExport.style.visibility = "hidden";
-    loadingProject = false;
-    syncView();
-    ui.projectBusy(false);
-    printSize.disabled = printSizing.value === "actual";
-    syncTransformUI();
-  }
-}
-document.getElementById("export")!.addEventListener("click", () => void exportSculpt("visible"));
-document
-  .getElementById("export-selected")!
-  .addEventListener("click", () => void exportSculpt("selected"));
-document
-  .getElementById("export-boolean")!
-  .addEventListener("click", () => void exportSculpt("composite"));
-const exportFormat = document.querySelector<HTMLSelectElement>("#export-format")!;
-const printPanel = document.createElement("details");
-printPanel.id = "print-panel";
-printPanel.innerHTML =
-  "<summary>Print report</summary><p>Review this report before downloading STL. Unsupported checks still require inspection in your slicer.</p>";
-const printSize = document.createElement("input");
-printSize.id = "print-size";
-printSize.type = "number";
-printSize.min = "0.1";
-printSize.max = "10000";
-printSize.value = "200";
-printSize.step = "0.1";
-printSize.addEventListener("input", () => clearPreparedExport());
-const printSizing = document.createElement("select");
-printSizing.id = "export-sizing";
-printSizing.innerHTML =
-  '<option value="actual">Actual size (1:1)</option><option value="target">Scale to target</option>';
-printSize.disabled = true;
-const printPhysicalLabel = document.createElement("label");
-printPhysicalLabel.append(document.createTextNode("Physical size "), printSizing);
-const printLabel = document.createElement("label");
-printLabel.textContent = "Target longest side (mm)";
-printLabel.hidden = true;
-printLabel.append(printSize);
-printLabel.title =
-  "Aspect ratio stays locked. Target sizing overrides project physical calibration.";
-const projectPrintSize = document.createElement("button");
-projectPrintSize.disabled = true;
-projectPrintSize.textContent = "Use selected physical size";
-projectPrintSize.onclick = () => {
-  try {
-    if (loadingProject || xrBlocked()) return;
-    if (layers.selectedGroupId)
-      throw new Error(
-        "Select an individual layer for this shortcut, or use project physical scale with Export all layers.",
-      );
-    printSize.value = String(
-      Math.max(...selectionDimensions(layers)) * display.precision.millimetresPerUnit,
-    );
-    clearPreparedExport();
-    exportMessage(
-      "Selected physical longest dimension copied. Export Selected to retain this scale.",
-    );
-  } catch (error) {
-    exportMessage(message(error), true);
-  }
-};
-printLabel.append(projectPrintSize);
-printSizing.onchange = () => {
-  printSize.disabled = printSizing.value === "actual";
-  printLabel.hidden = printSizing.value === "actual";
-  projectPrintSize.disabled = printSizing.value === "actual";
-  clearPreparedExport();
-  exportSummary.textContent = `Sizing: ${printSizing.selectedOptions[0].textContent}. Exact evaluated bounds will be measured before encoding.`;
-  exportMessage(
-    printSizing.value === "actual"
-      ? "Export uses this scope’s calibrated physical dimensions. Target sizing is disabled."
-      : "Export uses the target longest dimension, overriding project physical scale.",
-  );
-};
-document.getElementById("export-selected")!.before(printPhysicalLabel, printLabel);
-const exportSummary = document.createElement("p");
-exportSummary.id = "export-summary";
-exportSummary.textContent =
-  "Project size is preserved (1:1). Prepare an export to review its dimensions.";
-const exportResult = document.createElement("div");
-exportResult.id = "export-result";
-const exportProfileDetails = document.createElement("details");
-exportProfileDetails.innerHTML = "<summary>Performance and resource report</summary>";
-const exportProfile = document.createElement("pre");
-exportProfile.style.whiteSpace = "pre-wrap";
-exportProfileDetails.append(exportProfile);
-const printableDownloads = document.createElement("div");
-printableDownloads.id = "export-part-downloads";
-let partDownloadURLs: string[] = [];
-let partDownloadBytes = 0;
-const partMeasurements: AccuracyReport[] = [];
-const exportStatus = document.createElement("p");
-exportStatus.setAttribute("role", "status");
-const exportDownloadIcon =
-  '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
-const exportTriangleCount = (triangles: number) =>
-  `${new Intl.NumberFormat(undefined, { maximumFractionDigits: triangles < 100 ? 3 : 1 }).format(triangles / 1000)}k triangles`;
-const exportDownloadLabel = (name: string) => (name.length <= 24 ? `Download: ${name}` : name);
-const preparedExport = document.createElement("div");
-preparedExport.className = "export-part prepared-export";
-preparedExport.hidden = true;
-preparedExport.innerHTML =
-  '<div class="export-part-heading"><p></p></div><details><summary>Extra info</summary></details>';
-const preparedHeading = preparedExport.querySelector(".export-part-heading")!;
-const preparedExtra = preparedExport.querySelector("details")!;
-const printDownload = document.createElement("a");
-printDownload.id = "export-download";
-printDownload.className = "export-part-download";
-printDownload.innerHTML = `${exportDownloadIcon}<span class="export-download-name"></span>`;
-preparedHeading.prepend(printDownload);
-printDownload.style.visibility = "hidden";
-exportResult.append(
-  exportSummary,
-  exportStatus,
-  preparedExport,
-  cancelExport,
-  printableDownloads,
-  exportProfileDetails,
-);
-const exportFeedback = createExportFeedback(exportResult, (busy) => ui.activity("export", busy));
-document.getElementById("export-boolean")!.after(exportResult);
-cancelExport.hidden = false;
-cancelExport.style.visibility = "hidden";
-let preparedExportURL: string | null = null;
-function exportMessage(text: string, error = false) {
-  exportStatus.textContent = text;
-  exportStatus.classList.toggle("error", error);
-  exportStatus.setAttribute("role", error ? "alert" : "status");
-}
-let plateEntries: PlateEntry[] | undefined;
-let releasePlate: (() => void) | undefined;
-let plateCheck: PlateOrientation | undefined;
-let profileControls: ReturnType<typeof import("./manufacturing-ui").mountManufacturing>;
-function preparePlate(entries: PlateEntry[], name: string, memory: ExportMemoryChoice) {
-  const source = layers,
-    revision = source.sourceRevision,
-    units = display.precision.millimetresPerUnit;
-  const current = () =>
-    layers === source &&
-    source.sourceRevision === revision &&
-    display.precision.millimetresPerUnit === units;
-  const available =
-    (memory === "auto" ? EXPORT_MEMORY_MAX : memory) -
-    source.trackedBytes -
-    source.composite.trackedBytes;
-  const warnings = entries.reduce((n, e) => n + e.report.warnings.length, 0);
-  exportSummary.textContent =
-    "3MF · " +
-    entries.length +
-    " " +
-    (entries.length === 1 ? "object" : "objects") +
-    " · Actual size (1:1)";
-  exportMessage(warnings ? "Review the print warnings in the part reports." : "");
-  releasePlate = mountPrintPlate(
-    printableDownloads,
-    entries,
-    name,
-    projectBrowser.file?.directory,
-    available,
-    current,
-    {
-      select(orientation) {
-        plateCheck = orientation;
-        if (manufacturing.open) profileControls?.refresh();
-        else manufacturing.open = true;
-      },
-      changed(id, axis, onChecked) {
-        if (plateCheck?.id === id && plateCheck.axis !== axis) plateCheck = undefined;
-        return profileControls?.faceChanged(id, axis, onChecked) ?? false;
-      },
-    },
-  );
-}
-function clearPreparedExport() {
-  plateCheck = undefined;
-  releasePlate?.();
-  releasePlate = undefined;
-  for (const url of partDownloadURLs) URL.revokeObjectURL(url);
-  partDownloadURLs = [];
-  partDownloadBytes = 0;
-  printableDownloads.replaceChildren();
-  partMeasurements.length = 0;
-  if (preparedExportURL) URL.revokeObjectURL(preparedExportURL);
-  preparedExportURL = null;
-  preparedExport.hidden = true;
-  preparedExport.querySelector(".save-export-folder")?.remove();
-  preparedExtra.open = false;
-  if (exportSummary.parentElement === preparedExtra) {
-    exportResult.prepend(exportSummary);
-    exportResult.append(exportProfileDetails);
-    exportResult.after(printPanel);
-    printReport.before(printReportDownload);
-  }
-  printDownload.removeAttribute("href");
-  printDownload.removeAttribute("download");
-  printDownload.onclick = null;
-  printDownload.style.visibility = "hidden";
-  printReportDownload.hidden = true;
-  printReportDownload.onclick = null;
-  printReport.textContent = "";
-  exportProfile.textContent = "";
-}
-function prepareExportDownload(
-  data: ArrayBuffer,
-  name: string,
-  filename: string,
-  format: "stl" | "glb",
-  triangles: number,
-  report?: { name: string; data: Blob },
-) {
-  const preparationStart = performance.now();
-  const blob = new Blob([data], { type: format === "stl" ? "model/stl" : "model/gltf-binary" });
-  preparedExportURL = URL.createObjectURL(blob);
-  exportProfile.textContent += `\nBlob / download URL preparation: ${(performance.now() - preparationStart).toFixed(3)} ms. Browser disk-write timing unavailable.`;
-  printDownload.href = preparedExportURL;
-  printDownload.download = filename;
-  const fileType = format.toUpperCase();
-  printDownload.setAttribute("aria-label", `Download ${filename}`);
-  printDownload.querySelector(".export-download-name")!.textContent = exportDownloadLabel(name);
-  preparedHeading.querySelector("p")!.textContent = exportTriangleCount(triangles);
-  preparedExtra.append(printReportDownload, exportSummary, printPanel, exportProfileDetails);
-  preparedExport.hidden = false;
-  printDownload.style.visibility = "visible";
-  const preparedRevision = layers.sourceRevision;
-  const source = layers,
-    url = preparedExportURL;
-  folderExport(
-    preparedExport,
-    projectBrowser.file?.directory,
-    [{ name: filename, data: blob }, ...(report ? [report] : [])],
-    () =>
-      layers === source && preparedRevision === layers.sourceRevision && url === preparedExportURL,
-    exportMessage,
-  );
-  printDownload.onclick = (event) => {
-    if (preparedRevision !== layers.sourceRevision) {
-      event.preventDefault();
-      clearPreparedExport();
-      exportMessage("Source changed. Prepare this export again before downloading.", true);
-      return;
-    }
-    exportMessage(`${fileType} download requested.`);
-  };
-}
-window.addEventListener("pagehide", clearPreparedExport);
-const printReportDownload = document.createElement("button");
-printReportDownload.id = "export-report-download";
-printReportDownload.textContent = "Download optional print report (.json)";
-printReportDownload.hidden = true;
-printPanel.append(printReportDownload);
-const printReport = document.createElement("pre");
-printReport.style.whiteSpace = "pre-wrap";
-printReport.setAttribute("role", "status");
-printPanel.append(printReport);
-document.getElementById("export-boolean")!.parentElement!.append(printPanel);
+const openProjectFile = projectOpen.open;
 const newsPanel = mountWhatsNew(document.getElementById("xr-tips-slot")!, whatsNew);
 const showReleaseNotes = mountReleaseNotice(newsPanel, __APP_VERSION__, returningVisitor);
-mountExportDialog(
-  exportEstimate,
-  () => loadingProject || xrBlocked(),
-  () => layers.project.layerStack.layers.some((l) => l.assemblyPart),
-);
-const manufacturing = document.createElement("details");
-manufacturing.id = "manufacturing-profiles";
-manufacturing.innerHTML = "<summary>Manufacturing profiles</summary>";
-document.getElementById("export-scopes")?.before(manufacturing);
-manufacturing.ontoggle = async function loadProfiles() {
-  if (!manufacturing.open) return;
-  manufacturing.ontoggle = null;
-  try {
-    const { mountManufacturing } = await import("./manufacturing-ui");
-    profileControls = mountManufacturing(
-      manufacturing,
-      () => layers,
-      () => loadingProject || xrBlocked(),
-      download,
-      () => {
-        const selection = plateCheck;
-        plateCheck = undefined;
-        return selection;
-      },
-    );
-  } catch {
-    plateCheck = undefined;
-    manufacturing.open = false;
-    manufacturing.ontoggle = loadProfiles;
-    exportMessage("Unable to load manufacturing profiles. Open the panel to retry.", true);
-  }
-};
-const refinePartEdges = document.querySelector<HTMLInputElement>("#export-refinement")!;
-const slotControl = document.querySelector<HTMLInputElement>("#export-slots")!;
-const slotFaceControl = document.querySelector<HTMLInputElement>("#export-slot-faces")!;
-for (const id of [
-  "export-slots",
-  "export-slot-faces",
-  "export-refinement",
-  "export-curved",
-  "export-curved-detail",
-  "export-curved-tolerance",
-])
-  document.getElementById(id)!.addEventListener("input", () => clearPreparedExport());
-const markedPartsExport = document.createElement("button");
-markedPartsExport.id = "export-marked-parts";
-markedPartsExport.textContent = "Marked printable parts · STL";
-markedPartsExport.onclick = () => {
-  if (loadingProject || xrBlocked()) return;
-  if (!layers.project.layerStack.layers.some((l) => l.assemblyPart)) {
-    exportMessage("Assign printable parts in Assembly / Fit first.", true);
-    return;
-  }
-  if (exportFormat.value !== "stl") {
-    exportMessage("Marked printable parts require STL. Choose STL and 1:1 sizing.", true);
-    return;
-  }
-  void exportSculpt("visible");
-};
-document.getElementById("export-boolean")!.after(markedPartsExport);
-document.getElementById("export-dialog")!.addEventListener("close", () => {
-  if (releasePlate) clearPreparedExport();
-});
-function syncExportFormat() {
-  const plate = exportFormat.value === "3mf";
-  markedPartsExport.hidden = plate;
-  if (plate && printSizing.value !== "actual") {
-    printSizing.value = "actual";
-    printSizing.dispatchEvent(new Event("change"));
-  }
-  printLabel.hidden = printSizing.value === "actual";
-  printPhysicalLabel.hidden = true;
-  printPanel.hidden = exportFormat.value !== "stl";
-  clearPreparedExport();
-}
-exportFormat.addEventListener("change", () => {
-  syncExportFormat();
-  exportEstimate();
-  exportMessage("");
-});
-syncExportFormat();
 
 editorTools = new EditorToolState({
   layers: () => layers,
@@ -3893,172 +2945,8 @@ primitivesUI = primitiveUI(
     source: () => transformTools?.primitivePreview,
   },
 );
-precision.primitives.assembly.exportOptions = {
-  retainedDownloadBytes: () => partDownloadBytes,
-  get refineSlotFaces() {
-    return slotFaceControl.checked && this.refineSlots;
-  },
-  get refineSlots() {
-    return slotControl.checked && document.querySelector<HTMLDialogElement>("#export-dialog")!.open;
-  },
-  get refineEdges() {
-    return (
-      refinePartEdges.checked && document.querySelector<HTMLDialogElement>("#export-dialog")!.open
-    );
-  },
-  encode: async (sources, quality, maxBytes, stlMM, work = new ExportWork()) => {
-    const result = await exportGlbAsync(sources, quality, {
-      maxBytes,
-      stlMM,
-      signal: work.signal,
-      progress: work.progress,
-    });
-    work.check();
-    if (!result.report) throw new Error("Export worker did not return an STL print report.");
-    return { ...result, report: result.report };
-  },
-  progress: (p) => {
-    if (!exportAbort) return;
-    exportFeedback.progress(p);
-    exportMessage(
-      p.stage +
-        " · " +
-        Math.round((100 * p.completed) / Math.max(1, p.total)) +
-        "% · Cancel available",
-    );
-  },
-};
-precision.primitives.assembly.exportSummary = async (dimensions) => {
-  const bounds = dimensions.map((n) => n.toFixed(3)).join(" × ");
-  exportSummary.textContent = `Printable part · Actual size (1:1) · Actual ${bounds} mm → Export ${bounds} mm · 1.000000× · ${precision!.primitives.assembly.exportQuality} · max ${precision!.primitives.assembly.exportResolution}³`;
-  await paint();
-};
-precision.primitives.assembly.onExport = (result, partId) => {
-  if (plateEntries) {
-    partDownloadBytes += result.data.byteLength;
-    if (partDownloadBytes + layers.trackedBytes > result.profile.memoryBudgetBytes)
-      throw new Error(
-        "Prepared parts exceed the export memory budget. Choose fewer parts or increase memory.",
-      );
-    plateEntries.push(
-      plateEntry(result.name, result.data, result.report, layers.project.layerStack.get(partId)),
-    );
-    return;
-  }
-  const preparationStart = performance.now();
-  const name = result.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-  if (document.querySelector<HTMLDialogElement>("#export-dialog")!.open) {
-    if (
-      partDownloadBytes + result.data.byteLength >
-      Math.min(32 * 1048576, Math.max(0, result.profile.memoryBudgetBytes - layers.trackedBytes))
-    )
-      throw new Error(
-        "Prepared part downloads exceed their 32 MiB/available memory budget. Export one part at a time; source kept.",
-      );
-    const revision = layers.sourceRevision;
-    const { report } = result;
-    const row = document.createElement("div");
-    row.className = "export-part";
-    row.innerHTML = `<div class="export-part-heading">
-      <a class="export-part-download">
-        ${exportDownloadIcon}
-        <span class="export-download-name"></span>
-      </a>
-      <p></p>
-    </div>
-    <details><summary>Extra info</summary><p></p><ul></ul><a>Download print report (.json)</a></details>`;
-    row.querySelector(".export-download-name")!.textContent = exportDownloadLabel(result.name);
-    row.querySelector("p")!.textContent = exportTriangleCount(report.triangles);
-    const details = row.querySelector("details")!;
-    const dimensions = report.dimensions.map((n) => n.toFixed(3)).join(" × ");
-    details.querySelector("p")!.textContent =
-      `${dimensions} mm · ${result.profile.automaticMemory ? "Auto memory" : "Memory"} ${result.profile.memoryBudgetBytes / 1048576} MiB · ${report.components} ${report.components === 1 ? "surface" : "surfaces"} · ${report.boundaryEdges} open edges · ${report.nonManifoldEdges} non-manifold edges · ${report.inconsistentEdges} winding issues`;
-    if (report.refinement?.slots)
-      details.querySelector("p")!.textContent +=
-        " · " + describeSlots(report.refinement.slots, report.effectiveResolutionMM!);
-    if (report.refinement && refinePartEdges.checked)
-      details.querySelector("p")!.textContent += " · Experimental surface refinement";
-    if (report.accuracy) {
-      const summary = details.querySelector("summary")!;
-      summary.textContent = report.warnings.length
-        ? "Dimensions and warnings · Review fit"
-        : "Dimensions and print checks";
-      const measurements = document.createElement("p");
-      measurements.style.whiteSpace = "pre-line";
-      measurements.textContent = describeAccuracy(report.accuracy);
-      details.querySelector("a")!.before(measurements);
-    }
-    const warnings = details.querySelector("ul")!;
-    warnings.hidden = !report.warnings.length;
-    for (const warning of report.warnings) {
-      const item = document.createElement("li");
-      item.textContent = warning;
-      warnings.append(item);
-    }
-    const stl = row.querySelector(".export-part-download")!;
-    stl.setAttribute("aria-label", `Download ${result.name} STL`);
-    const attachments = [];
-    for (const [link, blob, filename] of [
-      [stl, new Blob([result.data], { type: "model/stl" }), `${name}.stl`],
-      [
-        details.querySelector("a")!,
-        new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }),
-        `${name}-print-report.json`,
-      ],
-    ] as const) {
-      const url = URL.createObjectURL(blob);
-      attachments.push({ name: filename, data: blob });
-      partDownloadURLs.push(url);
-      link.setAttribute("href", url);
-      link.setAttribute("download", filename);
-      link.addEventListener("click", (event) => {
-        if (revision !== layers.sourceRevision) {
-          event.preventDefault();
-          clearPreparedExport();
-          exportMessage("Source changed. Prepare printable parts again.", true);
-        }
-      });
-    }
-    folderExport(
-      row,
-      projectBrowser.file?.directory,
-      attachments,
-      () => row.isConnected && revision === layers.sourceRevision,
-      exportMessage,
-    );
-    partDownloadBytes += result.data.byteLength;
-    printableDownloads.append(row);
-    if (report.accuracy) {
-      partMeasurements.push(report.accuracy);
-      printableDownloads.querySelector(".lid-clearance")?.remove();
-      const gaps = clearanceSummary(partMeasurements, layers.project.layerStack);
-      if (gaps) {
-        const message = document.createElement("p");
-        message.className = "lid-clearance";
-        message.textContent = gaps;
-        printableDownloads.prepend(message);
-      }
-    }
-    exportProfile.textContent +=
-      JSON.stringify(
-        {
-          part: result.name,
-          backend: result.backend,
-          ...result.profile,
-          encoding: result.timings,
-          downloadPreparationMs: performance.now() - preparationStart,
-        },
-        null,
-        2,
-      ) + "\n";
-    return;
-  }
-  download(new Blob([result.data], { type: "model/stl" }), `${name}.stl`);
-  download(
-    new Blob([JSON.stringify(result.report, null, 2)], { type: "application/json" }),
-    `${name}-print-report.json`,
-  );
-};
+
+desktopExport.connectAssembly(precision.primitives.assembly);
 precision.primitives.assembly.beforePick = () => {
   stop();
   precision!.start(0);
@@ -4350,7 +3238,7 @@ const libraryDialog = document.createElement("dialog");
 libraryDialog.className = "project-library-dialog";
 libraryDialog.setAttribute("aria-label", "Project library");
 document.body.append(libraryDialog);
-libraryDialog.addEventListener("close", () => projectLoadAbort?.abort());
+libraryDialog.addEventListener("close", () => projectOpen.cancel());
 let libraryRenderKey = "";
 function renderProjectBrowser() {
   if (!libraryDialog.open) return;
@@ -4383,7 +3271,7 @@ const projectBrowser = new ProjectBrowser(
     ready: () => !loadingProject && layers.recoveryReady,
     changed: () => {
       ui.activity("library", projectBrowser.busy);
-      updateSaveIndicator();
+      recoveryUI.updateSaveIndicator();
       renderProjectBrowser();
       if (!projectBrowser.busy) {
         layers.project.name = projectBrowser.name;
@@ -4401,15 +3289,7 @@ const projectBrowser = new ProjectBrowser(
       stop();
       try {
         await recovery?.settle();
-        const settings: ProjectSettings = {
-          ...ui.archiveSettings,
-          camera: xrBlocked()
-            ? source.project.settings.camera
-            : cameraForProjectSave(
-                { position: camera.position.toArray(), target: controls.target.toArray() },
-                source.project.settings.camera,
-              ),
-        };
+        const settings = archiveSettings(source);
         const presentation = display.snapshot(source.project.id, source.project.layerStack.layers),
           tools = editorTools?.snapshotPreferences(),
           current = () => layers === source && recoveryKey() === key;
@@ -4438,7 +3318,10 @@ const projectBrowser = new ProjectBrowser(
       return captureProjectThumbnail(renderer, layers.group);
     },
     open: async (data, name) => {
-      const opened = await openProjectFile(new File([], `${name}.form`), data, undefined, true);
+      const opened = await openProjectFile(new File([], `${name}.form`), {
+        source: "library",
+        data,
+      });
       if (opened) libraryDialog.close();
       return opened;
     },
@@ -4553,42 +3436,15 @@ xrExperience = new XRExperience(
         await leaveForProject(
           xrExperience!.session,
           () => !loadingProject && !ui.modalOpen && layers.recoveryReady,
-          () => {
-            const target = document.getElementById(
-              (
-                {
-                  new: "new-project",
-                  open: "open-project",
-                  save: "save-project",
-                  export: "open-export",
-                  print: "open-export",
-                  recover: "restore-recovery",
-                  shapes: "personal-shapes",
-                } as const
-              )[action],
-            )!;
-            if (action === "print" || action === "export") {
-              exportFormat.value = action === "print" ? "stl" : "glb";
-              syncExportFormat();
-            }
-            if (action === "shapes") workspace?.show("sculpt");
-            if (action === "recover") {
-              updateRecoveryUI();
-              (recoveryAvailable as HTMLDetailsElement).open = true;
-            }
-            target.scrollIntoView({ block: "center" });
-            target.focus();
-            ui.projectMessage(
-              `Continue ${action === "recover" ? "recovery" : action} in the browser panel. Use Enter Studio / Passthrough when ready.`,
-            );
-            if (
-              action === "new" ||
-              action === "print" ||
-              action === "export" ||
-              action === "shapes"
-            )
-              target.click();
-          },
+
+          () =>
+            showProjectAction(action, {
+              target: (id) => requiredElement<HTMLElement>(`#${id}`),
+              selectFormat: desktopExport.selectFormat,
+              showShapes: () => workspace?.show("sculpt"),
+              showCheckpoints: recoveryUI.showCheckpoints,
+              message: (text) => ui.projectMessage(text),
+            }),
         );
       } catch (error) {
         ui.projectMessage(message(error), true);
@@ -4656,11 +3512,11 @@ xrExperience = new XRExperience(
       !!recovery?.initialized &&
       recovery.enabled &&
       recovery.blocked &&
-      !restoringRecovery &&
+      !recoveryUI.restoring &&
       !loadingProject &&
       !ui.modalOpen &&
       layers.recoveryReady,
-    resolveEntry: (resume, label) => showEntryRecovery(resume, label),
+    resolveEntry: (resume, label) => recoveryUI.showEntryRecovery(resume, label),
     canEnter: () =>
       !graphicsLost &&
       !!recovery?.initialized &&
@@ -4736,42 +3592,9 @@ xrExperience = new XRExperience(
   !!renderEmulatorFrame,
 );
 void xrExperience.check();
-const recoveryPanel = document.getElementById("recovery-slot")!;
-recoveryPanel.innerHTML = `
-  <section class="recovery-panel">
-    <label><input id="autosave-enabled" type="checkbox" checked> LOCAL AUTOSAVE · RECOVERY ONLY</label>
-    <p id="recovery-status" role="status">Checking local recovery…</p>
-    <details id="recovery-available" hidden>
-      <summary>Recovery checkpoints <span id="recovery-info" tabindex="0" role="img" aria-label="Recovery status">ⓘ</span></summary>
-      <button id="keep-recovery" type="button" hidden title="Keep these drafts in this browser and continue working on the open project">Keep drafts and continue</button>
-      <select id="recovery-selection" aria-label="Recovery checkpoint" title="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh." aria-description="Restore replaces the current open project. Save current work first. Manual files are never overwritten. Undo history starts fresh."></select>
-      <div class="recovery-actions">
-        <button id="discard-recovery" type="button" aria-label="Discard selected checkpoint" title="Discard selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6"/></svg></button>
-        <button id="restore-recovery" type="button" aria-label="Restore selected checkpoint" title="Restore selected checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 7M4 10V4m0 6h6m2-2v5l3 2"/></svg></button>
-      </div>
-      <div id="recovery-confirm" hidden>
-        <p id="recovery-confirm-text"></p>
-        <div hidden><label><input id="discard-all-recovery" type="checkbox"> Discard all checkpoints, including kept drafts</label></div>
-        <div class="recovery-confirm-actions"><button id="confirm-recovery">Confirm</button><button id="cancel-recovery-action">Cancel</button></div>
-      </div>
-    </details>
-  </section>`;
-const recoveryStatus = document.getElementById("recovery-status")!,
-  recoveryAvailable = document.getElementById("recovery-available")!,
-  recoverySelect = document.querySelector<HTMLSelectElement>("#recovery-selection")!,
-  keepRecovery = document.querySelector<HTMLButtonElement>("#keep-recovery")!,
-  discardAll = document.querySelector<HTMLInputElement>("#discard-all-recovery")!,
-  autosaveEnabled = document.querySelector<HTMLInputElement>("#autosave-enabled")!,
-  recoveryConfirm = document.getElementById("recovery-confirm")!;
-let recoveryAction: "restore" | "discard" | null = null,
-  recoveryListKey = "",
-  recoveryChoice = "",
-  recoveryWasBlocked = false,
-  restoringRecovery = false;
 const recoveryReady = () =>
   !input.transforming &&
-  !recoveryAction &&
-  !restoringRecovery &&
+  !recoveryUI.pending &&
   layers.recoveryReady &&
   (layers.localDetailReady || (!loadingProject && !ui.modalOpen)) &&
   document.visibilityState === "visible" &&
@@ -4781,6 +3604,17 @@ const recoveryReady = () =>
   !xrExperience?.alternate?.active &&
   !xrExperience?.menus?.active &&
   !xrExperience?.interaction?.active;
+function archiveSettings(source: IndependentLayers): ProjectSettings {
+  return {
+    ...ui.archiveSettings,
+    camera: xrBlocked()
+      ? source.project.settings.camera
+      : cameraForProjectSave(
+          { position: camera.position.toArray(), target: controls.target.toArray() },
+          source.project.settings.camera,
+        ),
+  };
+}
 const recoveryKey = () =>
   JSON.stringify(
     [
@@ -4796,119 +3630,6 @@ const starterLayers = layers,
   starterPresentation = JSON.stringify(
     display.snapshot(layers.project.id, layers.project.layerStack.layers),
   );
-function updateSaveIndicator(): void {
-  const button = document.querySelector<HTMLButtonElement>("#header-save")!;
-  const key = recoveryKey(),
-    file = projectBrowser.file,
-    onDisk = file?.key === key,
-    recoveryWarning = !onDisk && projectBrowser.savedKey !== key ? recovery?.warning : undefined;
-  const state = saveState({
-    key,
-    manualKey: onDisk ? key : projectBrowser.savedKey,
-    autosaveKey: recovery?.hasCheckpoint(layers.project.id, key) ? key : undefined,
-    saving: projectBrowser.saving || !!recovery?.active,
-    editing: !layers.recoveryReady,
-    error: projectBrowser.error || !!manualSaveError || !!recoveryWarning,
-    recoveryPending: !!recovery?.blocked,
-  });
-  button.disabled =
-    loadingProject || projectBrowser.busy || xrBlocked() || ui.modalOpen || !layers.recoveryReady;
-  const label = state === "saved" && onDisk ? "Saved to " + file.name : SAVE_LABELS[state];
-  const destination = file
-    ? file.handle
-      ? "Save to " + file.name
-      : "Save a file copy"
-    : "Save in browser";
-  const title = `${label}${projectBrowser.error ? " · " + projectBrowser.status : manualSaveError ? " · " + manualSaveError : recoveryWarning ? " · " + recoveryWarning : ""} · ${destination} · Hold to download .form`;
-  const fileLabel = document.getElementById("project-file-name")!;
-  const activeName = file?.directory ? file.directory.name + " / " + file.name : (file?.name ?? "");
-  if (fileLabel.textContent !== activeName) {
-    fileLabel.textContent = activeName;
-    fileLabel.title = activeName;
-    document.title = file ? file.name + " — Pliant" : "Pliant";
-  }
-  if (button.dataset.state !== state || button.title !== title) {
-    button.dataset.state = state;
-    button.dataset.label = {
-      saved: onDisk ? "Saved to file" : "Saved in browser",
-      autosaved: "Recovery saved",
-      unsaved: "Unsaved changes",
-      saving: "Saving…",
-      error: "Check save",
-      recovery: "Recovery available",
-    }[state];
-    document.getElementById("header-save-status")!.textContent = label;
-  }
-  if (button.title !== title) {
-    button.title = title;
-    button.setAttribute("aria-label", `${destination} — ${label}`);
-  }
-}
-function updateRecoveryUI(): void {
-  if (!recovery) return;
-  updateSaveIndicator();
-  const status = recovery.status();
-  const detailStatus = document.getElementById("patch-recovery");
-  if (detailStatus) detailStatus.textContent = status;
-  if (recoveryStatus.textContent !== status) recoveryStatus.textContent = status;
-  recoveryStatus.title = recovery.lastSuccess
-    ? `Last local save: ${new Date(recovery.lastSuccess).toLocaleString()}`
-    : "";
-  recoveryStatus.hidden =
-    !recovery.warning &&
-    (recovery.blocked ||
-      [
-        "Autosave off · manual saves are separate.",
-        "Autosave on · waiting for completed edits and an idle pause.",
-      ].includes(recovery.status()));
-  const info = document.getElementById("recovery-info")!;
-  info.title = recovery.status();
-  info.setAttribute("aria-label", recovery.status());
-  autosaveEnabled.checked = recovery.enabled;
-  autosaveEnabled.disabled = !recovery.initialized || xrBlocked();
-  const key = JSON.stringify(recovery.records.map((r) => [r.id, r.createdAt, r.kept]));
-  if (key !== recoveryListKey) {
-    const selected = recoverySelect.value;
-    recoveryListKey = key;
-    recoverySelect.replaceChildren(
-      ...recovery.records.map(
-        (r) =>
-          new Option(
-            `${r.kept ? "Kept · " : ""}${r.projectName} · ${recoveryDateLabel(r.createdAt)} · ${(r.bytes / 1048576).toFixed(1)} MiB`,
-            r.id,
-          ),
-      ),
-    );
-    if (recovery.records.some((r) => r.id === selected)) recoverySelect.value = selected;
-  }
-  recoveryAvailable.hidden = !recovery.records.length;
-  keepRecovery.hidden = !recovery.blocked;
-  if (recoveryWasBlocked !== recovery.blocked) {
-    (recoveryAvailable as HTMLDetailsElement).open = recovery.blocked;
-    recoveryWasBlocked = recovery.blocked;
-  }
-  recoverySelect.disabled = !!recoveryAction || restoringRecovery;
-  for (const id of ["keep-recovery", "restore-recovery", "discard-recovery", "confirm-recovery"])
-    document.querySelector<HTMLButtonElement>(`#${id}`)!.disabled =
-      loadingProject ||
-      restoringRecovery ||
-      xrBlocked() ||
-      !layers.recoveryReady ||
-      (!!recoveryAction && id !== "confirm-recovery");
-}
-function recoveryDateLabel(timestamp: number): string {
-  const date = new Date(timestamp),
-    now = new Date(),
-    today = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-    checkpointDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()),
-    daysAgo = Math.round((today.getTime() - checkpointDay.getTime()) / 86400000),
-    time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (daysAgo === 0) return `Today · ${time}`;
-  if (daysAgo === 1) return `Yesterday · ${time}`;
-  if (daysAgo > 1 && daysAgo < 7)
-    return `${date.toLocaleDateString(undefined, { weekday: "long" })} · ${time}`;
-  return `${date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} · ${time}`;
-}
 recovery = new RecoveryController(
   new IndexedRecoveryStore(
     undefined,
@@ -4920,7 +3641,7 @@ recovery = new RecoveryController(
     key: recoveryKey,
     ready: recoveryReady,
     project: () => layers.project,
-    changed: updateRecoveryUI,
+    changed: () => recoveryUI.update(),
     reserve: (bytes) => {
       layers.backgroundBytes = bytes;
     },
@@ -4929,15 +3650,7 @@ recovery = new RecoveryController(
         key = recoveryKey();
       return encodeRecovery(
         source,
-        {
-          ...ui.archiveSettings,
-          camera: xrBlocked()
-            ? source.project.settings.camera
-            : cameraForProjectSave(
-                { position: camera.position.toArray(), target: controls.target.toArray() },
-                source.project.settings.camera,
-              ),
-        },
+        archiveSettings(source),
         display.snapshot(source.project.id, source.project.layerStack.layers),
         editorTools?.snapshotPreferences(),
         signal,
@@ -4946,16 +3659,35 @@ recovery = new RecoveryController(
     },
   },
 );
-layers.interruptBackground = () => {
+
+const recoveryUI = mountRecoveryUI(recovery, {
+  get layers() {
+    return layers;
+  },
+  get busy() {
+    return loadingProject;
+  },
+  ui,
+  projectBrowser,
+  recoveryKey,
+  openProjectFile,
+  xrBlocked,
+  message,
+  entryLabel: () => xrExperience?.button.textContent ?? "Enter VR",
+  enter: () => xrExperience?.toggleEntry(),
+  booleanPreview: () => booleanPreview,
+});
+function interruptBackground() {
   evictEncodedRecords();
   recovery?.cancelJob();
-};
+}
+layers.interruptBackground = interruptBackground;
 const startup = Promise.all([initialLibrary, recovery.init()]);
 const desktopPort = {
   ready: () =>
     !projectBrowser.busy &&
     !loadingProject &&
-    !projectLoadAbort &&
+    !projectOpen.pending &&
     !xrBlocked() &&
     !ui.modalOpen &&
     layers.recoveryReady,
@@ -5031,7 +3763,7 @@ async function openPip() {
       desktopPort.notify("Project changed. Open Pip again from About when ready.");
       return;
     }
-    if (!(await openProjectFile(new File([], "Pip.form"), bytes))) return;
+    if (!(await openProjectFile(new File([], "Pip.form"), { source: "file", data: bytes }))) return;
     const horn = layers.project.layerStack.layers.find((layer) => layer.name === "Wonky horn");
     if (horn) {
       layers.select(horn.id);
@@ -5047,244 +3779,13 @@ async function openPip() {
     );
   }
 }
-autosaveEnabled.addEventListener(
-  "change",
-  () => void recovery!.setEnabled(autosaveEnabled.checked),
-);
-for (const action of ["restore", "discard"] as const)
-  document.getElementById(`${action}-recovery`)!.addEventListener("click", () => {
-    recovery?.cancelJob();
-    recoveryAction = action;
-    recoveryChoice = recoverySelect.value;
-    discardAll.checked = false;
-    discardAll.parentElement!.hidden = action !== "discard" || recovery!.records.length < 2;
-    recoveryConfirm.hidden = false;
-    document.getElementById("recovery-confirm-text")!.textContent =
-      action === "restore"
-        ? "Replace the currently open project with this checkpoint?"
-        : "Permanently discard this checkpoint? Your open project and manual files stay safe.";
-    updateRecoveryUI();
-  });
-document.getElementById("cancel-recovery-action")!.addEventListener("click", () => {
-  recoveryAction = null;
-  recoveryConfirm.hidden = true;
-  updateRecoveryUI();
-});
-async function restoreCheckpoint(choice: string): Promise<boolean> {
-  const source = layers,
-    key = layers.recoveryKey();
-  restoringRecovery = true;
-  try {
-    const { record, data } = await recovery!.store.read(choice);
-    if (
-      layers !== source ||
-      layers.recoveryKey() !== key ||
-      loadingProject ||
-      xrBlocked() ||
-      !layers.recoveryReady
-    )
-      throw new Error("Recovery restore cancelled: current project changed. Current work kept.");
-    if (checksum(data) !== record.checksum)
-      throw new Error("Recovery checksum failed; checkpoint kept for inspection/discard.");
-    const opened = await openProjectFile(
-      new File([], `Recovery ${record.projectName}.form`),
-      data,
-      record.projectId,
-      false,
-      true,
-    );
-    if (!opened)
-      throw new Error(
-        "Could not restore checkpoint. Current project kept; review the project message.",
-      );
-    recovery!.restored(record);
-    ui.projectMessage(
-      "Recovery restored. Geometry, layers and tool preferences kept; Undo starts fresh. Save a manual project when ready.",
-    );
-    return true;
-  } finally {
-    restoringRecovery = false;
-    updateRecoveryUI();
-  }
-}
-async function applyRecoveryChoice(action: "keep" | "restore" | "discard") {
-  if (loadingProject || restoringRecovery || xrBlocked() || !layers.recoveryReady) return;
-  recoveryAction = null;
-  recoveryConfirm.hidden = true;
-  restoringRecovery = true;
-  updateRecoveryUI();
-  try {
-    if (action === "discard")
-      await recovery!.discard(discardAll.checked ? undefined : recoveryChoice);
-    else if (action === "restore") await restoreCheckpoint(recoveryChoice);
-    else {
-      await recovery!.keepDrafts();
-      ui.toast("Drafts kept in Recovery checkpoints.");
-    }
-  } catch (error) {
-    recovery!.warning = message(error);
-  } finally {
-    restoringRecovery = false;
-    updateRecoveryUI();
-  }
-}
-keepRecovery.addEventListener("click", () => void applyRecoveryChoice("keep"));
-document.getElementById("confirm-recovery")!.addEventListener("click", () => {
-  if (recoveryAction) void applyRecoveryChoice(recoveryAction);
-});
-// Recovery choices run before XR entry; a later Enter click supplies a fresh browser gesture.
-const entryRecoveryDialog = document.createElement("dialog");
-entryRecoveryDialog.id = "entry-recovery-dialog";
-entryRecoveryDialog.setAttribute("aria-labelledby", "entry-recovery-title");
-entryRecoveryDialog.innerHTML = `
-  <form>
-    <h2 id="entry-recovery-title">Pick up where you left off?</h2>
-    <p class="recovery-intro">Continue with your open project or restore a saved sculpture.</p>
-    <label for="entry-recovery-choice">Saved sculpture</label>
-    <select id="entry-recovery-choice"></select>
-    <div class="dialog-actions">
-      <button class="recovery-primary" value="keep" autofocus>Keep drafts and continue</button>
-      <button class="recovery-secondary" value="restore">Restore</button>
-      <button class="recovery-cancel" value="cancel">Cancel</button>
-    </div>
-    <details class="recovery-entry-details">
-      <summary>What happens to my work?</summary>
-      <p>Keep drafts leaves your project open and resumes autosave. Your drafts stay in Recovery checkpoints in this browser until you discard them.</p>
-      <p>Restore replaces the open project and starts fresh Undo history. Save any current work first.</p>
-      <p>Discard permanently deletes all local checkpoints, including kept drafts. Your open project and manual files stay safe.</p>
-      <button class="recovery-secondary" value="discard">Discard and continue</button>
-    </details>
-    <p id="entry-recovery-status" role="status"></p>
-    <button type="button" id="entry-recovery-enter" hidden>Enter VR</button>
-  </form>`;
-document.body.append(entryRecoveryDialog);
-let resumeEntry: (() => void) | undefined;
-function showEntryRecovery(resume?: () => void, label = "Use camera"): void {
-  if (
-    !recovery?.blocked ||
-    !recovery.enabled ||
-    restoringRecovery ||
-    loadingProject ||
-    ui.modalOpen ||
-    !layers.recoveryReady
-  )
-    return;
-  recovery.cancelJob();
-  // A pending inline choice must not keep autosave paused after this dialog closes.
-  recoveryAction = null;
-  recoveryConfirm.hidden = true;
-  updateRecoveryUI();
-  resumeEntry = resume;
-  entryRecoveryEnter.textContent = resume ? label : xrExperience!.button.textContent;
-  const select = entryRecoveryDialog.querySelector<HTMLSelectElement>("select")!;
-  select.replaceChildren(
-    ...recovery.records.map(
-      (r) =>
-        new Option(
-          `${r.kept ? "Kept · " : ""}${r.projectName} · ${recoveryDateLabel(r.createdAt)}`,
-          r.id,
-        ),
-    ),
-  );
-  select.value = recoverySelect.value;
-  const details = entryRecoveryDialog.querySelector("details")!;
-  details.open = false;
-  details.hidden = false;
-  entryRecoveryDialog.querySelector<HTMLElement>(".dialog-actions")!.hidden = false;
-  entryRecoveryDialog
-    .querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button,select")
-    .forEach((control) => {
-      control.disabled = false;
-    });
-  entryRecoveryDialog.querySelector<HTMLElement>("#entry-recovery-enter")!.hidden = true;
-  entryRecoveryDialog.querySelector<HTMLElement>("#entry-recovery-status")!.textContent = "";
-  entryRecoveryDialog.returnValue = "cancel";
-  entryRecoveryDialog.showModal();
-}
-let entryRecoveryBusy = false;
-const entryRecoveryStatus = document.getElementById("entry-recovery-status")!,
-  entryRecoveryEnter = document.querySelector<HTMLButtonElement>("#entry-recovery-enter")!;
-entryRecoveryDialog.addEventListener("cancel", (event) => {
-  if (entryRecoveryBusy) event.preventDefault();
-});
-entryRecoveryDialog.querySelector("form")!.addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (entryRecoveryBusy) return;
-  const action = (event as SubmitEvent).submitter?.getAttribute("value");
-  if (action === "cancel") {
-    entryRecoveryDialog.close();
-    return;
-  }
-  if (action !== "restore" && action !== "discard" && action !== "keep") return;
-  void (async () => {
-    entryRecoveryBusy = true;
-    const controls = entryRecoveryDialog.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-      "button,select",
-    );
-    controls.forEach((control) => {
-      control.disabled = true;
-    });
-    entryRecoveryStatus.textContent =
-      action === "restore"
-        ? "Restoring saved sculpture…"
-        : action === "keep"
-          ? "Keeping drafts…"
-          : "Discarding recovery checkpoints…";
-    try {
-      if (!recovery?.blocked || loadingProject || xrBlocked() || !layers.recoveryReady)
-        throw new Error("Finish the current edit, then try again.");
-      if (action === "restore")
-        await restoreCheckpoint(
-          entryRecoveryDialog.querySelector<HTMLSelectElement>("select")!.value,
-        );
-      else if (action === "keep") await recovery.keepDrafts();
-      else await recovery.discard();
-      if (booleanPreview) {
-        entryRecoveryStatus.textContent = "Preparing Boolean preview…";
-        await layers.composite.flush();
-      }
-      entryRecoveryStatus.textContent =
-        action === "restore"
-          ? "Saved sculpture restored. Ready to continue."
-          : action === "keep"
-            ? "Drafts kept. Autosave has resumed for your open project."
-            : "Recovery cleared. Your current sculpture is ready.";
-      entryRecoveryDialog.querySelector<HTMLElement>(".dialog-actions")!.hidden = true;
-      entryRecoveryDialog.querySelector("details")!.hidden = true;
-      entryRecoveryEnter.hidden = false;
-      entryRecoveryEnter.disabled = false;
-      entryRecoveryEnter.focus();
-    } catch (error) {
-      entryRecoveryStatus.textContent = message(error);
-      controls.forEach((control) => {
-        control.disabled = false;
-      });
-    } finally {
-      entryRecoveryBusy = false;
-      updateRecoveryUI();
-    }
-  })();
-});
-entryRecoveryEnter.addEventListener("click", () => {
-  if (
-    entryRecoveryBusy ||
-    loadingProject ||
-    !layers.recoveryReady ||
-    (recovery?.blocked && recovery.enabled)
-  )
-    return;
-  entryRecoveryDialog.close();
-  if (resumeEntry) resumeEntry();
-  else xrExperience!.toggleEntry();
-});
 function interruptSession(reason: string): void {
   primitivePreview?.cancel();
-  evictEncodedRecords();
+  interruptBackground();
   libraryAbort.abort();
   libraryAbort = new AbortController();
-  recovery?.cancelJob();
   const interruption = exportInterruption(reason);
-  if (interruption) exportAbort?.abort(interruption);
+  if (interruption) desktopExport.abort(interruption);
   stampAbort?.abort();
   bakeAbort?.abort();
   xrExperience?.screen?.suspend();
@@ -5312,9 +3813,9 @@ const recoveryTimer = setInterval(() => {
         ?.usedJSHeapSize;
     stabilityText = `History ${(stats.historyBytes / 1048576).toFixed(1)} MiB · recovery ${!recovery?.enabled ? "off" : recovery?.blocked ? "choice needed" : recovery?.warning ? "warning" : recovery?.active ? "working" : recovery?.lastSuccess ? "saved" : "waiting"} ${(recovery?.lastMs ?? 0).toFixed(0)} ms`;
     document.getElementById("stability-status")!.textContent =
-      `${stats.chunks} allocated / ${stats.meshChunks} mesh chunks · ${stats.vertices.toLocaleString()} vertices / ${stats.triangles.toLocaleString()} triangles. Grid ${(stats.voxelBytes / 1048576).toFixed(1)} MiB · paint ${(stats.paintBytes / 1048576).toFixed(1)} MiB · history ${(stats.historyBytes / 1048576).toFixed(1)} MiB · derived Boolean ${(stats.compositeBytes / 1048576).toFixed(1)} MiB. Pending Move ${stats.pendingMoveJobs} / Bake ${stats.pendingBakeJobs} / export ${Number(!!exportAbort)} / recovery ${Number(!!recovery?.active)}. Checkpoint ${((recovery?.lastBytes ?? 0) / 1048576).toFixed(1)} MiB / ${(recovery?.lastMs ?? 0).toFixed(0)} ms, snapshot copy ${(recovery?.lastCopyMs ?? 0).toFixed(1)} ms. Tracked ${(stats.trackedBytes / 1048576).toFixed(1)} MiB (excludes JS/GPU overhead) · JS heap ${heap === undefined ? "unavailable" : (heap / 1048576).toFixed(1) + " MiB"} · renderer ${renderer.info.memory.geometries} geometries / ${renderer.info.memory.textures} textures.${stats.pressure ? " Resource pressure: save manually before further large edits." : ""}`;
+      `${stats.chunks} allocated / ${stats.meshChunks} mesh chunks · ${stats.vertices.toLocaleString()} vertices / ${stats.triangles.toLocaleString()} triangles. Grid ${(stats.voxelBytes / 1048576).toFixed(1)} MiB · paint ${(stats.paintBytes / 1048576).toFixed(1)} MiB · history ${(stats.historyBytes / 1048576).toFixed(1)} MiB · derived Boolean ${(stats.compositeBytes / 1048576).toFixed(1)} MiB. Pending Move ${stats.pendingMoveJobs} / Bake ${stats.pendingBakeJobs} / export ${Number(desktopExport.active)} / recovery ${Number(!!recovery?.active)}. Checkpoint ${((recovery?.lastBytes ?? 0) / 1048576).toFixed(1)} MiB / ${(recovery?.lastMs ?? 0).toFixed(0)} ms, snapshot copy ${(recovery?.lastCopyMs ?? 0).toFixed(1)} ms. Tracked ${(stats.trackedBytes / 1048576).toFixed(1)} MiB (excludes JS/GPU overhead) · JS heap ${heap === undefined ? "unavailable" : (heap / 1048576).toFixed(1) + " MiB"} · renderer ${renderer.info.memory.geometries} geometries / ${renderer.info.memory.textures} textures.${stats.pressure ? " Resource pressure: save manually before further large edits." : ""}`;
     void recovery?.tick();
-    updateRecoveryUI();
+    recoveryUI.update();
   }
 }, 500);
 import.meta.hot?.dispose(() => {
@@ -5351,7 +3852,7 @@ import.meta.hot?.dispose(() => {
   lifecycle.dispose();
   recovery?.dispose();
   projectBrowser.store.close();
-  exportAbort?.abort(new Error("The editor was updated or disposed."));
+  desktopExport.abort(new Error("The editor was updated or disposed."));
   stampAbort?.abort();
   bakeAbort?.abort();
   xrExperience?.screen?.stop();
@@ -5550,14 +4051,13 @@ renderer.setAnimationLoop((now, frame) => {
     rebuildGraphics = false;
   }
   // A modal open retains the old frame until navigation or a staged preview.
-  if (!frame && !xrBlocked() && projectLoadAbort && libraryDialog.open) {
-    openingView?.render();
+  if (!frame && !xrBlocked() && projectOpen.pending && libraryDialog.open) {
+    projectOpen.render();
     return;
   }
   // The modal owns input during export. Retain the last viewport frame and
   // leave the renderer's task time available to evaluation and download UI.
-  if (exportAbort && !frame && document.querySelector<HTMLDialogElement>("#export-dialog")!.open)
-    return;
+  if (!frame && desktopExport.blocksViewport) return;
   const cpuStart = performance.now();
   precision?.sync();
   primitivePreview?.sync();
@@ -5652,7 +4152,6 @@ renderer.setAnimationLoop((now, frame) => {
       document.visibilityState === "visible" && !loadingProject && !ui.modalOpen,
     ),
   );
-  const dt = Math.min((now - previous) / 1000, 0.05);
   previous = now;
   if (input.cameraEnabled) controls.update();
   transformPreview.sync(layers, true);
@@ -5830,7 +4329,7 @@ renderer.setAnimationLoop((now, frame) => {
         triangles: renderer.info.render.triangles,
       },
       loadingProject,
-      exporting: !!exportAbort,
+      exporting: desktopExport.active,
       recovery: {
         active: recovery?.active,
         copyMs: recovery?.lastCopyMs,

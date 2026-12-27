@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openSculptProject } from "../work/test-build/project.mjs";
-import { leaveForProject, newProjectData } from "../work/test-build/project-workflow.mjs";
+import {
+  confirmProjectReplacement,
+  leaveForProject,
+  newProjectData,
+  showProjectAction,
+} from "../work/test-build/project-workflow.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
 const settings = {
@@ -74,54 +79,86 @@ for (const environment of ["studio", "passthrough"])
     );
     assert.equal(shown, 1);
   });
-test("recovery entry owns its confirmation and retains one dialog through restore and XR entry", async () => {
-  const { readFileSync } = await import("node:fs");
-  const source = readFileSync("src/main.ts", "utf8");
-  assert.match(source, /!replacementConfirmed\s*&&\s*!libraryOpen\s*&&\s*projectBrowser\.dirty/);
-  assert.match(source, /record\.projectId,\s*false,\s*true,?\s*\)/);
-  const flow = source.slice(
-    source.indexOf('entryRecoveryDialog.querySelector("form")!.addEventListener("submit"'),
-    source.indexOf("function interruptSession"),
-  );
-  assert.match(flow, /event.preventDefault\(\)/);
-  assert.match(flow, /await restoreCheckpoint\(/);
-  assert.match(flow, /entryRecoveryStatus.textContent\s*=\s*message\(error\)/);
-  assert.doesNotMatch(flow, /window.confirm|confirm-recovery.*click/);
-  assert.match(flow, /await recovery\.keepDrafts\(\)/);
-  assert.match(
-    source,
-    /entryRecoveryEnter\.textContent = resume \? label : xrExperience!\.button\.textContent/,
-  );
-  assert.match(
-    flow,
-    /entryRecoveryDialog.close\(\);\s*if \(resumeEntry\) resumeEntry\(\);\s*else xrExperience!\.toggleEntry\(\)/,
-  );
-  const xr = readFileSync("src/xr-experience.ts", "utf8");
-  const toggle = xr.slice(xr.indexOf("toggleEntry(): void"), xr.indexOf("get blocking()"));
-  assert.match(toggle, /this\.phone\.show\(\)/);
-  assert.match(toggle, /if \(this\.hooks\.canEnter\(\)\) void this\.session\.enter\(\)/);
-  assert.doesNotMatch(toggle, /\bawait\b/);
+test("only opening a file over unsaved edits asks for replacement confirmation", () => {
+  const browser = { dirty: true, port: { pristine: () => false } };
+  const unexpected = () => assert.fail("Unexpected confirmation");
+  for (const source of ["library", "recovery"])
+    assert.equal(confirmProjectReplacement(source, browser, unexpected), true);
+  for (const choice of [false, true]) {
+    let count = 0;
+    assert.equal(
+      confirmProjectReplacement("file", browser, () => {
+        count++;
+        return choice;
+      }),
+      choice,
+    );
+    assert.equal(count, 1);
+  }
+  browser.dirty = false;
+  assert.equal(confirmProjectReplacement("file", browser, unexpected), true);
+  browser.dirty = true;
+  browser.port.pristine = () => true;
+  assert.equal(confirmProjectReplacement("file", browser, unexpected), true);
 });
 
-test("Quest print/export handoff opens the export dialog after XR exit without starting a download", async () => {
-  const { readFileSync } = await import("node:fs");
-  const source = readFileSync("src/main.ts", "utf8");
-  const handoff = source.slice(
-    source.indexOf("projectAction: async (action)"),
-    source.indexOf("    lighting,", source.indexOf("projectAction: async (action)")),
-  );
-  assert.match(handoff, /await leaveForProject\(/);
-  assert.match(handoff, /export: "open-export",\s*print: "open-export"/);
-  assert.match(handoff, /action === "print" \? "stl" : "glb"/);
-  assert.match(
-    handoff,
-    /action === "new"\s*\|\|\s*action === "print"\s*\|\|\s*action === "export"\s*\|\|\s*action === "shapes"\s*\)\s*target.click\(\)/,
-  );
-  assert.doesNotMatch(handoff, /exportSculpt|printDownload.click/);
-  const shortcut = source.slice(
-    source.indexOf("projectPrintSize.onclick"),
-    source.indexOf("printLabel.append(projectPrintSize)"),
-  );
-  assert.doesNotMatch(shortcut, /ui.modalOpen/);
-  assert.match(shortcut, /clearPreparedExport\(\)/);
-});
+for (const [action, id, before, click] of [
+  ["print", "open-export", "stl", true],
+  ["export", "open-export", "glb", true],
+  ["shapes", "personal-shapes", "sculpt", true],
+  ["new", "new-project", null, true],
+  ["recover", "restore-recovery", "checkpoints", false],
+  ["open", "open-project", null, false],
+  ["save", "save-project", null, false],
+]) {
+  test(`Quest ${action} hands off to the right desktop control after XR exit`, async () => {
+    const calls = [];
+    const session = {
+      state: "presenting",
+      async exit() {
+        calls.push("exit");
+        this.state = "ready";
+      },
+    };
+    await leaveForProject(
+      session,
+      () => true,
+      () =>
+        showProjectAction(action, {
+          target(control) {
+            assert.equal(control, id);
+            return {
+              scrollIntoView() {
+                calls.push("scroll");
+              },
+              focus() {
+                calls.push("focus");
+              },
+              click() {
+                calls.push("click");
+              },
+            };
+          },
+          selectFormat(format) {
+            calls.push(format);
+          },
+          showShapes() {
+            calls.push("sculpt");
+          },
+          showCheckpoints() {
+            calls.push("checkpoints");
+          },
+          message(text) {
+            assert.match(text, /browser panel/);
+          },
+        }),
+    );
+    assert.deepEqual(calls, [
+      "exit",
+      ...(before ? [before] : []),
+      "scroll",
+      "focus",
+      ...(click ? ["click"] : []),
+    ]);
+  });
+}

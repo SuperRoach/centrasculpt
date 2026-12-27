@@ -75,7 +75,6 @@ main{min-height:0}@media(max-width:760px){#viewport{height:max(60dvh,400px)}body
 #entry-recovery-dialog .recovery-primary:hover{background:#334c2c}
 #entry-recovery-dialog .recovery-secondary{padding:10px;font-size:12px;background:#edf2e7;border:1px solid #ccd7c2;color:#344b2b}
 #entry-recovery-dialog .recovery-cancel{align-self:center;width:auto!important;padding:7px 24px;font-size:12px;border:0;background:transparent;color:#63705c}
-#entry-recovery-dialog .recovery-entry-hint{text-align:center;font-size:10px;color:#63705c;margin:12px 0 0}
 
 #xr-entry-status{padding-right:38px}#xr-entry-slot #xr-dismiss-entry{position:absolute;top:5px;right:5px;min-width:28px;width:28px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:#28342c;font-size:20px;line-height:1}#xr-entry-slot #xr-dismiss-entry:hover{background:#e5e9db}
 

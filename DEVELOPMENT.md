@@ -6,6 +6,9 @@ Use the [Pliant Desktop UI Standard](docs/DESKTOP_UI.md) for placement, navigati
 
 ## Agent validation commands
 
+- The [module and test map](AGENTS.md#where-to-start) lists the files and browser scenarios for each editor workflow.
+- `scripts/compile-core.mjs` discovers top-level TypeScript modules, skips declarations and caches each output by content. The Node harness rewrites relative imports for its own build. Use Vite for browser entry points, workers and assets.
+- `test:changed` follows relative imports, raw imports and literal file reads. Computed file paths and runtime worker URLs can escape static selection. Keep a behavioral test for the affected workflow and run the full check before handoff.
 - `npm run test:quick` runs a small smoke set; it is feedback, not a substitute for the full suite.
 - `npm test -- move-worker` runs matching test files. `npm run test:changed` conservatively selects tests affected by source changes; run the full suite if selection is uncertain.
 - `npm run test:full` runs every test file with a default concurrency cap of four. Set `TEST_CONCURRENCY=2` to lower it or pass `--test-concurrency=N` to override it.

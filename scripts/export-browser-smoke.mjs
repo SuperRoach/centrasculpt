@@ -32,7 +32,12 @@ try {
     await new Promise((r) => setTimeout(r, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
-  page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // The final failure case intercepts the export worker request. An offline
+  // cache hit bypasses Playwright routing, so use the network in this profile.
+  page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+    serviceWorkers: "block",
+  });
   await page.goto(origin);
   await page.locator("#open-export").click();
   await page.locator("#export-actual-size").waitFor();

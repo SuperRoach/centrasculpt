@@ -10,7 +10,7 @@ import {
   Vector3,
 } from "three";
 import { AdaptiveDetail } from "./adaptive-detail";
-import { type AdaptiveRecord, recordBytes } from "./adaptive-record";
+import type { AdaptiveRecord } from "./adaptive-record";
 import type { AdaptiveSurface } from "./adaptive-surface";
 import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-performance";
 import { validateAssembly } from "./assembly";
@@ -48,7 +48,26 @@ import {
 import { type ExportSource, yieldExportTask } from "./export-mesh";
 import { anchoredBoxPose, checkedRectangularBox, type Face, resizeFace } from "./face-resize";
 import { SculptHistory } from "./history";
+import {
+  copyLayerVolume,
+  copyLayerVolumeAsync,
+  createLayerCopy,
+  duplicateStorageBytes,
+} from "./layer-duplication";
 import { type HierarchyState, LayerGroup, validateHierarchy } from "./layer-hierarchy";
+import {
+  type BakeEntry,
+  type BakeState,
+  type CutEntry,
+  channelHistoryBytes,
+  flattenEntries,
+  type HierarchyEntry,
+  retainCutRuntimes,
+  retainedLayerBytes,
+  retainedRuntimes,
+  type TimelineEntry,
+  voxelStorageBytes,
+} from "./layer-history";
 import type { LayerOperation, SculptProject } from "./layers";
 import {
   type AssemblyPart,
@@ -58,14 +77,14 @@ import {
   validateAssemblyPart,
   validateName,
 } from "./layers";
-import { type BooleanModifier, validateBooleanGraph, validateModifiers } from "./live-boolean";
+import { validateBooleanGraph, validateModifiers } from "./live-boolean";
 import { LOCAL_CLAY_MAX_BYTES, LocalClayMesh } from "./local-clay-mesh";
 import { MaskOverlay } from "./mask-overlay";
 import { IncrementalMesher, meshCornerCount } from "./mesh";
 import { type ClayResolution, meshSource, sampleMeshClay } from "./mesh-to-clay";
 import { RadialMoveField } from "./move-field";
 import { reconstructMoveAsync } from "./move-worker-client";
-import { type ArrayDefinition, validateArrayDefinition } from "./object-array";
+import { validateArrayDefinition } from "./object-array";
 import { PaintSurface, paintColours } from "./paint-surface";
 import {
   evaluatePrimitive,
@@ -91,7 +110,6 @@ import { refineSparse, resampleVolume } from "./resolution";
 import { sparseBrushLayout, workingArea } from "./sculpt-capacity";
 import { type DetailRegion, planRegion, resizedOverlay, type SurfaceRegion } from "./sculpt-detail";
 import {
-  copySculptMask,
   growMaskSnapshot,
   type MaskSnapshot,
   maskSnapshotBytes,
@@ -101,7 +119,6 @@ import {
 } from "./sculpt-mask";
 import { SculptMetrics } from "./sculpt-metrics";
 import {
-  copySculptPaint,
   type PaintSnapshot,
   paintSnapshotBytes,
   sculptPaint,
@@ -369,114 +386,6 @@ export type MoveCommitStats = {
   grew: boolean;
   slices: number;
 };
-type BakeState = {
-  hierarchy?: HierarchyState;
-  selectedGroup?: string | null;
-  ids: string[];
-  orders: Record<string, number>;
-  visibility: Record<string, boolean>;
-  activeId: string;
-  view: SurfaceView;
-};
-type BakeEntry = {
-  reference?: { id: string; visible: boolean };
-  kind: "bake";
-  layerId: string;
-  runtime: LayerRuntime;
-  before: BakeState;
-  after: BakeState;
-  index: number;
-};
-type CutEntry = {
-  kind: "cut";
-  layerId: string;
-  original: LayerRuntime;
-  negative: LayerRuntime;
-  positive: LayerRuntime;
-  originalVolume: VolumeStore;
-  before: HierarchyState;
-  after: HierarchyState;
-  activeBefore: string;
-  activeAfter: string;
-  selectedBefore: string | null;
-  selectedAfter: string | null;
-};
-type CutBatchEntry = { kind: "cut-batch"; layerId: string; entries: CutEntry[] };
-type SourceState = {
-  overlayPositions?: { id: string; position: Vec3 }[];
-  source: TubeSource | PrimitiveSource;
-  volume: VolumeStore;
-  primitiveOriginal?: PrimitiveSource;
-  localPose?: VolumeTransform;
-};
-type TubeEntry = { kind: "tube"; layerId: string; before: SourceState; after: SourceState };
-type MaskEntry = { kind: "mask"; layerId: string; before: MaskSnapshot; after: MaskSnapshot };
-type HierarchyEntry = {
-  kind: "hierarchy";
-  layerId: string;
-  before: HierarchyState;
-  after: HierarchyState;
-  removed: LayerRuntime[];
-  bytes: number;
-  activeBefore: string;
-  activeAfter: string;
-  selectedBefore: string | null;
-  selectedAfter: string | null;
-  booleans?: { layerId: string; before?: BooleanModifier[]; after: BooleanModifier[] }[];
-};
-type PaintEntry = { kind: "paint"; layerId: string; before: PaintSnapshot; after: PaintSnapshot };
-type TimelineEntry =
-  | { kind: "adaptive"; layerId: string; before?: AdaptiveRecord; after?: AdaptiveRecord }
-  | {
-      kind: "components";
-      layerId: string;
-      before: ComponentReference[];
-      after: ComponentReference[];
-    }
-  | {
-      kind: "assembly-batch";
-      layerId: string;
-      entries: TimelineEntry[];
-      activeBefore: string;
-      activeAfter: string;
-      selectedBefore: string | null;
-      selectedAfter: string | null;
-    }
-  | { kind: "assembly"; layerId: string; before?: AssemblyPart; after?: AssemblyPart }
-  | { kind: "semantics"; layerId: string; before?: SemanticIntent; after?: SemanticIntent }
-  | {
-      kind: "boolean";
-      layerId: string;
-      before: BooleanModifier[] | undefined;
-      after: BooleanModifier[];
-    }
-  | {
-      kind: "array";
-      layerId: string;
-      before: ArrayDefinition | undefined;
-      after: ArrayDefinition | undefined;
-    }
-  | { kind: "colour"; layerId: string; before: string; after: string }
-  | { kind: "name"; layerId: string; before: string; after: string }
-  | PaintEntry
-  | HierarchyEntry
-  | MaskEntry
-  | TubeEntry
-  | BakeEntry
-  | CutEntry
-  | CutBatchEntry
-  | { kind: "voxels"; layerId: string; paintBefore?: PaintSnapshot; paintAfter?: PaintSnapshot }
-  | {
-      kind: "transform";
-      layerId: string;
-      before: VolumeTransform;
-      after: VolumeTransform;
-      localBefore: VolumeTransform;
-      localAfter: VolumeTransform;
-    }
-  | { kind: "operation"; layerId: string; before: LayerOperation; after: LayerOperation }
-  | { kind: "order"; layerId: string; before: string[]; after: string[] };
-
 type TransformOptions = { placeEnclosureFeature?: boolean };
 type EnclosureFeatureMove = {
   base: SdfLayer;
@@ -952,24 +861,12 @@ export class IndependentLayers {
     sculptPaint(this.active.volume).clear();
     this.finishStroke();
   }
-  private trimPaintHistory(): void {
+  private trimChannelHistory(kind: "mask" | "paint"): void {
     let bytes = 0,
       count = 0;
     for (const entry of [...this.future, ...this.past].reverse())
-      if (entry.kind === "paint") {
-        bytes += paintSnapshotBytes(entry.before) + paintSnapshotBytes(entry.after);
-        if (++count > 1 && (bytes > 32 * 1024 ** 2 || count > 100)) {
-          this.past = this.past.filter((e) => e !== entry);
-          this.future = this.future.filter((e) => e !== entry);
-        }
-      }
-  }
-  private trimMaskHistory(): void {
-    let bytes = 0,
-      count = 0;
-    for (const entry of [...this.future, ...this.past].reverse())
-      if (entry.kind === "mask") {
-        bytes += maskSnapshotBytes(entry.before) + maskSnapshotBytes(entry.after);
+      if (entry.kind === kind) {
+        bytes += channelHistoryBytes(entry);
         count++;
         if (count > 1 && (bytes > 32 * 1024 ** 2 || count > 100)) {
           this.past = this.past.filter((e) => e !== entry);
@@ -1012,7 +909,7 @@ export class IndependentLayers {
     else mask.uniform(operation === "all" ? 1 : 0);
     this.discardFuture();
     this.past.push({ kind: "mask", layerId: r.layer.id, before, after: mask.snapshot() });
-    this.trimMaskHistory();
+    this.trimChannelHistory("mask");
     this.committedRevision++;
     this.updateMaskOverlays();
   }
@@ -1182,28 +1079,10 @@ export class IndependentLayers {
       meshChunks = 0,
       vertices = 0,
       triangles = 0;
-    const held = new Set(this.runtimes.values());
-    for (const entry of this.historyEntries())
-      if (entry.kind === "bake") held.add(entry.runtime);
-      else if (entry.kind === "hierarchy") for (const r of entry.removed) held.add(r);
-      else if (entry.kind === "cut") {
-        held.add(entry.original);
-        held.add(entry.negative);
-        held.add(entry.positive);
-      } else if (entry.kind === "cut-batch")
-        for (const cut of entry.entries) {
-          held.add(cut.original);
-          held.add(cut.negative);
-          held.add(cut.positive);
-        }
+    const timeline = this.historyEntries(),
+      held = retainedRuntimes(this.runtimes.values(), timeline);
     for (const r of held) {
-      voxelBytes +=
-        r.volume instanceof SparseSDFVolume
-          ? r.volume.pageMemoryBytes +
-            r.volume.scratchBytes +
-            r.mesher.haloBytes +
-            r.mesher.allocatedChunks * 512
-          : volumeSampleCount(r.volume) * 8;
+      voxelBytes += voxelStorageBytes(r);
       historyBytes += r.history.memoryBytes;
       pendingHistoryBytes += r.history.pendingMemoryEstimate;
       geometryBytes +=
@@ -1224,9 +1103,8 @@ export class IndependentLayers {
       }
     }
     const maskBytes = [...held].reduce((n, r) => n + sculptMask(r.volume).memoryBytes, 0),
-      maskHistoryBytes = this.historyEntries().reduce(
-        (n, e) =>
-          n + (e.kind === "mask" ? maskSnapshotBytes(e.before) + maskSnapshotBytes(e.after) : 0),
+      maskHistoryBytes = timeline.reduce(
+        (n, e) => n + (e.kind === "mask" ? channelHistoryBytes(e) : 0),
         0,
       );
     const paintBytes = [...held].reduce((n, r) => n + sculptPaint(r.volume).memoryBytes, 0);
@@ -1288,87 +1166,16 @@ export class IndependentLayers {
     };
   }
   private memoryEstimate(resident: boolean): number {
-    let bytes =
-      (this.assemblyPreview?.bytes() ?? 0) +
-      (this.personalStamp ? personalStampSource(this.personalStamp).bytes : 0);
-    const held = new Set(this.runtimes.values()),
-      timeline = this.historyEntries();
-    for (const entry of timeline)
-      if (entry.kind === "bake") held.add(entry.runtime);
-      else if (entry.kind === "hierarchy") for (const r of entry.removed) held.add(r);
-      else if (entry.kind === "cut") {
-        held.add(entry.original);
-        held.add(entry.negative);
-        held.add(entry.positive);
-      } else if (entry.kind === "cut-batch")
-        for (const cut of entry.entries) {
-          held.add(cut.original);
-          held.add(cut.negative);
-          held.add(cut.positive);
-        }
-    const details = new Set<AdaptiveRecord>();
-    for (const r of held) {
-      if (r.layer.adaptive) details.add(r.layer.adaptive);
-      bytes +=
-        (r.volume instanceof SparseSDFVolume
-          ? r.volume.pageMemoryBytes +
-            r.volume.scratchBytes +
-            r.mesher.haloBytes +
-            r.mesher.allocatedChunks * 512
-          : volumeSampleCount(r.volume) * 8) +
-        (resident ? r.history.pendingMemoryEstimate : 0) +
-        (r.primitiveSource ? r.mesher.ownedGeometryBytes : 0) +
-        r.surface.batchBytes +
-        r.mesher.liveMeshBytes +
-        r.mesher.undoRestoreBytes +
-        r.history.memoryBytes +
-        sculptMask(r.volume).memoryBytes +
-        sculptPaint(r.volume).memoryBytes;
-      // The parent stays in the mesher during local editing. Count all of
-      // it once, then charge only the owned replacement blocks separately.
-      if (r.adaptiveSurface) bytes += r.adaptiveSurface.ownedBytes;
-      for (const mesh of r.adaptiveSurface
-        ? r.mesher.snapshotUpdates()
-        : r.surface.group.children) {
-        const geometry = (mesh as import("three").Mesh).geometry;
-        if (geometry) {
-          // Reserve logical colour capacity even while base arrays share
-          // storage, so a repaint can always detach. Avoid per-chunk arrays.
-          for (const name in geometry.attributes)
-            bytes += geometry.attributes[name].array.byteLength;
-          if (geometry.index) bytes += geometry.index.array.byteLength;
-        }
-      }
-    }
-    for (const entry of timeline)
-      if (entry.kind === "adaptive") {
-        if (entry.before) details.add(entry.before);
-        if (entry.after) details.add(entry.after);
-      }
-    if (this.localDetail?.before) details.add(this.localDetail.before);
-    for (const d of details) bytes += recordBytes(d);
-    bytes += this.localDetail?.bytes() ?? 0;
-    const caches = new Set<VolumeStore>();
-    for (const e of timeline)
-      if (e.kind === "tube") {
-        caches.add(e.before.volume);
-        caches.add(e.after.volume);
-      }
-    for (const v of caches)
-      if (![...held].some((r) => r.volume === v)) bytes += volumeSampleCount(v) * 8;
-    for (const e of timeline) {
-      if (e.kind === "hierarchy") bytes += e.bytes;
-      if (e.kind === "name") bytes += (e.before.length + e.after.length) * 2;
-    }
-    for (const e of timeline)
-      if (e.kind === "mask") bytes += maskSnapshotBytes(e.before) + maskSnapshotBytes(e.after);
-    for (const e of timeline) {
-      if (e.kind === "paint") bytes += paintSnapshotBytes(e.before) + paintSnapshotBytes(e.after);
-      if (e.kind === "voxels" && e.paintBefore && e.paintAfter)
-        bytes += paintSnapshotBytes(e.paintBefore) + paintSnapshotBytes(e.paintAfter);
-    }
     return (
-      bytes +
+      (this.assemblyPreview?.bytes() ?? 0) +
+      (this.personalStamp ? personalStampSource(this.personalStamp).bytes : 0) +
+      retainedLayerBytes(
+        this.runtimes.values(),
+        this.historyEntries(),
+        resident,
+        this.localDetail?.before,
+      ) +
+      (this.localDetail?.bytes() ?? 0) +
       (this.paintBefore ? paintSnapshotBytes(this.paintBefore) : 0) +
       this.copyStagingBytes +
       (this.maskBefore ? maskSnapshotBytes(this.maskBefore) : 0) +
@@ -1683,6 +1490,12 @@ export class IndependentLayers {
     this.committedRevision++;
     this.composite.invalidateLayer(runtime.layer);
   }
+  private remainingTriangles(replacing?: LayerRuntime) {
+    let remaining = MAX_PROJECT_TRIANGLES;
+    for (const runtime of this.runtimes.values())
+      if (runtime !== replacing) remaining -= runtime.triangles;
+    return remaining;
+  }
   private assertCapacity(
     additional = 0,
     replacing?: string,
@@ -1692,28 +1505,17 @@ export class IndependentLayers {
   ): void {
     const layers = this.project.layerStack.layers;
     const held = new Set<LayerRuntime>();
-    for (const entry of this.flattenEntries(this.future))
+    for (const entry of flattenEntries(this.future)) {
       if (
         entry.kind === "bake" &&
         !this.runtimes.has(entry.layerId) &&
         entry.layerId !== reactivating
       )
         held.add(entry.runtime);
+      else if (entry.kind === "cut" || entry.kind === "cut-batch") retainCutRuntimes(held, entry);
+    }
     for (const r of this.retainedHierarchy)
       if (!this.runtimes.has(r.layer.id) && r.layer.id !== reactivating) held.add(r);
-    for (const entry of this.flattenEntries(this.future))
-      if (entry.kind === "cut") {
-        held.add(entry.original);
-        held.add(entry.negative);
-        held.add(entry.positive);
-      }
-    for (const entry of this.flattenEntries(this.future))
-      if (entry.kind === "cut-batch")
-        for (const cut of entry.entries) {
-          held.add(cut.original);
-          held.add(cut.negative);
-          held.add(cut.positive);
-        }
     if (additional && !reactivating && this.trackedBytes + additional * 8 > 256 * 1024 ** 2)
       throw new Error("Layer allocation exceeds the memory safety budget.");
     const samples =
@@ -2268,7 +2070,7 @@ export class IndependentLayers {
       ) {
         this.discardFuture();
         this.past.push({ kind: "paint", layerId: runtime.layer.id, before, after });
-        this.trimPaintHistory();
+        this.trimChannelHistory("paint");
         this.committedRevision++;
       }
       this.metrics.endStroke(0);
@@ -2290,7 +2092,7 @@ export class IndependentLayers {
       ) {
         this.discardFuture();
         this.past.push({ kind: "mask", layerId: runtime.layer.id, before, after });
-        this.trimMaskHistory();
+        this.trimChannelHistory("mask");
         this.committedRevision++;
       }
       this.metrics.endStroke(0);
@@ -2704,8 +2506,7 @@ export class IndependentLayers {
       return entry.layerId;
     }
     if (entry.kind === "hierarchy") {
-      const stack = this.project.layerStack,
-        h = stack.hierarchy;
+      const stack = this.project.layerStack;
       if (redo) {
         for (const change of entry.booleans ?? [])
           stack.get(change.layerId).booleanModifiers = structuredClone(change.after);
@@ -3216,9 +3017,7 @@ export class IndependentLayers {
     const sparse = volume instanceof SparseSDFVolume;
     const runtime = new LayerRuntime(layer, this.neutral, volume, sparse);
     if (sparse) {
-      const remainingTriangles =
-        MAX_PROJECT_TRIANGLES -
-        [...this.runtimes.values()].reduce((sum, layer) => sum + layer.triangles, 0);
+      const remainingTriangles = this.remainingTriangles();
       try {
         do {
           if (runtime.triangles > remainingTriangles)
@@ -3282,9 +3081,7 @@ export class IndependentLayers {
       limit = sparse
         ? (this.growthLimits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes)
         : DENSE_GROWTH_LIMITS.maxTransientBytes;
-    let additionalTriangles =
-      MAX_PROJECT_TRIANGLES -
-      [...this.runtimes.values()].reduce((sum, runtime) => sum + runtime.triangles, 0);
+    let additionalTriangles = this.remainingTriangles();
     const base = this.trackedBytes + (sparse ? this.composite.trackedBytes : 0);
     const entries: CutEntry[] = [],
       names = new Set(stack.layers.map(({ name }) => name)),
@@ -3639,17 +3436,7 @@ export class IndependentLayers {
       throw new Error("Choose independent additive clay for refinement.");
     return this.duplicateSingleLayer(layer.id, signal, undefined, true);
   }
-  private async duplicateSingleLayer(
-    id: string,
-    signal?: AbortSignal,
-    progress?: (text: string) => void,
-    refine = false,
-  ): Promise<SdfLayer> {
-    this.assertAvailable();
-    this.finishStroke();
-    this.finishTransform();
-    const source = this.project.layerStack.get(id);
-    source.assertEditable();
+  private planDuplicate(source: SdfLayer, refine = false) {
     if (source.assemblyPart?.enclosure)
       throw new Error(
         "Duplicate the enclosure project in Project Library to preserve its independent parts and dependencies. Single-root layer duplication is unsupported.",
@@ -3663,19 +3450,73 @@ export class IndependentLayers {
       undefined,
       !!source.detail,
     );
-    const before = this.bakeState(),
-      metadata = source.metadata(),
-      estimatedBytes =
-        (sparse
-          ? original.pageMemoryBytes + this.runtime(id).mesher.haloBytes
-          : volumeSampleCount(original) * 8) +
-        sculptMask(original).memoryBytes +
-        sculptPaint(original).memoryBytes,
-      memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2;
-    let copyBytes = refine ? this.runtime(id).mesher.haloBytes : estimatedBytes;
-    const compositeBytes = sparse ? this.composite.trackedBytes : 0;
+    const haloBytes = sparse || refine ? this.runtime(source.id).mesher.haloBytes : 0,
+      copyBytes = refine ? haloBytes : duplicateStorageBytes(original, haloBytes),
+      memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2,
+      compositeBytes = sparse ? this.composite.trackedBytes : 0;
     if (this.trackedBytes + compositeBytes + copyBytes > memoryLimit)
       throw new Error("Duplicate exceeds the memory safety budget.");
+    return {
+      before: this.bakeState(),
+      metadata: source.metadata(),
+      name: this.uniqueName(
+        refine ? `${source.name.slice(0, 120)} detail` : `${source.name.slice(0, 123)} copy`,
+      ),
+      copyBytes,
+      memoryLimit,
+      compositeBytes,
+    };
+  }
+  /** Publish only a fully prepared copy, keeping the hierarchy and undo entry in sync. */
+  private installDuplicate(
+    source: SdfLayer,
+    runtime: LayerRuntime,
+    before: BakeState,
+    refine = false,
+  ) {
+    const { layer } = runtime,
+      stack = this.project.layerStack,
+      index = stack.layers.findIndex((l) => l.id === source.id) + 1;
+    stack.insert(layer, index);
+    const state = stack.hierarchy.snapshot(),
+      copy = state.layers.find((l) => l.id === layer.id);
+    if (!copy) throw new Error("Duplicate missing from the layer hierarchy.");
+    copy.parentId = stack.hierarchy.parent(source.id);
+    stack.hierarchy.restore(state);
+    this.install(runtime);
+    if (refine) source.visible = false;
+    this.selectedGroupId = null;
+    this.display.setColour(
+      this.project.id,
+      layer.id,
+      this.display.colour(this.project.id, source.id, source.order),
+    );
+    this.discardFuture();
+    this.past.push({
+      kind: "bake",
+      layerId: layer.id,
+      runtime,
+      before,
+      after: this.bakeState(),
+      index,
+    });
+    this.committedRevision++;
+  }
+  private async duplicateSingleLayer(
+    id: string,
+    signal?: AbortSignal,
+    progress?: (text: string) => void,
+    refine = false,
+  ): Promise<SdfLayer> {
+    this.assertAvailable();
+    this.finishStroke();
+    this.finishTransform();
+    const source = this.project.layerStack.get(id);
+    source.assertEditable();
+    const original = source.volume,
+      plan = this.planDuplicate(source, refine),
+      { before, metadata, name, memoryLimit, compositeBytes } = plan;
+    let { copyBytes } = plan;
     this.copyPending = true;
     this.copyStagingBytes = copyBytes;
     let candidate: LayerRuntime | undefined;
@@ -3693,7 +3534,8 @@ export class IndependentLayers {
       check();
       let volume: VolumeStore;
       if (refine) {
-        if (!sparse) throw new Error("Refinement requires sparse clay.");
+        if (!(original instanceof SparseSDFVolume))
+          throw new Error("Refinement requires sparse clay.");
         const baseBytes = this.trackedBytes - copyBytes;
         volume = await refineSparse(
           original,
@@ -3708,48 +3550,12 @@ export class IndependentLayers {
             check();
           },
         );
-        check();
-      } else if (sparse)
-        volume = await original.copyResidentAsync(async () => {
-          progress?.("Copying layer…");
-          await yieldBake();
-          check();
-        });
-      else {
-        const dense = new SDFVolume(original.resolution, original.extent, false, {
-          dimensions: original.dimensions,
-          latticeMin: original.latticeMin ?? [0, 0, 0],
-        });
-        const samples = original.getDenseView();
-        for (let i = 0; i < dense.values.length; i += 16384) {
-          check();
-          const end = Math.min(dense.values.length, i + 16384);
-          if (samples) dense.values.set(samples.subarray(i, end), i);
-          else for (let j = i; j < end; j++) dense.values[j] = original.readVoxel(j);
-          if (i % 65536 === 0) {
-            progress?.("Copying layer…");
-            await yieldBake();
-          }
-        }
-        volume = dense;
-      }
-      if (!refine) {
-        copySculptMask(original, volume);
-        copySculptPaint(original, volume);
-      }
-      const { id: unused, ...copy } = metadata;
-      void unused;
-      const layer = new SdfLayer(volume, {
-        ...copy,
-        booleanModifiers: source.booleanModifiers?.map((m) => ({ ...m, id: newId() })),
-        array: source.array ? { ...structuredClone(source.array), id: newId() } : undefined,
-        name: this.uniqueName(
-          refine ? `${source.name.slice(0, 120)} detail` : `${source.name.slice(0, 123)} copy`,
-        ),
-      });
+      } else volume = await copyLayerVolumeAsync(original, check, progress);
+      check();
+      // Refinement resamples both channels on the new lattice.
+      const layer = createLayerCopy(metadata, volume, name, refine ? undefined : original);
       candidate = new LayerRuntime(layer, this.neutral, volume, true);
-      const triangleBudget =
-        MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((n, r) => n + r.triangles, 0);
+      const triangleBudget = this.remainingTriangles();
       while (candidate.mesher.pendingChunks) {
         check();
         candidate.rebuild(2, 3);
@@ -3763,31 +3569,8 @@ export class IndependentLayers {
         await yieldBake();
       }
       check();
-      const index = this.project.layerStack.layers.findIndex((l) => l.id === id);
-      this.project.layerStack.insert(layer, index + 1);
-      const state = this.project.layerStack.hierarchy.snapshot();
-      state.layers.find((l) => l.id === layer.id)!.parentId =
-        this.project.layerStack.hierarchy.parent(id);
-      this.project.layerStack.hierarchy.restore(state);
-      this.install(candidate);
-      if (refine) source.visible = false;
-      this.selectedGroupId = null;
-      this.display.setColour(
-        this.project.id,
-        layer.id,
-        this.display.colour(this.project.id, id, source.order),
-      );
-      this.discardFuture();
-      this.past.push({
-        kind: "bake",
-        layerId: layer.id,
-        runtime: candidate,
-        before,
-        after: this.bakeState(),
-        index: index + 1,
-      });
+      this.installDuplicate(source, candidate, before, refine);
       candidate = undefined;
-      this.committedRevision++;
       this.syncPresentation();
       return layer;
     } finally {
@@ -3816,59 +3599,14 @@ export class IndependentLayers {
     source.assertEditable();
     if (this.enclosureFeatureForSource(id))
       throw new Error("Use Layers → Duplicate to copy an enclosure feature and its Boolean links.");
-    if (source.assemblyPart?.enclosure)
-      throw new Error(
-        "Duplicate the enclosure project in Project Library to preserve its independent parts and dependencies. Single-root layer duplication is unsupported.",
-      );
-    const before = this.bakeState(),
+    const { before, metadata, name, copyBytes, memoryLimit, compositeBytes } =
+        this.planDuplicate(source),
       sparse = original instanceof SparseSDFVolume,
-      copyBytes =
-        (sparse
-          ? original.pageMemoryBytes + this.runtime(id).mesher.haloBytes
-          : volumeSampleCount(original) * 8) +
-        sculptMask(original).memoryBytes +
-        sculptPaint(original).memoryBytes,
-      memoryLimit = sparse ? this.sparseMemoryLimit : 256 * 1024 ** 2;
-    this.assertCapacity(
-      sparse ? 0 : volumeSampleCount(original),
-      undefined,
-      1,
-      undefined,
-      !!source.detail,
-    );
-    const compositeBytes = sparse ? this.composite.trackedBytes : 0;
-    if (this.trackedBytes + compositeBytes + copyBytes > memoryLimit)
-      throw new Error("Duplicate exceeds the memory safety budget.");
-    let volume: VolumeStore;
-    if (sparse) volume = original.copyResident();
-    else {
-      const dense = new SDFVolume(original.resolution, original.extent, false, {
-        dimensions: original.dimensions,
-        latticeMin: original.latticeMin ?? [0, 0, 0],
-      });
-      dense.values.set(
-        original.getDenseView() ??
-          original.readRegion({
-            min: [0, 0, 0],
-            max: original.dimensions.map((n) => n - 1) as [number, number, number],
-          }).values,
-      );
-      volume = dense;
-    }
-    copySculptMask(original, volume);
-    copySculptPaint(original, volume);
-    const { id: unused, ...metadata } = source.metadata();
-    void unused;
-    const layer = new SdfLayer(volume, {
-        ...metadata,
-        booleanModifiers: source.booleanModifiers?.map((m) => ({ ...m, id: newId() })),
-        array: source.array ? { ...structuredClone(source.array), id: newId() } : undefined,
-        name: this.uniqueName(`${source.name.slice(0, 123)} copy`),
-      }),
+      volume = copyLayerVolume(original),
+      layer = createLayerCopy(metadata, volume, name, original),
       runtime = new LayerRuntime(layer, this.neutral, volume, sparse);
     if (sparse) {
-      const triangleBudget =
-        MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((n, r) => n + r.triangles, 0);
+      const triangleBudget = this.remainingTriangles();
       try {
         while (runtime.rebuild(2, 3))
           if (
@@ -3882,29 +3620,7 @@ export class IndependentLayers {
         throw error;
       }
     }
-    const index = this.project.layerStack.layers.findIndex((l) => l.id === id);
-    this.project.layerStack.insert(layer, index + 1);
-    const state = this.project.layerStack.hierarchy.snapshot();
-    state.layers.find((l) => l.id === layer.id)!.parentId =
-      this.project.layerStack.hierarchy.parent(source.id);
-    this.project.layerStack.hierarchy.restore(state);
-    this.install(runtime);
-    this.selectedGroupId = null;
-    this.display.setColour(
-      this.project.id,
-      layer.id,
-      this.display.colour(this.project.id, source.id, source.order),
-    );
-    this.discardFuture();
-    this.past.push({
-      kind: "bake",
-      layerId: layer.id,
-      runtime,
-      before,
-      after: this.bakeState(),
-      index: index + 1,
-    });
-    this.committedRevision++;
+    this.installDuplicate(source, runtime, before);
     this.syncPresentation();
     return layer;
   }
@@ -4119,13 +3835,8 @@ export class IndependentLayers {
     this.composite.invalidate();
     this.syncPresentation();
   }
-  private flattenEntries(entries: TimelineEntry[]): TimelineEntry[] {
-    return entries.flatMap((e) =>
-      e.kind === "assembly-batch" ? this.flattenEntries(e.entries) : [e],
-    );
-  }
   private historyEntries(): TimelineEntry[] {
-    return this.flattenEntries([...this.past, ...this.future, ...this.assemblyRedo]);
+    return flattenEntries([...this.past, ...this.future, ...this.assemblyRedo]);
   }
   private assemblyTransaction = false;
   private assemblyRedo: TimelineEntry[] = [];
@@ -4346,10 +4057,7 @@ export class IndependentLayers {
     const sparse = volume instanceof SparseSDFVolume,
       next = new LayerRuntime(previous.layer, this.neutral, volume, sparse);
     if (sparse) {
-      const remainingTriangles =
-        MAX_PROJECT_TRIANGLES -
-        [...this.runtimes.values()].reduce((sum, layer) => sum + layer.triangles, 0) +
-        previous.triangles;
+      const remainingTriangles = this.remainingTriangles(previous);
       const available = this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes,
         bytes =
           volume.pageMemoryBytes +
@@ -4389,22 +4097,24 @@ export class IndependentLayers {
     this.future = [];
     if (!preserveVoxelRedo)
       for (const runtime of this.runtimes.values()) runtime.history.discardRedo();
-    for (const entry of this.flattenEntries(discarded))
-      if (entry.kind === "bake" && !this.runtimes.has(entry.layerId)) {
-        entry.runtime.dispose();
-        this.display.remove(this.project.id, entry.layerId);
-      } else if (entry.kind === "cut") {
-        for (const runtime of [entry.original, entry.negative, entry.positive])
-          if (this.runtimes.get(runtime.layer.id) !== runtime) runtime.dispose();
-        if (!this.project.layerStack.layers.some((layer) => layer.id === entry.positive.layer.id))
-          this.display.remove(this.project.id, entry.positive.layer.id);
-      } else if (entry.kind === "cut-batch")
-        for (const cut of entry.entries) {
-          for (const runtime of [cut.original, cut.negative, cut.positive])
-            if (this.runtimes.get(runtime.layer.id) !== runtime) runtime.dispose();
-          if (!this.project.layerStack.layers.some((layer) => layer.id === cut.positive.layer.id))
-            this.display.remove(this.project.id, cut.positive.layer.id);
+    if (discarded.length) {
+      // The same runtime can be both a duplicate's result and a later cut's input.
+      const retired = new Set<LayerRuntime>();
+      for (const entry of flattenEntries(discarded)) {
+        if (entry.kind === "bake" && !this.runtimes.has(entry.layerId)) {
+          retired.add(entry.runtime);
+          this.display.remove(this.project.id, entry.layerId);
+        } else if (entry.kind === "cut" || entry.kind === "cut-batch") {
+          retainCutRuntimes(retired, entry);
+          for (const cut of entry.kind === "cut" ? [entry] : entry.entries)
+            if (!this.runtimes.has(cut.positive.layer.id))
+              this.display.remove(this.project.id, cut.positive.layer.id);
         }
+      }
+      for (const runtime of retired)
+        if (this.runtimes.get(runtime.layer.id) !== runtime && !this.retainedHierarchy.has(runtime))
+          runtime.dispose();
+    }
     this.releaseHierarchyOrphans();
   }
   private bakeState(): BakeState {
@@ -4597,8 +4307,7 @@ export class IndependentLayers {
         order: Math.max(...stack.layers.map((l) => l.order)) + 1,
       });
       candidate = new LayerRuntime(layer, this.neutral, volume, true);
-      const budget =
-        MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((n, r) => n + r.triangles, 0);
+      const budget = this.remainingTriangles();
       while (candidate.mesher.pendingChunks) {
         checkBakeCancelled(signal);
         if (this.disposed) throw new Error("Project closed during insertion.");
@@ -4687,8 +4396,7 @@ export class IndependentLayers {
       throw new Error("Unlock Boolean sources before baking and changing their visibility.");
     this.finishStroke();
     this.finishTransform();
-    const triangleBudget =
-      MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((sum, r) => sum + r.triangles, 0);
+    const triangleBudget = this.remainingTriangles();
     if (triangleBudget <= 0)
       throw new Error(
         "Bake would exceed the native project triangle budget, including hidden sources.",
@@ -4858,8 +4566,7 @@ export class IndependentLayers {
       });
       candidate = new LayerRuntime(layer, this.neutral, volume, true);
       const meshStart = performance.now(),
-        budget =
-          MAX_PROJECT_TRIANGLES - [...this.runtimes.values()].reduce((n, r) => n + r.triangles, 0);
+        budget = this.remainingTriangles();
       while (candidate.mesher.pendingChunks) {
         check();
         candidate.rebuild(2, 3);
@@ -5230,9 +4937,7 @@ export class IndependentLayers {
         true,
         source.kind === "tube" ? undefined : source,
       );
-      const triangleBudget =
-        MAX_PROJECT_TRIANGLES -
-        [...this.runtimes.values()].reduce((n, r) => n + (r === old ? 0 : r.triangles), 0);
+      const triangleBudget = this.remainingTriangles(old);
       const meshStarted = performance.now();
       const profile = agentPerformanceEnabled();
       let meshYieldedMs = 0;
@@ -5299,7 +5004,7 @@ export class IndependentLayers {
         old.layer.primitiveOriginal = layer.primitiveOriginal;
         this.install(candidate);
         old.dispose();
-        for (const e of this.flattenEntries(this.past))
+        for (const e of flattenEntries(this.past))
           if (e.kind === "bake" && e.layerId === old.layer.id) e.runtime = candidate;
         this.past.push({
           kind: "tube",
@@ -5544,9 +5249,7 @@ export class IndependentLayers {
       mesher = sourceMesher.forkEdit(next, patch.bounds!);
       let meshMs = 0,
         dirtyChunks = 0;
-      const triangleBudget =
-        MAX_PROJECT_TRIANGLES -
-        [...this.runtimes.values()].reduce((n, r) => n + (r === runtime ? 0 : r.triangles), 0);
+      const triangleBudget = this.remainingTriangles(runtime);
       for (;;) {
         work.check();
         const batch = mesher.rebuildChunks(1);
@@ -5821,20 +5524,10 @@ export class IndependentLayers {
     this.disposed = true;
     this.clearAssemblyPreview();
     this.composite.dispose();
-    const all = new Set([...this.runtimes.values(), ...this.retainedHierarchy]);
-    for (const entry of this.historyEntries())
-      if (entry.kind === "bake") all.add(entry.runtime);
-      else if (entry.kind === "hierarchy") for (const r of entry.removed) all.add(r);
-      else if (entry.kind === "cut") {
-        all.add(entry.original);
-        all.add(entry.negative);
-        all.add(entry.positive);
-      } else if (entry.kind === "cut-batch")
-        for (const cut of entry.entries) {
-          all.add(cut.original);
-          all.add(cut.negative);
-          all.add(cut.positive);
-        }
+    const all = retainedRuntimes(
+      [...this.runtimes.values(), ...this.retainedHierarchy],
+      this.historyEntries(),
+    );
     for (const runtime of all) runtime.dispose();
     this.past = [];
     this.future = [];

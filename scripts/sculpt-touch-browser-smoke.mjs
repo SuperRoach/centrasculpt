@@ -105,6 +105,27 @@ async function graphicsRecovery() {
   await page.close();
 }
 
+async function requestPhoneRecovery(page) {
+  await page.locator("#enter-vr").tap();
+  await page.locator("#phone-ar .ar-full-screen").tap();
+  const dialog = page.locator("#entry-recovery-dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function continueFullScreen(page) {
+  const resume = page.locator("#entry-recovery-enter");
+  await expect(resume).toHaveText("Full screen");
+  await expect(page.locator("#xr-screen.plain-view")).toHaveCount(0);
+  await resume.tap();
+  await page.locator("#xr-screen.plain-view").waitFor();
+  await expect(page.locator("#entry-recovery-dialog")).toBeHidden();
+  await page.locator('#xr-screen [data-action="exit"]').tap();
+  await page.waitForFunction(
+    () => !document.fullscreenElement && !document.querySelector("#app").inert,
+  );
+}
+
 async function touchEditor() {
   const page = await fresh("/", true);
   const canvas = page.locator("#viewport > canvas").first();
@@ -153,18 +174,12 @@ async function touchEditor() {
     "Phone editor passed two eyes, orbit, pinch, pan, stroke rollback and two-finger Undo.",
   );
 
+  const draft = await download(page);
   const draftCount = await reloadCheckpoint(page);
-  await page.locator("#enter-vr").tap();
-  await page.locator("#phone-ar .ar-full-screen").tap();
-  await page.locator('#entry-recovery-dialog [value="keep"]').tap();
-  const resume = page.locator("#entry-recovery-enter");
-  await expect(resume).toHaveText("Full screen");
-  await resume.tap();
-  await page.locator("#xr-screen.plain-view").waitFor();
-  await page.locator('#xr-screen [data-action="exit"]').tap();
-  await page.waitForFunction(
-    () => !document.fullscreenElement && !document.querySelector("#app").inert,
-  );
+  const draftId = await page.locator("#recovery-selection").inputValue();
+  const dialog = await requestPhoneRecovery(page);
+  await dialog.locator('[value="keep"]').tap();
+  await continueFullScreen(page);
   await canvas.tap();
   await expect(history).toHaveText("1 undo · 0 redo");
   await page.locator('#header-save[data-state="autosaved"]').waitFor();
@@ -172,6 +187,44 @@ async function touchEditor() {
   await expect(options).toHaveCount(draftCount + 1);
   await expect(options.filter({ hasText: "Kept" })).toHaveCount(draftCount);
   console.log("Phone recovery kept the draft, resumed the chosen view and autosaved new edits.");
+
+  // Start with unsaved work different from both the latest checkpoint and the
+  // kept draft. Cancel must leave it editable, and Restore is its own consent.
+  await page.reload();
+  const save = page.locator("#header-save");
+  await expect(save).toHaveAttribute("data-state", "recovery", { timeout: 20000 });
+  await page.touchscreen.tap(cx + 38, cy - 15);
+  await expect(history).toHaveText("1 undo · 0 redo");
+  const current = await download(page);
+  assert(!current.payload.equals(draft.payload));
+  await requestPhoneRecovery(page);
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await expect(dialog).toBeHidden();
+  await expect(save).toHaveAttribute("data-state", "recovery");
+  await expect(options).toHaveCount(draftCount + 1);
+  await expect(history).toHaveText("1 undo · 0 redo");
+  assert((await download(page)).payload.equals(current.payload), "Cancel changed the sculpture");
+
+  const prompts = [];
+  page.on("dialog", async (prompt) => {
+    prompts.push(prompt.message());
+    await prompt.dismiss();
+  });
+  await requestPhoneRecovery(page);
+  await dialog.getByRole("combobox").selectOption(draftId);
+  await dialog.getByRole("button", { name: "Restore" }).tap();
+  await expect(dialog.locator("#entry-recovery-status")).toContainText("Saved sculpture restored", {
+    timeout: 20000,
+  });
+  assert.deepEqual(prompts, [], "Restore asked twice before replacing unsaved work");
+  await expect(page.locator("dialog:modal")).toHaveCount(1);
+  await expect(history).toHaveText("0 undo · 0 redo");
+  await expect(save).toHaveAttribute("data-state", "autosaved");
+  await continueFullScreen(page);
+  assert((await download(page)).payload.equals(draft.payload), "Restored the wrong sculpture");
+  console.log(
+    "Phone recovery cancelled safely, restored the chosen draft and resumed full screen.",
+  );
   await page.close();
 }
 

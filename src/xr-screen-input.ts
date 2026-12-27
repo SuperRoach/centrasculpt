@@ -7,7 +7,7 @@ import { visibleLayerHit } from "./layer-picking";
 import type { SdfLayer } from "./layers";
 import { sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { projectHistoryShortcuts } from "./xr-history-shortcuts";
-import { phoneViewCentre, type XRSceneRig } from "./xr-scene";
+import { phoneFitScale, phoneViewCentre, type XRSceneRig } from "./xr-scene";
 import { isTouchMode, type TouchMode, XRScreenControls } from "./xr-screen-controls";
 import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
 import { releaseXRResources } from "./xr-session";
@@ -405,10 +405,7 @@ export class XRScreenInput {
       const root = this.rig.workspaceRoot;
       if (this.cameraEffects) root.quaternion.identity();
       else root.quaternion.copy(camera.quaternion);
-      // The headset fit spans 65 cm. Leave room for the controls on narrow phone views.
-      const p = camera.projectionMatrix.elements;
-      const fit = Math.min(1, 2 / Math.max(p[0], p[5]));
-      root.scale.setScalar(this.rig.presentationScale * fit);
+      root.scale.setScalar(phoneFitScale(this.rig, camera));
       // In camera view the reference plane is fixed even if a marker has
       // already moved the virtual camera in this very frame.
       if (this.cameraEffects) root.position.set(0, 0, -0.95);

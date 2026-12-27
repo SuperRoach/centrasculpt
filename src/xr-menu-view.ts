@@ -393,7 +393,6 @@ export class XRMenuView implements XRMenuInteraction {
           }
         } else {
           this.dragPageHover = null;
-          const target = this.content.buttons.find((b) => b.id === hover);
           this.content = { ...this.content, footer: this.model.palette.dropPreview(hover).message };
         }
       } else this.dragPageHover = null;

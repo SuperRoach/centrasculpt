@@ -123,6 +123,14 @@ try {
   assert.equal(await page.locator("#export-download").isVisible(), false);
   const exact = await prepare(page, "#export", "exact.stl");
   assert.deepEqual(rejected, exact);
+  await page.getByRole("button", { name: "Use selected physical size" }).click();
+  assert.equal(await page.locator("#export-download").isVisible(), false);
+  assert.match(
+    await page.locator('#export-result [role="status"]').textContent(),
+    /physical longest dimension copied/,
+  );
+  assert(Number(await page.locator("#print-size").inputValue()) > 0);
+  await page.locator("#print-size").fill("200");
   assert.equal(await page.locator("#history-info").textContent(), history);
   await page.locator("#export-format").selectOption("glb");
   assert.equal(await page.locator('#export-result [role="status"]').textContent(), "");

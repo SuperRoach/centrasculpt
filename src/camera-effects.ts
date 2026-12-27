@@ -11,7 +11,7 @@ import { CameraPoseDriver } from "./camera-pose";
 import { CameraMask, cameraCrop } from "./camera-presentation";
 import { forgetSpot, readSpot, saveSpot } from "./camera-spot";
 import { CameraTracker } from "./camera-tracker";
-import type { XRSceneRig } from "./xr-scene";
+import { phoneFitScale, type XRSceneRig } from "./xr-scene";
 import type { XRScreenInput } from "./xr-screen-input";
 
 type Tracking = "off" | "searching" | "tracked" | "lost";
@@ -216,17 +216,9 @@ export class CameraEffects {
           ? (0.95 * this.screen.cameraMillimetres) /
             focalPixels(this.canvas.height, this.rig.camera.fov)
           : undefined;
-      const fit = Math.min(
-        1,
-        2 /
-          Math.max(
-            this.rig.camera.projectionMatrix.elements[0],
-            this.rig.camera.projectionMatrix.elements[5],
-          ),
-      );
       this.place(
         root.localToWorld(this.rig.turntable.centre.clone()),
-        this.actual ?? this.rig.presentationScale * fit,
+        this.actual ?? phoneFitScale(this.rig, this.rig.camera),
       );
     } else if (name === "shadow") this.lighting.shadows = !this.lighting.shadows;
     else if (name === "light") this.lighting.lighting = !this.lighting.lighting;

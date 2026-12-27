@@ -79,9 +79,6 @@ export class XRAnchorPanel {
     }
     this.sync();
   }
-  get aiming() {
-    return this.mode !== undefined;
-  }
   get instruction() {
     return this.first ? "Tap the second mark" : "Tap the first mark";
   }

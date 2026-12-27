@@ -12,7 +12,8 @@ import {
 } from "three";
 import { SculptGuide } from "../work/test-build/sculpt-guide.mjs";
 import { XROcclusion } from "../work/test-build/xr-occlusion.mjs";
-import { XRSceneRig } from "../work/test-build/xr-scene.mjs";
+import { PlacementAttempt } from "../work/test-build/xr-placement.mjs";
+import { phoneFitScale, XRSceneRig } from "../work/test-build/xr-scene.mjs";
 import { touchRadius } from "../work/test-build/xr-screen-controls.mjs";
 import {
   anchorModel,
@@ -22,6 +23,103 @@ import {
   presentationSize,
   scanTransform,
 } from "../work/test-build/xr-tracked-ar.mjs";
+
+test("phone fitting respects both projection axes, close walls and explicit physical sizes", () => {
+  const camera = new PerspectiveCamera();
+  const rig = { presentationScale: 0.4 };
+  const wall = new Vector3(0, 0, -0.6);
+  for (const [x, y, scale] of [
+    [4, 2, 0.2],
+    [2, 4, 0.2],
+    [1, 1, 0.4],
+  ]) {
+    camera.projectionMatrix.elements[0] = x;
+    camera.projectionMatrix.elements[5] = y;
+    assert.equal(phoneFitScale(rig, camera), scale);
+    assert.equal(presentationSize(rig, camera), scale);
+    assert.equal(presentationSize(rig, camera, undefined, wall), scale / 2);
+    assert.equal(presentationSize(rig, camera, 2, wall), 0.002);
+  }
+});
+
+test("entry waits for a hit, keeps the first shadow preview and restores the view on pose loss", () => {
+  const camera = new PerspectiveCamera();
+  const rig = new XRSceneRig(new Scene(), camera);
+  rig.sculptureRoot.add(new Mesh(new BoxGeometry()));
+  rig.enter([], "passthrough");
+  const root = rig.workspaceRoot;
+  const before = root.matrix.clone();
+  const ring = new Group();
+  const attempt = new PlacementAttempt("entry", rig, ring);
+  const hit = { point: new Vector3(0.3, -0.25, -0.7), rotation: new Quaternion() };
+  assert.equal(attempt.previewForTap(camera, true, 0), undefined);
+  attempt.updateTarget(10, hit, camera.position, "auto");
+  assert.equal(attempt.frame(camera, true, false), undefined);
+  assert.ok(root.matrix.equals(before), "without depth the initial view stays put");
+  assert.equal(attempt.frame(camera, true, true), ring);
+  const preview = root.matrix.clone();
+  assert.ok(!preview.equals(before));
+  attempt.updateTarget(100, null, camera.position, "auto");
+  assert.equal(attempt.frame(camera, true, false), ring);
+  assert.ok(root.matrix.equals(preview));
+  assert.ok(attempt.previewForTap(camera, true, 100));
+  assert.equal(attempt.previewForTap(camera, true, 191), undefined, "stale tap between frames");
+  attempt.lostPose();
+  assert.equal(ring.visible, false);
+  assert.ok(root.matrix.equals(before));
+  attempt.updateTarget(200, hit, camera.position, "auto");
+  assert.ok(attempt.previewForTap(camera, true, 201), "fresh tap works without depth");
+  assert.ok(root.matrix.equals(preview));
+  attempt.restorePreview();
+  rig.exit();
+  rig.dispose();
+});
+
+test("only placement tolerates missed hits, and changing surface clears the grace period", () => {
+  const camera = new PerspectiveCamera();
+  const ring = new Group();
+  const hit = { point: new Vector3(0, -0.3, -1), rotation: new Quaternion() };
+  for (const mode of ["entry", "preview", "measure", "marks"]) {
+    const attempt = new PlacementAttempt(mode, {}, ring);
+    const aiming = mode === "entry" || mode === "preview";
+    assert.equal(attempt.aiming, aiming);
+    assert.equal(ring.visible, false);
+    attempt.updateTarget(0, hit, camera.position, "auto");
+    assert.equal(ring.visible, true);
+    attempt.updateTarget(16, null, camera.position, "auto");
+    assert.equal(ring.visible, aiming);
+    attempt.updateTarget(180, null, camera.position, "auto");
+    assert.equal(ring.visible, false);
+    attempt.updateTarget(200, hit, camera.position, "auto");
+    attempt.clearTarget();
+    attempt.updateTarget(215, null, camera.position, "wall");
+    assert.equal(ring.visible, false);
+  }
+});
+
+test("depth fallback needs two consistent readings after reset and never supplies measurements or marks", () => {
+  const viewer = new Vector3();
+  const wall = {
+    width: 64,
+    height: 64,
+    worldPoint(u, v, point) {
+      point.set(u - 0.5, 0.5 - v, -1);
+      return true;
+    },
+  };
+  for (const mode of ["entry", "preview", "measure", "marks"]) {
+    const ring = new Group();
+    const attempt = new PlacementAttempt(mode, {}, ring);
+    const sample = (now) => attempt.updateTarget(now, null, viewer, "auto", wall);
+    assert.equal(sample(0), false);
+    attempt.lostPose();
+    assert.equal(sample(60), false);
+    assert.equal(sample(80), false);
+    const aiming = mode === "entry" || mode === "preview";
+    assert.equal(sample(120), aiming);
+    assert.equal(ring.visible, aiming);
+  }
+});
 
 test("close placement previews fit in front of the lens and cancellation restores the original model", () => {
   const camera = new PerspectiveCamera(50, 0.5, 0.01, 100);

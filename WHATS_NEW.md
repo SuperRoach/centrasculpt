@@ -1,3 +1,9 @@
+### Pliant 0.10.0 · 27 December 2026
+
+- This maintenance update keeps your existing .form files, export settings and controls. We’ve simplified how Pliant opens projects, restores drafts and prepares downloads.
+- Phone camera and AR views now share the same calculation for fitting a sculpture on screen. Actual size still uses your physical measurements.
+- Fixed a cleanup issue after undoing a cut and a duplicate. Starting a new edit now releases each discarded material once.
+
 ### Pliant 0.9.8 · 27 December 2026
 
 - Try a glossy sphere by a window. In AR Settings, Match room lighting says On + reflections when your phone supplies a room reflection.

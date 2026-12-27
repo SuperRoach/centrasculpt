@@ -1,5 +1,68 @@
 # Pliant development status
 
+## 27 December 2026 · Pliant 0.10.0 maintenance
+
+### 1. What changed
+
+The editor now has separate modules for project loading, checkpoint recovery,
+desktop exports and phone placement. The native file format and editor controls
+are unchanged. Undoing a cut and a duplicate, then making a fresh edit, releases
+the discarded resources exactly once.
+
+Removed the unused deformation type proposal, the two-hand navigation prototype
+and a stale recovery dialog mock. The navigation regression now exercises
+`WorkspaceNavigation`. The opt-in paging workspace and export comparisons still
+have active workflows and remain available.
+
+### 2. Architectural decisions
+
+- [Project opening](../src/project-open.ts) owns cancellation and temporary meshes until the editor adopts a project. Ownership transfers before the UI refresh. Library and recovery requests carry their source explicitly, so a confirmed restore avoids a second prompt.
+- [Recovery controls](../src/recovery-ui.ts) coordinate draft choices and a fresh entry gesture. [Desktop export](../src/desktop-export.ts) manages downloads, cancellation and plate preparation. [Sculpture export](../src/export-sculpture.ts) handles evaluation, sizing, encoding and validation.
+- [History](../src/layer-history.ts) collects retained runtimes for diagnostics, memory checks and disposal. Both copy paths share [volume and metadata handling](../src/layer-duplication.ts). The asynchronous path still checks cancellation and yields during large copies.
+- Each [placement attempt](../src/xr-placement.ts) owns its mode, preview and hit freshness. Screen input, camera fallback and tracked AR share phone fitting while preserving physical size and close-surface adjustments.
+- The [agent guide](../AGENTS.md#where-to-start) links modules to focused tests. The Node compiler discovers top-level source modules. Test selection follows imports and literal reads, including the shipped release history.
+
+### 3. Build and test results
+
+The expanded quick suite passed 63 tests. `npm run check` passed formatting,
+Biome, strict TypeScript with unused local and parameter checks, the production
+build and all 2,411 tests in 216 files with no skips. Biome warnings fell from
+1,024 to 878. No lint rules were disabled.
+
+Chromium checks covered project creation, cancelled and invalid opens, save and
+reopen, phone recovery and resumption, graphics recovery, tracked AR, camera
+fallback, offline updates, calibrated STL and GLB, worker failure reporting,
+export interruption and multi-object 3MF. The worker failure test blocks service
+workers in its throwaway profile so the offline cache cannot intercept the fault
+injection. Offline behavior has its own PWA scenario.
+The local browser and MCP test passed editing, proposal review, session restart
+and Undo/Redo after disconnection. It now opens Layers before checking the
+hierarchy and dismisses the agent panel before using Build.
+
+### 4. Benchmarks and regressions
+
+The 0.9.8 release archive's Pip project opened, saved and reopened under
+0.10.0 with a byte-identical native save. All 21 layers, their metadata and
+492,524 voxel values matched. The desktop save and reopen test matched all
+262,144 samples. The mobile restore test compared the selected checkpoint's
+clay payload byte for byte.
+The discarded duplicate's material emitted two disposal events before the fix
+and one afterwards. The original material stayed live. A warm quick test run
+reused 343 compiled modules. The compiler cache test uses a small temporary
+project instead of recompiling the editor.
+
+### 5. Known limitations and blockers
+
+The browser scenarios use simulated tracking and camera feeds. Physical Quest
+and phone behavior, including sustained frame rate, remains unverified. Vite
+still reports large bundles. Many older DOM lookups retain non-null assertions.
+
+### 6. Next recommendations
+
+On a headset and phone, reopen an existing project, restore a draft, interrupt
+tracking and resume editing. For future refactors, keep testing behavior through
+the module boundary and the live browser controls.
+
 ## 20 December 2026 · Phase 15.12 — Desktop and WebXR visual inspection
 
 ### 1. What changed

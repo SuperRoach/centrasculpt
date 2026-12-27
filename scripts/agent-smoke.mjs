@@ -14,6 +14,12 @@ const followup = process.argv.includes("--followup");
 const pi5 = process.argv.includes("--pi5") || followup;
 const sparsePersistence = process.argv.includes("--sparse-bake");
 const intelligent = process.argv.includes("--intelligent");
+async function showLayer(page, name) {
+  // The starter guide initially hides Layers in Sculpt. Build tracks its own choice.
+  if ((await page.locator("#toggle-layers").getAttribute("aria-expanded")) === "false")
+    await page.locator("#toggle-layers").click();
+  await page.locator(".hierarchy-palette").getByText(name, { exact: true }).waitFor();
+}
 async function loadSparseBakeFixture(page) {
   await import("./compile-core.mjs");
   const { newClayVolume } = await import("../work/test-build/clay-volume.mjs");
@@ -1062,11 +1068,7 @@ smoke: try {
     translation: [before.value.millimetresPerModelUnit * 1.2, 0, 0],
   });
   assert(moved.ok, JSON.stringify(moved));
-  await page
-    .getByText(object.value.name, { exact: true })
-    .filter({ visible: true })
-    .first()
-    .waitFor();
+  await showLayer(page, object.value.name);
   await page.waitForTimeout(2200); // Commit pulse has expired; framing must move the camera, not geometry.
   const canvasBefore = await page.locator("#viewport canvas").first().screenshot();
   const revisionBeforeShow = (await call("scene_summary")).revision;
@@ -1502,6 +1504,8 @@ smoke: try {
     assert.equal(result.structuredContent.value.fitVerified, false);
     return result.structuredContent.value;
   };
+  // The expanded change history covers the sidebar, including the Build tab.
+  await page.getByRole("button", { name: "Dismiss agent access", exact: true }).click();
   await page.click("#build-layout");
   await page.locator(".enclosure-panel > summary").click();
   await page.getByRole("button", { name: "Edit selected enclosure", exact: true }).click();
@@ -1678,11 +1682,7 @@ smoke: try {
   // Ordinary editor history remains functional after MCP exits and explicit revocation.
   const redo = page.locator("#redo");
   await redo.click();
-  await page
-    .getByText("Associative enclosure Base", { exact: true })
-    .filter({ visible: true })
-    .first()
-    .waitFor();
+  await showLayer(page, "Associative enclosure Base");
   await page.screenshot({ path: `${output}/browser-disconnected-redo.png` });
   assert.deepEqual(pageErrors, []);
   await stop(server);

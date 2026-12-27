@@ -63,6 +63,86 @@ test("repeated layer removal disposes owned geometries/materials once, retains s
     c.dispose();
   }
 });
+test("undo and redo count each original and cut piece once, even inside an assembly transaction", async () => {
+  const layers = new IndependentLayers(createBaseProject(new SDFVolume(17), settings)),
+    disposals = new Map();
+  function watchLiveLayers() {
+    for (const layer of layers.project.layerStack.layers) {
+      const { material } = layers.runtime(layer.id);
+      disposals.set(material, 0);
+      material.addEventListener("dispose", () =>
+        disposals.set(material, disposals.get(material) + 1),
+      );
+    }
+  }
+  try {
+    const checkpoint = layers.assemblyCheckpoint();
+    layers.duplicate(layers.active.layer.id);
+    watchLiveLayers();
+    await layers.cutByPlane(
+      { point: [0, 0, 0], normal: [1, 0, 0] },
+      new AbortController().signal,
+      undefined,
+      "all-editable",
+    );
+    watchLiveLayers();
+    layers.finishAssemblyTransaction(checkpoint);
+    const bytes = layers.trackedBytes;
+    assert.equal(disposals.size, 6);
+    const checkResources = () => {
+      const stats = layers.resourceStats();
+      assert.equal(stats.retainedRuntimes, 6);
+      assert.equal(stats.voxelBytes, 6 * 17 ** 3 * 8);
+      assert.equal(layers.trackedBytes, bytes);
+      for (const count of disposals.values()) assert.equal(count, 0);
+    };
+    checkResources();
+    layers.undo();
+    assert.equal(layers.project.layerStack.layers.length, 1);
+    checkResources();
+    layers.undo(true);
+    assert.equal(layers.project.layerStack.layers.length, 4);
+    checkResources();
+  } finally {
+    layers.dispose();
+  }
+  for (const count of disposals.values()) assert.equal(count, 1);
+});
+test("a new edit after undoing a cut and its duplicate releases each discarded material once", async () => {
+  const layers = new IndependentLayers(createBaseProject(new SDFVolume(17), settings));
+  try {
+    const original = layers.active;
+    layers.display.setColour(layers.project.id, original.layer.id, "#123456");
+    const copy = layers.duplicate(original.layer.id),
+      duplicate = layers.runtime(copy.id),
+      pieceId = await layers.cutByPlane(
+        { point: [0, 0, 0], normal: [1, 0, 0] },
+        new AbortController().signal,
+      );
+    const disposed = [original, duplicate, layers.runtime(copy.id), layers.runtime(pieceId)].map(
+      ({ material }) => {
+        let count = 0;
+        material.addEventListener("dispose", () => count++);
+        return () => count;
+      },
+    );
+    layers.undo();
+    layers.undo();
+    assert.equal(layers.redoCount, 2);
+    layers.renameNode(original.layer.id, "Kept");
+    assert.equal(layers.redoCount, 0);
+    assert.deepEqual(
+      disposed.map((count) => count()),
+      [0, 1, 1, 1],
+    );
+    assert.equal(layers.resourceStats().retainedRuntimes, 1);
+    assert.equal(layers.display.colour(layers.project.id, original.layer.id, 0), "#123456");
+    for (const id of [copy.id, pieceId])
+      assert.notEqual(layers.display.colour(layers.project.id, id, 0), "#123456");
+  } finally {
+    layers.dispose();
+  }
+});
 test("repeated native project replacement with isolated display ownership retains no old project palette or live GPU references", () => {
   let current = new IndependentLayers(createBaseProject(new SDFVolume(25), settings));
   try {
@@ -191,7 +271,7 @@ test("timed-out controller model assets dispose late geometry, shared material a
           : profile,
       ),
     );
-  GLTFLoader.prototype.load = function (url, onLoad) {
+  GLTFLoader.prototype.load = (_url, onLoad) => {
     complete = onLoad;
   };
   const provider = new FactoryControllerModelProvider("https://example.invalid/profiles", 25);

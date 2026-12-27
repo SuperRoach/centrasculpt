@@ -24,7 +24,7 @@ Support stick keeps all four shortcuts (undo/redo, Wheel/Layers); Support grip g
 
 Preparation scans intersecting chunk vertices once, rejecting a grab above 300,000 candidate vertices before binding temporary materials. No per-frame vertex uploads, remeshing or voxel writes occur. Held updates reuse vectors/matrices/uniforms. Hover uses existing triangle raycasting and therefore still costs CPU on large surfaces. Preview helpers sit outside project/export roots. The shader integration uses Three's [Material.onBeforeCompile](https://threejs.org/docs/pages/Material.html); the current sculpt MeshStandardMaterial path is the supported preview material.
 
-`deformation-contract.ts` defines future immutable intent, owned reconstructed patch buffers, progress stages and an abortable async preparer. It is a type boundary only; no reconstruction is invoked. See [Phase 2.1 plan](PHASE_2_1_NON_ELASTIC_MOVE.md).
+The unused `deformation-contract.ts` proposal was retired in 0.10.0. See [the current Move worker client](../src/move-worker-client.ts). See [Phase 2.1 plan](PHASE_2_1_NON_ELASTIC_MOVE.md).
 
 ## Verification
 
