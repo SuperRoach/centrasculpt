@@ -14,7 +14,7 @@ const server = await preview({
 });
 let browser;
 const errors = [];
-async function fresh(path = "/", phone = false) {
+async function fresh(path = "/", phone = false, setup) {
   const page = await browser.newPage({
     viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 850 },
     hasTouch: phone,
@@ -27,7 +27,8 @@ async function fresh(path = "/", phone = false) {
     console.error(error.message);
     errors.push(error.message);
   });
-  await page.goto(origin + path);
+  if (setup) await setup(page);
+  else await page.goto(origin + path);
   if (path === "/") await page.locator("#header-save:enabled").waitFor();
   return page;
 }
@@ -54,6 +55,54 @@ async function reloadCheckpoint(page) {
   await page.locator('#header-save[data-state="recovery"]').waitFor();
   await expect(options).toHaveCount(count);
   return count;
+}
+
+async function graphicsRecovery() {
+  // A fresh tab gets two attempts before showing Try again. Hold WebGL
+  // unavailable for both, then allow only the lighter renderer to start.
+  const setup = async (page) => {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      window.graphicsAttempts = [];
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        if (type === "webgl2" && !window.graphicsReady) {
+          window.graphicsAttempts.push(args[0]?.antialias);
+          if (window.graphicsAttempts.length < 4) return null;
+          window.graphicsReady = true;
+        }
+        return original.call(this, type, ...args);
+      };
+    });
+    await page.goto(origin);
+    const retry = page.getByRole("button", { name: "Try again" });
+    await retry.waitFor();
+    assert.equal(await page.locator("#header-save").count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.graphicsAttempts), [true, false]);
+    await retry.tap();
+  };
+  const page = await fresh("/", true, setup);
+  assert.deepEqual(await page.evaluate(() => window.graphicsAttempts), [true, false, true, false]);
+  await expect(page.locator("#radius-value")).toHaveText(/\d/);
+  const canvas = page.locator("#viewport > canvas").first();
+  const { x, y, width, height } = await canvas.boundingBox();
+  const stroke = () => page.touchscreen.tap(Math.round(x + width / 2), Math.round(y + height / 2));
+  await stroke();
+  await expect(page.locator("#history-info")).toHaveText("1 undo · 0 redo");
+  const before = await download(page);
+  await canvas.evaluate((element) => {
+    window.graphics = element.getContext("webgl2").getExtension("WEBGL_lose_context");
+    window.graphics.loseContext();
+  });
+  await page.locator(".graphics-interrupted").waitFor();
+  await expect(page.locator("#header-save")).toBeEnabled();
+  const backup = await download(page);
+  assert.deepEqual(backup.payload, before.payload, "Clay is still available for backup");
+  await page.evaluate(() => window.graphics.restoreContext());
+  await page.locator(".graphics-interrupted").waitFor({ state: "detached" });
+  await stroke();
+  await expect(page.locator("#history-info")).toHaveText("2 undo · 0 redo");
+  console.log("Graphics retry recovered in the same tab. Edits and undo survived a context loss.");
+  await page.close();
 }
 
 async function touchEditor() {
@@ -161,6 +210,7 @@ async function sculptPip() {
 
 try {
   browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  await graphicsRecovery();
   await touchEditor();
   await restoreAndDiscard();
   await sculptPip();

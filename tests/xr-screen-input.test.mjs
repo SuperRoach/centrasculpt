@@ -100,6 +100,21 @@ function fixture(t, overlay) {
   return { screen, session, space, rig, layers, a, b, pointer, press, tools };
 }
 
+test("a revoked tracking resource cannot leave the AR overlay covering the editor", (t) => {
+  const { screen, session } = fixture(t, true);
+  session.domOverlayState = null;
+  screen.tracking = {
+    stop() {
+      throw new Error("Tracking resource revoked");
+    },
+  };
+  assert.throws(() => screen.stop(), AggregateError);
+  assert.equal(screen.root.hidden, true);
+  assert.equal(screen.overlay, false);
+  assert.equal(screen.trackedAR, false);
+  screen.stop();
+});
+
 test("native screen select uses the event pose without a gamepad and releases its listener on exit", (t) => {
   const { screen, session, space, rig, layers, a, b } = fixture(t, false);
   rig.placeFirstView({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0, w: 1 });

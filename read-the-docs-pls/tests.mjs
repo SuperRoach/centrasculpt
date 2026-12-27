@@ -206,6 +206,7 @@ test("install guide covers automatic checks and updating an open project safely"
   const guide = pages.find((page) => page.id === "install").body;
   assert.match(guide, /checks for updates automatically.*open it online or reconnect/);
   assert.match(guide, /Update ready.*Save your work and refresh.*About Pliant/);
+  assert.match(guide, /green dot.*Pliant → What’s New.*Settings → What’s New/);
   assert.doesNotMatch(guide, /close all Pliant tabs and windows/i);
 });
 test("phone guide covers camera settings, the printed size and the camera exit", async () => {
@@ -305,6 +306,7 @@ test("tracked AR guide distinguishes saved placement, temporary lights and edita
   assert.match(light, /Match room lighting<\/strong> is on by default.*Waiting.*On.*Retry/);
   assert.match(light, /studio lights.*turn the option off/i);
   assert.match(light, /Glossy.*before entering AR/);
+  assert.match(light, /On \+ reflections/);
   const [, layer] = (await read("../src/xr-scan-clay.ts")).match(/name: "([^"]+)"/);
   const clay = sectionText("ar-scan-clay");
   assert.ok(clay.includes(`<strong>${layer}</strong> layer`));

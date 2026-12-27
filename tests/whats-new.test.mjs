@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { mountWhatsNew } from "../work/test-build/whats-new.mjs";
+import { mountWhatsNew, newerRelease } from "../work/test-build/whats-new.mjs";
+
+test("release comparisons handle two-digit updates, repeat visits and older tabs", () => {
+  assert.equal(newerRelease("0.9.10", "0.9.9"), true);
+  assert.equal(newerRelease("0.10.0", "0.9.11"), true);
+  assert.equal(newerRelease("1.0.0", "1.0.0"), false);
+  assert.equal(newerRelease("0.9.8", "0.10.0"), false);
+  assert.equal(newerRelease("0.9.8", "unknown"), false);
+});
 
 function fixture() {
   const doc = {
@@ -68,6 +76,10 @@ test("build imports one Markdown history in newest-first phase order", () => {
   assert.ok(history.indexOf("Phase 5.3") < history.indexOf("Phase 5.2"));
   const rendered = mountWhatsNew(fixture(), history).children[1];
   assert.equal(rendered.children[0].tag, "h3");
+  assert.equal(
+    rendered.children[0].attrs["data-release"],
+    JSON.parse(readFileSync("package.json", "utf8")).version,
+  );
   assert.equal(rendered.children[0].textContent, history.split("\n")[0].replace(/^###\s+/, ""));
   assert.equal(rendered.children[1].tag, "ul");
 });

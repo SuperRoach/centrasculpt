@@ -2,6 +2,7 @@ import { CameraEffects } from "./camera-effects";
 import { viewIcon } from "./view-controls";
 import type { XRExperience, XRExperienceHooks } from "./xr-experience";
 import type { XRScreenInput } from "./xr-screen-input";
+import { releaseXRResources } from "./xr-session";
 
 /** Optional camera assistance runs only in the live video view.
  * Native immersive sessions and full-screen sculpting remain independent. */
@@ -270,12 +271,19 @@ export class PhonePassthrough {
     );
     this.app.inert = view.inert;
     this.screen.root.classList.remove("camera-view", "plain-view");
-    this.screen.stop();
-    this.hooks.references?.clear();
-    this.hooks.tools?.clearMoveSelection();
-    this.xr.rig.exit();
-    this.hooks.restored();
-    this.hooks.lockDesktop(false);
+    try {
+      releaseXRResources(
+        () => this.screen.stop(),
+        () => this.hooks.references?.clear(),
+        () => this.hooks.tools?.clearMoveSelection(),
+        () => this.xr.rig.exit(),
+        () => this.hooks.restored(),
+      );
+    } catch (error) {
+      console.warn("Camera cleanup was interrupted", error);
+    } finally {
+      this.hooks.lockDesktop(false);
+    }
     (video ? this.xr.button : document.getElementById("fit-options"))?.focus({
       preventScroll: true,
     });

@@ -10,6 +10,7 @@ import { projectHistoryShortcuts } from "./xr-history-shortcuts";
 import { phoneViewCentre, type XRSceneRig } from "./xr-scene";
 import { isTouchMode, type TouchMode, XRScreenControls } from "./xr-screen-controls";
 import { moveHints, type ScreenMoveMode, ScreenMovePreview, XRScreenMove } from "./xr-screen-move";
+import { releaseXRResources } from "./xr-session";
 
 type SurfaceGesture = {
   hint: string;
@@ -62,6 +63,7 @@ export class XRScreenInput {
   tracking?: ScreenTracking;
   cameraEffects?: CameraEffects;
   private session?: XRSession;
+  private screenOverlay = false;
   private cameraView = false;
   private tracked = false;
   private placed = false;
@@ -171,7 +173,7 @@ export class XRScreenInput {
     return this.controls.close();
   }
   get trackedAR() {
-    return this.session?.domOverlayState?.type === "screen";
+    return this.screenOverlay;
   }
   private get processing() {
     return !!this.scanEdit || this.move?.processing || this.stroke.phase === "committing";
@@ -214,7 +216,7 @@ export class XRScreenInput {
     this.setMode("inspect");
   }
   get overlay() {
-    return this.cameraView || this.session?.domOverlayState?.type === "screen";
+    return this.cameraView || this.trackedAR;
   }
   private get visible() {
     return this.cameraView
@@ -258,6 +260,8 @@ export class XRScreenInput {
   start(session: XRSession) {
     if (this.session === session) return;
     this.session = session;
+    // Some runtimes clear domOverlayState before dispatching end.
+    this.screenOverlay = session.domOverlayState?.type === "screen";
     this.root.hidden = !this.overlay;
     if (this.overlay) {
       this.showTools("Exit AR");
@@ -265,16 +269,29 @@ export class XRScreenInput {
     } else session.addEventListener("select", this.select);
   }
   stop() {
-    this.closeSettings();
-    this.suspend();
-    this.cameraEffects?.dispose();
-    this.cameraEffects = undefined;
-    if (this.trackedAR) this.tracking?.stop();
-    this.session?.removeEventListener("select", this.select);
-    this.session = undefined;
-    this.cameraView = false;
     this.root.hidden = true;
-    this.placed = false;
+    try {
+      releaseXRResources(
+        () => this.closeSettings(),
+        () => this.suspend(),
+        () => this.cameraEffects?.dispose(),
+        () => {
+          if (this.trackedAR) this.tracking?.stop();
+        },
+        () => this.session?.removeEventListener("select", this.select),
+        () => this.moveDisplay?.dispose(),
+      );
+    } finally {
+      this.cameraEffects = undefined;
+      this.session = undefined;
+      this.screenOverlay = false;
+      this.cameraView = false;
+      this.placed = false;
+      this.moveDisplay = undefined;
+      this.restoreViewMode();
+    }
+  }
+  private restoreViewMode() {
     if (this.restorePreview) {
       const layers = this.tools.port.layers();
       this.restorePreview = false;
@@ -284,18 +301,19 @@ export class XRScreenInput {
         this.changed();
       }
     }
-    this.moveDisplay?.dispose();
-    this.moveDisplay = undefined;
   }
   suspend() {
     if (this.contacts.size) {
       this.contacts.clear();
       this.root.setAttribute("data-touching", "false");
     }
-    if (this.tracked && this.trackedAR) this.tracking?.suspend();
-    this.tracked = false;
-    this.outlineUntil = 0;
-    this.cancel();
+    try {
+      if (this.tracked && this.trackedAR) this.tracking?.suspend();
+    } finally {
+      this.tracked = false;
+      this.outlineUntil = 0;
+      this.cancel();
+    }
   }
   private cancel() {
     if (this.scanEdit) {

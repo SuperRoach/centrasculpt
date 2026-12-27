@@ -126,6 +126,24 @@ test("session enter/exit binds once, blocks editing and restores exactly once in
   assert.equal(h.controller.state, "ready");
   assert.equal(h.counts.restores, 2);
 });
+test("an interrupted XR teardown unlocks editing once and permits re-entry", async () => {
+  const h = harness({
+    restore: () => {
+      throw new Error("Lost XR resource");
+    },
+  });
+  await h.controller.check(true, h.xr);
+  await h.controller.enter();
+  await h.session.end();
+  await tick();
+  assert.equal(h.controller.state, "ready");
+  assert.equal(h.controller.blocking, false);
+  assert.match(h.controller.reason, /Save your project/);
+  assert.equal(h.controller.session, null);
+  assert.equal(h.counts.restores, 1);
+  await h.controller.enter();
+  assert.equal(h.controller.state, "presenting");
+});
 test("session rejection and renderer setup failure restore desktop without a false presenting state", async () => {
   const denied = harness({ request: () => Promise.reject(new Error("User declined")) });
   await denied.controller.check(true, denied.xr);

@@ -66,6 +66,20 @@ export type XRSessionHooks = {
   restore: () => void;
   changed: () => void;
 };
+/** A runtime can revoke individual resources before dispatching the end event.
+ * Give every owner a chance to release its state before reporting a failure. */
+export function releaseXRResources(...steps: (() => void)[]): void {
+  const failures: unknown[] = [];
+  for (const release of steps) {
+    try {
+      release();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, "XR cleanup was interrupted");
+}
+
 /** User gesture requests a session immediately; scene hooks never own sculpture data. */
 export class XRSessionController {
   environment: XREnvironment = "studio";
@@ -217,13 +231,19 @@ export class XRSessionController {
     if (this.session !== session) return;
     this.session = null;
     this.activeEnvironment = null;
-    if (this.prepared) {
-      this.prepared = false;
-      this.hooks.restore();
+    try {
+      if (this.prepared) {
+        this.prepared = false;
+        this.hooks.restore();
+      }
+      this.reason = `Desktop restored. Project retained. Select an environment, then click Enter ${this.environment === "passthrough" ? "Passthrough" : "Studio"}. Workspace will refit to your new tracked view.`;
+    } catch (error) {
+      console.warn("XR cleanup was interrupted", error);
+      this.reason = "XR closed unexpectedly. Save your project before trying again.";
+    } finally {
+      this.state = "ready";
+      this.hooks.changed();
     }
-    this.state = "ready";
-    this.reason = `Desktop restored. Project retained. Select an environment, then click Enter ${this.environment === "passthrough" ? "Passthrough" : "Studio"}. Workspace will refit to your new tracked view.`;
-    this.hooks.changed();
   }
   async dispose(): Promise<void> {
     this.disposed = true;

@@ -259,7 +259,9 @@ test("room reflections share the lighting grant, refresh on changes and restore 
   probe.dispatchEvent(new Event("reflectionchange"));
   for (let i = 1; i < 10; i++) update(i * 100);
   assert.equal(calls, 1);
+  assert.equal(lighting.status, "On");
   update(1000);
+  assert.equal(lighting.status, "On + reflections");
   let cube;
   assert.throws(
     () =>
@@ -293,11 +295,14 @@ test("room reflections share the lighting grant, refresh on changes and restore 
   assert.equal(textures.get(cube).__webglTexture, map);
   assert.ok(cube.pmremVersion > version);
   update(2200, false);
+  assert.equal(lighting.status, "Waiting");
   assert.equal(released, 1);
   assert.equal(textures.size, 0);
   update(2300);
   assert.equal(calls, 4);
+  assert.equal(lighting.status, "On + reflections");
   await lighting.toggle();
+  assert.equal(lighting.status, "Off");
   probe.dispatchEvent(new Event("reflectionchange"));
   update(2400);
   assert.equal(calls, 4);

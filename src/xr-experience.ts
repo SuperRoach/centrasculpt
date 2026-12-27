@@ -34,7 +34,7 @@ import { XRPerformancePanel } from "./xr-performance";
 import type { XRSceneRig } from "./xr-scene";
 import { XRScreenInput } from "./xr-screen-input";
 import "./xr-screen.css";
-import { XRFrameStats, XRSessionController } from "./xr-session";
+import { releaseXRResources, XRFrameStats, XRSessionController } from "./xr-session";
 import { XRShapeStamp, XRToolInteraction } from "./xr-shape-stamp";
 import { XRShortcutView } from "./xr-shortcut-view";
 import { XRSupportGuide } from "./xr-support-guide";
@@ -397,22 +397,25 @@ export class XRExperience {
         this.framesWithPose = 0;
       },
       restore: () => {
-        quietClay();
-        questCapture.stop();
-        this.statsSession?.removeEventListener("visibilitychange", this.pauseFrames);
+        const session = this.statsSession;
         this.statsSession = null;
-        this.menus?.stop();
-        this.shortcutView.stop();
-        this.performancePanel.stop();
-        this.screen?.stop();
-        this.occlusion.stop();
-        this.controllers.stop();
-        hooks.lighting?.stop();
-        hooks.references?.clear();
-        hooks.tools?.clearMoveSelection();
-        hooks.layers?.().metrics.setEnabled(false);
-        this.rig.exit();
-        hooks.restored();
+        releaseXRResources(
+          () => quietClay(),
+          () => questCapture.stop(),
+          () => session?.removeEventListener("visibilitychange", this.pauseFrames),
+          () => this.menus?.stop(),
+          () => this.shortcutView.stop(),
+          () => this.performancePanel.stop(),
+          () => this.screen?.stop(),
+          () => this.occlusion.stop(),
+          () => this.controllers.stop(),
+          () => hooks.lighting?.stop(),
+          () => hooks.references?.clear(),
+          () => hooks.tools?.clearMoveSelection(),
+          () => hooks.layers?.().metrics.setEnabled(false),
+          () => this.rig.exit(),
+          () => hooks.restored(),
+        );
       },
       changed: () => this.update(),
     });

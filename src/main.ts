@@ -48,6 +48,7 @@ import { exportFilename } from "./export-filename";
 import { ExportWork } from "./export-mesh";
 import { exportFailure, exportInterruption } from "./export-outcome";
 import { setFluidCaption } from "./fluid-interface";
+import { startGraphics } from "./graphics-recovery";
 import { renameNative } from "./library-codec";
 import { questCapture } from "./performance-capture";
 import { installPersonalShapes } from "./personal-shape-ui";
@@ -64,7 +65,7 @@ import { folderExport } from "./project-workspace";
 import { questHandoff } from "./quest-handoff";
 import { TransformPreview } from "./transform-preview";
 import { mountCameraBar } from "./view-controls";
-import { mountWhatsNew } from "./whats-new";
+import { mountReleaseNotice, mountWhatsNew, returningToPliant } from "./whats-new";
 
 Object.assign(window, { centraPerformance: questCapture });
 
@@ -174,7 +175,11 @@ if (
   }
 }
 let editorTools: EditorToolState | undefined;
+const renderer = await startGraphics();
+const desktopPixelRatio = renderer.getPixelRatio();
+let graphicsLost = false;
 const ui = createUI();
+const returningVisitor = returningToPliant(import.meta.env.BASE_URL);
 const disposeInstall = mountInstall();
 for (const panel of document.querySelectorAll<HTMLElement>("main > aside")) {
   panel.addEventListener(
@@ -289,8 +294,6 @@ const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
 camera.position.set(2.4, 1.7, 3.3);
 let renderAgentFeedback: (() => boolean) | undefined;
 let agentEvaluatingMesh = false;
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 ui.viewport.append(renderer.domElement);
 renderer.domElement.tabIndex = 0;
@@ -3185,7 +3188,8 @@ printReport.style.whiteSpace = "pre-wrap";
 printReport.setAttribute("role", "status");
 printPanel.append(printReport);
 document.getElementById("export-boolean")!.parentElement!.append(printPanel);
-mountWhatsNew(document.getElementById("xr-tips-slot")!, whatsNew);
+const newsPanel = mountWhatsNew(document.getElementById("xr-tips-slot")!, whatsNew);
+const showReleaseNotes = mountReleaseNotice(newsPanel, __APP_VERSION__, returningVisitor);
 mountExportDialog(
   exportEstimate,
   () => loadingProject || xrBlocked(),
@@ -4508,6 +4512,7 @@ for (const button of projectMenu.querySelectorAll<HTMLButtonElement>("button")) 
     else if (action === "printer") printer.show();
     else if (action === "save-file") void files.save();
     else if (action === "save-file-as") void files.save(true);
+    else if (action === "whats-new") showReleaseNotes();
     else if (action === "about") {
       document.querySelector<HTMLDialogElement>("#about-dialog")!.showModal();
     } else if (action === "library") {
@@ -4635,16 +4640,19 @@ xrExperience = new XRExperience(
       compositeMeshes: countVisibleMeshes(layers.composite.group),
     }),
     blockedReason: () =>
-      !recovery?.initialized
-        ? "Checking local recovery storage…"
-        : recovery.blocked && recovery.enabled
-          ? "Review saved recovery before entering."
-          : ui.modalOpen
-            ? "Close the open dialog before entering."
-            : loadingProject
-              ? "Wait for the current project operation to finish."
-              : "Wait for Boolean Preview to finish, or select Separate Layers.",
+      graphicsLost
+        ? "Waiting for 3D graphics to return."
+        : !recovery?.initialized
+          ? "Checking local recovery storage…"
+          : recovery.blocked && recovery.enabled
+            ? "Review saved recovery before entering."
+            : ui.modalOpen
+              ? "Close the open dialog before entering."
+              : loadingProject
+                ? "Wait for the current project operation to finish."
+                : "Wait for Boolean Preview to finish, or select Separate Layers.",
     entryResolvable: () =>
+      !graphicsLost &&
       !!recovery?.initialized &&
       recovery.enabled &&
       recovery.blocked &&
@@ -4654,6 +4662,7 @@ xrExperience = new XRExperience(
       layers.recoveryReady,
     resolveEntry: (resume, label) => showEntryRecovery(resume, label),
     canEnter: () =>
+      !graphicsLost &&
       !!recovery?.initialized &&
       (!recovery.blocked || !recovery.enabled) &&
       !loadingProject &&
@@ -4663,6 +4672,7 @@ xrExperience = new XRExperience(
     lockDesktop: (blocked) => {
       if (blocked === desktopLocked) return;
       desktopLocked = blocked;
+      document.body.classList.toggle("xr-blocked", blocked);
       if (blocked) {
         detachable.close();
         inspection?.close();
@@ -4707,10 +4717,11 @@ xrExperience = new XRExperience(
         for (const [element, disabled] of disabledBeforeXR) element.disabled = disabled;
         disabledBeforeXR.clear();
         pointerInside = false;
+        // The browser may finish leaving fullscreen after the XR end event.
+        requestAnimationFrame(resizeDesktop);
         refresh();
         resizeDesktop();
       }
-      document.body.classList.toggle("xr-blocked", blocked);
     },
     restored: () => {
       queueMicrotask(() => void recovery?.tick(Date.now(), true));
@@ -5348,9 +5359,12 @@ import.meta.hot?.dispose(() => {
   xrExperience?.controllers.suspend();
 });
 function resizeDesktop() {
-  if (renderer.xr.isPresenting || xrBlocked()) return;
+  if (graphicsLost || renderer.xr.isPresenting || xrBlocked()) return;
   const w = ui.viewport.clientWidth,
     h = ui.viewport.clientHeight;
+  if (!w || !h) return;
+  // An XR session that ends during setup can lose Three's saved pixel ratio.
+  if (!(renderer.getPixelRatio() > 0)) renderer.setPixelRatio(desktopPixelRatio);
   renderer.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -5478,8 +5492,63 @@ const undoXRReplay =
   import.meta.env.DEV && new URLSearchParams(location.search).get("undoXRReplay") === "1"
     ? new (await import("./undo-xr-replay")).UndoXRReplay()
     : undefined;
+function finishReleasedStroke() {
+  if (desktopStroke.phase !== "committing") return;
+  try {
+    desktopStroke.pump();
+  } catch (error) {
+    desktopStroke.cancel();
+    ui.status(message(error));
+  }
+}
 let lastAssemblyUISync = 0;
+const interrupted = document.createElement("div");
+interrupted.className = "graphics-interrupted";
+interrupted.setAttribute("role", "status");
+interrupted.textContent =
+  "3D graphics paused. Save your project while Pliant waits for graphics to return.";
+let rebuildGraphics = false;
+renderer.domElement.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  graphicsLost = true;
+  renderer.domElement.inert = true;
+  ui.viewport.append(interrupted);
+  if (xrExperience?.phone?.active) xrExperience.phone.exit();
+  else if (xrExperience?.session.state === "presenting") void xrExperience.session.exit();
+  else if (!xrBlocked() && !loadingProject) {
+    pointerInside = false;
+    if (desktopStroke.phase === "drawing") {
+      desktopStroke.cancel();
+      stopSculpt();
+    }
+    transformTools?.cancel();
+  }
+  xrExperience?.refreshButton();
+});
+renderer.domElement.addEventListener("webglcontextrestored", () => {
+  graphicsLost = false;
+  renderer.domElement.inert = false;
+  interrupted.remove();
+  rebuildGraphics = true;
+});
 renderer.setAnimationLoop((now, frame) => {
+  if (graphicsLost) {
+    // Save waits for released strokes and remeshing, both of which run on the CPU.
+    if (!xrBlocked() && !loadingProject) {
+      finishReleasedStroke();
+      layers.drainSparseMeshes();
+    }
+    return;
+  }
+  if (rebuildGraphics && !renderer.xr.isPresenting && !xrBlocked()) {
+    // Three restores its context. The studio reflections are rendered by
+    // Pliant and must be rebuilt after XR has handed the scene back.
+    studioEnvironment?.dispose();
+    studioEnvironment = null;
+    syncRenderStyle();
+    resizeDesktop();
+    rebuildGraphics = false;
+  }
   // A modal open retains the old frame until navigation or a staged preview.
   if (!frame && !xrBlocked() && projectLoadAbort && libraryDialog.open) {
     openingView?.render();
@@ -5588,13 +5657,7 @@ renderer.setAnimationLoop((now, frame) => {
   if (input.cameraEnabled) controls.update();
   transformPreview.sync(layers, true);
   const runtime = layers.active;
-  if (desktopStroke.phase === "committing")
-    try {
-      desktopStroke.pump();
-    } catch (error) {
-      desktopStroke.cancel();
-      ui.status(message(error));
-    }
+  finishReleasedStroke();
   if (
     pointerInside &&
     workspace?.sculpting &&

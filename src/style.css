@@ -786,6 +786,38 @@ header .brand:focus-visible { outline:2px solid #254b43; outline-offset:3px; }
 #guide-sphere { width:100%; font-size:12px; background:#fff9; margin-top:6px }
 #project-menu { max-height:calc(100dvh - 76px); overflow:auto }
 #project-menu-toggle::after { content:"▾"; font-size:14px }
+#project-menu-toggle[data-news] { position:relative }
+#project-menu-toggle[data-news]::before {
+  content:""; position:absolute; right:-3px; top:3px; width:9px; height:9px;
+  border-radius:50%; background:#087c5a; box-shadow:0 0 0 2px #fbfcf8;
+}
+#project-menu [data-project-menu="whats-new"]:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; min-height:44px;
+  background:#e5f3e6; color:#194e3c; font-weight:650; border-radius:8px;
+}
+#project-menu [data-project-menu="whats-new"]:hover { background:#d8ebdb }
+#project-menu [data-project-menu="whats-new"] span {
+  padding:3px 9px; border-radius:20px; color:white; background:#246451;
+  font-size:12px; font-variant-numeric:tabular-nums;
+}
+#release-notes {
+  box-sizing:border-box; width:min(460px, calc(100vw - 28px)); max-width:none;
+  max-height:90dvh; padding:20px; border-radius:16px; color:#233c3a; background:#fbfcf8;
+}
+#release-notes h2 { margin:0 0 14px; font-weight:650; letter-spacing:-.03em }
+.release-changes {
+  max-height:clamp(88px, calc(90dvh - 166px), 55dvh); overflow:auto;
+  overscroll-behavior:contain; font-size:14px; line-height:1.5; text-align:left;
+}
+.release-changes:focus-visible { outline:2px solid #246454; outline-offset:3px }
+.release-changes h3 { font-size:14px; margin:0 0 8px; color:#28604c }
+.release-changes ul { padding-left:19px; margin:0 0 18px }
+.release-changes li { margin-bottom:8px }
+.release-changes li::marker { color:#087c5a }
+.release-changes :last-child { margin-bottom:0 }
+#release-notes .dialog-actions { border-top:1px solid #d5e0d7; margin-top:16px; padding-top:12px; align-items:center }
+#release-notes p { color:#526b62; margin:0 auto 0 0; font-size:12px; text-align:left }
+#release-notes button { min-height:44px; border-radius:24px; padding:0 19px; color:white; background:#254b43 }
 /* Header. The primary action enters XR directly. Only dual-mode devices
    need the adjacent native picker, with its own 44px hit area. */
 #app > header { gap:16px }

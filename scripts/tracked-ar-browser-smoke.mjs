@@ -358,7 +358,14 @@ try {
           document.dispatchEvent(new Event("fullscreenchange"));
           delete document.fullscreenElement;
           window.anchorRequests = 0;
-          return new Session();
+          const session = new Session();
+          window.interruptAR = () => {
+            session.visibilityState = "hidden";
+            session.dispatchEvent(new Event("visibilitychange"));
+            session.domOverlayState = null;
+            session.dispatchEvent(new Event("end"));
+          };
+          return session;
         },
       },
     });
@@ -419,7 +426,14 @@ try {
   assert.ok(await target.isHidden());
   assert.ok(await centre());
   assert.equal(await page.evaluate(() => window.pulses.length), 2, "One more pulse on placement");
-  await exit();
+  await page.evaluate(() => window.interruptAR());
+  await root.waitFor({ state: "hidden" });
+  await page.locator("body:not(.xr-blocked) #header-save:enabled").waitFor();
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("#viewport > canvas");
+    return canvas.width > 0 && canvas.height === canvas.parentElement.clientHeight;
+  });
+  assert.ok(await page.evaluate(() => window.newSources === window.cancelled));
   await page.evaluate(() => {
     window.noHits = false;
     window.missing = true;
@@ -1085,6 +1099,9 @@ try {
   await enter(false);
   await ready.waitFor();
   await page.waitForFunction(() => window.reflected === 0);
+  await settings();
+  await control("light").filter({ hasText: "On + reflections" }).waitFor();
+  await settings();
   const dark = await colour();
   await page.evaluate(() => {
     window.reflection = [0, 0, 255, 255];
@@ -1093,7 +1110,22 @@ try {
   await page.waitForFunction(() => window.reflected === 255);
   const sky = await colour();
   assert.ok(sky > dark + 50, "Blue room reflections reach the rendered clay");
-  await exit();
+  // Lose the graphics context while a room reflection map is in use.
+  await page.evaluate(() => {
+    window.graphics = document
+      .querySelector("#viewport > canvas")
+      .getContext("webgl2")
+      .getExtension("WEBGL_lose_context");
+    window.graphics.loseContext();
+  });
+  await root.waitFor({ state: "hidden" });
+  await page.locator(".graphics-interrupted").waitFor();
+  await page.locator("body:not(.xr-blocked) #header-save:enabled").waitFor();
+  assert.ok(await page.evaluate(() => window.newSources === window.cancelled));
+  await page.evaluate(() => window.graphics.restoreContext());
+  await page.locator(".graphics-interrupted").waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Enter AR", exact: true }).waitFor();
+  console.log("Interrupted AR and a lost graphics context both returned to the editor.");
   await page.evaluate(() => {
     window.reflection = null;
     window.sideLight = 0;

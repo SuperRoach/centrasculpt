@@ -1,3 +1,10 @@
+### Pliant 0.9.8 · 27 December 2026
+
+- Try a glossy sphere by a window. In AR Settings, Match room lighting says On + reflections when your phone supplies a room reflection.
+- If AR closes unexpectedly, Pliant brings you back to the editor. You can save your work while 3D graphics recover.
+- If you see Try again at startup, close other camera apps or games and tap it. Keep this tab open.
+- A green dot beside Pliant means there’s news. Open What’s New in the Pliant menu to catch up.
+
 ### Pliant 0.9.7 · 27 December 2026
 
 - Aim at a table. The ring steadies as you hold still. On supported phones, a short vibration tells you when a spot is ready and another confirms your tap.

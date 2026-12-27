@@ -35,7 +35,12 @@ and a verified STL. Both examples write to `work/phase-15/manufacturing/`.
 
 ## Help and user guide
 
+A green dot beside **Pliant** means there are new release notes. Open **Pliant → What’s New**
+to read the updates and clear the dot in this browser. **Settings → What’s New** keeps the full history.
+
 Click **Pliant → Help ↗** to open the guide in a new tab. Choose
+[place a model in AR](https://pliantsculpt.com/read-the-docs/quest.html#tracked-ar)
+for phone placement, lighting and depth tools, or
 **Start here → Install Pliant** for file associations, the offline checklist
 and saving to disk. Under **Make parts**, choose **Inspect a case before printing**
 to follow the visual inspection and profile comparison walkthrough.
@@ -251,7 +256,9 @@ a flat surface while it waits for the phone’s own surface detection.
   if tracking or readings drop out. In **Settings**, tap **Retry** if prompted or
   turn the effect off to compare. This only changes the AR preview.
   For room reflections, tap the cube in the editor and choose **Shading → Glossy** before
-  entering AR. Some phones can match the light without showing reflections.
+  entering AR. Place a sphere near a bright window and step sideways. Look for a soft
+  highlight moving across the curve. **On + reflections** means your phone is supplying
+  a room reflection. **On** by itself means the light is matched without a room reflection.
 - With live depth, **Occlusion** lets nearby objects hide the clay behind them.
   It starts off when you enter AR or choose **Recenter**. It can switch on after
   surface placement if the phone has a clear depth reading. Toggle it in Settings

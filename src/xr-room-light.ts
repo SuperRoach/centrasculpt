@@ -246,7 +246,8 @@ export class XRRoomLight {
     if (!this.supported) return "Unavailable";
     if (this.failed) return "Retry";
     if (!this.enabled) return "Off";
-    return this.last === undefined ? "Waiting" : "On";
+    if (this.last === undefined) return "Waiting";
+    return this.reflections.texture ? "On + reflections" : "On";
   }
   async start(session: LightingSession) {
     this.stop();

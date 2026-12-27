@@ -141,6 +141,11 @@ try {
   await page.waitForFunction(
     () => document.querySelector("#offline-status")?.textContent === "Ready offline",
   );
+  const menuButton = "#project-menu-toggle";
+  const dot = menuButton + "[data-news]";
+  const current = (await page.locator("#about-version").textContent()).replace("Version ", "");
+  assert.equal(await page.locator(dot).count(), 0, "No update badge on a first visit");
+  assert.equal(await page.evaluate(() => localStorage.getItem("pliant.whats-new.read")), current);
   const installability = await cdp.send("Page.getInstallabilityErrors");
   assert.deepEqual(installability.installabilityErrors, []);
   const cache = await page.evaluate(async (encoded) => {
@@ -257,6 +262,10 @@ try {
   const docs = await help.goto(origin + "read-the-docs/", { waitUntil: "domcontentloaded" });
   assert(docs.fromServiceWorker());
   assert.equal(await help.title(), "Pliant field guide");
+  await help.locator('article a[href="quest.html#tracked-ar"]').first().click();
+  await help.locator("#tracked-ar").waitFor();
+  assert.ok(await help.locator("#ar-recovery").count());
+  await help.goBack();
   await help.locator('article a[href="install.html"]').click();
   await help.locator("#offline").waitFor();
   await help
@@ -417,7 +426,68 @@ try {
   await context.setOffline(true);
   await launch.goto(origin + "index?v=next");
   await launch.waitForFunction(() => window.nextRelease);
+  assert.equal(await launch.locator(dot).count(), 0, "A rebuilt bundle alone is not a new version");
+  await launch.setViewportSize({ width: 360, height: 740 });
+  // Older releases already had a controlling worker but no read marker.
+  await launch.evaluate(() => localStorage.removeItem("pliant.whats-new.read"));
+  await launch.reload();
+  await launch.locator(dot).waitFor();
+  assert.equal(await launch.locator(dot).getAttribute("data-news"), current);
+  assert.equal(await launch.locator("dialog[open]").count(), 0);
+  await launch.locator(menuButton).press("Enter");
+  const news = launch.locator('[data-project-menu="whats-new"]');
+  await news.waitFor();
+  await launch.screenshot({ path: output + "/updates-menu.png" });
+  await launch.keyboard.press("Escape");
+  await launch.reload();
+  await launch.locator(dot).waitFor();
+  const secondTab = await context.newPage();
+  await secondTab.goto(origin);
+  await secondTab.locator(dot).waitFor();
+  await launch.locator(menuButton).click();
+  await news.click();
+  const notes = launch.locator("#release-notes");
+  await notes.waitFor();
+  assert.equal(await notes.locator("h3").count(), 1);
+  assert.equal(await notes.locator("h3").getAttribute("data-release"), current);
+  await launch.screenshot({ path: output + "/updates-notes.png" });
+  await secondTab.locator(dot).waitFor({ state: "detached" });
+  await secondTab.close();
+  await launch.keyboard.press("Escape");
+  assert.ok(await notes.isHidden());
+  assert.equal(await launch.locator("#sculpt-layout").getAttribute("aria-pressed"), "true");
+  assert.equal(await launch.evaluate(() => document.activeElement.id), "project-menu-toggle");
+  await launch.reload();
+  await launch.locator(menuButton).waitFor();
+  assert.equal(await launch.locator(dot).count(), 0);
+  // Visitors who skipped a release see all new entries, and can also read them in Settings.
+  await launch.evaluate(() =>
+    localStorage.setItem(
+      "pliant.whats-new.read",
+      document.querySelectorAll("#whats-new [data-release]")[2].dataset.release,
+    ),
+  );
+  await launch.reload();
+  await launch.locator(dot).click();
+  await news.click();
+  assert.equal(await notes.locator("h3").count(), 2);
+  await notes.getByRole("button", { name: "Close" }).click();
+  await launch.evaluate(() =>
+    localStorage.setItem(
+      "pliant.whats-new.read",
+      document.querySelectorAll("#whats-new [data-release]")[1].dataset.release,
+    ),
+  );
+  await launch.reload();
+  await launch.locator(dot).waitFor();
+  await launch.locator("#studio-layout").click();
+  await launch.locator("#whats-new > summary").click();
+  await launch.locator(dot).waitFor({ state: "detached" });
+  assert.equal(await launch.evaluate(() => localStorage.getItem("pliant.whats-new.read")), current);
   await launch.close();
+  console.log(
+    "Offline release notices passed for first visits, upgrades, skipped versions, Settings and two tabs.",
+  );
   console.log("First launch after release, open project preserved and offline update passed");
 } finally {
   await context?.close();

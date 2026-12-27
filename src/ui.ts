@@ -50,6 +50,7 @@ export function createUI() {
   document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <header><button type="button" id="project-menu-toggle" class="brand" popovertarget="project-menu" aria-label="Pliant project menu">${markSvg}<span>Pliant</span></button><div id="project-menu" popover>
     <span id="project-file-name"></span>
+    <button type="button" data-project-menu="whats-new" aria-haspopup="dialog" hidden>What's New<span></span></button>
     <button type="button" data-project-menu="new-project">New Project</button>
     <button type="button" data-project-menu="open-file" title="Open a file directly or drop it onto the editor">Open .form…</button>
     <button type="button" data-project-menu="library">Open from Library</button>
@@ -77,7 +78,11 @@ export function createUI() {
     <p>In Chrome or Edge, use the install icon in the address bar or choose Install from the browser menu. If you already installed Pliant, open it from your apps.</p>
     <p>In Safari, choose Share → Add to Dock or Add to Home Screen. File associations depend on browser support.</p>
     <p>Wait for <strong>Ready offline</strong> in the project menu before disconnecting.</p>
-    <button autofocus>Close</button></form></dialog><dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><div class="about-brand">${markSvg}<h2 id="about-title">Pliant</h2></div>
+    <button autofocus>Close</button></form></dialog><dialog id="release-notes" aria-labelledby="release-title">
+    <h2 id="release-title">What's New</h2>
+    <div class="release-changes" tabindex="0" role="region" aria-label="New releases" autofocus></div>
+    <form method="dialog" class="dialog-actions"><p>Full history<br><strong>Settings → What's New</strong></p><button>Close</button></form>
+    </dialog><dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><div class="about-brand">${markSvg}<h2 id="about-title">Pliant</h2></div>
     <p>3D sculpting in your browser and VR</p>
     <p id="about-version"></p><p>Made by Brett James · 2026</p>
     <div class="dialog-actions"><a href="${import.meta.env.BASE_URL}about" target="_blank" rel="noopener" aria-label="Meet Pliant in a new tab">Meet Pliant ↗</a><button autofocus>Close</button></div></form></dialog>${historyControls}<div id="xr-entry-slot"></div><a id="workspace-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Sculpting help in a new tab" title="Sculpting help (opens in a new tab)">${viewIcon("help")}<span>Help</span></a><button type="button" id="header-save" data-state="unsaved" aria-label="Save in browser — Unsaved changes" title="Unsaved changes · Click to save in this browser · Hold to download .form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></svg><span class="save-state-dot" aria-hidden="true"></span></button><span id="header-save-status" class="sr-only" role="status"></span></header>
