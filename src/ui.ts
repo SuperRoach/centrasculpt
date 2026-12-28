@@ -67,6 +67,7 @@ export function createUI() {
     <button id="replay-guide" type="button">Replay sculpting tips</button></details>
     <button type="button" id="install-app" hidden>Install Pliant</button>
     <span id="offline-status" role="status"></span>
+    <button type="button" data-project-menu="connect">Connect assistant…</button>
     <a id="project-help" href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a><button type="button" data-project-menu="about">About Pliant…</button></div><dialog id="file-copy" aria-labelledby="copy-title"><form method="dialog">
     <h2 id="copy-title">Save a .form copy</h2>
     <p>This browser can download a copy. It can’t update the original file in place.</p>

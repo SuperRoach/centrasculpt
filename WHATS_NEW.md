@@ -1,5 +1,6 @@
 ### Pliant 0.10.2 · 29 December 2026
 
+- If you have Pliant Connector installed, choose **Pliant → Connect assistant…** to pair this tab. Access starts read-only. Turn on **Allow editing** for direct changes, or select **Review before applying** first.
 - On large sparse sculptures the surface now catches up faster during broad Clay strokes. When older changes are still waiting, Pliant also gives the area under your brush a turn as time allows.
 
 ### Pliant 0.10.1 · 29 December 2026

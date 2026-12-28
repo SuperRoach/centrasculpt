@@ -1,12 +1,13 @@
 // Run after the bounded component MCP smoke. The only input is its generated fixture.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inspectFit } from "../work/test-build/assembly.mjs";
 import { suggestEnclosure } from "../work/test-build/enclosure-sizing.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import { checkConnectorAssets } from "./connector-assets.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const decode = (bytes) => openSculptProject(Uint8Array.from(bytes).buffer);
@@ -126,16 +127,7 @@ export async function desktopParity({ page, output, openNative, save, scenario, 
     return snapshot(output, name);
   };
   let initial, revised, final;
-  const scripts = (await readdir("dist/assets")).filter((file) => file.endsWith(".js"));
-  assert.ok(scripts.length);
-  for (const file of scripts) {
-    const js = await readFile(join("dist/assets", file), "utf8");
-    assert.doesNotMatch(
-      js,
-      /__centra_agent|centra-agent|propose_enclosure|suggest_enclosure|apply_approved_proposal|capture_enclosure_preview|@modelcontextprotocol|Local agent access \(development\)/,
-    );
-  }
-  report.productionAssets = scripts.length;
+  report.productionAssets = await checkConnectorAssets();
   assert.equal(await page.locator("#local-agent-panel").count(), 0);
   await scenario(
     "Desktop guide sizes populated references, preserves overrides and cancels",

@@ -122,17 +122,27 @@ export class ProjectBrowser {
     }
   }
   lastSave?: { prepareMs: number; storeMs: number; thumbnailMs?: number; bytes: number };
-  private async save(asNew = false, requestedName?: string, requestSignal?: AbortSignal) {
+  private async save(
+    asNew = false,
+    requestedName?: string,
+    requestSignal?: AbortSignal,
+    current?: () => boolean,
+  ) {
     this.saving = true;
     try {
       this.port.changed();
-      await this.saveEntry(asNew, requestedName, requestSignal);
+      await this.saveEntry(asNew, requestedName, requestSignal, current);
     } finally {
       this.saving = false;
       this.port.changed();
     }
   }
-  private async saveEntry(asNew: boolean, requestedName?: string, requestSignal?: AbortSignal) {
+  private async saveEntry(
+    asNew: boolean,
+    requestedName?: string,
+    requestSignal?: AbortSignal,
+    current?: () => boolean,
+  ) {
     const started = performance.now();
     if (!this.port.ready()) throw new Error("Finish the current edit before saving.");
     const portSignal = this.port.saveSignal?.();
@@ -143,7 +153,7 @@ export class ProjectBrowser {
     const key = this.port.key(),
       name = libraryName(requestedName ?? (asNew ? this.draft : this.name)),
       data = renameNative(await this.port.encode(signal), name, asNew);
-    if (signal?.aborted || this.port.key() !== key || !this.port.ready())
+    if (signal?.aborted || this.port.key() !== key || !this.port.ready() || (current && !current()))
       throw new Error("Save cancelled: current work changed. Previous save kept.");
     const record = describeNative(data, name);
     const legacy = Boolean(this.current && !isCanonicalProjectVersion(this.current.version));
@@ -159,6 +169,7 @@ export class ProjectBrowser {
       asNew || legacy ? null : (this.current?.revision ?? null),
       signal,
       asNew || legacy ? undefined : this.current?.writeToken,
+      current,
     );
     this.lastSave = {
       prepareMs: prepared - started,
@@ -180,10 +191,14 @@ export class ProjectBrowser {
     await this.refresh();
   }
   /** Save only the active scene and its bound Library record, regardless of selection. */
-  async saveCurrentForAgent(name: string | undefined, signal: AbortSignal) {
+  async saveCurrentForAgent(
+    name: string | undefined,
+    signal: AbortSignal,
+    current?: () => boolean,
+  ) {
     if (this.busy || !this.port.ready() || signal.aborted)
       throw new Error("Finish the current operation before saving.");
-    await this.run(() => this.save(false, name, signal));
+    await this.run(() => this.save(false, name, signal, current));
     if (this.error || !this.current) throw new Error(this.status);
     return {
       id: this.current.id,
@@ -192,7 +207,7 @@ export class ProjectBrowser {
       bytes: this.current.bytes,
     };
   }
-  async exportCurrentForAgent(signal: AbortSignal) {
+  async exportCurrentForAgent(signal: AbortSignal, current?: () => boolean) {
     if (this.busy || !this.port.ready() || signal.aborted)
       throw new Error("Finish the current operation before exporting.");
     const name = this.name,
@@ -200,7 +215,12 @@ export class ProjectBrowser {
     let bytes = 0;
     await this.run(async () => {
       const data = renameNative(await this.port.encode(signal), name);
-      if (signal.aborted || this.port.key() !== key || !this.port.ready())
+      if (
+        signal.aborted ||
+        this.port.key() !== key ||
+        !this.port.ready() ||
+        (current && !current())
+      )
         throw new Error("Export cancelled: current work changed.");
       bytes = data.byteLength;
       await this.port.handoff("export", data, name);

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { version } from "./package.json";
+import { schemaFingerprint } from "./scripts/agent-schemas.mjs";
 import { cameraAIPlugin } from "./scripts/camera-ai-vite.mjs";
 import { docsPlugin } from "./scripts/docs-vite.mjs";
 import { lanHostnames } from "./scripts/hostnames.mjs";
@@ -48,7 +49,11 @@ export default defineConfig(async ({ command }) => {
       ...(handoff ? [handoffPlugin()] : []),
       ...(agent ? [(await import("./scripts/agent-vite.mjs")).agentPlugin()] : []),
     ],
-    define: { __APP_VERSION__: JSON.stringify(version), __AGENT_ENABLED__: agent },
+    define: {
+      __APP_VERSION__: JSON.stringify(version),
+      __AGENT_ENABLED__: agent,
+      __CONNECTOR_SCHEMA__: JSON.stringify(schemaFingerprint),
+    },
     // All clients already use module workers; permit lazy optional reduction chunks.
     worker: { format: "es" },
     build: {

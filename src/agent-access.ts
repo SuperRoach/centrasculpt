@@ -259,6 +259,14 @@ export class AgentProposals {
   owner?: IndependentLayers;
   controller?: AbortController;
   private records = new WeakMap<IndependentLayers, Map<string, AgentProposal>>();
+  clearGrant() {
+    this.invalidate("Assistant disconnected.");
+    this.current = undefined;
+    this.owner = undefined;
+    this.controller = undefined;
+    this.records = new WeakMap();
+    this.notify();
+  }
   retain(owner: IndependentLayers, proposal: AgentProposal) {
     let records = this.records.get(owner);
     if (!records) {
@@ -372,7 +380,7 @@ export function agentExecutor(
     progress?: { completed: number; total: number };
     stageProgress?: ExportProgress;
   };
-  const receipts = new WeakMap<IndependentLayers, Map<string, Receipt>>();
+  let receipts = new WeakMap<IndependentLayers, Map<string, Receipt>>();
   const pendingTransactions = new Set<AbortController>();
   type DiagnosticReceipt = {
     owner: IndependentLayers;
@@ -385,7 +393,7 @@ export function agentExecutor(
     progress: ExportProgress;
     result?: unknown;
   };
-  const diagnostics = new WeakMap<IndependentLayers, Map<string, DiagnosticReceipt>>();
+  let diagnostics = new WeakMap<IndependentLayers, Map<string, DiagnosticReceipt>>();
   const activeDiagnostics = new Set<DiagnosticReceipt>();
   const listJobs = (owner: IndependentLayers, extra: AgentJobSummary[] = [], limit = 20) => {
     const transactions: AgentJobSummary[] = [...(receipts.get(owner)?.entries() ?? [])].map(
@@ -431,7 +439,12 @@ export function agentExecutor(
       recordAgentPerformance("agent.ui-refresh", performance.now() - started);
     }
   };
-  const execute = async (job: AgentJob, signal: AbortSignal): Promise<unknown> => {
+  const execute = async (
+    job: AgentJob,
+    signal: AbortSignal,
+    reviewed: boolean,
+  ): Promise<unknown> => {
+    const grant = receipts;
     const layers = typeof editor === "function" ? editor() : editor;
     const api = new ModellingAPI(layers, canEdit);
     const error = (code: string, message: string) => ({
@@ -792,6 +805,7 @@ export function agentExecutor(
         if (result.ok) notifyChanged();
         if (
           a.waitForApply === false &&
+          grant === receipts &&
           feedback &&
           (typeof editor === "function" ? editor() : editor) === layers
         ) {
@@ -856,7 +870,7 @@ export function agentExecutor(
         value: inspectComponents(layers, a.componentId as string | undefined),
       };
     if (job.name === "edit_component" || job.name === "redo") {
-      if (job.name === "edit_component" && reviewRequired())
+      if (job.name === "edit_component" && reviewRequired() && !reviewed)
         return error(
           "review_required",
           "Review before applying is enabled. This component reference edit requires direct mode.",
@@ -1146,6 +1160,7 @@ export function agentExecutor(
       return error("permission_denied", "Enable editing in Local agent access.");
     if (
       reviewRequired() &&
+      !reviewed &&
       !isCorrectionPreview(job.name) &&
       !["undo", "preview_changes", "dry_run_changes"].includes(job.name) &&
       a.dryRun !== true &&
@@ -1531,7 +1546,12 @@ export function agentExecutor(
       }
       void performSafely().then((outcome) => {
         complete(outcome);
-        if (feedback && !preview && (typeof editor === "function" ? editor() : editor) === layers) {
+        if (
+          grant === receipts &&
+          feedback &&
+          !preview &&
+          (typeof editor === "function" ? editor() : editor) === layers
+        ) {
           try {
             feedback(
               describeAgentResult(
@@ -1557,10 +1577,13 @@ export function agentExecutor(
     }
     return complete(await performSafely());
   };
-  const run = async (job: AgentJob, signal: AbortSignal): Promise<unknown> => {
+  // Only the browser's one-use action gate can supply reviewed. A caller's
+  // request arguments and bridge metadata never count as consent.
+  const run = async (job: AgentJob, signal: AbortSignal, reviewed = false): Promise<unknown> => {
+    const grant = receipts;
     const owner = typeof editor === "function" ? editor() : editor;
     if (!feedback || !agentTransaction(job.name, job.args) || job.args.waitForApply === false)
-      return execute(job, signal);
+      return execute(job, signal, reviewed);
     const revision = new ModellingAPI(owner).revision;
     let before: ReturnType<typeof agentObjects> = [],
       captured = false;
@@ -1573,7 +1596,7 @@ export function agentExecutor(
     const title = job.name === "apply_approved_proposal" ? proposals.current?.title : undefined;
     let result: unknown;
     try {
-      result = await execute(job, signal);
+      result = await execute(job, signal, reviewed);
     } catch (e) {
       result = {
         ok: false,
@@ -1582,7 +1605,7 @@ export function agentExecutor(
     }
     // Presentation failures must never change a committed modelling result.
     try {
-      if ((typeof editor === "function" ? editor() : editor) === owner) {
+      if (grant === receipts && (typeof editor === "function" ? editor() : editor) === owner) {
         const nextRevision = new ModellingAPI(owner).revision;
         if (!(result as { ok?: boolean })?.ok || nextRevision !== revision) {
           const entry = describeAgentResult(
@@ -1615,6 +1638,21 @@ export function agentExecutor(
   };
   return Object.assign(run, {
     listJobs,
+    // The ledger itself still checks that a retry has the original inputs.
+    hasTransaction(owner: IndependentLayers, job: AgentJob) {
+      return (
+        supportsAgentTransaction(job.name) &&
+        typeof job.args.transactionId === "string" &&
+        !!receipts.get(owner)?.has(job.args.transactionId)
+      );
+    },
+    clearGrant() {
+      for (const controller of pendingTransactions) controller.abort("Assistant disconnected.");
+      for (const item of activeDiagnostics) item.controller.abort("Assistant disconnected.");
+      receipts = new WeakMap();
+      diagnostics = new WeakMap();
+      proposals.clearGrant();
+    },
     transactionRunning: () => pendingTransactions.size > 0,
     diagnosticsRunning: () => activeDiagnostics.size > 0,
     cancelTransactions() {

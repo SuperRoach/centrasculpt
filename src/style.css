@@ -819,7 +819,8 @@ header .brand:focus-visible { outline:2px solid #254b43; outline-offset:3px; }
 #release-notes button { min-height:44px; border-radius:24px; padding:0 19px; color:white; background:#254b43 }
 /* Header. The primary action enters XR directly. Only dual-mode devices
    need the adjacent native picker, with its own 44px hit area. */
-#app > header { gap:16px }
+:root { --editor-header-height:76px }
+#app > header { height:var(--editor-header-height); gap:16px }
 #xr-entry-slot {
   margin-left:auto; position:relative; flex:none; display:flex; align-items:center;
   color:#fbfcf8; font-size:14px; font-weight:600;
@@ -936,7 +937,8 @@ header .brand:focus-visible { outline:2px solid #254b43; outline-offset:3px; }
   #app > header { padding:0 12px; gap:8px }
 }
 @media(max-width:760px) {
-  #app > header { height:60px; padding:0 10px; gap:5px }
+  :root { --editor-header-height:60px }
+  #app > header { padding:0 10px; gap:5px }
   #workspace-help { padding:0 }
   #workspace-help span { display:none }
   #xr-entry-slot { font-size:13px }

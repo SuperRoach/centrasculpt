@@ -68,6 +68,10 @@ export class AgentArtifactJobs {
   cancel(item: ArtifactJob) {
     if (item.state === "running") item.controller.abort("Artifact job cancelled by request.");
   }
+  clearGrant() {
+    this.cancelActive("Assistant disconnected.");
+    this.records = new WeakMap();
+  }
   cancelActive(message: string) {
     this.active?.controller.abort(message);
   }

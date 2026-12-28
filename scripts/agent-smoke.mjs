@@ -1,12 +1,13 @@
 // Actual browser + stdio MCP smoke, isolated browser profile and configurable unused Vite port.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { chromium } from "@playwright/test";
+import { checkConnectorAssets } from "./connector-assets.mjs";
 
 import { pi5Features, pi5Parameters } from "./fixtures/pi5-enclosure.mjs";
 
@@ -86,7 +87,7 @@ function start(agent) {
     [
       "node_modules/vite/bin/vite.js",
       "--host",
-      sparsePersistence || intelligent ? "127.0.0.1" : "0.0.0.0",
+      sparsePersistence || host === "127.0.0.1" ? "127.0.0.1" : "0.0.0.0",
       "--port",
       `${port}`,
     ],
@@ -1052,9 +1053,9 @@ smoke: try {
   assert.equal(await page.locator(".agent-history li").count(), 0);
   args.expectedRevision = (await call("scene_summary")).revision;
   const made = await call("create_primitive", args);
+  assert(made.ok, JSON.stringify(made));
   await page.locator('.agent-history li[data-outcome="committed"]').first().waitFor();
   assert.equal(await page.locator('.agent-history li[data-outcome="committed"]').count(), 1);
-  assert(made.ok, JSON.stringify(made));
   const id = made.value.results[0].id;
   const object = await call("get_object", { id });
   assert.deepEqual(object.value.dimensionsMM, [20, 30, 40]);
@@ -1702,27 +1703,7 @@ smoke: try {
     !normalRequests.some((url) => /agent-browser|centra-agent/.test(url)),
     "normal startup does not load the browser adapter",
   );
-  const assets = await readdir("dist/assets");
-  for (const file of assets.filter((name) => name.endsWith(".js"))) {
-    const content = await readFile(`dist/assets/${file}`, "utf8");
-    for (const marker of [
-      session.token,
-      "Local agent access (development)",
-      "centra-agent",
-      "@modelcontextprotocol",
-      "Agent activity outlines",
-      "centra.agent.editing-choice",
-      "capture_scene_preview",
-      "capture_enclosure_preview",
-      "set_enclosure_preview_mode",
-      "preview-image",
-      "evaluated-live-display",
-    ])
-      assert(
-        !content.includes(marker),
-        `production asset contains agent marker: ${marker.slice(0, 20)}`,
-      );
-  }
+  await checkConnectorAssets(session.token);
   console.log(
     "PASS: real browser startup, stdio MCP, approval/read-only, live scene, visible box creation/transform/editor row/mm dimensions, update/stale revision, Undo restores original scene, client shutdown/explicit revocation/ordinary Redo, Vite shutdown/credential cleanup, normal startup, production isolation.",
   );

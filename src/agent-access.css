@@ -66,7 +66,9 @@
 .agent-access {
   bottom: calc(var(--agent-bottom) + var(--agent-launcher-size) + 8px);
   width: min(310px, calc(100vw - var(--agent-left) - var(--agent-right)));
-  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - var(--agent-bottom) - var(--agent-launcher-size) - 8px);
+  /* Keep project and history controls clickable even when the review scrolls. */
+  --agent-top: max(calc(var(--editor-header-height, 76px) + 8px), env(safe-area-inset-top));
+  max-height: calc(100dvh - var(--agent-top) - var(--agent-bottom) - var(--agent-launcher-size) - 8px);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -131,3 +133,77 @@
 
 .agent-access-launcher[data-state=reconnecting]::after,
 .agent-access[data-state=reconnecting] .agent-access-status::before { border-color: #a3773c; background: #e8ad53; }
+
+/* Connector pairing and action review use the same editor panel as local development. */
+.agent-access.agent-installed {
+  width: min(352px, calc(100vw - var(--agent-left) - var(--agent-right)));
+  font-family: 'DM Sans', sans-serif;
+  color: #254b43;
+  overflow-wrap: anywhere;
+}
+.agent-installed .agent-access-heading { margin-bottom: 12px; }
+.agent-installed h2, .agent-installed h3 { font-family: 'Space Grotesk', sans-serif; }
+.agent-installed .agent-access-eyebrow {
+  font-size: 12px;
+  letter-spacing: 0;
+  color: #4d6758;
+  unicode-bidi: plaintext;
+}
+.agent-installed .agent-access-status {
+  position: static;
+  display: flex;
+  width: auto;
+  height: auto;
+  margin-bottom: 12px;
+  gap: 8px;
+  padding: 8px 12px;
+  font: 600 13px/1.4 'DM Sans', sans-serif;
+  border-radius: 10px;
+  color: #254b43;
+  background: #eaf1df;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.agent-installed label, .agent-installed button, .agent-installed .agent-access-permission strong {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 13px;
+}
+.agent-installed button:not(.agent-access-dismiss) { min-height: 44px; }
+.agent-installed .agent-access-dismiss { min-height: 40px; width: 40px; top: 9px; right: 8px; }
+.agent-installed .agent-access-review input { width: 18px; height: 18px; accent-color: #254b43; }
+.agent-installed .agent-access-review { min-height: 36px; margin-top: 4px; color: #254b43; }
+.agent-installed .agent-access-permission { padding-top: 12px; margin-top: 10px; }
+.agent-installed .agent-access-help, .agent-installed small,
+.agent-installed .agent-access-revoke { font: 400 12px/1.5 'DM Sans', sans-serif; color: #4d6758; }
+.agent-installed .agent-access-connect { background: #254b43; border-color: #254b43; }
+.agent-installed .agent-proposal {
+  margin-top: 14px;
+  border-color: #d5ddce;
+  overflow-wrap: anywhere;
+}
+.agent-installed .agent-action h3 { margin: 12px 0 4px; font-size: 15px; }
+.agent-installed .agent-action p { margin: 6px 0; }
+.agent-installed .agent-action > div { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.agent-installed .agent-action pre {
+  max-height: min(22vh, 148px);
+  padding: 9px;
+  border-radius: 8px;
+  background: #eef2ea;
+  unicode-bidi: plaintext;
+}
+.agent-installed .agent-install-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #254b43;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.agent-installed:is([data-state=connected], [data-state=editing]) .agent-install-link,
+.agent-installed:not([data-state=connected], [data-state=editing]) :is(.agent-access-permission, .agent-access-review) { display: none; }
+.agent-installed .agent-action { border: none; margin: 0; }
+.agent-installed .agent-action h3 { margin-top: 0; }
+.agent-installed .agent-action details { margin: 4px 0 8px; }
+.agent-installed .agent-action summary { cursor: pointer; font-weight: 600; }
+.agent-installed .agent-action summary:focus-visible,
+.agent-installed .agent-install-link:focus-visible { outline: 2px solid #254b43; outline-offset: -2px; }

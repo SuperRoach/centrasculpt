@@ -1259,6 +1259,23 @@ export class IndependentLayers {
   get redoCount(): number {
     return this.future.length;
   }
+  /** A detached description of the next shared history action for review. */
+  historyStep(redo: boolean): string | undefined {
+    const stack = redo ? this.future : this.past;
+    const entry = stack.at(-1);
+    if (!entry) return;
+    const layers = this.project.layerStack;
+    const target =
+      layers.layers.find((l) => l.id === entry.layerId) ??
+      layers.hierarchy.groups.find((g) => g.id === entry.layerId);
+    const kind =
+      entry.kind === "assembly-batch"
+        ? `batch of ${entry.entries.length} changes`
+        : entry.kind === "voxels"
+          ? "sculpt change"
+          : entry.kind.replaceAll("-", " ");
+    return `step ${stack.length} · ${kind} · ${target?.name ?? entry.layerId}`;
+  }
   get transforming(): boolean {
     return this.transformSession !== null;
   }

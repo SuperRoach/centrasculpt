@@ -172,6 +172,7 @@ export class ProjectLibrary {
     expected: number | null,
     signal?: AbortSignal,
     expectedWriteToken?: string,
+    current?: () => boolean,
   ): Promise<ProjectRecord> {
     record = { ...record, name: libraryName(record.name) };
     if (
@@ -216,6 +217,11 @@ export class ProjectLibrary {
               revision: (old?.revision ?? 0) + 1,
               writeToken: crypto.randomUUID(),
             };
+            if (current && !current())
+              throw new LibraryError(
+                "cancelled",
+                "Save cancelled because the project or assistant permission changed.",
+              );
             records.put(stored, stored.id);
             tx.objectStore("payloads").put(data, stored.id);
             done(stored);

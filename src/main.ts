@@ -3007,8 +3007,13 @@ enclosureControlsUI = enclosureUI(
 );
 const enclosureViewportGuide = new EnclosureViewportGuide(ui.viewport);
 xrRig.sculptureRoot.add(enclosureViewportGuide.group);
-if (__AGENT_ENABLED__) {
-  void import("./agent-browser").then(({ mountAgentAccess, frameAgentBounds }) => {
+let agentPanel: Promise<() => void> | undefined;
+function openAgentPanel() {
+  if (agentPanel) {
+    void agentPanel.then((open) => open()).catch(() => {});
+    return;
+  }
+  agentPanel = import("./agent-browser").then(({ mountAgentAccess, frameAgentBounds }) =>
     mountAgentAccess(
       () => layers,
       () =>
@@ -3024,10 +3029,18 @@ if (__AGENT_ENABLED__) {
       },
       {
         renderer,
-        persist: (action, name, signal) =>
+        projectName: () => projectBrowser.name,
+        libraryKey: () =>
+          JSON.stringify([
+            projectBrowser.current?.id,
+            projectBrowser.current?.revision,
+            projectBrowser.name,
+            projectBrowser.file?.name,
+          ]),
+        persist: (action, name, signal, current) =>
           action === "save_current_project"
-            ? projectBrowser.saveCurrentForAgent(name, signal)
-            : projectBrowser.exportCurrentForAgent(signal),
+            ? projectBrowser.saveCurrentForAgent(name, signal, current)
+            : projectBrowser.exportCurrentForAgent(signal, current),
         exportPart: async (id, quality, resolution, signal, progress) => {
           const source = layers,
             revision = source.modellingRevision;
@@ -3089,9 +3102,17 @@ if (__AGENT_ENABLED__) {
           frameAgentBounds(camera, controls, bounds);
         },
       },
+      !__AGENT_ENABLED__,
+    ),
+  );
+  void agentPanel.catch(() => {
+    agentPanel = undefined;
+    desktopPort.notify(
+      "Couldn’t load assistant controls. Save your project before updating Pliant.",
     );
   });
 }
+if (__AGENT_ENABLED__) openAgentPanel();
 measurementUI = precisionUI(
   precision,
   sidebarTools,
@@ -3389,6 +3410,7 @@ for (const button of projectMenu.querySelectorAll<HTMLButtonElement>("button")) 
     projectMenu.hidePopover();
     const action = button.dataset.projectMenu;
     if (action === "open-file") files.open();
+    else if (action === "connect") openAgentPanel();
     else if (action === "workspace") files.workspace();
     else if (action === "quest-handoff") handoff.show();
     else if (action === "windows") detachable.show();
