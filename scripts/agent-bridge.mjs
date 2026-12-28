@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import packageMetadata from "../package.json" with { type: "json" };
-import { checkout, protocols } from "./agent-discovery.mjs";
+import { protocols } from "./agent-protocol.mjs";
 import { hasImage, isWrite, schemaFingerprint, validateCall } from "./agent-schemas.mjs";
 
 const HEARTBEAT_MS = 2500;
@@ -14,9 +14,14 @@ export async function startAgentBridge({
   origin = "http://127.0.0.1:5173",
   port = 0,
   timeout = 12000,
+  installed = false,
   host = "127.0.0.1",
   allowedHostnames = [new URL(origin).hostname],
 } = {}) {
+  // The installed host already authenticates a single local assistant over IPC.
+  // Do not discover development worktrees or publish its bridge credentials.
+  const checkout = installed ? undefined : (await import("./agent-discovery.mjs")).checkout;
+  const heartbeatLimit = installed ? 10000 : HEARTBEAT_MS;
   const profile = process.env.CENTRA_AGENT_PROFILE === "1";
   const token = randomBytes(32).toString("hex"),
     browserToken = randomBytes(32).toString("hex"),
@@ -45,8 +50,9 @@ export async function startAgentBridge({
   }
   function checkHeartbeat() {
     const idle = Date.now() - heartbeat;
-    if (!owner || idle <= HEARTBEAT_MS) return;
-    if (!project || idle > HEARTBEAT_MS + RECONNECT_GRACE_MS) revoke("Editor disconnected.");
+    if (!owner || idle <= heartbeatLimit) return;
+    if (installed || !project || idle > heartbeatLimit + RECONNECT_GRACE_MS)
+      revoke("Editor disconnected.");
     else {
       approved = false;
       failPending("Editor disconnected during request. Inspect the scene before retrying.");
@@ -87,7 +93,7 @@ export async function startAgentBridge({
         if (
           !browser ||
           !approved ||
-          Date.now() - heartbeat > HEARTBEAT_MS ||
+          Date.now() - heartbeat > heartbeatLimit ||
           owner !== query.get("client") ||
           !pending ||
           !hasImage(pending.job.name) ||
@@ -176,7 +182,7 @@ export async function startAgentBridge({
           editing = data.editing === true;
           heartbeat = Date.now();
           if (newConnection) editorBusy = false;
-          if (newConnection)
+          if (newConnection && !installed)
             console.info(
               `[Pliant] Browser connected from ${req.headers.origin ?? "unknown origin"} (${editing ? "editing enabled" : "read-only"}).`,
             );
@@ -361,25 +367,26 @@ export async function startAgentBridge({
     server.listen(port, host, resolve);
   });
   const url = `http://${new URL(origin).hostname}:${server.address().port}`;
-  const directory = await mkdtemp(join(tmpdir(), "centra-agent-"));
-  const sessionFile = join(directory, "session.json");
-  await writeFile(
-    sessionFile,
-    JSON.stringify({
-      url,
-      token,
-      origin,
-      sessionId,
-      buildVersion,
-      schemaFingerprint,
-      checkout,
-      protocols,
-      pid: process.pid,
-    }),
-    {
-      mode: 0o600,
-    },
-  );
+  const directory = installed ? null : await mkdtemp(join(tmpdir(), "centra-agent-"));
+  const sessionFile = directory && join(directory, "session.json");
+  if (sessionFile)
+    await writeFile(
+      sessionFile,
+      JSON.stringify({
+        url,
+        token,
+        origin,
+        sessionId,
+        buildVersion,
+        schemaFingerprint,
+        checkout,
+        protocols,
+        pid: process.pid,
+      }),
+      {
+        mode: 0o600,
+      },
+    );
   const watchdog = setInterval(checkHeartbeat, 500);
   let closing;
   return {
@@ -397,7 +404,7 @@ export async function startAgentBridge({
         revoke("Development bridge stopped.");
         server.closeAllConnections();
         await new Promise((resolve) => server.close(resolve));
-        await rm(directory, { recursive: true, force: true });
+        if (directory) await rm(directory, { recursive: true, force: true });
       })();
       return closing;
     },

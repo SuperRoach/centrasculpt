@@ -91,7 +91,23 @@ Start with a brush or open the Shape Library to add geometry. Use the Layers pan
 
 ## Connect an AI assistant with MCP
 
-Run this instead of the normal development command:
+### Pliant Connector preview
+
+Pliant Connector runs on the same computer as your browser and assistant. The desktop app includes the editor and MCP helper. Users with an installer do not need Node.js or a checkout. The current builds are private previews. See the [desktop setup and build instructions](desktop/README.md) and [website release instructions](connect/README.md).
+
+1. Open Pliant Connector and leave it running. Choose **Set up Codex** to remember approval for all current and future tools on the `pliant` server, then restart Codex. You can also use **Manual settings** or follow the **Claude Desktop** or **Other MCP** guide.
+2. Open your project in the local editor or on [pliantsculpt.com](https://pliantsculpt.com/). Choose **Pliant → Connect assistant…**. The local and website libraries are separate. Transfer a project using its editable `.form` file.
+3. In the Codex chat you want, ask “Connect to Pliant”. The connector preselects the requesting chat. If several chats request access, choose the connection name returned by `get_connection_status`. Check the matching number, project and site in Pliant Connector, then click **Connect**. Each connection starts read-only. Try asking “How wide is this part in millimetres? Leave the model unchanged.”
+4. Turn on **Allow editing** for direct changes during this connection, including Undo, Redo, saves, renames and exports. To approve each action individually, select **Review before applying** before enabling editing.
+5. Disconnect to switch assistants or editors. If a job is running, wait for it or cancel it. The next connection needs fresh approval.
+
+Only the approved tab and project are shared. The connector runs locally, and the assistant may send tool results, including images, to its provider. The bundled editor uses `http://127.0.0.1:43126`. Keep this address stable to retain access to its browser library.
+
+For a local integration check, run `npm run test:connector` and, after a build, `npm run test:connector:browser` with Playwright Chromium and OpenSSL available. After staging the desktop app, add `-- --helper=work/connector/resources/pliant-mcp --codex` to the browser command to test the packaged helper with a local Codex installation on macOS or Linux.
+
+### Developer setup
+
+To use the development bridge from a checkout, run this instead of the normal development command:
 
 ```sh
 npm run dev:agent
@@ -106,7 +122,7 @@ For clients using an `mcpServers` configuration:
 ```json
 {
   "mcpServers": {
-    "pliant": {
+    "pliant_dev": {
       "command": "node",
       "args": ["/absolute/path/to/centrasculpt/scripts/agent-mcp.mjs"]
     }
@@ -114,7 +130,7 @@ For clients using an `mcpServers` configuration:
 }
 ```
 
-Replace the example path with your checkout location, then refresh or restart the client's MCP connection. Use an absolute path to Node too if your desktop client cannot find it.
+Keep the development server separate from the installed `pliant` entry. Replace the example path with your checkout location, then refresh or restart the client's MCP connection. Use an absolute path to Node too if your desktop client cannot find it.
 
 Try asking “Create a small enclosure with a lid, mounting posts and cable openings, then save the project.” Once editing is enabled, an agent can create the complete enclosure and features directly in one Undo action. It can optionally dry-run or capture a preview first. Use a transaction ID and `waitForApply:false` for long modelling operations. Resize an enclosure and add, remove or change multiple features through one atomic `update_enclosure` call. Asynchronous jobs also handle PNG previews, current project saves, and native or part STL downloads.
 
@@ -349,7 +365,7 @@ npm run build
 npm run preview
 ```
 
-The browser build is written to `dist/` and can be served by a static web host. Use HTTPS for WebXR. The local MCP bridge belongs to `dev:agent`; deploying `dist/` does not deploy that bridge.
+The browser build is written to `dist/` and can be served by a static web host. Use HTTPS for WebXR. The static build includes Pliant Connector controls. The bridge runs on the user's computer. The separate development bridge starts with `npm run dev:agent`.
 
 ## Print an enclosure and lid together
 
@@ -424,5 +440,6 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) and the [testing guide](docs/TESTING.md) fo
 - [What's new](WHATS_NEW.md)
 - [Development status and known limitations](docs/DEVELOPMENT_STATUS.md)
 - [Roadmap](docs/ROADMAP.md)
-- [Local MCP setup](docs/PHASE_7_3_LOCAL_MCP.md)
+- [Pliant Connector setup](desktop/README.md)
+- [Development MCP setup](docs/PHASE_7_3_LOCAL_MCP.md)
 - [Quest / WebXR setup](docs/QUEST_WEBXR.md)

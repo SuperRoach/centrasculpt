@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Pliant Connector</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1 class="brand">Pliant <span>Connector</span></h1>
+      <small id="version"></small>
+    </header>
+    <main>
+      <section class="session" aria-label="Connection">
+        <div class="status"><span id="status" role="status">Waiting for setup</span></div>
+        <h2 id="title">Connect an assistant</h2>
+        <p id="detail">Keep this app open and follow the steps below.</p>
+        <div id="end" hidden>
+          <p id="target"></p>
+          <div class="actions">
+            <button type="button" id="disconnect">Disconnect</button>
+            <button type="button" id="stop" hidden>Cancel job and disconnect</button>
+          </div>
+        </div>
+      </section>
+      <p role="alert" id="error" hidden></p>
+      <section id="pair" aria-label="Confirm connection" hidden>
+        <label id="editor-choice">Project request <select id="editors"></select></label>
+        <div class="pairing" id="match" hidden>
+          <strong id="code"></strong>
+          <span>Check that this number matches the one in your editor.</span>
+        </div>
+        <div id="detected" hidden>
+          <span id="chat-name" role="status"></span>
+          <button id="change-chat" type="button" aria-label="Change assistant">Change</button>
+        </div>
+        <label id="assistant-choice">Assistant <select id="assistants"></select></label>
+        <p id="ids" role="status" hidden></p>
+        <p id="hint"></p>
+        <div id="proposal" hidden>
+          <p>Access starts <strong>read-only</strong>. The assistant’s provider may receive measurements and previews. You can allow editing in the editor.</p>
+          <div class="actions">
+            <button type="button" id="approve" class="primary">Connect</button>
+            <button type="button" id="reject">Decline</button>
+          </div>
+        </div>
+      </section>
+      <details id="options" open>
+        <summary id="options-title" hidden>Assistant setup and editors</summary>
+        <section aria-labelledby="setup-title">
+          <h2 id="setup-title"><span class="step">1</span> Set up your assistant</h2>
+          <nav aria-label="Setup guide">
+            <button type="button" aria-pressed="true">Codex</button>
+            <button type="button" aria-pressed="false">Claude Desktop</button>
+            <button type="button" aria-pressed="false">Other MCP</button>
+          </nav>
+          <div id="codex">
+            <p>
+              Set up the local <strong>pliant</strong> server in Codex and remember approval for
+              all its current and future tools. Each connection starts <strong>read-only</strong>.
+              Choose <strong>Allow editing</strong> in Pliant to let Codex make changes.
+            </p>
+            <button type="button" class="primary" id="setup-codex">Set up Codex</button>
+            <p role="status" id="codex-result"></p>
+          </div>
+          <div id="claude" hidden>
+            <p>
+              Save the extension. In Claude Desktop go to Settings → Extensions → Advanced → Install
+              Extension. Choose the saved file and enable Pliant. Repeat after an update.
+            </p>
+            <button type="button" id="extension">Save extension</button>
+          </div>
+          <div id="other" hidden>
+            <p>
+              Use a local <strong>stdio</strong> client. Paste the command and its single argument, or
+              merge the Pliant entry into your existing settings. Keep spaces within the argument.
+            </p>
+          </div>
+          <details id="settings">
+            <summary>Manual settings</summary>
+            <p id="codex-manual">
+              To keep Codex prompts, add a local <strong>stdio</strong> server named
+              <strong>pliant</strong> with the two fields below. Restart Codex after setup.
+            </p>
+            <div class="field">
+              <div><small>Command</small><code id="command"></code></div>
+              <button type="button" data-copy="command">Copy command</button>
+            </div>
+            <div class="field">
+              <div><small>Single argument</small><code id="argument"></code></div>
+              <button type="button" data-copy="argument">Copy argument</button>
+            </div>
+            <div id="codex-approval">
+              <p>
+                To remember Pliant tool approval manually, add this line under
+                <code>[mcp_servers.pliant]</code> in Codex <code>config.toml</code>.
+                Remove it to restore default prompts. Restart Codex after changes.
+                Managed policies and individual tool rules still apply.
+              </p>
+              <div class="field">
+                <code>default_tools_approval_mode = "approve"</code>
+                <button type="button" data-copy="approval">Copy rule</button>
+              </div>
+            </div>
+            <button type="button" id="json-settings" data-copy="config" hidden>Copy JSON settings</button>
+          </details>
+          <p id="copied" role="status"></p>
+        </section>
+        <section aria-labelledby="open-title">
+          <h2 id="open-title"><span class="step">2</span> Choose an editor</h2>
+          <p>
+            Choose <strong>Pliant → Connect assistant…</strong> in the tab with your project. Each
+            editor has its own library. Use a .form file to move a design between them.
+          </p>
+          <div class="actions">
+            <button type="button" id="local">Open local editor</button>
+            <button type="button" id="web">Open website</button>
+          </div>
+        </section>
+      </details>
+    </main>
+  </body>
+</html>

@@ -4,6 +4,10 @@
     "includes": [
       "src/**/*.ts",
       "scripts/**/*.mjs",
+      "desktop/*.mjs",
+      "desktop/*.cjs",
+      "desktop/test/*.mjs",
+      "desktop/ui/*.js",
       "tests/**/*.mjs",
       "biome.json",
       "vite.config.ts",

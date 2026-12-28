@@ -1,0 +1,99 @@
+name: Build Pliant Connector installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        type: boolean
+        description: Sign release candidates on main and submit the Mac disk image for notarization
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: ${{ !inputs.signed || github.ref == 'refs/heads/main' }}
+    environment: ${{ inputs.signed && 'connector-signing' || 'connector-preview' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm --prefix desktop ci --ignore-scripts
+      - run: npm run build
+      - run: npm --prefix desktop run stage
+      - run: npm --prefix desktop test
+
+      - name: Build local candidates
+        if: ${{ !inputs.signed || runner.os == 'Linux' }}
+        run: node desktop/package.mjs
+
+      - name: Sign and notarize Apple silicon build
+        if: ${{ inputs.signed && runner.os == 'macOS' }}
+        env:
+          PLIANT_SIGN: "true"
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node desktop/package.mjs
+          xcrun stapler validate work/connector/installers/*.dmg
+          codesign --verify --deep --strict 'work/connector/installers/mac-arm64/Pliant Connector.app'
+
+      - name: Sign and verify Windows installer and executables
+        if: ${{ inputs.signed && runner.os == 'Windows' }}
+        env:
+          PLIANT_SIGN: "true"
+          WIN_CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          node desktop/package.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $directory = "work/connector/installers"
+          $files = Get-Item "$directory/Pliant-Connector-*.exe", "$directory/win-unpacked/Pliant Connector.exe", "$directory/win-unpacked/pliant-mcp.exe"
+          if ($files.Count -ne 3) { throw "Missing signed binaries" }
+          foreach ($file in $files) {
+            if ((Get-AuthenticodeSignature $file.FullName).Status -ne "Valid") { throw "Invalid signature for $file" }
+          }
+
+      - name: Sign and verify Debian package
+        if: ${{ inputs.signed && runner.os == 'Linux' }}
+        working-directory: work/connector/installers
+        env:
+          DEB_SIGNING_KEY: ${{ secrets.DEB_SIGNING_KEY }}
+          DEB_SIGNING_PASSPHRASE: ${{ secrets.DEB_SIGNING_PASSPHRASE }}
+        run: |
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s' "$DEB_SIGNING_KEY" | gpg --batch --import
+          printf '%s' "$DEB_SIGNING_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign *.deb
+          gpg --verify *.deb.asc *.deb
+
+      - name: Save test artifacts without publishing a release
+        uses: actions/upload-artifact@v4
+        with:
+          name: connector-${{ matrix.os }}-${{ inputs.signed && 'signed' || 'preview' }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            work/connector/installers/Pliant-Connector-*.dmg
+            work/connector/installers/Pliant-Connector-*.exe
+            work/connector/installers/Pliant-Connector-*.deb
+            work/connector/installers/Pliant-Connector-*.sha256
+            work/connector/installers/Pliant-Connector-*.deb.asc

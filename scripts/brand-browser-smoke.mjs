@@ -164,6 +164,36 @@ try {
     "About page, mobile navigation, Pip, screenshot preview and project download passed.",
   );
 
+  const unexpected = [];
+  const checkRequest = (request) => {
+    if (
+      !request.url().startsWith(origin(site) + base) ||
+      request.method() !== "GET" ||
+      /\/assets\/editor-|\/mcp\//.test(request.url())
+    )
+      unexpected.push(request.url());
+  };
+  page.on("request", checkRequest);
+  await page.getByText("Can I use an AI assistant?").press("Enter");
+  await page.getByRole("link", { name: "Explore Pliant Connector" }).press("Enter");
+  await expect(page).toHaveTitle(/^Pliant Connector/);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1366, 980, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByRole("button", { name: "Approve change" }).press("Enter");
+    await expect(page.locator("#measurement")).toContainText("100 mm");
+    await expect(page.locator(".case-100")).toBeVisible();
+    await page.getByRole("button", { name: "Undo change" }).press("Space");
+    await expect(page.locator("#measurement")).toContainText("80 mm");
+    await expect(page.locator(".case-80")).toBeVisible();
+  }
+  await page.getByText("Claude Desktop", { exact: true }).press("Enter");
+  await expect(page.getByText(".mcpb", { exact: true })).toBeVisible();
+  page.off("request", checkRequest);
+  assert.deepEqual(unexpected, []);
+  console.log("Connector setup, keyboard example, responsive layout and isolated startup passed.");
+
   async function checkGuide(url) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);

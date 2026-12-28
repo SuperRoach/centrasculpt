@@ -1,0 +1,280 @@
+@import "../../src/pliant.css";
+:root {
+  color: #254b43;
+  background: #fbfcf8;
+  font:
+    450 14px / 1.45 "DM Sans",
+    sans-serif;
+  --line: #cbd8cf;
+  --soft: #edf4e8;
+  --green: #254b43;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0 auto;
+  padding: 16px 26px 26px;
+  max-width: 820px;
+}
+header,
+.actions,
+.pairing,
+.field,
+nav,
+.brand,
+label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header,
+.field {
+  justify-content: space-between;
+}
+header {
+  margin-bottom: 15px;
+}
+.brand,
+h2 {
+  font:
+    650 19px / 1.25 "Space Grotesk",
+    sans-serif;
+  letter-spacing: -0.035em;
+  margin: 0;
+}
+.brand {
+  font-size: 23px;
+  gap: 0.25em;
+}
+.brand span {
+  color: #59766f;
+  font-weight: 475;
+}
+p {
+  margin: 8px 0 10px;
+}
+p:last-child {
+  margin-bottom: 0;
+}
+p:empty {
+  display: none;
+}
+small {
+  display: block;
+  color: #567169;
+  font-size: 12px;
+}
+section {
+  padding: 16px 0;
+}
+section + section {
+  border-top: 1px solid var(--line);
+}
+#options-title {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: #48685e;
+}
+.session {
+  background: var(--green);
+  color: #fbfcf8;
+  border-radius: 16px;
+  padding: 17px 20px;
+}
+.session h2 {
+  font-size: 24px;
+}
+.session p {
+  margin-top: 4px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #e1eedf;
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+.status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+  background: #f58a50;
+}
+body[data-active] .status::before {
+  background: #d4edb0;
+}
+#title,
+#detail,
+#target,
+#error {
+  overflow-wrap: anywhere;
+}
+#target {
+  font-weight: 650;
+  color: #d4edb0;
+}
+.step {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  vertical-align: 1px;
+  font-size: 14px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+button,
+select {
+  font:
+    600 14px "DM Sans",
+    sans-serif;
+  color: var(--green);
+  background: white;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  padding: 8px 12px;
+  cursor: pointer;
+}
+button:hover:enabled,
+select:hover:enabled {
+  border-color: var(--green);
+  background: var(--soft);
+}
+button:disabled,
+select:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid #e46c26;
+  outline-offset: 2px;
+}
+button.primary,
+button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
+}
+button.primary:hover:enabled,
+button[aria-pressed="true"]:hover:enabled {
+  background: #35685d;
+}
+nav {
+  background: var(--soft);
+  border-radius: 11px;
+  margin-top: 12px;
+  padding: 3px;
+  gap: 3px;
+}
+nav button {
+  background: transparent;
+  border-color: transparent;
+  flex: 1;
+  padding: 7px 4px;
+}
+.actions {
+  flex-wrap: wrap;
+}
+summary {
+  cursor: pointer;
+  margin: 10px 0 0;
+  font-weight: 650;
+}
+.field {
+  padding: 7px 0;
+}
+.field button {
+  flex: none;
+}
+code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+label {
+  justify-content: space-between;
+  margin-top: 10px;
+  font-weight: 600;
+}
+select {
+  flex: 1;
+  max-width: 68%;
+  text-overflow: ellipsis;
+}
+#error {
+  color: #922f0c;
+  background: #fff0e5;
+  padding: 12px;
+  border-radius: 9px;
+}
+#copied,
+#codex-result {
+  font-weight: 600;
+}
+#hint {
+  color: #48685e;
+}
+.pairing {
+  padding: 14px;
+  gap: 16px;
+  border-radius: 11px;
+  background: #eaf6db;
+}
+#match {
+  margin-top: 10px;
+}
+#pair .actions button {
+  min-height: 44px;
+}
+#approve {
+  flex: 1;
+}
+#detected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  font-weight: 600;
+}
+#change-chat {
+  min-height: 40px;
+}
+#ids {
+  color: #48685e;
+  font-size: 13px;
+}
+#title, #target {
+  unicode-bidi: plaintext;
+}
+#code {
+  font:
+    700 30px "Space Grotesk",
+    sans-serif;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 540px) {
+  body {
+    padding: 14px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  label {
+    display: grid;
+    gap: 4px;
+  }
+  select {
+    width: 100%;
+    max-width: 100%;
+  }
+}

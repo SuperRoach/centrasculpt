@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { protocols } from "./agent-protocol.mjs";
 import { discoveryFile, readSession } from "./agent-session.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -21,7 +22,7 @@ export const checkout = {
   commit: git("rev-parse", "--short", "HEAD") || null,
   branch: git("branch", "--show-current") || null,
 };
-export const protocols = [1];
+export { protocols };
 
 export function negotiate(session) {
   // Pre-versioning sessions may implement /status or only /call.
