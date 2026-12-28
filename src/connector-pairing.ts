@@ -1,30 +1,113 @@
 // Intentionally fixed. Changing the editor origin would hide its IndexedDB library.
 export const connectorUrl = "http://127.0.0.1:43126/mcp";
 
+// The connector runs on this device, not on a LAN address. Browsers without
+// the granular permission still support a user-initiated connection attempt.
+export async function loopbackPermission(): Promise<PermissionStatus | undefined> {
+  try {
+    return await navigator.permissions.query({ name: "loopback-network" as PermissionName });
+  } catch {
+    return undefined;
+  }
+}
+
+export class LocalAccessDenied extends Error {
+  constructor() {
+    super(
+      "In this site’s browser settings, allow access to apps and services on this device, then choose Retry. Or open the local editor in Pliant Connector.",
+    );
+  }
+}
+
+function waitForDecision(permission: PermissionStatus, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const changed = () => {
+      if (!signal.aborted && permission.state === "prompt") return;
+      permission.removeEventListener("change", changed);
+      signal.removeEventListener("abort", changed);
+      if (signal.aborted) reject(signal.reason);
+      else if (permission.state === "granted") resolve();
+      else reject(new LocalAccessDenied());
+    };
+    permission.addEventListener("change", changed);
+    signal.addEventListener("abort", changed);
+    // The grant may have arrived between the failed fetch and subscription.
+    changed();
+  });
+}
+
+// Only retry the initial handshake, never a returned HTTP response, ticket
+// poll, approval or model operation. Let an in-flight request finish first.
+export async function requestPairing(
+  send: () => Promise<Response>,
+  permission: PermissionStatus | undefined,
+  signal: AbortSignal,
+  onWait: () => void,
+  onRetry: () => void,
+) {
+  signal.throwIfAborted();
+  if (permission?.state === "denied") throw new LocalAccessDenied();
+  if (permission?.state !== "prompt") return send();
+  try {
+    return await send();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (
+      !(
+        error instanceof TypeError ||
+        (error instanceof DOMException && error.name === "TimeoutError")
+      )
+    )
+      throw error;
+    if (permission.state === "prompt") onWait();
+    await waitForDecision(permission, signal);
+    signal.throwIfAborted();
+    onRetry();
+    return send();
+  }
+}
+
 export async function pairEditor(
   project: string,
   projectId: string,
   setStatus: (text: string) => void,
   signal: AbortSignal,
+  browser?: {
+    permission?: PermissionStatus;
+    onWait: () => void;
+    onRetry: () => void;
+  },
 ): Promise<{ token: string; assistant: string }> {
   const contact = async (route: string, data: object, token?: string) => {
     let response: Response;
     try {
-      response = await fetch(connectorUrl + route, {
-        method: "POST",
-        body: JSON.stringify(data),
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        redirect: "error",
-        credentials: "omit",
-        cache: "no-store",
-        referrerPolicy: "origin",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(token ? 5000 : 30000)]),
-      });
-    } catch {
+      const timeout = token ? 5000 : browser && !browser.permission ? 120000 : 30000;
+      const send = () =>
+        fetch(connectorUrl + route, {
+          method: "POST",
+          body: JSON.stringify(data),
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+          },
+          redirect: "error",
+          credentials: "omit",
+          cache: "no-store",
+          referrerPolicy: "origin",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+        });
+      response =
+        route === "/pair" && browser
+          ? await requestPairing(send, browser.permission, signal, browser.onWait, browser.onRetry)
+          : await send();
+    } catch (error) {
       if (signal.aborted) throw new Error("Connection cancelled.");
+      if (error instanceof LocalAccessDenied) throw error;
+      if (browser?.permission?.state === "denied") throw new LocalAccessDenied();
+      if (browser?.permission?.state === "granted")
+        throw new Error(
+          "Browser access is allowed. Open Pliant Connector on this computer, then choose Retry.",
+        );
       throw new Error(
         "Open Pliant Connector on this computer and allow local access, then try again. You can keep editing here or use the bundled editor.",
       );

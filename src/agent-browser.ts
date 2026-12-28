@@ -7,7 +7,12 @@ import { AgentArtifactJobs, type ArtifactResult } from "./agent-artifacts";
 import { captureEnclosure, previewModes } from "./agent-enclosure-preview";
 import { AgentFeedback } from "./agent-feedback";
 import { captureScenePreview } from "./agent-preview";
-import { connectorUrl, pairEditor } from "./connector-pairing";
+import {
+  connectorUrl,
+  LocalAccessDenied,
+  loopbackPermission,
+  pairEditor,
+} from "./connector-pairing";
 import type { EnclosureControls } from "./enclosure-controls";
 import type { ExportProgress, ExportQuality } from "./export-mesh";
 
@@ -53,6 +58,7 @@ export function mountAgentAccess(
 ) {
   // Never use development discovery or its saved editing preference on the website.
   installed = installed || !__AGENT_ENABLED__;
+  const website = installed && location.protocol === "https:";
   const bridge = __AGENT_ENABLED__ && !installed ? "/__centra_agent" : connectorUrl;
   const transport: RequestInit = installed
     ? { redirect: "error", cache: "no-store", credentials: "omit", referrerPolicy: "origin" }
@@ -88,6 +94,11 @@ export function mountAgentAccess(
     </div>
     <p class="agent-access-status" role="status" aria-live="polite"></p>
     <button class="agent-access-dismiss" type="button" aria-label="Dismiss agent access">×</button>
+    <div class="agent-local-access" id="agent-local-access" hidden>
+      <p>Open Pliant Connector on this computer. When you connect, Chrome may show this request.</p>
+      <blockquote>“Access other apps and services on this device”</blockquote>
+      <p>Choose <strong>Allow</strong> so this site can reach Pliant Connector. This permission can also cover other local apps.</p>
+    </div>
     <button class="agent-access-connect" type="button">Approve connection</button>
     <label class="agent-access-permission">
       <span><strong>Allow editing (includes Undo)</strong><small id="agent-edit-scope">Direct modelling and saving in this scene. Request a proposal for review before applying.</small></span>
@@ -100,6 +111,7 @@ export function mountAgentAccess(
   const identity = panel.querySelector<HTMLElement>(".agent-access-eyebrow")!;
   const status = panel.querySelector<HTMLParagraphElement>(".agent-access-status")!;
   const help = panel.querySelector<HTMLParagraphElement>(".agent-access-help")!;
+  const localAccess = panel.querySelector<HTMLElement>(".agent-local-access")!;
   const connect = panel.querySelector<HTMLButtonElement>(".agent-access-connect")!;
   const edit = panel.querySelector<HTMLInputElement>("input")!;
   // Keep the accessible name concise; supporting copy is a description.
@@ -123,7 +135,7 @@ export function mountAgentAccess(
     guide.target = "_blank";
     guide.rel = "noopener noreferrer";
     guide.className = "agent-install-link";
-    guide.textContent = "Download Pliant Connector or get help ↗";
+    guide.textContent = "Connector setup and help ↗";
     help.after(guide);
   }
   let storage: Storage | undefined;
@@ -588,6 +600,8 @@ export function mountAgentAccess(
       assistant = "";
       identity.textContent = "Pliant Connector";
       stopping = undefined;
+      localAccess.hidden = true;
+      connect.removeAttribute("aria-describedby");
       connect.textContent = "Connect";
       revoke.textContent = "Revoke access";
       actions.clear();
@@ -699,7 +713,7 @@ export function mountAgentAccess(
     return token;
   };
   reset("Not connected");
-  connect.onclick = async () => {
+  const beginConnection = async (fromMenu = false) => {
     if (approved || pairing || disposed) return;
     connect.disabled = true;
     setStatus("Connecting…");
@@ -711,18 +725,69 @@ export function mountAgentAccess(
     try {
       if (installed) {
         pairing = attempt;
+        const checkProject = () => {
+          controller.signal.throwIfAborted();
+          if (editor() !== owner || editor().project.id !== projectId)
+            throw new Error("Project changed. Connect again to approve this project.");
+        };
+        const permission = website ? await loopbackPermission() : undefined;
+        checkProject();
+        if (permission?.state === "denied") throw new LocalAccessDenied();
+        panel.dataset.state = "disconnected";
+        localAccess.hidden = !website || permission?.state === "granted";
+        if (fromMenu && !localAccess.hidden) {
+          setStatus("Connect to this computer");
+          help.textContent =
+            "You’ll approve this project separately in Pliant Connector. Access starts read-only.";
+          connect.textContent = "Connect";
+          connect.setAttribute("aria-describedby", localAccess.id);
+          connect.disabled = false;
+          connect.hidden = false;
+          connect.focus();
+          return;
+        }
         connect.hidden = true;
         revoke.hidden = false;
         revoke.textContent = "Cancel connection";
-        help.textContent =
+        const matchHelp =
           "Confirm the matching code, assistant and project in the Pliant Connector desktop app. The connection starts read-only.";
+        help.textContent = matchHelp;
+        if (!localAccess.hidden) {
+          setStatus("Waiting for browser access");
+          help.textContent =
+            "After you choose Allow, Pliant will continue automatically. You’ll approve this project separately.";
+        }
         const pair = await pairEditor(
           scope().projectName,
           projectId,
           (label) => {
-            if (pairing === attempt) setStatus(label);
+            if (pairing !== attempt) return;
+            localAccess.hidden = true;
+            help.textContent = matchHelp;
+            setStatus(label);
           },
           controller.signal,
+          website
+            ? {
+                permission,
+                onWait() {
+                  setStatus("Waiting for browser access");
+                  help.textContent =
+                    "Choose Allow and Pliant will retry automatically. If you dismissed the prompt, choose Retry.";
+                  connect.textContent = "Retry";
+                  connect.hidden = false;
+                  connect.disabled = false;
+                },
+                onRetry() {
+                  checkProject();
+                  localAccess.hidden = true;
+                  connect.hidden = true;
+                  connect.disabled = true;
+                  setStatus("Access allowed · connecting…");
+                  help.textContent = matchHelp;
+                },
+              }
+            : undefined,
         );
         token = pair.token;
         controller.signal.throwIfAborted();
@@ -749,7 +814,12 @@ export function mountAgentAccess(
     } catch (error) {
       if (installed && token) void post("/revoke", {}, token).catch(() => {});
       if (controller.signal.aborted) return;
-      reset("Connection needs attention");
+      reset(
+        error instanceof LocalAccessDenied
+          ? "Browser access blocked"
+          : "Connection needs attention",
+      );
+      if (website) connect.textContent = "Retry";
       panel.dataset.state = "error";
       help.textContent =
         error instanceof Error && error.message !== "Failed to fetch"
@@ -760,6 +830,11 @@ export function mountAgentAccess(
     } finally {
       if (pairing === attempt) pairing = undefined;
     }
+  };
+  connect.onclick = () => {
+    // A dismissed prompt can leave the browser permission at "prompt".
+    if (pairing && !connect.disabled) disconnect("Connection cancelled.");
+    void beginConnection();
   };
   const cancelWork = (reason: string) => {
     actions.clear();
@@ -1428,7 +1503,7 @@ export function mountAgentAccess(
   const open = () => {
     reveal();
     dismiss.focus();
-    if (installed && !approved && !pairing && !disposed) connect.click();
+    if (installed && !approved && !pairing && !disposed) void beginConnection(true);
   };
   if (installed) open();
   return open;
