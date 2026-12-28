@@ -11,7 +11,6 @@ const headers = {
   "Access-Control-Allow-Headers": "content-type, authorization",
   "Access-Control-Allow-Methods": "POST",
 };
-const code = { code: "654321", ticket: "a".repeat(64) };
 
 function installPermission(initial) {
   const status = Object.assign(new EventTarget(), { state: initial });
@@ -40,7 +39,11 @@ async function check(browser, scenario) {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const ready = scenario === "granted";
+  const ready = ["granted", "legacy", "invalid"].includes(scenario);
+  const code = {
+    code: scenario === "legacy" ? "654321" : scenario === "invalid" ? "6543" : "327",
+    ticket: "a".repeat(64),
+  };
   await page.addInitScript(installPermission, ready ? "granted" : "prompt");
   let attempts = 0;
   let first;
@@ -53,6 +56,7 @@ async function check(browser, scenario) {
     }
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (url.href === pair && request.method() === "POST") {
+      assert.equal(request.postDataJSON().codeDigits, 3);
       attempts++;
       if (attempts === 1 && !ready) {
         first = route;
@@ -75,6 +79,8 @@ async function check(browser, scenario) {
   if (!ready) {
     await expect(panel.getByText(/Chrome/)).toBeVisible();
     await expect(panel.getByText(/apps and services on this device/i)).toBeVisible();
+    await expect(panel.getByText(/Allow.*reach Pliant Connector/)).toBeVisible();
+    await expect(panel.getByText(/read-only/i)).toBeVisible();
     await expect(button("Connect")).toBeVisible();
     assert.equal(attempts, 0);
     await button("Connect").click();
@@ -86,6 +92,7 @@ async function check(browser, scenario) {
     } else {
       await page.evaluate(() => window.expirePair());
       await first.abort("timedout");
+      await expect(panel.getByText(/retry automatically/i)).toBeVisible();
       await expect(cancel).toBeVisible();
       if (scenario === "cancelled") {
         await cancel.click();
@@ -94,7 +101,8 @@ async function check(browser, scenario) {
       if (scenario === "denied") {
         await decide("denied");
         await expect(button("Retry")).toBeVisible();
-        await expect(panel).toContainText(/blocked|denied/i);
+        await expect(panel.getByRole("status")).toContainText(/blocked|denied/i);
+        await expect(panel.getByText(/browser settings/i)).toBeVisible();
       }
       await decide("granted");
       if (scenario === "cancelled" || scenario === "denied") {
@@ -105,7 +113,10 @@ async function check(browser, scenario) {
       }
     }
   }
-  if (scenario !== "cancelled") {
+  if (scenario === "invalid") {
+    await expect(panel).toContainText("Check your Pliant Connector version.");
+    assert.equal(attempts, 1);
+  } else if (scenario !== "cancelled") {
     await expect(panel.getByRole("status").filter({ hasText: code.code })).toBeVisible();
     const poll = page.waitForRequest(`${pair}/status`);
     await decide("granted");
@@ -121,7 +132,15 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 });
 try {
-  for (const scenario of ["late grant", "in flight", "cancelled", "denied", "granted"])
+  for (const scenario of [
+    "late grant",
+    "in flight",
+    "cancelled",
+    "denied",
+    "granted",
+    "legacy",
+    "invalid",
+  ])
     await check(browser, scenario);
 } finally {
   await browser.close();

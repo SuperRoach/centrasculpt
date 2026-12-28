@@ -70,7 +70,7 @@ export async function requestPairing(
 export async function pairEditor(
   project: string,
   projectId: string,
-  setStatus: (text: string) => void,
+  showCode: (code: string) => void,
   signal: AbortSignal,
   browser?: {
     permission?: PermissionStatus;
@@ -123,11 +123,18 @@ export async function pairEditor(
     projectId,
     version: __APP_VERSION__,
     protocol: 1,
+    // Older connectors ignore this hint and show the original six digits.
+    codeDigits: 3,
     schema: __CONNECTOR_SCHEMA__,
   });
-  if (!/^\d{6}$/.test(pair.code) || !/^[a-f0-9]{64}$/.test(pair.ticket))
+  if (
+    typeof pair.code !== "string" ||
+    !/^(?:\d{3}|\d{6})$/.test(pair.code) ||
+    typeof pair.ticket !== "string" ||
+    !/^[a-f0-9]{64}$/.test(pair.ticket)
+  )
     throw new Error("Check your Pliant Connector version.");
-  setStatus(`Match ${pair.code} in Pliant Connector`);
+  showCode(pair.code);
   let received = false;
   try {
     for (let i = 0; i < 180; i++) {

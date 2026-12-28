@@ -176,6 +176,12 @@
 .agent-installed .agent-access-help, .agent-installed small,
 .agent-installed .agent-access-revoke { font: 400 12px/1.5 'DM Sans', sans-serif; color: #4d6758; }
 .agent-installed .agent-access-connect { background: #254b43; border-color: #254b43; }
+.agent-pair-number {
+  font: 700 21px/1.2 'Space Grotesk', sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
 .agent-local-access { margin-bottom: 16px; }
 .agent-local-access p { margin: 0; }
 .agent-local-access blockquote {

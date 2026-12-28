@@ -750,7 +750,7 @@ export function mountAgentAccess(
         revoke.hidden = false;
         revoke.textContent = "Cancel connection";
         const matchHelp =
-          "Confirm the matching code, assistant and project in the Pliant Connector desktop app. The connection starts read-only.";
+          "Check the project and assistant in the app, then confirm. Access starts read-only.";
         help.textContent = matchHelp;
         if (!localAccess.hidden) {
           setStatus("Waiting for browser access");
@@ -760,11 +760,15 @@ export function mountAgentAccess(
         const pair = await pairEditor(
           scope().projectName,
           projectId,
-          (label) => {
+          (digits) => {
             if (pairing !== attempt) return;
             localAccess.hidden = true;
             help.textContent = matchHelp;
-            setStatus(label);
+            const number = document.createElement("strong");
+            number.className = "agent-pair-number";
+            number.textContent = digits;
+            setStatus(`Match ${digits} in Pliant Connector`);
+            status.replaceChildren("Match ", number, " in Pliant Connector");
           },
           controller.signal,
           website
