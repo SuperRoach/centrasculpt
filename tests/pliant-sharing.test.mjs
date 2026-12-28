@@ -80,7 +80,7 @@ test("sharing supports Pages subdirectories and escapes HTML without changing oE
   }
 });
 
-test("the editor, About and every guide page have static previews with working oEmbed links", async () => {
+test("the editor, About, Connector and every guide page have static previews with working oEmbed links", async () => {
   const image = await readFile("dist/pliant-share.png");
   assert.equal(image.subarray(1, 4).toString(), "PNG");
   assert.equal(image.readUInt32BE(16), 1200);
@@ -90,6 +90,7 @@ test("the editor, About and every guide page have static previews with working o
   for (const path of [
     "index.html",
     "about.html",
+    "connect/index.html",
     ...routes.map((route) => `read-the-docs/${route}`),
   ]) {
     const head = (await readFile(`dist/${path}`, "utf8")).split("</head>")[0];

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#fbfcf8">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="/src/pliant.css">
+    <link rel="stylesheet" href="./page.css">
+    <!-- connector-social -->
+    <title>Pliant Connector · Connect your AI assistant</title>
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <a class="brand" href="%BASE_URL%about/"><!-- pliant-mark -->Pliant</a>
+      <nav aria-label="Pliant Connector">
+        <a href="#downloads">Downloads</a>
+        <a href="#setup">Setup</a>
+        <a href="#help">Help</a>
+      </nav>
+      <a class="button outline" href="%BASE_URL%">Open Pliant <span aria-hidden="true">↗</span></a>
+    </header>
+    <main id="main" tabindex="-1">
+      <section class="hero" aria-labelledby="headline">
+        <div>
+          <p class="product">Pliant Connector<!-- connector-preview --></p>
+          <h1 id="headline">Give your AI<br>a <span>ruler.<svg viewBox="0 0 225 24" aria-hidden="true"><path d="M6 15Q107 -8 219 9Q224 15 212 16Q124 8 16 23Q1 23 6 15Z"/></svg></span></h1>
+          <p class="intro">Ask Codex or Claude Desktop to measure a part, check a fit or change your model. You choose the project and what your assistant can do.</p>
+          <div class="actions">
+            <a class="button" href="#downloads">See downloads <span aria-hidden="true">↓</span></a>
+            <a href="#setup">Setup guide</a>
+          </div>
+        </div>
+        <figure id="example">
+          <span class="demo-label">Example · Optional review</span>
+          <svg class="drawing" viewBox="0 0 560 410" aria-hidden="true">
+            <defs>
+              <linearGradient id="forest">
+                <stop stop-color="#467964"/><stop offset=".06" stop-color="#64997d"/><stop offset=".53" stop-color="#457964"/>
+                <stop offset=".63" stop-color="#2b574e"/><stop offset=".7" stop-color="#20463e"/><stop offset="1" stop-color="#386959"/>
+              </linearGradient>
+              <linearGradient id="well" x2="1" y2="1"><stop stop-color="#122f2a"/><stop offset=".76" stop-color="#315b4e"/><stop offset="1" stop-color="#82ae87"/></linearGradient>
+              <linearGradient id="clay"><stop stop-color="#cd5828"/><stop offset=".08" stop-color="#f58a50"/><stop offset=".55" stop-color="#dc6024"/><stop offset=".66" stop-color="#a83e15"/><stop offset="1" stop-color="#d96028"/></linearGradient>
+              <linearGradient id="lid" x2="1" y2="1"><stop stop-color="#ffce94"/><stop offset=".56" stop-color="#ffa869"/><stop offset="1" stop-color="#f58a50"/></linearGradient>
+              <filter id="blur" x="-30%" y="-40%" width="160%" height="180%"><feGaussianBlur stdDeviation="13"/></filter>
+            </defs>
+            <!-- connector-case -->
+          </svg>
+          <figcaption>
+            <div><p id="request">“Make this case 20 mm wider.”</p><p id="measurement" role="status">Sample case · 80 mm wide</p></div>
+            <button class="button" type="button" hidden>Approve change</button>
+          </figcaption>
+        </figure>
+      </section>
+      <section class="split" id="downloads" aria-labelledby="downloads-title"><!-- connector-downloads --></section>
+      <section class="split" id="setup" aria-labelledby="setup-title">
+        <div>
+          <h2 id="setup-title">Connect an assistant</h2>
+          <p>Run the assistant, Pliant Connector and your browser on the same computer. The connector uses the Model Context Protocol (MCP).</p>
+        </div>
+        <ol class="steps">
+          <li><h3>Install Pliant Connector</h3>
+            <p>On Mac, open the disk image and drag the app into Applications. On Windows, run the installer. On Linux, open the package in your software installer. Launch the app and leave it open.</p>
+          </li>
+          <li><h3>Set up your assistant</h3>
+            <details name="client" open><summary>Codex</summary>
+              <p>Choose <strong>Set up Codex</strong> in Pliant Connector, then restart Codex. Codex remembers approval for all current and future tools on the <strong>pliant</strong> server. You still choose the project and when to allow editing.</p>
+              <p>Prefer to manage permissions yourself? Under <strong>Manual settings</strong>, copy the command and argument into separate fields for a local stdio server named <strong>pliant</strong> in Codex.</p>
+            </details>
+            <details name="client"><summary>Claude Desktop</summary>
+              <p>In Pliant Connector, choose Claude Desktop and click <strong>Save extension</strong>. In Claude, go to Settings → Extensions → Advanced and install the <code>.mcpb</code> file. Repeat after updating the connector.</p>
+            </details>
+            <details name="client"><summary>Another MCP client</summary>
+              <p>Choose Other MCP. Copy the command and its argument into a local stdio server entry. If the client takes JSON, add just the Pliant entry and keep your existing servers. Restart that connection.</p>
+            </details>
+          </li>
+          <li><h3>Approve one project</h3>
+            <p>Keep your project open on pliantsculpt.com or open the local editor from the app. In the editor, choose <strong>Pliant → Connect assistant…</strong>.</p>
+            <p>Chrome may ask to let pliantsculpt.com <strong>access other apps and services on this device</strong>. The website uses this permission to reach Pliant Connector on your computer. The permission can cover other local apps too. If you prefer to keep it off, use the local editor.</p>
+            <p>Match the six-digit code in the connector. Check the assistant, site and project before you click <strong>Approve</strong>. Your assistant starts with read-only access.</p>
+          </li>
+          <li><h3>Try a measurement</h3>
+            <p>With a part selected, ask “How wide is the selected part in millimetres? Leave the model unchanged.” Check the answer in the editor.</p>
+            <p>Save a backup, then turn on <strong>Allow editing (includes Undo)</strong>. Your assistant can now edit directly. Try “Make this case 20 mm wider.” Check the result and use <strong>Undo</strong> to return to the original size.</p>
+          </li>
+        </ol>
+      </section>
+      <section class="split" id="help" aria-labelledby="help-title">
+        <div>
+          <h2 id="help-title">While you work</h2>
+          <p>For more examples and the developer setup, see the <a href="%BASE_URL%read-the-docs/agents.html">field guide</a>.</p>
+        </div>
+        <div class="questions">
+          <details><summary>Who can see my model?</summary>
+            <p>Only the active assistant can use the connector to inspect the project you approved. The connection runs on this computer. Your assistant may send results such as measurements and preview images to its AI provider.</p>
+          </details>
+          <details><summary>What changes need my approval?</summary>
+            <p>When you allow editing, your assistant can change the model, use Undo and Redo, save, rename and export without further prompts from Pliant. Turn off editing to return to read-only access.</p>
+            <p>Want to check each action first? Select <strong>Review before applying</strong> before you allow editing. Each approval covers one exact request. Your assistant’s own tool settings or your organisation’s policies may still require confirmation.</p>
+            <p>Undo can reverse your own latest edit. An assistant save updates the browser’s Project Library. Download a fresh <code>.form</code> copy to keep the changes on disk.</p>
+          </details>
+          <details><summary>Can I switch assistants or projects?</summary>
+            <p>In Pliant Connector, choose <strong>Disconnect</strong>. For a running job, choose <strong>Wait and disconnect</strong> or <strong>Cancel job and disconnect</strong>. Connect again from the tab you want to share and approve the new pairing. Each connection starts read-only.</p>
+          </details>
+          <details><summary>Where are my saved projects?</summary>
+            <p>The website and the local editor each have a separate Project Library. To move a project, <a href="%BASE_URL%read-the-docs/projects.html">save a .form copy</a> and open it in the other editor. The copies stay separate.</p>
+          </details>
+          <details><summary>What if the browser blocks the connection?</summary>
+            <p>You can keep editing by hand. Check local network permission for pliantsculpt.com in your browser’s site settings and retry, or use the bundled editor. Save a copy before refreshing an older tab or updating the app.</p>
+            <p>If a request timed out, check the model and download history before repeating it. On a managed computer, ask your administrator whether local connections and extensions are allowed.</p>
+          </details>
+          <details><summary>How do I remove the connector?</summary>
+            <p>Save your work, disconnect and quit Pliant Connector. Remove the Pliant server or extension in each assistant. Uninstall the app as usual on your computer. Keep your browser’s site data if you want to keep its library.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <a href="%BASE_URL%about/">About Pliant</a>
+      <a href="%BASE_URL%read-the-docs/">Field guide</a>
+      <a href="#top">Back to top ↑</a>
+    </footer>
+    <script type="module" src="./page.js"></script>
+  </body>
+</html>

@@ -17,6 +17,7 @@ export function pwaPlugin() {
         const files = new Set([
           "index.html",
           "about.html",
+          "connect/index.html",
           "about/pip.form",
           "manifest.webmanifest",
           "favicon.svg",

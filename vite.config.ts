@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { version } from "./package.json";
 import { schemaFingerprint } from "./scripts/agent-schemas.mjs";
 import { cameraAIPlugin } from "./scripts/camera-ai-vite.mjs";
+import { connectPlugin } from "./scripts/connect-vite.mjs";
 import { docsPlugin } from "./scripts/docs-vite.mjs";
 import { lanHostnames } from "./scripts/hostnames.mjs";
 import { pwaPlugin } from "./scripts/pwa-vite.mjs";
@@ -18,6 +19,7 @@ export default defineConfig(async ({ command }) => {
     base: command === "build" ? process.env.CENTRA_PAGES_BASE : undefined,
     plugins: [
       docsPlugin(),
+      connectPlugin(),
       cameraAIPlugin(),
       socialPlugin(),
       {
@@ -58,7 +60,12 @@ export default defineConfig(async ({ command }) => {
     worker: { format: "es" },
     build: {
       rollupOptions: {
-        input: { editor: "index.html", paging: "paging.html", about: "about.html" },
+        input: {
+          editor: "index.html",
+          paging: "paging.html",
+          about: "about.html",
+          connect: "connect/index.html",
+        },
       },
     },
     preview:

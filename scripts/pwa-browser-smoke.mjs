@@ -173,6 +173,7 @@ try {
     "assets/recovery-worker-",
     "clay-audio/foam.wav",
     "read-the-docs/index.html",
+    "connect/index.html",
     "icons/form-256.png",
   ])
     assert(
@@ -278,6 +279,12 @@ try {
     .locator('article img[src="screenshots/plate-faces.png"]')
     .evaluate((img) => img.decode());
   await help.close();
+  const setup = await context.newPage();
+  const guide = await setup.goto(origin + "connect/", { waitUntil: "domcontentloaded" });
+  assert(guide.fromServiceWorker());
+  await setup.getByRole("button", { name: "Approve change" }).click();
+  assert.match(await setup.locator("#measurement").innerText(), /100 mm/);
+  await setup.close();
   const demo = await context.newPage();
   const about = await demo.goto(origin + "about/", { waitUntil: "domcontentloaded" });
   assert(about.fromServiceWorker());

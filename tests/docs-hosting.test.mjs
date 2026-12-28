@@ -20,12 +20,29 @@ test("the Pages workflow schedules each test group exactly once", async () => {
 
 test("built pages reference existing bundles at the configured Pages path", async () => {
   const base = process.env.CENTRA_PAGES_BASE;
-  for (const page of ["index.html", "paging.html", "about.html"]) {
+  for (const page of ["index.html", "paging.html", "about.html", "connect/index.html"]) {
     const html = await readFile(`dist/${page}`, "utf8");
     const script = html.match(/<script\b[^>]*\bsrc="([^"]+)"/)?.[1];
     assert.ok(script, `No entry script in ${page}`);
     if (base) assert.ok(script.startsWith(`${base}assets/`), `${page} references ${script}`);
     await access(`dist/assets/${basename(script)}`);
+  }
+});
+
+test("Connector setup is reachable from About and keeps editor code off its landing page", async () => {
+  const base = process.env.CENTRA_PAGES_BASE || "/";
+  const html = await readFile("dist/connect/index.html", "utf8");
+  assert.ok((await readFile("dist/about.html", "utf8")).includes(`href="${base}connect/"`));
+  assert.ok(html.includes(`href="${base}read-the-docs/agents.html"`));
+  assert.ok(html.includes(`href="${base}"`));
+  assert.match(html, /Pliant → Connect assistant…/);
+  assert.doesNotMatch(html, /<!-- connector-|Loading Pliant…|src="[^"]*\/assets\/editor-/);
+  if (!process.env.PLIANT_CONNECTOR_RELEASE) {
+    assert.match(html, /Public downloads aren’t available yet/);
+    assert.doesNotMatch(html, /releases\/download|href="[^"]+\.(dmg|exe|deb)"/);
+  } else {
+    assert.equal((html.match(/aria-label="Download (macOS|Windows|Linux)/g) ?? []).length, 3);
+    assert.doesNotMatch(html, /Public downloads aren’t available yet/);
   }
 });
 

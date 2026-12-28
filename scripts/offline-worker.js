@@ -93,6 +93,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(launch());
     return;
   }
+  if (url.href === base + "connect/" || url.href === base + "connect") url.href = base + "connect/index.html";
   if (url.href === base + "read-the-docs/") url.pathname += "index.html";
   if (url.href === base + "about" || url.href === base + "about/" || url.href === base + "about/index.html") {
     url.href = base + "about.html";
