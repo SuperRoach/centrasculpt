@@ -19,7 +19,7 @@ export async function reconstructMoveAsync(
   progress: (p: MoveProgress) => void,
 ): ReturnType<typeof reconstructMove> {
   const flags = new URLSearchParams(typeof location === "undefined" ? "" : location.search),
-    fastMove = flags.get("fastMove") === "1",
+    fastMove = flags.get("fastMove") !== "0",
     compact = work.compact,
     local = () => reconstructMove(surface, next, field, work, maxBytes, progress);
   if (typeof Worker === "undefined") return local();

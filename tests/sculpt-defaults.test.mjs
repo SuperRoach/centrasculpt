@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Vector3 } from "three";
+import { BrowserWorker } from "../scripts/fixtures/node-browser-worker.mjs";
 import { newClayVolume } from "../work/test-build/clay-volume.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
@@ -9,9 +10,14 @@ import { openSculptProject, saveSculptProject } from "../work/test-build/project
 
 test("sculpt defaults and independent URL overrides preserve Clay growth, Move and history", async (t) => {
   const previous = globalThis.location;
+  const originalWorker = globalThis.Worker;
+  const post = t.mock.method(BrowserWorker.prototype, "postMessage");
+  globalThis.Worker = BrowserWorker;
   t.after(() => {
     if (previous === undefined) delete globalThis.location;
     else globalThis.location = previous;
+    if (originalWorker === undefined) delete globalThis.Worker;
+    else globalThis.Worker = originalWorker;
   });
   const archive = saveSculptProject(
     createBaseProject(newClayVolume(33), {
@@ -23,16 +29,23 @@ test("sculpt defaults and independent URL overrides preserve Clay growth, Move a
     }),
   );
   let expected;
-  for (const [search, indexed, compact, growth] of [
-    [undefined, true, true, true],
-    ["", true, true, true],
-    ["?indexedLiveMesh=0", false, true, true],
-    ["?compactMove=0", true, false, true],
-    ["?fastGrowth=0", true, true, false],
-    ["?indexedLiveMesh=0&compactMove=0&fastGrowth=0", false, false, false],
-    ["?indexedLiveMesh=1&compactMove=1&fastGrowth=1&batchChunks=0", true, true, true],
-    ["?resumableLiveMesh=1", false, true, true],
-    ["?resumableLiveMesh=1&indexedLiveMesh=1", true, true, true],
+  for (const [search, indexed, compact, growth, fast] of [
+    [undefined, true, true, true, true],
+    ["", true, true, true, true],
+    ["?indexedLiveMesh=0", false, true, true, true],
+    ["?compactMove=0", true, false, true, true],
+    ["?fastGrowth=0", true, true, false, true],
+    ["?fastMove=0", true, true, true, false],
+    ["?indexedLiveMesh=0&compactMove=0&fastGrowth=0&fastMove=0", false, false, false, false],
+    [
+      "?indexedLiveMesh=1&compactMove=1&fastGrowth=1&fastMove=1&batchChunks=0",
+      true,
+      true,
+      true,
+      true,
+    ],
+    ["?resumableLiveMesh=1", false, true, true, true],
+    ["?resumableLiveMesh=1&indexedLiveMesh=1", true, true, true, true],
   ]) {
     if (search === undefined) delete globalThis.location;
     else globalThis.location = { search };
@@ -69,6 +82,8 @@ test("sculpt defaults and independent URL overrides preserve Clay growth, Move a
       } finally {
         editor.endPreview(owner);
       }
+      assert.equal(editor.lastMoveStats.backend, "worker", search);
+      assert.equal(post.mock.calls.at(-1).arguments[0].fastMove, fast, search);
       assert.equal(editor.lastMoveStats.compact, compact, search);
       checkMesh();
       const states = [saveSculptProject(editor.project)];

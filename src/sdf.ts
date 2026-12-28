@@ -54,6 +54,17 @@ export abstract class LatticeVolume implements VolumeStore {
   protected readonly normalsUseAbsoluteLattice: boolean = false;
   protected readonly extendSurfaceAddDistances: boolean = false;
   protected reserveWrites(_bounds: Bounds, _values?: Float32Array): void {}
+  /** Optional bulk operation on a validated, unmasked, single swept brush. */
+  protected applyFreeClay?(
+    bounds: Bounds,
+    scratch: Float32Array,
+    start: Point3,
+    center: Point3,
+    radius: number,
+    add: boolean,
+    depth: number,
+    record?: VoxelChangeListener,
+  ): Bounds | null | undefined;
   readonly step: number;
   private readonly shape: Vec3;
   private readonly minimum: Vec3;
@@ -536,6 +547,27 @@ export abstract class LatticeVolume implements VolumeStore {
     if (bounds.min.some((v, a) => v > bounds.max[a])) return null;
     const [sx, sy, sz] = bounds.max.map((v, a) => v - bounds.min[a] + 1);
     const scratch = this.brushScratch(sx * sy * sz);
+    const depth =
+      Math.max(0.001, Math.min(1, strength)) * (0.25 + 0.75 * Math.max(0, Math.min(1, hardness)));
+    if (
+      freeSpace &&
+      (mode === "add" || mode === "subtract") &&
+      !mirror?.enabled &&
+      protection.empty &&
+      this.applyFreeClay
+    ) {
+      const result = this.applyFreeClay(
+        bounds,
+        scratch,
+        start,
+        center,
+        radius,
+        mode === "add",
+        depth,
+        record,
+      );
+      if (result !== undefined) return result;
+    }
     let changed = false,
       offset = 0,
       processed = 0,
@@ -631,9 +663,6 @@ export abstract class LatticeVolume implements VolumeStore {
               // Keep metric distances around zero AND in the positive exterior.
               // Scaling the exterior lowered neighboring sphere samples within the
               // finite brush AABB, corrupting gradients/zero crossings at its edge.
-              const depth =
-                Math.max(0.001, Math.min(1, strength)) *
-                (0.25 + 0.75 * Math.max(0, Math.min(1, hardness)));
               const field = signed >= -band ? signed : -band + (signed + band) * depth;
               next = mode === "add" ? Math.min(next, field) : Math.max(next, -field);
             } else {

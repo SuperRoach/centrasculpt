@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
-import { IncrementalMesher } from "../work/test-build/mesh.mjs";
+import { expandMeshTriples, IncrementalMesher } from "../work/test-build/mesh.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 import { strokeTrace } from "./research/compact-sculpt/trace.mjs";
@@ -54,8 +54,9 @@ function meshSignature(mesher) {
   chunks.sort((a, b) => mesher.chunkKey(a.id).localeCompare(mesher.chunkKey(b.id)));
   for (const { id, geometry } of chunks) {
     hash.update(mesher.chunkKey(id));
+    // The live editor and the fresh rebuild may use different indexing.
     for (const name of ["position", "normal"])
-      hash.update(new Uint8Array(geometry.getAttribute(name).array.buffer));
+      hash.update(expandMeshTriples(geometry, geometry.getAttribute(name).array));
   }
   return hash.digest("hex");
 }
@@ -218,7 +219,7 @@ for (const { kind, span, resolution, strokes } of workloads.filter(
     }
     const topologyStats = topology(
       editor.active.mesher.snapshotUpdates().map(({ geometry }) => ({
-        positions: geometry.getAttribute("position").array,
+        positions: expandMeshTriples(geometry, geometry.getAttribute("position").array),
       })),
       1000,
       0.001,

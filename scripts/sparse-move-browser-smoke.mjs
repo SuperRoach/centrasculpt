@@ -15,7 +15,7 @@ const meshQuery = [
   switchQuery("indexedLiveMesh", process.env.INDEXED_LIVE_MESH),
   switchQuery("compactMove", process.env.COMPACT_MOVE),
   switchQuery("fastGrowth", process.env.FAST_GROWTH),
-  process.env.FAST_MOVE === "1" ? "fastMove=1" : "",
+  switchQuery("fastMove", process.env.FAST_MOVE),
   process.env.LOCAL_CLAY_MESH === "1" ? "localClayMesh=1" : "",
   process.env.RESUMABLE_LIVE_MESH === "1" ? "resumableLiveMesh=1" : "",
   process.env.FOCUS_RELEASED_BRUSH === "1" ? "focusReleasedBrush=1" : "",

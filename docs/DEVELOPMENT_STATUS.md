@@ -1,5 +1,137 @@
 # Pliant development status
 
+## 29 December 2026 · Pliant 0.10.2 mesh generation
+
+### 1. What changed
+
+Broad Clay on indexed sparse layers updates more of the surface during a
+stroke. When older chunks are waiting, a focused batch can also refresh
+the brush area. The native format, resolution, project limits and default
+Fast Move setting are unchanged.
+
+### 2. Architectural decisions
+
+[Extraction](../src/mesh-extraction.ts) looks up tetrahedron intersections
+by corner signs, skips uniform cells and reuses shared edges across two
+planes of a sparse chunk. Normal calculation reads the gathered halo.
+[Stamp invalidation](../src/mesh.ts) reuses consecutive X spans and guards
+pending snapshots. The first chunk retains the 50 ms age rule and a second
+can prioritise the current brush. [Foreground indexed sparse XR Clay](../src/independent-layers.ts)
+can complete eight chunks within the existing cooperative 3 ms budget.
+Dense, unindexed, row-cache and background paths keep their two-chunk cap.
+Desktop pointer drawing keeps its four-chunk, 2 ms slice.
+
+### 3. Build and test results
+
+The quick suite passed 63 tests and the focused mesh and Clay suite passed
+119. The [six new tests](../tests/broad-live-mesh.test.mjs) cover priority,
+stamp invalidation, signed seams and exact zeros, overlapping strokes and
+Undo/Redo during partial publication. An isolated copy of the edited source
+passed `npm run check` including formatting, lint, strict TypeScript, production
+build and 2,424 tests across 218 files with no skips. The copy used the
+installed dependencies of a matching 0.10.0 worktree. Biome reported 877
+warnings. Vite retained the dependency annotation and bundle size warnings.
+
+Disposable Chromium profiles passed both Move schedules, mirrored pulls,
+history, sparse and dense reopen, Library imports, recovery, touch editing
+and graphics loss. Separate comparisons against the previous extractor
+matched 652 regions, 6,561 ternary corner patterns and a checkerboard.
+
+### 4. Benchmarks and regressions
+
+The [paired replays](SCULPT_PERFORMANCE_0102.md) compare the previous local
+0.10.1 source with 0.10.2. On the saved Quest sculpture, desktop median
+extraction fell from 588 to 226 ms. During radius 0.50 Add, median time
+through submission of the nearest changed chunk fell from 150.45 to 9.4 ms.
+Release through full drain fell from 101.2 to 52.6 ms. Median held CPU time
+rose from 8.6 to 9.1 ms and p95 remained 10.2 ms. All ten sparse checkpoints
+improved in complete edit p95 and retained their mesh hashes. Browser p95
+drain on the 1.49 million triangle fixture fell from 36.45 to 10.2 ms at the
+median of four runs. Eight additional 128³ facial-detail pairs confirmed a
+small regression in nearby response p95 (3.49 → 3.90 ms) and continuous
+updates (3.76 → 4.33 ms), with lower frame CPU (5.32 → 4.28 ms).
+
+On a [physical Quest 3](QUEST_SCULPT_0102.md), two alternating pairs of
+scripted stereo replays reduced median nearest-chunk time for broad Add
+from 498 to 24 ms. Held callbacks rose from 34.1 to 36.4 per second across
+all strokes. All 12 meshes matched the desktop replays. Saves matched within
+each pair. After Undo, 38 additional empty pages accounted for the file size
+difference between the first and second passes.
+
+### 5. Known limitations and blockers
+
+The time budget is checked between chunks. An expensive chunk can overrun it.
+The nearest changed chunk can incorporate later dabs. The 90 Hz Quest session
+missed the 11.11 ms CPU budget on every broad pose. Full editor response,
+controller latency, facial detail and sustained thermal load need further checks.
+
+### 6. Next recommendations
+
+Profile field updates and stereo submission first. Broad Add spent 14.95 ms
+at the median in brush application alone. Repeat rapid restarts, boundary
+growth and fine facial edits in the full editor on Quest.
+
+## 29 December 2026 · Pliant 0.10.1 sculpt performance
+
+### 1. What changed
+
+Free-space Add and Subtract on ordinary sparse layers now process brush samples
+in page rows when Mirror is off and the mask is clear. Fast Move is the default
+for dedicated workers. Both have [URL controls](VR_FACE_PERFORMANCE.md#quest-sculpting-switches).
+The file format, 1.5 million native triangle cap and 256 MiB guard are unchanged.
+
+### 2. Architectural decisions
+
+The [sparse brush](../src/sparse-sdf.ts) evaluates the full swept box, including
+the positive exterior, in the existing Float32 scratch buffer. It reserves
+history and storage before publication and preserves the listener order.
+[Stroke history](../src/sparse-stroke-history.ts) reuses lookups within a row,
+invalidating the cache on growth and reservation, including refusal.
+[Move](../src/move-worker-client.ts) skips dedicated worker timer pauses.
+Cooperative reconstruction still yields. The persistence benchmark compares
+expanded triangles so live indexed meshes and fresh rebuilds are comparable.
+
+### 3. Build and test results
+
+The quick suite passed 63 tests. The focused Clay, capacity and sparse tests
+passed 52. The Move worker suite passed 95. An isolated copy of the edited
+source passed `npm run check`, including formatting, lint, strict TypeScript,
+the production build and all 2,418 tests in 217 files with no skips. The build
+used the installed dependencies of a matching 0.10.0 worktree. Biome reported
+878 warnings, unchanged from the baseline. Vite retained the existing dependency
+annotation and large bundle warnings.
+
+Disposable Chromium profiles verified both schedules, mirrored Move, cancellation,
+Undo/Redo, sparse project creation, dense reopen, Library import, native downloads
+and recovery. A separate seeded comparison against 0.10.0 matched 1,143,679
+changed samples across 400 brush operations and all 40 field and history checks.
+
+### 4. Benchmarks and regressions
+
+The [paired measurements](SCULPT_PERFORMANCE_0101.md) compare the local build
+with `0e8868b`. On a saved Quest project in desktop Chromium, held radius 0.50
+Add CPU time through submission fell from 15.6 to 9.7 ms at p95. Subtract fell
+from 13.1 to 8.4 ms. Median Move commit time fell from 1,090 to 482 ms for
+the small pull and from 4,592 to 1,637 ms for the wider mirrored pull.
+All ten persistence checkpoints matched geometry and topology.
+
+Broad Add still left 37 chunks pending and median drain rose from 96 to 102 ms.
+The 1.49 million triangle surface fixture also showed slower browser drain
+(29.4 → 36.4 ms for median per-run p95). Fine facial edits had mixed results.
+
+### 5. Known limitations and blockers
+
+The measurements use one desktop camera. Physical Quest input, stereo rendering,
+compositor timing and thermal behavior remain unverified. Wide mirrored Move
+still takes over a second. Existing build warnings remain.
+
+### 6. Next recommendations
+
+Repeat the [headset checks](SCULPT_PERFORMANCE_0101.md#physical-quest-checks-still-needed)
+on fresh copies. Measure time to a visible change under the brush separately
+from distant pending chunks. Profile mesh service and repeated Move indexing
+before changing the working limits.
+
 ## 27 December 2026 · Pliant 0.10.0 maintenance
 
 ### 1. What changed

@@ -6,28 +6,35 @@ Free-space XR Clay Add, Subtract and Smooth finish their history transaction on 
 
 Steady and Straight Line retain their buffered replay for Clay. Smooth still ignores those path filters. Surface follow, rotating turntable sweeps and staged tools retain their existing processing. The XR feedback hook still refreshes sculpture information on a brush change. The desktop layer list and export estimate refresh on unlock. Desktop light, world, assembly, enclosure, component and reference controls skip their regular updates during immersive editing. Scene lighting and reference objects still update.
 
+## Mesh generation in 0.10.2
+
+The normal indexed sparse XR Clay path can finish up to eight chunks in the existing 3 ms extraction slice. The time check runs between chunks. Older work keeps its turn after 50 ms. When time allows another chunk, the second choice favors the current brush. Desktop pointer drawing keeps its four-chunk, 2 ms slice and shares that priority rule. The [0.10.2 comparison](SCULPT_PERFORMANCE_0102.md) measures nearby changes separately from full mesh completion.
+
 ## Quest sculpting switches
 
 **Hands-on feedback, 19 December 2026.** The sculptor reported excellent results with indexed geometry on the headset, compact Move and faster Clay expansion. XR batching remains a separate experiment. The feedback records how the tools felt. The exact combination of switches, paired timings and session duration were not recorded with that feedback.
 
-**Indexed geometry, compact Move and faster sparse Clay expansion are on by default.** Open the updated editor with no query for those three features. XR batching, fast worker scheduling and local row reuse remain off. To compare against the previous defaults, open a copy of the sculpture in a fresh tab with this query on the editor URL.
+**Fast Move and faster broad Clay strokes are on by default**, alongside indexed geometry, compact Move and faster sparse growth. XR batching and local mesh row reuse remain off. To restore the 0.10.0 brush and Move settings, open the same saved copy in a fresh tab and append this query to the editor URL. The 0.10.2 extraction and queue changes stay active with these switches.
 
 ```text
-?indexedLiveMesh=0&compactMove=0&fastGrowth=0
+?fastMove=0&fastClay=0
 ```
 
-Use `=0` to switch a feature off and `=1` to switch it on. Remove a key to restore its default. For example, `?compactMove=0&batchChunks=1` uses the original Move reconstruction with XR batching, indexed geometry and faster expansion. Join additional parameters with `&` and use each key only once. Switches belong to the URL and are never saved in the `.form` file.
+To measure Move alone, compare the plain URL with `?fastMove=0` while keeping the pull, radius and layer identical. For Clay, `?fastClay=0` restores the earlier brush calculation. The faster Undo page lookup stays active with either setting. Use the [paired builds](SCULPT_PERFORMANCE_0101.md) to include that change in a comparison.
+
+Use `=0` to switch a feature off and `=1` to switch it on. Remove a key to restore its default. Join additional parameters with `&` and use each key only once. Switches belong to the URL and are never saved in the `.form` file.
 
 | Feature | Default | URL override | What it does | What to check during review |
 | --- | --- | --- | --- | --- |
 | Indexed geometry | On | `indexedLiveMesh=0` | Shares vertices within chunks to reduce live mesh memory and uploads. | Check fine Clay strokes and frame timing. Smaller buffers have not always improved the slowest frames. |
 | Compact Move | On | `compactMove=0` | Reduces reconstruction memory for detailed layers in both the worker and cooperative paths. | Compare time from release to commit. Small layers can have a higher memory estimate. Broad mirrored pulls can still take seconds. |
 | Faster Clay expansion | On | `fastGrowth=0` | Reduces history, paint and mask work when a sparse layer expands. | Extend Clay beyond the current bounds, then check Undo and Redo across the boundary. Strokes inside the existing bounds skip this work. |
-| Fast Move worker | Off | `fastMove=1` | Skips timer pauses in the dedicated Move worker. This is independent of compact reconstruction. | Keep it fixed when comparing `compactMove`. It has no effect on cooperative reconstruction. |
+| Fast Move worker | On | `fastMove=0` | Skips timer pauses in the dedicated Move worker. The foreground fallback still yields. | Measure release to commit, cancellation and frame timing. Hold `compactMove` fixed. |
+| Faster Clay | On | `fastClay=0` | Processes free-space Add and Subtract strokes on sparse clay in rows when the mask is empty and Mirror is off. | Compare the brush update and time for the mesh to catch up separately. |
 | Local row reuse | Off | `localClayMesh=1` | Reuses unchanged rows when rebuilding the surface after a stroke. Use `2` to try four-cell runs instead. | Compare first feedback and continuous strokes. This controls remeshing independently of `fastGrowth`. |
 | XR batching | Off | `batchChunks=1` | Groups stable chunks on the active sparse layer in XR Separate Layers view. | Compare draw calls, frame intervals and brush lag. The cache can use up to 24 MiB and larger batches may draw more off-screen triangles. |
 
-To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETAIL.md#quest-session-and-capacity-study) in this build, use `?fastMove=1&localClayMesh=1&indexedLiveMesh=1&compactMove=0&fastGrowth=0`. Change one value at a time. Record the full query, active-layer triangle count, brush radius, symmetry and session length with each result. These switches leave the 1.5 million project limit and 256 MiB working guard unchanged.
+To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETAIL.md#quest-session-and-capacity-study) in this build, use `?fastMove=1&localClayMesh=1&indexedLiveMesh=1&compactMove=0&fastGrowth=0&fastClay=0`. Change one value at a time. Record the full query, active-layer triangle count, brush radius, symmetry and session length with each result. These switches leave the 1.5 million project limit and 256 MiB working guard unchanged.
 
 The experimental resumable mesher needs non-indexed triangles. `?resumableLiveMesh=1` selects them automatically. Explicit `indexedLiveMesh=1` takes precedence and disables resumable extraction.
 

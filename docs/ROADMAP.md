@@ -342,6 +342,12 @@ memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLO
   [Reproduction and results](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md)
 - Phase 10.5 adds opt-in persistent background extraction for live sparse
   chunks. [Reproduction and results](PHASE_10_5_BACKGROUND_MESHING.md)
+- Pliant 0.10.1 enables Fast Move and processes free-space Add and Subtract
+  in sparse page rows. [Paired replays](SCULPT_PERFORMANCE_0101.md) separate
+  the brush update from pending mesh work. Sustained headset testing remains open.
+- Pliant 0.10.2 speeds up indexed sparse extraction and gives the brush a
+  turn even with older chunks queued. [Saved sculpt measurements](SCULPT_PERFORMANCE_0102.md)
+  cover nearby changes, complete drain and CPU cost during a sustained stroke.
 - Phase 10.6 covers hardware acceleration.
 
 ## Phase 8.4 — VR Sculpting Experience Polish (2026-11-12)

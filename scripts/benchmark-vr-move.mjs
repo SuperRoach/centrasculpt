@@ -63,32 +63,40 @@ const coarse = saveSculptProject(head.project);
 head.dispose();
 const rows = [];
 const compareCompact = process.env.COMPACT_MOVE === "1";
-const file = "work/vr-face/move-" + Date.now() + ".json";
+const indexedCompact = process.env.INDEXED_COMPACT === "1";
+assert(!(compareCompact && indexedCompact), "Choose COMPACT_MOVE or INDEXED_COMPACT, not both");
+const indexed = compareCompact || indexedCompact;
+const file = `work/vr-face/move-${Date.now()}.json`;
 mkdirSync("work/vr-face", { recursive: true });
 console.log("Report", file);
 async function compare(archive, x, radius, distance) {
   let reference, settled;
   for (let pair = 1; pair <= 3; pair++) {
-    for (const fast of pair % 2 ? [false, true] : [true, false]) {
+    for (const candidate of pair % 2 ? [false, true] : [true, false]) {
+      const fast = compareCompact || candidate;
+      const compact = indexedCompact || (compareCompact && candidate);
       globalThis.location = {
-        search: compareCompact
-          ? "?fastMove=1&indexedLiveMesh=1&compactMove=" + Number(fast)
-          : "?indexedLiveMesh=0&compactMove=0&fastMove=" + Number(fast),
+        search: `?indexedLiveMesh=${Number(indexed)}&compactMove=${Number(compact)}&fastMove=${Number(fast)}`,
       };
       const f = fixture();
       f.l.dispose();
       f.replace(new IndependentLayers(openSculptProject(archive)));
       try {
         const resolution = f.l.active.volume.resolution;
+        assert.equal(
+          f.l.active.surface.group.children.some((m) => !!m.geometry.index),
+          indexed,
+        );
         const row = {
           resolution,
           radius,
           pair,
-          fast: compareCompact || fast,
+          indexed,
+          fast,
           ...(await pull(f, x, radius, distance)),
         };
         const key = row.final + row.undo;
-        assert.equal(row.compact, compareCompact && fast);
+        assert.equal(row.compact, compact);
         reference ??= key;
         assert.equal(key, reference);
         settled ??= saveSculptProject(f.l.project);
@@ -98,7 +106,7 @@ async function compare(archive, x, radius, distance) {
           resolution,
           radius,
           pair,
-          compareCompact ? (fast ? "compact" : "fast") : fast ? "fast" : "baseline",
+          compareCompact ? (compact ? "compact" : "fast") : fast ? "fast" : "baseline",
           row.releaseMs.toFixed(1),
           row.waitMs.toFixed(1),
           row.changedVoxels,

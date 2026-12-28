@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from "three";
 import type { CameraEffects } from "./camera-effects";
 import { ClayPathControls } from "./clay-path";
-import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS, ClayStrokeSession } from "./clay-stroke-session";
+import { CLAY_MESH_BUDGET_MS, ClayStrokeSession } from "./clay-stroke-session";
 import type { EditorToolState } from "./editor-tool-state";
 import { visibleLayerHit } from "./layer-picking";
 import type { SdfLayer } from "./layers";
@@ -433,7 +433,7 @@ export class XRScreenInput {
         }
         const point = this.pointers.values().next().value;
         if (point && performance.now() - this.lastSample >= 10) this.paint(point);
-        this.tools.port.layers().active.rebuildLive(CLAY_MESH_CHUNKS, CLAY_MESH_BUDGET_MS);
+        this.tools.port.layers().active.rebuildClayFrame();
       });
   }
 

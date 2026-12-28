@@ -23,7 +23,7 @@ import {
   validateBakeOptions,
   yieldBake,
 } from "./bake";
-import { CLAY_MESH_BUDGET_MS } from "./clay-stroke-session";
+import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS } from "./clay-stroke-session";
 import { type ClayBackend, DEFAULT_CLAY_BACKEND, newClayVolume } from "./clay-volume";
 import { checkComponentConstraints, constrainedSource } from "./component-constraints";
 import { type ComponentReference, validateComponents } from "./component-references";
@@ -316,6 +316,19 @@ export class LayerRuntime {
     maxMilliseconds = this.volume instanceof SparseSDFVolume ? 2 : Infinity,
   ): boolean {
     return this.rebuild(maxChunks, maxMilliseconds, undefined, false, true);
+  }
+  /** The indexed sparse extractor can service several chunks within a Clay
+   * slice. Keep the original two-chunk limit for other extraction paths. */
+  rebuildClayFrame(remainingMs = CLAY_MESH_BUDGET_MS): boolean {
+    const indexed =
+      this.volume instanceof SparseSDFVolume &&
+      this.mesher.indexed &&
+      !this.mesher.localClay &&
+      !this.backgroundLiveMesh;
+    return this.rebuildLive(
+      indexed ? CLAY_MESH_CHUNKS : 2,
+      Math.min(CLAY_MESH_BUDGET_MS, remainingMs),
+    );
   }
   /** During release, scale the cooperative slice with depth and available frame time. */
   drainReleasedMesh(headroomMs: number, fresh = false): boolean {

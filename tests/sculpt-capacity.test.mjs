@@ -13,6 +13,7 @@ import { openSculptProject, saveSculptProject } from "../work/test-build/project
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
+import { SparseStrokeHistory } from "../work/test-build/sparse-stroke-history.mjs";
 
 const settings = {
   mode: "add",
@@ -41,6 +42,52 @@ function digest(e) {
 }
 const dab = (e, point = { x: 0, y: 0, z: 0.85 }, radius = 0.12, mode = "subtract") =>
   e.applyStrokeLocal(point, radius, mode, 0.8, 1 / 60, 0.6, true);
+
+test("sparse history retries a refused page and clips cached spans to lattice rows", () => {
+  const v = new SparseSDFVolume(33, 1, undefined, {
+    dimensions: [37, 33, 33],
+    latticeMin: [-3, 0, 0],
+  });
+  const h = new SparseStrokeHistory(v);
+  const end = v.index(36, 0, 0);
+  assert.equal(h.probe(end), false);
+  assert.throws(() => h.reserve(1, 0), /memory safety limit/);
+  assert.equal(h.bytes, 0);
+  assert.equal(h.probe(end), false);
+  h.reserve(1, Infinity);
+  const onePage = h.bytes;
+  assert(onePage > 12);
+  h.record(end, 1, 2, onePage);
+  assert.equal(h.probe(end + 1), false);
+  assert.throws(() => h.reserve(1, onePage + 12), /memory safety limit/);
+  h.record(end + 1, 3, 4, Infinity);
+  assert.equal(h.bytes, onePage * 2);
+  const edits = [];
+  h.forEach((...values) => {
+    edits.push(values);
+  });
+  assert.deepEqual(edits, [
+    [end, 1, 2, 36, 0, 0],
+    [end + 1, 3, 4, 0, 1, 0],
+  ]);
+});
+
+test("rebinding a stroke after left growth invalidates its local sample address", () => {
+  const v = new SparseSDFVolume(33);
+  const h = new SparseStrokeHistory(v);
+  h.record(3, 1, 2, Infinity);
+  assert(h.probe(3));
+  const expanded = v.copyForGrowth({ latticeMin: [-8, 0, 0], dimensions: [41, 33, 33] });
+  expanded.finishGrowth();
+  h.bind(expanded);
+  assert.equal(h.probe(3), false);
+  assert(h.probe(11));
+  h.record(11, 2, 3, Infinity);
+  const edit = h.compact();
+  assert.deepEqual([...edit.indices], [11]);
+  assert.deepEqual([...edit.before], [1]);
+  assert.deepEqual([...edit.after], [3]);
+});
 
 test("sparse open history survives signed growth and packs only profitable row runs", () => {
   let v = new SparseSDFVolume(33);

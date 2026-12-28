@@ -154,7 +154,7 @@ export class IncrementalMesher {
     private volume: VolumeStore,
     private readonly chunkSize = 16,
     deferSparseExtraction = false,
-    private readonly indexed = false,
+    readonly indexed = false,
     private readonly contiguousCells = false,
   ) {
     if (!Number.isInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunk size");
@@ -479,24 +479,37 @@ export class IncrementalMesher {
       return (index, signChanged) => this.invalidateSample(index, signChanged);
     const layout = this.layout,
       visited = new Set<number>();
-    let revision = this.editRevision;
+    let revision = this.editRevision,
+      spanStart = 0,
+      spanEnd = 0,
+      spanSign = false;
     return (index, signChanged) => {
       if (this.layout !== layout || this.disposed)
         throw new Error("Stamp mesher changed during publication.");
-      if (revision !== this.editRevision) visited.clear();
+      if (revision !== this.editRevision) {
+        visited.clear();
+        spanEnd = 0;
+      }
+      // Consecutive X samples usually share the same chunk and normal
+      // neighbours. A pending snapshot still needs each individual rejection.
+      const pending = this.liveSelection?.size || this.partial;
+      if (!pending && index >= spanStart && index < spanEnd && spanSign === signChanged) return;
       const [nx, ny] = layout.dimensions,
         x = index % nx,
         y = Math.floor(index / nx) % ny,
         z = Math.floor(index / (nx * ny)),
         c = this.chunkSize;
-      if (this.liveSelection?.size || this.partial) {
+      if (pending) {
         const point: Point = [x, y, z];
         this.rejectLiveSamples({ min: point, max: point });
       }
-      const lx = Math.max(layout.min[0], Math.floor((x + layout.origin[0] - 2) / c)),
+      const absoluteX = x + layout.origin[0],
+        left = Math.floor((absoluteX - 2) / c),
+        right = Math.floor((absoluteX + 1) / c),
+        lx = Math.max(layout.min[0], left),
         ly = Math.max(layout.min[1], Math.floor((y + layout.origin[1] - 2) / c)),
         lz = Math.max(layout.min[2], Math.floor((z + layout.origin[2] - 2) / c));
-      const hx = Math.min(layout.max[0], Math.floor((x + layout.origin[0] + 1) / c)),
+      const hx = Math.min(layout.max[0], right),
         hy = Math.min(layout.max[1], Math.floor((y + layout.origin[1] + 1) / c)),
         hz = Math.min(layout.max[2], Math.floor((z + layout.origin[2] + 1) / c));
       const cell =
@@ -520,15 +533,24 @@ export class IncrementalMesher {
         visited.add(key);
       }
       revision = this.editRevision;
+      spanStart = index;
+      spanSign = signChanged;
+      // Stop before either floor changes, including at clipped signed edges.
+      spanEnd =
+        index + Math.min(nx - x, (left + 1) * c + 2 - absoluteX, (right + 1) * c - 1 - absoluteX);
     };
   }
-  private nextBrushChunk(focus: readonly Point3[], selected?: ReadonlySet<number>): number {
+  private nextBrushChunk(
+    focus: readonly Point3[],
+    selected?: ReadonlySet<number>,
+    preferTip = false,
+  ): number {
     const queue = this.dirty.entries();
     let [first, queuedAt] = queue.next().value!;
     while (selected?.has(first)) [first, queuedAt] = queue.next().value!;
     // Keep insertion age on duplicate writes and service the oldest once it
     // has waited three 60 Hz frames. Release and staged operations use FIFO.
-    if (performance.now() - queuedAt >= 50) return first;
+    if (!preferTip && performance.now() - queuedAt >= 50) return first;
     let closest = first,
       bestDistance = Infinity,
       bestVisible = false;
@@ -555,8 +577,14 @@ export class IncrementalMesher {
     }
     return closest;
   }
-  private *brushQueue(focus: readonly Point3[]): IterableIterator<number> {
-    while (this.dirty.size) yield this.nextBrushChunk(focus);
+  private *brushQueue(focus: readonly Point3[], liveTip: boolean): IterableIterator<number> {
+    // Always honour the aged head first. If the time slice allows, give the
+    // brush one nearby replacement even under a sustained FIFO backlog.
+    let slot = 0;
+    while (this.dirty.size) {
+      yield this.nextBrushChunk(focus, undefined, liveTip && slot === 1);
+      slot++;
+    }
   }
   /** FIFO bounds for cooperative extraction and its normal stencil. */
   *pendingRegions(limit: number): IterableIterator<{ id: number; bounds: Bounds }> {
@@ -655,7 +683,9 @@ export class IncrementalMesher {
       updates: ChunkUpdate[] = [],
       queue =
         prepared?.keys() ??
-        (focus?.length && this.layout.sparse ? this.brushQueue(focus) : this.dirty.keys());
+        (focus?.length && this.layout.sparse
+          ? this.brushQueue(focus, live && this.indexed && maxChunks > 2)
+          : this.dirty.keys());
     for (const id of queue) {
       const chunk = this.chunkAt(id)!,
         previous = cached?.get(id);

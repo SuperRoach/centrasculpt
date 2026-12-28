@@ -16,7 +16,7 @@ At radii up to 0.14 on fine layers, small stick deflections adjust Move, Clay an
 
 In the 197-second hands-on recording, the six distinct completed Move times visible in the sampled diagnostics were 5168, 1120, 1016, 1102, 3814 and 2956 ms. Move holds its preview during asynchronous reconstruction. The regular Clay queue can be empty for that entire wait. These snapshots cannot count every gesture.
 
-`?fastMove=1` avoids scheduling timer pauses inside the single-job reconstruction worker. The main thread can terminate this worker on cancellation or source invalidation. Its cooperative fallback and main-thread meshing still yield as before. Ordinary packed Float32 positions can be copied in one typed-array operation per chunk. Indexed input still expands in triangle order. The distance calculation and atomic publication are unchanged.
+**Fast Move is on by default.** The dedicated reconstruction worker runs without timer pauses. Use `?fastMove=0` to restore the earlier scheduling or `?fastMove=1` to select the default explicitly. The main thread can terminate this worker on cancellation or source invalidation. The cooperative fallback and main-thread meshing still yield as before. Ordinary packed Float32 positions can be copied in one typed-array operation per chunk. Indexed input still expands in triangle order. The distance calculation and atomic publication are unchanged.
 
 The local Move benchmark exercises actual XR input handlers with a Node worker shim. It blocks out a nose on the 64³ sphere, refines the edited copy and tests two pulls against that same 127³ source. Each pair starts from an identical archive. Timing begins at release and ends when the tool stops processing, with 1 ms polling. Three pairs per case alternate order. The preview column gives the median of each run's maximum held update on the candidate. Each held sequence uses 18 poses.
 
@@ -65,10 +65,12 @@ The complete project check passed all 1,942 tests. The quick suite passed all 21
 
 ```sh
 npm run benchmark:vr-move
+INDEXED_COMPACT=1 npm run benchmark:vr-move
 VR_FACE_DETAIL=1 npm run benchmark:vr-clay -- paced
 npm run benchmark:vr-clay -- report work/vr-face/paced-1797600858032.json
 VR_FACE_DETAIL=1 npm run benchmark:vr-clay -- serve
 FAST_MOVE=1 LOCAL_CLAY_MESH=1 INDEXED_LIVE_MESH=1 node scripts/sparse-move-browser-smoke.mjs
+FAST_MOVE=0 node scripts/sparse-move-browser-smoke.mjs
 ```
 
 Use the JSON path printed by a new run when repeating the report command. The server prints the Quest URL with `?detail=1`. The headset procedure is in [VR facial sculpting](VR_FACE_PERFORMANCE.md#repeating-the-headset-test). For manual testing of the fast worker with indexed rows, open the full editor with `?fastMove=1&localClayMesh=1&indexedLiveMesh=1`. The scripted Clay replay does not measure Move releases.
@@ -109,7 +111,7 @@ At 1,997,784 triangles the estimate including the small patch was 121.24 MiB aga
 
 The current editor still admits **1,500,000 native triangles** across the whole project. The 2 million candidate runs in a separate benchmark build. Keep the 256 MiB working guard, separate export limits, native format and 64³ → refined copy workflow. A file from a raised-limit experiment may fail to open in the regular editor.
 
-New sessions use indexed live geometry, compact Move and faster sparse growth. Each can be disabled independently with `?indexedLiveMesh=0`, `?compactMove=0` or `?fastGrowth=0`. To compare with all three off, use `?indexedLiveMesh=0&compactMove=0&fastGrowth=0`. The optional `?batchChunks=1` enables XR batching. Fast worker scheduling and row reuse also remain opt-in.
+New sessions use indexed live geometry, compact Move, fast Move worker scheduling, faster sparse growth and faster broad Clay strokes. To isolate worker scheduling, compare the default URL with `?fastMove=0`. To restore the settings before the original three defaults changed, use `?indexedLiveMesh=0&compactMove=0&fastGrowth=0&fastMove=0&fastClay=0`. XR batching and mesh row reuse remain opt-in.
 
 ### Move reconstruction
 
@@ -145,7 +147,9 @@ COMPACT_MOVE=0 FAST_GROWTH=0 INDEXED_LIVE_MESH=0 node scripts/sparse-move-browse
 npm test -- sculpt-defaults compact-move chunk-batches fast-growth
 ```
 
-The Move benchmark explicitly disables indexing and compact reconstruction for the original worker scheduling comparison. With `COMPACT_MOVE=1` it holds indexing and fast scheduling on and compares both reconstruction paths. The batch replay pairs whole-row reuse with indexed rows, then indexed rows with and without batching. Both sides of the second comparison warm up for 60 frames. Browser reports include actual WebGL calls from the renderer. Run the [tracked Quest protocol](VR_FACE_PERFORMANCE.md#repeating-the-headset-test) in a separate session to assess sustained performance. Include long pulls, mirrored features, painted and masked surfaces, radius 0.5 Clay expansion, edits immediately after growth and a 30-minute session with memory and compositor traces.
+The original Move benchmark disables indexing and compact reconstruction to compare `fastMove=0` with `fastMove=1`. Use `INDEXED_COMPACT=1` for the same comparison with indexing and compact reconstruction enabled. Use `COMPACT_MOVE=1` separately to compare the two reconstruction paths with indexing and fast scheduling enabled.
+
+The batch replay pairs whole-row reuse with indexed rows, then indexed rows with and without batching. Both sides of the second comparison warm up for 60 frames. Browser reports include actual WebGL calls from the renderer. Run the [tracked Quest protocol](VR_FACE_PERFORMANCE.md#repeating-the-headset-test) in a separate session to assess sustained performance. Include long pulls, mirrored features, painted and masked surfaces, radius 0.5 Clay expansion, edits immediately after growth and a 30-minute session with memory and compositor traces.
 
 ### Paired desktop WebGL replay
 

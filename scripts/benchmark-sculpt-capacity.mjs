@@ -20,7 +20,7 @@ assert(Number.isInteger(pairs) && pairs > 0 && pairs <= 4);
 // A saved pre-scheduling build lets us isolate release timing from memory changes.
 const scheduling = process.argv.includes("--compare-scheduling");
 const paths = {
-  base: root + (scheduling ? "/pre-scheduling" : "/base"),
+  base: process.env.SCULPT_BASE || root + (scheduling ? "/pre-scheduling" : "/base"),
   current: "work/test-build",
 };
 // Measure the host outside of each replay. The software renderer alone

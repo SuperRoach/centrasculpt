@@ -27,7 +27,7 @@ function fixture() {
 for (const fast of [false, true])
   test(`real worker snapshot (fastMove=${fast}) matches cooperative reconstruction for every Move mode`, async () => {
     const location = globalThis.location;
-    globalThis.location = { search: fast ? "?fastMove=1" : "" };
+    globalThis.location = { search: `?fastMove=${Number(fast)}` };
     globalThis.Worker = BrowserWorker;
     try {
       for (const mode of ["non-elastic", "elastic", "rotate", "twist"]) {
@@ -47,14 +47,9 @@ for (const fast of [false, true])
           64e6,
           () => {},
         );
-        const actual = await reconstructMoveAsync(
-          group,
-          volume,
-          field,
-          new MoveWork(new AbortController().signal, () => true),
-          64e6,
-          () => {},
-        );
+        const work = new MoveWork(new AbortController().signal, () => true);
+        const actual = await reconstructMoveAsync(group, volume, field, work, 64e6, () => {});
+        assert.equal(work.backend, "worker");
         assert.deepEqual(actual, expected);
         assert.deepEqual(volume.values, before);
         assert.deepEqual(group.children[0].geometry.attributes.position.array, positions);
@@ -68,8 +63,9 @@ for (const fast of [false, true])
 for (const fast of [false, true])
   test(`abort and source invalidation terminate workers and allow retry (fastMove=${fast})`, async () => {
     const location = globalThis.location;
-    globalThis.location = { search: fast ? "?fastMove=1" : "" };
+    globalThis.location = { search: `?fastMove=${Number(fast)}` };
     globalThis.Worker = BrowserWorker;
+    const terminated = BrowserWorker.terminated;
     try {
       for (const kind of ["abort", "guard"]) {
         const { group, volume, field } = fixture(),
@@ -81,12 +77,11 @@ for (const fast of [false, true])
           field,
           new MoveWork(abort.signal, () => valid),
           64e6,
-          () => {},
+          () => {
+            if (kind === "abort") abort.abort();
+            else valid = false;
+          },
         );
-        setTimeout(() => {
-          if (kind === "abort") abort.abort();
-          else valid = false;
-        }, 10);
         await assert.rejects(promise, /cancelled/);
       }
       const { group, volume, field } = fixture();
@@ -98,7 +93,7 @@ for (const fast of [false, true])
         64e6,
         () => {},
       );
-      assert(BrowserWorker.terminated >= 7);
+      assert.equal(BrowserWorker.terminated - terminated, 3);
     } finally {
       if (location === undefined) delete globalThis.location;
       else globalThis.location = location;

@@ -40,7 +40,7 @@ function flags(t) {
   const worker = globalThis.Worker,
     location = globalThis.location;
   globalThis.Worker = BrowserWorker;
-  globalThis.location = { search: "?fastMove=1&compactMove=1&indexedLiveMesh=1" };
+  globalThis.location = { search: "" };
   t.after(() => {
     globalThis.Worker = worker;
     globalThis.location = location;

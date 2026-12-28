@@ -5,7 +5,8 @@ import type { SculptSettings } from "./project";
 import type { Bounds, Point3 } from "./sdf";
 import { SparseSDFVolume } from "./sparse-sdf";
 import { uniformScale } from "./transform";
-export const CLAY_MESH_CHUNKS = 2;
+// A time slice may contain several cheap or completely empty chunks.
+export const CLAY_MESH_CHUNKS = 8;
 export const CLAY_MESH_BUDGET_MS = 3;
 /** One existing sparse history transaction. Buffered paths have no source edits until release.
  * Partial replay or live freehand edits can be rolled back without consuming redo. */
@@ -330,7 +331,7 @@ export class ClayStrokeSession {
       if (replayComplete && runtime.volume instanceof SparseSDFVolume) {
         runtime.brushMeshFocus = undefined;
         runtime.drainReleasedMesh(remainingMs);
-      } else runtime.rebuildLive(CLAY_MESH_CHUNKS, Math.min(CLAY_MESH_BUDGET_MS, remainingMs));
+      } else runtime.rebuildClayFrame(remainingMs);
       if (runtime.mesher.pendingChunks) return false;
     }
     if (!this.pending && this.cursor === this.queue.length) {

@@ -1,3 +1,12 @@
+### Pliant 0.10.2 · 29 December 2026
+
+- On large sparse sculptures the surface now catches up faster during broad Clay strokes. When older changes are still waiting, Pliant also gives the area under your brush a turn as time allows.
+
+### Pliant 0.10.1 · 29 December 2026
+
+- Broad Add and Subtract strokes now take less work in free space on large sparse sculptures. Your brush shape, detail and Undo history stay the same.
+- Fast Move is on by default. After you release a pull, Pliant spends less time waiting between steps as it rebuilds the surface.
+
 ### Pliant 0.10.0 · 27 December 2026
 
 - This maintenance update keeps your existing .form files, export settings and controls. We’ve simplified how Pliant opens projects, restores drafts and prepares downloads.

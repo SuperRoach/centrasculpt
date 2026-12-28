@@ -7,7 +7,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 const { newClayVolume } = await import("../work/test-build/clay-volume.mjs");
 const { createBaseProject } = await import("../work/test-build/layers.mjs");
-const paired = process.argv.includes("--capacity");
+const referenceBuild = process.env.SCULPT_BASE || "work/phase-11-9/base";
+const paired = !!process.env.SCULPT_BASE || process.argv.includes("--capacity");
 async function load(path) {
   return {
     ...(await import(path + "/independent-layers.mjs")),
@@ -15,7 +16,7 @@ async function load(path) {
   };
 }
 const current = await load("../work/test-build");
-const baseline = paired ? await load("../work/phase-11-9/base") : current;
+const baseline = paired ? await load("../" + referenceBuild) : current;
 const settings = {
   mode: "add",
   radius: 0.5,

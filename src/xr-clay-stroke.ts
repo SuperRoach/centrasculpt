@@ -12,7 +12,7 @@ import {
 } from "three";
 import { quietClay, spray } from "./clay-audio";
 import { CLAY_TIP_REACH_METRES } from "./clay-path";
-import { CLAY_MESH_BUDGET_MS, CLAY_MESH_CHUNKS, ClayStrokeSession } from "./clay-stroke-session";
+import { ClayStrokeSession } from "./clay-stroke-session";
 import {
   type EditorTool,
   type EditorToolState,
@@ -551,7 +551,7 @@ export class XRClayStroke implements XRStrokeInteraction {
         );
         this.anchor.copy(runtime.surface.group.matrixWorld);
       } else this.session.sample(this.local, time);
-      if (!this.session.buffered) runtime.rebuildLive(CLAY_MESH_CHUNKS, CLAY_MESH_BUDGET_MS);
+      if (!this.session.buffered) runtime.rebuildClayFrame();
       this.paint();
     } catch (error) {
       this.cancel();

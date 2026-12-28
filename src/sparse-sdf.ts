@@ -3,6 +3,7 @@ import {
   type Bounds,
   type DenseLatticeLayout,
   LatticeVolume,
+  type Point3,
   type VoxelChangeListener,
 } from "./sdf";
 import type { Vec3 } from "./transform";
@@ -69,6 +70,9 @@ export class SparseSDFVolume extends LatticeVolume {
   private historyPinned = new Set<number>();
   private reclaimRevision = -1;
   private scratch = new Float32Array(0);
+  private readonly fastClay =
+    this.constructor === SparseSDFVolume &&
+    new URLSearchParams(globalThis.location?.search).get("fastClay") !== "0";
   private readonly pages = new Map<number, ResidentPage>();
   private packedSavings = 0;
   private pageRevision = 0;
@@ -641,23 +645,24 @@ export class SparseSDFVolume extends LatticeVolume {
     }
     const offset = this.offset(x, y, z);
     if (page && !Object.is(pageValue(page, offset), next)) {
-      if (page instanceof PackedSdfPage) {
-        const extra = SDF_PAGE_SAMPLES * 4 - page.byteLength;
-        const unpacked = page.decode();
-        this.pages.set(key, unpacked);
-        this.packedSavings -= extra;
-        this.pageMapChanged();
-        page = unpacked;
-      } else if (sharedGrowthPages.has(page)) {
-        page = page.slice();
-        this.pages.set(key, page);
-        this.pageMapChanged();
-      }
-      page[offset] = next;
-      this.dirtyPages.set(key, ++this.writeRevision);
-      if (next === this.defaultValue && !this.historyPinned.has(key))
-        this.reclaimCandidates.add(key);
+      this.publishSample(key, this.writablePage(key, page), offset, next);
     }
+  }
+  private writablePage(key: number, page: ResidentPage): Float32Array {
+    if (page instanceof PackedSdfPage) {
+      const extra = SDF_PAGE_SAMPLES * 4 - page.byteLength;
+      page = page.decode();
+      this.packedSavings -= extra;
+    } else if (sharedGrowthPages.has(page)) page = page.slice();
+    else return page;
+    this.pages.set(key, page);
+    this.pageMapChanged();
+    return page;
+  }
+  private publishSample(key: number, page: Float32Array, offset: number, next: number) {
+    page[offset] = next;
+    this.dirtyPages.set(key, ++this.writeRevision);
+    if (next === this.defaultValue && !this.historyPinned.has(key)) this.reclaimCandidates.add(key);
   }
   /** Copy only resident samples for a detached exact source. */
   captureSamples(): (x: number, y: number, z: number) => number {
@@ -742,6 +747,83 @@ export class SparseSDFVolume extends LatticeVolume {
   private pageEnd(sample: number, axis: number): number {
     const origin = this.origin[axis];
     return ((sample + origin) | 7) - origin;
+  }
+  /** Evaluate the full capsule box in the existing brush scratch. Keep the
+   * exterior distances, arithmetic order and Float32 rounding of brushSteps. */
+  protected override applyFreeClay(
+    bounds: Bounds,
+    scratch: Float32Array,
+    start: Point3,
+    center: Point3,
+    radius: number,
+    add: boolean,
+    depth: number,
+    record?: VoxelChangeListener,
+  ): Bounds | null | undefined {
+    if (!this.fastClay) return undefined;
+    this.gather(bounds, scratch);
+    const { min, max } = bounds,
+      dx = center.x - start.x,
+      dy = center.y - start.y,
+      dz = center.z - start.z,
+      length = dx * dx + dy * dy + dz * dz,
+      band = this.step * 2,
+      limit = this.extent * 4;
+    let at = 0,
+      changed = false,
+      additional = 0;
+    for (let z = min[2]; z <= max[2]; z++) {
+      const pz = this.coordinate(z, 2) - start.z;
+      for (let y = min[1]; y <= max[1]; y++) {
+        const py = this.coordinate(y, 1) - start.y,
+          row = this.index(0, y, z);
+        for (let x = min[0]; x <= max[0]; x++, at++) {
+          const px = this.coordinate(x, 0) - start.x,
+            t = length ? Math.max(0, Math.min(1, (px * dx + py * dy + pz * dz) / length)) : 0,
+            d = Math.hypot(px - t * dx, py - t * dy, pz - t * dz) / radius,
+            signed = (d - 1) * radius,
+            field = signed >= -band ? signed : -band + (signed + band) * depth,
+            before = scratch[at],
+            next = Math.fround(add ? Math.min(before, field) : Math.max(before, -field));
+          scratch[at] = Math.max(-limit, Math.min(limit, next));
+          if (scratch[at] !== before) {
+            changed = true;
+            if (record?.hasPendingSample?.(row + x) === false) additional++;
+          }
+        }
+      }
+    }
+    if (!changed) return null;
+    record?.reservePendingSamples?.(additional);
+    this.reserveWrites(bounds, scratch);
+    // Publish X spans within a page in the original listener order. A packed
+    // or shared page may detach on its first write, but each offset is read once.
+    at = 0;
+    for (let z = min[2]; z <= max[2]; z++)
+      for (let y = min[1]; y <= max[1]; y++) {
+        const row = this.index(0, y, z);
+        for (let x = min[0]; x <= max[0]; ) {
+          const key = this.key(x, y, z),
+            page = this.samplePage(key),
+            end = Math.min(this.pageEnd(x, 0), max[0]);
+          if (!page) {
+            at += end - x + 1;
+            x = end + 1;
+            continue;
+          }
+          let writable: Float32Array | undefined;
+          for (let offset = this.offset(x, y, z); x <= end; x++, at++, offset++) {
+            const before = pageValue(page, offset),
+              next = scratch[at];
+            if (before !== next) {
+              record?.(row + x, before, next);
+              writable ??= this.writablePage(key, page);
+              this.publishSample(key, writable, offset, next);
+            }
+          }
+        }
+      }
+    return bounds;
   }
   protected reserveWrites(bounds: Bounds, values?: Float32Array): void {
     const keys = new Set<number>();

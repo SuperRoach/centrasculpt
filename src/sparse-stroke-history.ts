@@ -16,6 +16,10 @@ export class SparseStrokeHistory {
   private plane = 0;
   private origin!: Bounds["min"];
   private offset = 0;
+  private rowStart = 0;
+  private rowEnd = 0;
+  private rowOffset = 0;
+  private rowPage?: Float32Array;
   private samples = 0;
   private reserved = 0;
   constructor(volume: SparseSDFVolume) {
@@ -26,23 +30,35 @@ export class SparseStrokeHistory {
     this.width = nx;
     this.plane = nx * ny;
     this.origin = volume.latticeMin;
+    this.rowEnd = 0;
   }
   private locate(index: number) {
+    // Both brush passes walk X first. Reuse the history page only up to the
+    // next page edge or lattice row, whichever comes first on a clipped grid.
+    if (index >= this.rowStart && index < this.rowEnd) {
+      this.offset = this.rowOffset + (index - this.rowStart);
+      return this.rowPage;
+    }
     const z = Math.floor(index / this.plane),
       row = index - z * this.plane,
       y = Math.floor(row / this.width),
-      i = row - y * this.width + this.origin[0],
+      x = row - y * this.width,
+      i = x + this.origin[0],
       j = y + this.origin[1],
-      k = z + this.origin[2];
+      k = z + this.origin[2],
+      key = sparsePageId(i >> 3, j >> 3, k >> 3);
+    this.rowStart = index;
+    this.rowEnd = index + Math.min(8 - (i & 7), this.width - x);
     this.offset = (i & 7) + 8 * (j & 7) + 64 * (k & 7);
-    return sparsePageId(i >> 3, j >> 3, k >> 3);
+    this.rowOffset = this.offset;
+    this.rowPage = this.pages.get(key);
+    if (!this.rowPage) this.required.add(key);
+    return this.rowPage;
   }
   // The brush visits each changed sample once in its read-only pass, then
   // reserves the entire dab before either SDF pages or values can change.
   probe(index: number) {
-    const key = this.locate(index),
-      page = this.pages.get(key);
-    if (!page) this.required.add(key);
+    const page = this.locate(index);
     return !!page && !Number.isNaN(page[this.offset]);
   }
   get bytes() {
@@ -50,6 +66,9 @@ export class SparseStrokeHistory {
     return this.pages.size * pageBytes + this.reserved * 12;
   }
   reserve(additional: number, budget: number) {
+    // Forget a cached miss on both success and refusal. A retry must
+    // request the missing page again after the required set is cleared.
+    this.rowEnd = 0;
     const count = this.samples + additional;
     if ((this.pages.size + this.required.size) * pageBytes + count * 12 > budget) {
       this.required.clear();
@@ -60,15 +79,13 @@ export class SparseStrokeHistory {
     this.required.clear();
   }
   record(index: number, before: number, after: number, budget: number) {
-    const key = this.locate(index),
-      at = this.offset;
-    let page = this.pages.get(key);
+    let page = this.locate(index);
+    const at = this.offset;
     if (!page || Number.isNaN(page[at])) {
       // Direct history clients need not have used the brush reservation pass.
       if (!page || this.samples >= this.reserved) {
-        if (!page) this.required.add(key);
         this.reserve(1, budget);
-        page = this.pages.get(key)!;
+        page ??= this.locate(index)!;
       }
       page[at] = before;
       this.samples++;
