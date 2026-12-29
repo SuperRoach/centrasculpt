@@ -53,7 +53,9 @@ test("standalone helper registers each label and transports an MCP request with 
         const identity = await attached;
         assert.equal(identity.label, label);
         const catalog = (await client.listTools()).tools;
-        assert.deepEqual(catalog.map((t) => t.name).sort(), Object.keys(tools).sort());
+        const expected = Object.keys(tools);
+        if (label === "Codex") expected.push("connect_to_pliant");
+        assert.deepEqual(catalog.map((t) => t.name).sort(), expected.sort());
         const readOnly = (name) => catalog.find((t) => t.name === name).annotations.readOnlyHint;
         assert.equal(readOnly("inspect_enclosure"), true);
         assert.equal(readOnly("update_enclosure"), false);
@@ -63,6 +65,19 @@ test("standalone helper registers each label and transports an MCP request with 
         assert.equal(data.id, identity.id);
         assert.equal(data.tool, "get_connection_status");
         assert.equal(data.adapter.schemaFingerprint, schemaFingerprint);
+        assert.deepEqual(data.tools.sort(), expected);
+        if (label === "Codex") {
+          assert.equal(readOnly("connect_to_pliant"), false);
+          assert.match(client.getInstructions(), /connect_to_pliant once/);
+          const invalid = await client.callTool({
+            name: "connect_to_pliant",
+            arguments: { project: "unapproved" },
+          });
+          assert.equal(invalid.isError, true);
+          const request = await client.callTool({ name: "connect_to_pliant", arguments: {} });
+          assert.equal(request.structuredContent.value.tool, "connect_to_pliant");
+          assert.equal(request.structuredContent.value.id, identity.id);
+        }
       } finally {
         await client.close();
         await stop();

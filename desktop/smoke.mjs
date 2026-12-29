@@ -21,13 +21,13 @@ const instance = await electron.launch({
 });
 const client = new Client({ name: "desktop-smoke", version: "1.0.0" });
 const origin = "http://127.0.0.1:43126";
-const post = async (path, body, token) => {
+const post = async (path, body, token, editorOrigin = origin) => {
   const response = await fetch(origin + "/mcp/" + path, {
     method: "POST",
     body: JSON.stringify(body),
     headers: {
       "content-type": "application/json",
-      Origin: origin,
+      Origin: editorOrigin,
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
   });
@@ -157,6 +157,8 @@ try {
     const blank = page.getByRole("button", { name: "Connect", exact: true });
     const detected = page.getByText("Detected Codex 2", { exact: true });
     const cancel = page.getByRole("button", { name: "Decline" });
+    const remember = page.getByRole("checkbox", { name: "Remember pairing for Codex" });
+    const forget = page.getByRole("button", { name: "Forget pairing" });
     const first = await post("pair", body);
     await blank.waitFor();
     assert.equal(await pick.inputValue(), "");
@@ -164,6 +166,7 @@ try {
     await detected.waitFor();
     await confirm.waitFor();
     assert.equal(await pick.isVisible(), false);
+    assert.equal(await remember.isVisible(), false, "Local pairing cannot opt in");
     assert.equal((await post("pair/status", {}, first.ticket)).pending, true);
     await page.screenshot({ path: join(stage, "detected.png"), fullPage: true });
     await page.getByRole("button", { name: "Change assistant" }).click();
@@ -197,9 +200,54 @@ try {
     assert.equal((await ask(1)).structuredContent.value.state, "approval_required");
     await post("revoke", {}, approved.token);
     await page.getByText("Assistant ready", { exact: true }).waitFor();
+    assert.equal(await forget.isVisible(), false);
     console.log(
       "PASS chat-first, editor-first, manual override, conflict and read-only grant to Codex 2 only.",
     );
+
+    // Simulate a supported website tab without opening a browser or contacting the site.
+    const web = (path, data, token) => post(path, data, token, "https://pliantsculpt.com");
+    const request = () => web("pair", { ...body, rememberCodex: true });
+    const firstTab = await request();
+    await pick.selectOption({ label: "Other MCP 1" });
+    assert.equal(await remember.isVisible(), false);
+    await pick.selectOption({ label: "Codex 1" });
+    await remember.waitFor();
+    assert.equal(await remember.isChecked(), false);
+    await remember.check();
+    await pick.selectOption({ label: "Codex 2" });
+    assert.equal(await remember.isChecked(), false, "Switching chats clears consent");
+    await remember.check();
+    const anotherTab = await request();
+    const projects = page.getByRole("combobox", { name: "Project request" });
+    await projects.selectOption({ label: anotherTab.code + " · Sample case" });
+    await pick.selectOption({ label: "Codex 2" });
+    assert.equal(await remember.isChecked(), false, "Switching tabs clears consent");
+    await web("pair/cancel", {}, firstTab.ticket);
+    await remember.check();
+    await confirm.click();
+    await page.getByText("Read-only", { exact: true }).waitFor();
+    const paired = await web("pair/status", {}, anotherTab.ticket);
+    assert.match(paired.browserKey, /^[a-f0-9]{64}$/);
+    await web(
+      "approve",
+      { client: "web", projectId: body.projectId, editing: false },
+      paired.token,
+    );
+    await forget.waitFor();
+    assert(!(await page.locator("body").innerText()).includes(paired.browserKey));
+    await web("revoke", {}, paired.token);
+    await page.getByText("Assistant ready", { exact: true }).waitFor();
+    await forget.waitFor();
+    await request();
+    await pick.selectOption({ label: "Codex 1" });
+    await page.getByText(/replaces the previously paired browser/).waitFor();
+    assert.equal(await remember.isChecked(), false);
+    await cancel.click();
+    await page.getByText("Assistant ready", { exact: true }).waitFor();
+    await forget.click();
+    await forget.waitFor({ state: "hidden" });
+    console.log("PASS opt-in, tab and chat changes, replacement notice and disconnected Forget.");
   } finally {
     await Promise.all(chats.map((chat) => chat.close()));
   }

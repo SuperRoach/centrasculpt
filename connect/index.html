@@ -76,18 +76,19 @@
               <p>Choose Other MCP. Copy the command and its argument into a local stdio server entry. If the client takes JSON, add just the Pliant entry and keep your existing servers. Restart that connection.</p>
             </details>
           </li>
-          <li><h3>Approve one project</h3>
+          <li><h3>Pair your first project</h3>
             <p>Keep your project open on pliantsculpt.com or open the local editor from the app. In the editor, choose <strong>Pliant → Connect assistant…</strong>.</p>
             <p>On the website, click <strong>Connect</strong> if prompted. Chrome may ask to let pliantsculpt.com <strong>access other apps and services on this device</strong>. Choose <strong>Allow</strong> so the website can reach Pliant Connector on your computer. Pliant continues automatically, even if the first attempt timed out.</p>
             <p>This browser permission can cover other local apps too. If you prefer to keep it off, use the local editor. You approve access to your project separately.</p>
-            <p>Check that both screens show the same three digits. Nothing to type. In Pliant Connector, check the project and site, then click <strong>Connect</strong> for your assistant. Access starts read-only unless the website restores a mode you chose to remember.</p>
+            <p>Check the three digits, project, site and assistant in Pliant Connector. On version 0.10.11 or newer, you can check <strong>Remember pairing for Codex</strong> before clicking <strong>Connect</strong>. This lets any Codex chat that requests a connection access any project you open on the website in this browser. Your saved editing mode applies.</p>
+            <p>Next time, leave Connector running, open one website project and ask Codex to <strong>“Connect to Pliant”</strong>. No clicks needed. After upgrading, restart Codex so it loads the new connection tool.</p>
             <p>Using several Codex chats? Ask the one you want to <strong>“Connect to Pliant”</strong>. Pliant Connector 0.10.7 or newer preselects the chat that asks for access. You can change the selection before connecting.</p>
             <p>If two chats ask at once, or you have an older connector, ask “What’s my Pliant connection name?” and choose that name. Older versions may show six digits or an <strong>Approve</strong> button. Match the full number on both screens.</p>
           </li>
           <li><h3>Try a measurement</h3>
             <p>With a part selected, ask “How wide is the selected part in millimetres? Leave the model unchanged.” Check the answer in the editor.</p>
             <p>Save a backup, then turn on <strong>Allow editing (includes Undo)</strong>. Your assistant can now edit directly. Try “Make this case 20 mm wider.” Check the result and use <strong>Undo</strong> to return to the original size.</p>
-            <p>On the website, check <strong>Remember editing for Codex</strong> to skip the editing switch next time. After you approve a connection, Pliant restores your choice of direct editing or review for any Codex chat and project you connect in this browser.</p>
+            <p>Access starts read-only by default. On the website, check <strong>Remember editing for Codex</strong> to restore direct editing or review next time. This works with both manual and remembered pairing.</p>
           </li>
         </ol>
       </section>
@@ -98,7 +99,11 @@
         </div>
         <div class="questions">
           <details><summary>Who can see my model?</summary>
-            <p>Only the active assistant can use the connector to inspect the project you approved. The connection runs on this computer. Your assistant may send results such as measurements and preview images to its AI provider.</p>
+            <p>Only the active assistant can use the connector to inspect the connected project. If you remember pairing, a Codex chat can request a connection to your open website project without another confirmation. Your assistant may send results such as measurements and preview images to its AI provider.</p>
+          </details>
+          <details><summary>How do I stop automatic connections?</summary>
+            <p>Choose <strong>Forget pairing</strong> in Pliant Connector. Choose <strong>Disconnect</strong> as well to end an active session. You can pair one website browser at a time. Replacing it or clearing the site’s data requires a new pairing in the previous browser.</p>
+            <p>Keep one Pliant editor tab open. If several tabs or chats are competing, use <strong>Pliant → Connect assistant…</strong> and confirm the matching number manually. The local editor, Claude Desktop and Other MCP still use manual pairing.</p>
           </details>
           <details><summary>What changes need my approval?</summary>
             <p>When you allow editing, your assistant can change the model, use Undo and Redo, save, rename and export without further prompts from Pliant. Turn off editing to return to read-only access.</p>

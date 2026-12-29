@@ -121,6 +121,7 @@ import { createUI } from "./ui";
 import { mountCameraBar } from "./view-controls";
 import { createViewportTools, type WorkspaceTool } from "./viewport-tools";
 import { isLegacyCubicGrid, volumeLabel } from "./volume-store";
+import { canRememberPairing, codexPairingKey, pairedBrowser } from "./website-pairing";
 import { mountReleaseNotice, mountWhatsNew, returningToPliant } from "./whats-new";
 import { worldSettingsUI } from "./world-settings-ui";
 import { XRBrushPreview } from "./xr-brush-preview";
@@ -3008,9 +3009,9 @@ enclosureControlsUI = enclosureUI(
 const enclosureViewportGuide = new EnclosureViewportGuide(ui.viewport);
 xrRig.sculptureRoot.add(enclosureViewportGuide.group);
 let agentPanel: Promise<() => void> | undefined;
-function openAgentPanel() {
+function openAgentPanel(background = false) {
   if (agentPanel) {
-    void agentPanel.then((open) => open()).catch(() => {});
+    if (!background) void agentPanel.then((open) => open()).catch(() => {});
     return;
   }
   agentPanel = import("./agent-browser").then(({ mountAgentAccess, frameAgentBounds }) =>
@@ -3103,6 +3104,7 @@ function openAgentPanel() {
         },
       },
       !__AGENT_ENABLED__,
+      background,
     ),
   );
   void agentPanel.catch(() => {
@@ -3113,6 +3115,12 @@ function openAgentPanel() {
   });
 }
 if (__AGENT_ENABLED__) openAgentPanel();
+else if (canRememberPairing()) {
+  if (pairedBrowser()) openAgentPanel(true);
+  window.addEventListener("storage", (event) => {
+    if (event.key === codexPairingKey && pairedBrowser()) openAgentPanel(true);
+  });
+}
 measurementUI = precisionUI(
   precision,
   sidebarTools,

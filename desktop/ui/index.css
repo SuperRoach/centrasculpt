@@ -230,6 +230,32 @@ select {
 #match {
   margin-top: 10px;
 }
+#remember-option {
+  margin: 10px 0 16px;
+}
+#remember-option label {
+  display: flex;
+  justify-content: flex-start;
+  min-height: 32px;
+  gap: 8px;
+  cursor: pointer;
+}
+#remember-codex {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+#remember-scope {
+  margin-left: 26px;
+}
+#remembered {
+  padding: 12px 0;
+  gap: 16px;
+}
+#forget-codex {
+  min-height: 40px;
+}
 #pair .actions button {
   min-height: 44px;
 }

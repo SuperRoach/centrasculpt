@@ -1,3 +1,5 @@
+import { canRememberPairing, pairedBrowser, savePairing } from "./website-pairing";
+
 // Intentionally fixed. Changing the editor origin would hide its IndexedDB library.
 export const connectorUrl = "http://127.0.0.1:43126/mcp";
 
@@ -67,6 +69,84 @@ export async function requestPairing(
   }
 }
 
+export type CodexOffer = { tabId: string; offer: string; browserKey: string };
+
+// An opted-in browser announces availability, not model data. Only an
+// explicit Codex request can return a short-lived, tab-specific offer.
+export function listenForCodex(
+  project: () => { project: { id: string } },
+  available: () => boolean,
+  connect: (offer: CodexOffer) => void,
+  forgotten: () => void,
+) {
+  const tabId = crypto.randomUUID();
+  let pending = false;
+  let next = 0;
+  let suspended = false;
+  const check = async () => {
+    if (pending || suspended || Date.now() < next || !available()) return;
+    const browserKey = pairedBrowser();
+    if (!browserKey) return;
+    pending = true;
+    const owner = project();
+    const projectId = owner.project.id;
+    const current = () =>
+      !suspended &&
+      available() &&
+      project() === owner &&
+      owner.project.id === projectId &&
+      pairedBrowser() === browserKey;
+    try {
+      const permission = await loopbackPermission();
+      if (!current() || (permission && permission.state !== "granted")) return;
+      const response = await fetch(connectorUrl + "/codex/ready", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "origin",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + browserKey },
+        body: JSON.stringify({ tabId, projectId }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (response.status === 403 && current()) {
+        if (savePairing()) forgotten();
+        return;
+      }
+      if (!response.ok) return;
+      const { offer } = await response.json();
+      if (current() && typeof offer === "string" && /^[a-f0-9]{64}$/.test(offer))
+        connect({ tabId, offer, browserKey });
+    } catch {
+      // Connector can be closed. Never open a dialog or retry an edit.
+      next = Date.now() + 3000;
+    } finally {
+      pending = false;
+    }
+  };
+  const timer = setInterval(() => void check(), 1000);
+  window.addEventListener("pagehide", (event) => {
+    suspended = true;
+    if (!event.persisted) clearInterval(timer);
+    const key = pairedBrowser();
+    if (!key) return;
+    void fetch(connectorUrl + "/codex/leave", {
+      method: "POST",
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "origin",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+      body: JSON.stringify({ tabId, projectId: project().project.id }),
+      keepalive: true,
+    }).catch(() => {});
+  });
+  window.addEventListener("pageshow", () => {
+    suspended = false;
+  });
+  void check();
+}
+
 export async function pairEditor(
   project: string,
   projectId: string,
@@ -77,7 +157,8 @@ export async function pairEditor(
     onWait: () => void;
     onRetry: () => void;
   },
-): Promise<{ token: string; assistant: string }> {
+  invitation?: CodexOffer,
+): Promise<{ token: string; assistant: string; browserKey?: string }> {
   const contact = async (route: string, data: object, token?: string) => {
     let response: Response;
     try {
@@ -118,14 +199,32 @@ export async function pairEditor(
     }
     return result;
   };
-  const pair = await contact("/pair", {
+  const details = {
     project,
     projectId,
     version: __APP_VERSION__,
     protocol: 1,
+    schema: __CONNECTOR_SCHEMA__,
+  };
+  if (invitation && browser) {
+    const state = await contact(
+      "/codex/connect",
+      {
+        ...details,
+        tabId: invitation.tabId,
+        offer: invitation.offer,
+      },
+      invitation.browserKey,
+    );
+    if (state.assistant !== "Codex" || !/^[a-f0-9]{64}$/.test(state.token))
+      throw new Error("Check the chat and project in Pliant Connector.");
+    return { token: state.token, assistant: "Codex" };
+  }
+  const pair = await contact("/pair", {
+    ...details,
+    rememberCodex: !!browser && canRememberPairing(),
     // Older connectors ignore this hint and show the original six digits.
     codeDigits: 3,
-    schema: __CONNECTOR_SCHEMA__,
   });
   if (
     typeof pair.code !== "string" ||
@@ -143,7 +242,11 @@ export async function pairEditor(
       if (state.pending) continue;
       if (typeof state.assistant !== "string" || !/^[a-f0-9]{64}$/.test(state.token)) break;
       received = true;
-      return { token: state.token, assistant: state.assistant };
+      return {
+        token: state.token,
+        assistant: state.assistant,
+        browserKey: browser && state.assistant === "Codex" ? state.browserKey : undefined,
+      };
     }
     throw new Error("Pairing expired. Connect again to get a new code.");
   } finally {

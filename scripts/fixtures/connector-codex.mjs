@@ -79,7 +79,11 @@ export async function launchConnectorCodex(root, helper, host, clients) {
       detail: "toolsAndAuthOnly",
     });
     const items = Object.values(catalog.data.find((s) => s.name === "pliant").tools);
-    assert.equal(toolCatalogFingerprint(items), schemaFingerprint);
+    // Older packaged helpers expose only the editor tools. New Codex helpers
+    // also offer an explicit local pairing action outside that shared schema.
+    const shared = items.filter((tool) => tool.name !== "connect_to_pliant");
+    assert.equal(toolCatalogFingerprint(shared), schemaFingerprint);
+    if (!helper) assert.equal(items.length, shared.length + 1);
     async function call(tool, args = {}) {
       const data = await rpc("mcpServer/tool/call", {
         threadId,

@@ -12,6 +12,7 @@ const text = (id, value) => {
 };
 const assistant = element("assistants");
 const editor = element("editors");
+const remember = element("remember-codex");
 const brand = document.querySelector(".brand");
 brand.insertAdjacentHTML("afterbegin", markSvg);
 bindMark(brand.querySelector("svg"));
@@ -19,6 +20,7 @@ let setup = labels[0];
 let latest;
 let inFlight = false;
 let choiceFor;
+let rememberFor;
 let manual = false;
 let suggestionKey;
 
@@ -75,6 +77,7 @@ function render() {
   // another tab or silently replace it if the selected chat closes.
   if (choiceFor !== request?.id) {
     choiceFor = request?.id;
+    rememberFor = undefined;
     manual = false;
     delete assistant.dataset.picked;
     delete assistant.dataset.options;
@@ -94,6 +97,21 @@ function render() {
     assistant.value = detected ? detected.id : "";
   suggestionKey = detected ? requester.key : undefined;
   const client = assistants.find((a) => a.id === assistant.value);
+  // Consent belongs to this exact choice, even if another chat has the same label.
+  const canRemember = !active && request?.canRemember === true && client?.label === "Codex";
+  if (!canRemember || rememberFor !== client.id) remember.checked = false;
+  rememberFor = canRemember ? client.id : undefined;
+  remember.disabled = !canRemember || locked;
+  show("remember-option", canRemember);
+  show("replace-browser", latest.rememberedCodex === true);
+  show("remembered", latest.rememberedCodex === true);
+  text(
+    "pairing-help",
+    active
+      ? "Forgetting this pairing leaves the current session connected."
+      : "Open one project on the website and ask Codex to “Connect to Pliant”.",
+  );
+  element("forget-codex").disabled = locked;
   show("detected", !!detected);
   if (detected) text("chat-name", `Detected ${detected.connectionName}`);
   show("assistant-choice", !detected && (assistants.length > 1 || !client));
@@ -132,7 +150,12 @@ function render() {
   } else if (chat && !editors.length) {
     text("status", "Chat detected");
     text("title", `${name(chat)} is ready`);
-    text("detail", "In your project, choose Pliant → Connect assistant… to finish pairing.");
+    text(
+      "detail",
+      latest.rememberedCodex
+        ? "Keep one project open in the paired browser. For manual pairing, choose Pliant → Connect assistant… in the editor."
+        : "In your project, choose Pliant → Connect assistant… to finish pairing.",
+    );
   } else {
     text(
       "status",
@@ -262,7 +285,12 @@ element("approve").onclick = () => {
   const id = assistant.value;
   const tab = editor.value;
   const key = suggestionKey;
-  return run(() => bridge.approve(id, tab, key));
+  const savePairing = !remember.disabled && remember.checked;
+  return run(() => bridge.approve(id, tab, key, savePairing));
+};
+element("forget-codex").onclick = () => {
+  remember.checked = false;
+  return run(() => bridge.forgetCodex());
 };
 element("reject").onclick = () => run(() => bridge.reject(editor.value));
 element("disconnect").onclick = () => run(() => bridge.disconnect(false));

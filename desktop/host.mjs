@@ -3,8 +3,9 @@ import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { startAgentBridge } from "../scripts/agent-bridge.mjs";
 import { schemaFingerprint } from "../scripts/agent-schemas.mjs";
+import { rememberedCodex } from "./remember-codex.mjs";
 import { serveEditor } from "./runtime-editor.mjs";
-import { failure, secret, serveAssistants } from "./runtime-ipc.mjs";
+import { failure, secret, serveAssistants, settings } from "./runtime-ipc.mjs";
 
 const editorRoutes = new Set([
   "/approve",
@@ -15,6 +16,7 @@ const editorRoutes = new Set([
   "/revoke",
 ]);
 const pairRoutes = new Set(["/pair", "/pair/status", "/pair/cancel"]);
+const codexRoutes = new Set(["/codex/ready", "/codex/connect", "/codex/leave"]);
 const lifetime = 120000;
 const requestWindow = 60000;
 const lease = 10000;
@@ -53,13 +55,14 @@ function forward(grant, path, body, { assistant = false, png = false, signal } =
 export async function startHost({
   dist,
   onChange = () => {},
-  directory,
+  directory = settings,
   port = 43126,
   website = "https://pliantsculpt.com",
 } = {}) {
   if (!dist || !/^https:\/\//.test(website) || new URL(website).origin !== website)
     throw new Error("Expected a built editor and one exact HTTPS origin.");
   const assistants = new Map();
+  const remembered = rememberedCodex(directory, website);
   // Names are stable for this process, including when another chat disconnects.
   const assistantNumbers = new Map();
   const editors = new Map();
@@ -99,13 +102,15 @@ export async function startHost({
   }
   function snapshot() {
     return {
+      rememberedCodex: remembered.enabled(),
       assistants: [...assistants.values()],
       requester: requester && { ...requester },
-      editors: [...editors.values()].map(({ id, project, origin, code }) => ({
+      editors: [...editors.values()].map(({ id, project, origin, code, canRemember }) => ({
         id,
         project,
         origin,
         code,
+        canRemember,
       })),
       switching: starting || !!active?.stopping,
       active: active
@@ -124,6 +129,7 @@ export async function startHost({
   }
   function release(grant) {
     if (!grant || grant !== active) return;
+    remembered.cancel();
     lastRelease = { id: grant.assistant.id, until: Date.now() + lease };
     requester = null;
     active = undefined;
@@ -141,35 +147,46 @@ export async function startHost({
     for (const [id, editor] of editors) if (now >= editor.expires) removeEditor(id);
     if (active && now >= active.until) release(active);
   }
-  async function approve(assistantId, editorId, suggestionKey) {
+  async function approve(assistantId, editorId, suggestionKey, remember = false) {
     expire();
     const editor = editors.get(editorId);
+    if (remember && (!editor?.canRemember || assistants.get(assistantId)?.label !== "Codex"))
+      throw new Error("Choose Codex and a supported website browser.");
+    await activate(assistantId, editor, suggestionKey, remember);
+  }
+  async function activate(assistantId, editor, suggestionKey, remember, attempt) {
     const assistant = assistants.get(assistantId);
     if (!editor || !assistant || closed)
       throw new Error("Choose a running assistant and a current project request.");
     if (active || starting) throw new Error("Disconnect the current session before switching.");
     // A renderer refresh may be queued when the user presses Connect.
     const matches = () =>
-      suggestionKey === undefined ||
-      (requester?.key === suggestionKey &&
-        requester?.assistantId === assistantId &&
-        Date.now() < requester.until);
+      (attempt ? remembered.valid(attempt) && !editors.size : editors.get(editor.id) === editor) &&
+      (suggestionKey === undefined ||
+        (requester?.key === suggestionKey &&
+          requester?.assistantId === assistantId &&
+          Date.now() < requester.until));
     if (!matches()) throw new Error("The chat request changed. Check the assistant and try again.");
     starting = true;
     notify();
     try {
       const bridge = await startAgentBridge({ origin: url, installed: true });
-      if (
-        closed ||
-        editors.get(editorId) !== editor ||
-        !assistants.has(assistantId) ||
-        !matches() ||
-        editor.expires <= Date.now()
-      ) {
+      if (closed || !assistants.has(assistantId) || !matches() || editor.expires <= Date.now()) {
         await bridge.close();
         throw new Error("Connection changed. Connect again.");
       }
-      editors.delete(editorId);
+      let browserKey;
+      if (remember) {
+        try {
+          browserKey = remembered.remember();
+        } catch {
+          await bridge.close();
+          throw new Error(
+            "Couldn’t remember this browser. Uncheck Remember pairing to connect once.",
+          );
+        }
+      }
+      editors.delete(editor.id);
       requester = null;
       active = {
         editor,
@@ -177,6 +194,9 @@ export async function startHost({
         localOrigin: url,
         bridge,
         token: secret(),
+        browserKey,
+        attempt,
+        collected: !!attempt,
         client: null,
         editing: false,
         mode: "read-only",
@@ -184,10 +204,16 @@ export async function startHost({
         requests: 0,
         until: Date.now() + lease,
       };
+      return active;
     } finally {
       starting = false;
       notify();
     }
+  }
+  function forgetCodex() {
+    remembered.forget();
+    if (active) active.browserKey = undefined;
+    notify();
   }
   async function disconnect(cancel = false) {
     const grant = active;
@@ -201,8 +227,40 @@ export async function startHost({
       await delay(100);
     }
   }
+  // Only the explicit Codex tool can start a short invitation. Normal
+  // status probes and scene discovery continue to suggest a chat only.
+  async function connectCodex(id, signal) {
+    if (assistants.get(id)?.label !== "Codex") return failure("Use Codex to request pairing.");
+    if (active || starting) {
+      if (starting || (active?.attempt && !active.ready && active.assistant.id !== id))
+        remembered.cancel();
+      if (active?.assistant.id !== id || !active.client)
+        return failure("Another connection is in progress. Check Pliant Connector.");
+      return call(id, "get_connection_status", {}, signal);
+    }
+    noteRequester(id, false);
+    const attempt = !editors.size && requester?.assistantId === id && remembered.start(id, signal);
+    if (attempt) {
+      try {
+        while (!closed && assistants.has(id) && remembered.valid(attempt)) {
+          if (active?.attempt === attempt) {
+            if (active.ready) {
+              active.attempt = undefined;
+              return call(id, "get_connection_status", {}, signal);
+            }
+          } else if (active || editors.size || requester?.assistantId !== id) break;
+          await delay(75);
+        }
+      } finally {
+        if (active?.attempt === attempt) release(active);
+        if (remembered.valid(attempt)) remembered.cancel();
+      }
+    }
+    return call(id, "get_connection_status", {}, signal);
+  }
   async function call(id, name, args, signal) {
     expire();
+    if (name === "connect_to_pliant") return connectCodex(id, signal);
     const grant = active;
     const status = name === "get_connection_status";
     const connectionName = assistants.get(id)?.connectionName;
@@ -275,7 +333,7 @@ export async function startHost({
     const request = new URL(req.url, url);
     const path = request.pathname.slice(4);
     if (
-      (!editorRoutes.has(path) && !pairRoutes.has(path)) ||
+      (!editorRoutes.has(path) && !pairRoutes.has(path) && !codexRoutes.has(path)) ||
       (request.search && path !== "/preview-image")
     )
       return deny("Unknown editor route.", 404);
@@ -301,7 +359,22 @@ export async function startHost({
     const data = png ? {} : JSON.parse(body.toString("utf8"));
     const auth = req.headers.authorization;
     expire();
-    if (path === "/pair") {
+    if (codexRoutes.has(path)) {
+      if (origin !== website || !remembered.trusted(auth)) return deny("Pair this browser again.");
+      if (
+        !/^[a-f0-9-]{36}$/i.test(data.tabId) ||
+        typeof data.projectId !== "string" ||
+        !data.projectId ||
+        data.projectId.length > 128
+      )
+        return deny("Invalid editor.", 400);
+      if (path === "/codex/ready") return send(200, remembered.ready(data.tabId, data.projectId));
+      if (path === "/codex/leave") {
+        remembered.leave(data.tabId);
+        return send(200, {});
+      }
+    }
+    if (path === "/pair" || path === "/codex/connect") {
       if (data.protocol !== 1 || data.schema !== schemaFingerprint)
         return deny(
           "The editor and connector need compatible versions. Save your work before updating either one.",
@@ -317,6 +390,21 @@ export async function startHost({
       )
         return deny("Check the project name.", 400);
       if (editors.size >= 8) return deny("Dismiss older requests in Pliant Connector.", 429);
+      if (path === "/codex/connect") {
+        const attempt = remembered.claim(data);
+        if (!attempt || active || starting || editors.size || requester?.assistantId !== attempt.id)
+          return deny("Check the project and chat in Pliant Connector.");
+        const editor = {
+          id: randomUUID(),
+          project: data.project,
+          projectId: data.projectId,
+          origin,
+          expires: attempt.until,
+        };
+        const next = await activate(attempt.id, editor, requester.key, false, attempt);
+        return send(200, { assistant: next.assistant.label, token: next.token });
+      }
+      remembered.cancel();
       // The number distinguishes tabs for a visual check. Only the ticket
       // and the approved session can collect a grant. Older editors need six digits.
       const short = data.codeDigits === 3;
@@ -329,6 +417,7 @@ export async function startHost({
         project: data.project,
         projectId: data.projectId,
         origin,
+        canRemember: origin === website && data.rememberCodex === true,
         ticket: secret(),
         code,
         expires: Date.now() + lifetime,
@@ -345,14 +434,16 @@ export async function startHost({
         if (path === "/pair/cancel") removeEditor(pending.id);
         return send(200, { pending: true });
       }
-      if (!grant || !match(grant.editor) || grant.collected)
+      if (!grant || grant.collected || !match(grant.editor))
         return deny("Pairing declined or expired. Connect again.");
       grant.collected = true;
       if (path === "/pair/cancel") {
         release(grant);
         return send(200, {});
       }
-      return send(200, { assistant: grant.assistant.label, token: grant.token });
+      const browserKey = grant.browserKey;
+      grant.browserKey = undefined;
+      return send(200, { assistant: grant.assistant.label, token: grant.token, browserKey });
     }
     if (
       !grant ||
@@ -364,6 +455,10 @@ export async function startHost({
     if (path === "/revoke") {
       release(grant);
       return send(200, {});
+    }
+    if (grant.attempt && !remembered.valid(grant.attempt)) {
+      release(grant);
+      return deny();
     }
     if (!png && data.projectId !== grant.editor.projectId) {
       release(grant);
@@ -404,6 +499,7 @@ export async function startHost({
       notify();
     }
     if (path === "/poll") {
+      grant.ready = true;
       grant.until = Date.now() + lease;
       if (
         typeof data.projectName === "string" &&
@@ -472,6 +568,7 @@ export async function startHost({
   return {
     url,
     snapshot,
+    forgetCodex,
     approve,
     disconnect,
     reject: removeEditor,

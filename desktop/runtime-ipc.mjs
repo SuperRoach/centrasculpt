@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { schemaFingerprint } from "../scripts/agent-schemas.mjs";
 import { labels } from "./setup.mjs";
 
-const settings = join(homedir(), ".pliant-connector");
+export const settings = join(homedir(), ".pliant-connector");
 export const secret = () => randomBytes(32).toString("hex");
 export const failure = (message) => ({ ok: false, error: { code: "agent_access", message } });
 const wire = (socket, msg) => socket.write(JSON.stringify(msg) + "\n");

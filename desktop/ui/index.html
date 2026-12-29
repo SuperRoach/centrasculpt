@@ -40,13 +40,31 @@
         <p id="ids" role="status" hidden></p>
         <p id="hint"></p>
         <div id="proposal" hidden>
-          <p>Access starts <strong>read-only</strong>. The assistant’s provider may receive measurements and previews. You can allow editing in the editor.</p>
+          <p>Access starts <strong>read-only</strong> unless the website restores a saved editing mode. The assistant’s provider may receive measurements and previews.</p>
+          <div id="remember-option" hidden>
+            <label>
+              <input type="checkbox" id="remember-codex" aria-describedby="remember-scope">
+              Remember pairing for Codex
+            </label>
+            <small id="remember-scope">
+              Any Codex chat can connect on request to any project you open on the website in this browser.
+              Your saved editing mode applies automatically.
+              <span id="replace-browser" hidden>This replaces the previously paired browser.</span>
+            </small>
+          </div>
           <div class="actions">
             <button type="button" id="approve" class="primary">Connect</button>
             <button type="button" id="reject">Decline</button>
           </div>
         </div>
       </section>
+      <div class="field" id="remembered" hidden>
+        <div>
+          <strong>Codex pairing saved</strong>
+          <small id="pairing-help"></small>
+        </div>
+        <button type="button" id="forget-codex" aria-describedby="pairing-help">Forget pairing</button>
+      </div>
       <details id="options" open>
         <summary id="options-title" hidden>Assistant setup and editors</summary>
         <section aria-labelledby="setup-title">
@@ -59,7 +77,7 @@
           <div id="codex">
             <p>
               Set up the local <strong>pliant</strong> server in Codex and remember approval for
-              all its current and future tools. Each connection starts <strong>read-only</strong>.
+              all its current and future tools. Access is <strong>read-only</strong> by default.
               Choose <strong>Allow editing</strong> in Pliant to let Codex make changes.
             </p>
             <button type="button" class="primary" id="setup-codex">Set up Codex</button>

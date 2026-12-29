@@ -2,6 +2,7 @@
 // intercepted in a disposable profile. No desktop app or public server is used.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 
 const site = "https://editor.invalid";
@@ -234,6 +235,81 @@ async function checkRememberedEditing(browser) {
   console.log("PASS remembered website editing, review, assistant isolation and opt-out");
 }
 
+async function checkRememberedPairing(browser) {
+  const browserKey = "c".repeat(64);
+  const offer = "d".repeat(64);
+  const actions = [];
+  let ready = 0;
+  let editing = false;
+  let forgotten = false;
+  let target;
+  const { page, errors } = await editorPage(browser, "granted", (route, url, request) => {
+    const reply = (json, status = 200) => route.fulfill({ headers, json, status });
+    const data = request.postDataJSON();
+    if (url.href === pair) {
+      assert.equal(data.rememberCodex, true);
+      actions.push("pair");
+      return reply({ ticket: "a".repeat(64), code: "327" });
+    }
+    if (url.href === `${pair}/status`)
+      return reply({ assistant: "Codex", token: "b".repeat(64), browserKey });
+    if (url.pathname === "/mcp/codex/ready") {
+      ready++;
+      assert.equal(request.headers().authorization, `Bearer ${browserKey}`);
+      if (forgotten) return reply({}, 403);
+      target = data;
+      return reply({ offer });
+    }
+    if (url.pathname === "/mcp/codex/connect") {
+      assert.equal(request.headers().authorization, `Bearer ${browserKey}`);
+      assert.equal(data.tabId, target.tabId);
+      assert.equal(data.projectId, target.projectId);
+      assert.equal(data.offer, offer);
+      actions.push("reconnect");
+      return reply({ assistant: "Codex", token: "e".repeat(64) });
+    }
+    if (url.pathname === "/mcp/approve" || url.pathname === "/mcp/permission") {
+      editing = data.editing;
+      actions.push(editing ? data.mode : "read-only");
+      return reply({ approved: true, editing });
+    }
+    if (url.pathname === "/mcp/poll") return reply({ approved: true, editing, job: null });
+    if (url.pathname === "/mcp/revoke" || url.pathname === "/mcp/codex/leave") return reply({});
+    return route.abort();
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const checkbox = (name) => page.getByRole("checkbox", { name, exact: true });
+  const status = page.locator(".agent-access-status");
+  const saved = () => page.evaluate((key) => Object.values(localStorage).includes(key), browserKey);
+  await page.goto(site);
+  await expect(button("Pliant project menu")).toBeVisible();
+  assert.equal(ready, 0);
+  assert.deepEqual(actions, []);
+  await button("Pliant project menu").click();
+  await button("Connect assistant…").click();
+  await expect(status).toContainText("Connected · read-only");
+  assert.equal(await saved(), true);
+  await checkbox("Allow editing (includes Undo)").check();
+  await expect(status).toContainText("Connected · direct");
+  await checkbox("Remember editing for Codex").check();
+  assert.equal(ready, 0);
+
+  // Reload and wait for the Codex offer without clicking either Connect button.
+  await page.reload();
+  await expect(status).toContainText("Connected · direct", { timeout: 10000 });
+  assert.deepEqual(actions, ["pair", "read-only", "direct", "reconnect", "read-only", "direct"]);
+  await expect(checkbox("Remember editing for Codex")).toBeChecked();
+  forgotten = true;
+  await button("Revoke access").click();
+  await expect.poll(saved).toBe(false);
+  const stopped = ready;
+  await delay(1300);
+  assert.equal(ready, stopped, "A forgotten pairing kept announcing this tab");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("PASS remembered Codex pairing, automatic editing and forgotten browser");
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 });
@@ -249,6 +325,7 @@ try {
   ])
     await check(browser, scenario);
   await checkRememberedEditing(browser);
+  await checkRememberedPairing(browser);
 } finally {
   await browser.close();
 }

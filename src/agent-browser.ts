@@ -8,8 +8,10 @@ import { captureEnclosure, previewModes } from "./agent-enclosure-preview";
 import { AgentFeedback } from "./agent-feedback";
 import { captureScenePreview } from "./agent-preview";
 import {
+  type CodexOffer,
   connectorUrl,
   LocalAccessDenied,
+  listenForCodex,
   loopbackPermission,
   pairEditor,
 } from "./connector-pairing";
@@ -24,6 +26,7 @@ import { readAgentEditingPreference, saveAgentEditingPreference } from "./agent-
 import type { IndependentLayers } from "./independent-layers";
 import { ModellingAPI } from "./modelling-api";
 import { websiteEditingControls } from "./website-editing";
+import { canRememberPairing, pairedBrowser, savePairing } from "./website-pairing";
 
 export function mountAgentAccess(
   editor: () => IndependentLayers,
@@ -56,6 +59,7 @@ export function mountAgentAccess(
     ) => Promise<object>;
   },
   installed = false,
+  background = false,
 ) {
   // Never use development discovery or its saved editing preference on the website.
   installed = installed || !__AGENT_ENABLED__;
@@ -125,6 +129,14 @@ export function mountAgentAccess(
   const review = panel.querySelector<HTMLInputElement>(".agent-access-review input")!;
   const websiteEditing = website ? websiteEditingControls() : undefined;
   if (websiteEditing) help.before(websiteEditing.element);
+  const pairingNote = document.createElement("small");
+  if (website) help.after(pairingNote);
+  const syncPairing = () => {
+    pairingNote.textContent = pairedBrowser()
+      ? "Codex pairing saved. Choose Forget pairing in Pliant Connector to stop automatic connections."
+      : "";
+  };
+  if (website) syncPairing();
   const describeEditing = () => {
     panel.querySelector("small#agent-edit-scope")!.textContent = review.checked
       ? "Pliant will ask you to review each model change, Undo, Redo, Library save, rename or download."
@@ -719,7 +731,7 @@ export function mountAgentAccess(
     return token;
   };
   reset("Not connected");
-  const beginConnection = async (fromMenu = false) => {
+  const beginConnection = async (fromMenu = false, invitation?: CodexOffer) => {
     if (approved || pairing || disposed) return;
     connect.disabled = true;
     setStatus("Connecting…");
@@ -729,6 +741,7 @@ export function mountAgentAccess(
     const attempt = { controller, owner, projectId };
     const saved = websiteEditing?.beforePairing();
     let token: string | undefined;
+    let browserKey: string | undefined;
     try {
       if (installed) {
         pairing = attempt;
@@ -739,6 +752,8 @@ export function mountAgentAccess(
         };
         const permission = website ? await loopbackPermission() : undefined;
         checkProject();
+        if (invitation && (pairedBrowser() !== invitation.browserKey || blocked()))
+          throw new Error("Check the project before connecting.");
         if (permission?.state === "denied") throw new LocalAccessDenied();
         panel.dataset.state = "disconnected";
         localAccess.hidden = !website || permission?.state === "granted";
@@ -800,8 +815,10 @@ export function mountAgentAccess(
                 },
               }
             : undefined,
+          invitation,
         );
         token = pair.token;
+        browserKey = pair.browserKey;
         controller.signal.throwIfAborted();
         assistant = pair.assistant;
       } else token = await discoverSession();
@@ -817,6 +834,12 @@ export function mountAgentAccess(
         return;
       }
       approvedProject = { id: projectId, owner };
+      if (website && browserKey) {
+        if (savePairing(browserKey)) syncPairing();
+        else
+          pairingNote.textContent =
+            "This browser couldn’t save the pairing. Connect manually next time.";
+      }
       if (installed) grantExpiry = Date.now() + 9000;
       showConnected(editing);
       // A saved mode never replaces pairing or the read-only handshake.
@@ -1005,7 +1028,7 @@ export function mountAgentAccess(
           discoveryBusy = false;
         });
     }
-    if (!approved || polling) return;
+    if (!approved || polling || pairing) return;
     if (!live()) {
       disconnect("Connection expired. Connect again to resume.");
       return;
@@ -1530,6 +1553,17 @@ export function mountAgentAccess(
     dismiss.focus();
     if (installed && !approved && !pairing && !disposed) void beginConnection(true);
   };
-  if (installed) open();
+  if (website && canRememberPairing()) {
+    listenForCodex(
+      editor,
+      () => !disposed && !approved && !pairing && !blocked(),
+      (offer) => {
+        reveal();
+        void beginConnection(false, offer);
+      },
+      syncPairing,
+    );
+  }
+  if (installed && !background) open();
   return open;
 }

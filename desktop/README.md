@@ -12,13 +12,17 @@ To remember approvals manually, choose **Copy rule** and place `default_tools_ap
 
 Choose **Open local editor** or **Open website**. In your project, choose **Pliant → Connect assistant…**. Ask the Codex chat you want to “Connect to Pliant”. Check the three digits, site and project in Pliant Connector, then click **Connect** for your assistant. You start read-only. Older editors and connectors show six digits. Always match the full number.
 
-With several assistants open, Pliant preselects a single Codex connection that called `get_connection_status` or `scene_summary` within the last minute while disconnected. You can start from the editor or the chat. An idle helper, tool discovery and window focus do not count. If several chats ask, pick the connection name from `get_connection_status.connectionName`. Use **Change** to override a suggestion. A chat request cannot approve a project or switch an active connection.
+With several assistants open, Pliant preselects a single requesting Codex chat. If several chats ask, pick the connection name from `get_connection_status.connectionName`. Use **Change** to override a suggestion. A request never switches an active connection.
+
+For the website, optionally select **Remember pairing for Codex** before clicking **Connect**. This authorizes any chat using the Codex helper to request a connection to any project open in that browser. It applies to the Codex setup on this computer, across chats. Restart Codex after updating the app. With Connector running and one website editor tab open, ask the chat to “Connect to Pliant”. The helper calls `connect_to_pliant` once. Passive status checks, project reads and discovery cannot trigger automatic pairing. Ambiguous requests require a manual choice.
+
+Connector stores a digest for one browser. The website stores its pairing key in this browser’s local site data and checks for requests while available. Each connection gets a new session token. **Forget pairing** in Connector disables future automatic connections. **Disconnect** ends the active session. Replacing the remembered browser or clearing its site data requires a fresh manual pairing.
 
 Turn on **Allow editing (includes Undo)** for direct changes, Undo, Redo, saves, renames and exports. Turn it off to return to read-only access. If you want to approve each action, select **Review before applying** before enabling editing. A proposal you explicitly request always needs review.
 
 On the website, **Remember editing for Codex** restores your editing mode after each approved pairing in this browser. It applies to every project and chat you connect under that assistant type. Codex, Claude Desktop and Other MCP have separate preferences. All Other MCP clients share one preference. Uncheck the option to forget it, or turn off editing to forget it and go read-only immediately.
 
-Disconnect before switching. If a job is running you can wait or cancel it. Each new connection needs your approval. The bundled local editor always starts read-only. Use a `.form` file to move between the local and website libraries. The selected assistant can send tool results to its provider.
+Disconnect before switching. If a job is running you can wait or cancel it. The bundled local editor always requires manual pairing and starts read-only. Use a `.form` file to move between the local and website libraries. The selected assistant can send tool results to its provider.
 
 To remove the connector, disconnect, remove its MCP entry or extension from each assistant and uninstall the app. Keep your browser profile and site data to retain the libraries. Export valuable projects first.
 

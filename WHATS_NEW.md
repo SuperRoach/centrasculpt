@@ -1,3 +1,7 @@
+### Pliant 0.10.11 · 29 December 2026
+
+- On the website, you can remember pairing for Codex. After the first match, ask Codex to connect to your open project. Choose whether to remember editing separately.
+
 ### Pliant 0.10.10 · 29 December 2026
 
 - Broad Clay reuses more of the work needed to read, shape and update a row of samples when a stroke begins.

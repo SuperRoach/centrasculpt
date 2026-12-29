@@ -69,7 +69,9 @@ async function fixture(t) {
     await waitFor(() => host.snapshot().assistants.some((a) => !before.has(a.id)));
     const id = host.snapshot().assistants.find((a) => !before.has(a.id)).id;
     const catalog = await c.listTools();
-    assert.deepEqual(catalog.tools.map((t) => t.name).sort(), Object.keys(tools).sort());
+    const expected = Object.keys(tools);
+    if (label === "Codex") expected.push("connect_to_pliant");
+    assert.deepEqual(catalog.tools.map((t) => t.name).sort(), expected.sort());
     return {
       id,
       close: () => c.close(),

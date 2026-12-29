@@ -118,9 +118,10 @@ async function start() {
     setupCodex(process.env.CODEX_HOME || join(app.getPath("home"), ".codex"), helper),
   );
   bind("extension", extension);
-  bind("approve", (assistant, editor, suggestionKey) =>
-    host.approve(assistant, editor, suggestionKey),
+  bind("approve", (assistant, editor, suggestionKey, rememberCodex) =>
+    host.approve(assistant, editor, suggestionKey, rememberCodex === true),
   );
+  bind("forget-codex", () => host.forgetCodex());
   bind("reject", (editor) => host.reject(editor));
   bind("disconnect", (cancel) => host.disconnect(cancel === true));
 
