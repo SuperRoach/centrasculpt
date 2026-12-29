@@ -64,8 +64,13 @@ const press = (t) =>
 const release = (t) =>
   Object.assign(t.buttons.trigger, { pressed: false, justPressed: false, rawValue: 0 });
 for (const backend of ["sparse", "dense"])
-  test(`live XR ${backend} clay accepts the next press before display drain and preserves each Undo`, () => {
+  test(`live XR ${backend} clay accepts the next press before display drain and preserves each Undo`, (t) => {
     const f = setup(false, newClayVolume(64, false, backend));
+    // Force a real one-chunk slice. On fast hosts the normal time budget
+    // can finish the entire dab before this test exercises re-entry.
+    const runtime = f.layers.active;
+    const rebuild = runtime.rebuildClayFrame.bind(runtime);
+    t.mock.method(runtime, "rebuildClayFrame", () => rebuild(0));
     const { layer, volume } = f.layers.active;
     const capture = () => volume.readRegion({ min: [0, 0, 0], max: [63, 63, 63] }).values;
     const before = capture(),

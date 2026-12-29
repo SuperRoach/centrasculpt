@@ -207,3 +207,31 @@ test("predictive slices preserve dirty order and always service the first chunk"
     baseline.dispose();
   }
 });
+
+test("published chunk bounds match Three for indexed, expanded and cleared surfaces", () => {
+  for (const indexed of [false, true]) {
+    const volume = new SparseSDFVolume(33, 1);
+    volume.brush(new Vector3(-0.25, 0.125, 0), 0.51, "add", 1, undefined, 0.6, true);
+    const mesh = new IncrementalMesher(volume, 16, false, indexed);
+    try {
+      const check = () => {
+        const { updates } = mesh.rebuildChunks();
+        for (const { geometry } of updates) {
+          const box = geometry.boundingBox.clone();
+          const sphere = geometry.boundingSphere.clone();
+          geometry.computeBoundingBox();
+          geometry.computeBoundingSphere();
+          assert.deepEqual(box, geometry.boundingBox);
+          assert.deepEqual(sphere, geometry.boundingSphere);
+        }
+        return updates.some((x) => x.geometry.attributes.position.count > 0);
+      };
+      assert(check());
+      volume.brush(new Vector3(), 2, "subtract", 1, undefined, 0.6, true);
+      mesh.invalidate();
+      assert.equal(check(), false);
+    } finally {
+      mesh.dispose();
+    }
+  }
+});

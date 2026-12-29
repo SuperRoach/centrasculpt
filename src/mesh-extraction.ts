@@ -76,17 +76,69 @@ const cellTriangles = Array.from({ length: 256 }, (_, mask) => {
   return triangles;
 });
 
+function classify(values: number[], zeroTolerance: number): number {
+  let pattern = 0;
+  for (let i = 0; i < 8; i++) {
+    if (Math.abs(values[i]) <= zeroTolerance) values[i] = 0;
+    if (values[i] < 0) pattern |= 1 << i;
+  }
+  return pattern;
+}
+
+// Positive keeps the two trailing vertices, negative reverses them.
+// Both extraction paths use the same arithmetic for degenerate cuts.
+function winding(
+  a: readonly number[],
+  b: readonly number[],
+  c: readonly number[],
+  exteriorPoint: readonly number[],
+  interiorPoint: readonly number[],
+  areaTolerance: number,
+): number {
+  const abx = b[0] - a[0],
+    aby = b[1] - a[1],
+    abz = b[2] - a[2],
+    acx = c[0] - a[0],
+    acy = c[1] - a[1],
+    acz = c[2] - a[2],
+    nx = aby * acz - abz * acy,
+    ny = abz * acx - abx * acz,
+    nz = abx * acy - aby * acx;
+  // Exact-zero lattice intersections can collapse a tetrahedron to a line or
+  // point. Do not publish zero-area primitives (picking/export/reconstruction).
+  // A single component above the threshold already proves the triangle
+  // survives. Preserve the exact length test for near-degenerate cuts.
+  if (
+    Math.abs(nx) <= areaTolerance &&
+    Math.abs(ny) <= areaTolerance &&
+    Math.abs(nz) <= areaTolerance &&
+    Math.hypot(nx, ny, nz) <= areaTolerance
+  )
+    return 0;
+  return nx * (exteriorPoint[0] - interiorPoint[0]) +
+    ny * (exteriorPoint[1] - interiorPoint[1]) +
+    nz * (exteriorPoint[2] - interiorPoint[2]) <
+    0
+    ? -1
+    : 1;
+}
+
 /** The sparse normalAt stencil over a gathered chunk. Keep the absolute
  * lattice and accumulation order, including one-sided boundary differences.
  * The two-sample halo covers both the interpolation and gradient neighbours. */
-function haloNormal(volume: SparseSDFVolume, halo: Bounds, samples: Float32Array) {
+function haloNormal(
+  volume: SparseSDFVolume,
+  halo: Bounds,
+  samples: Float32Array,
+  target: number[],
+) {
   const [ox, oy, oz] = volume.latticeMin,
     [nx, ny, nz] = volume.dimensions,
     [hx, hy, hz] = halo.min,
     row = halo.max[0] - hx + 1,
     plane = row * (halo.max[1] - hy + 1),
     { extent, step } = volume;
-  return (p: Point): Point => {
+  return (p: readonly number[]): void => {
     const gx = Math.max(ox, Math.min(ox + nx - 1.000001, (p[0] + extent) / step)),
       gy = Math.max(oy, Math.min(oy + ny - 1.000001, (p[1] + extent) / step)),
       gz = Math.max(oz, Math.min(oz + nz - 1.000001, (p[2] + extent) / step)),
@@ -99,7 +151,8 @@ function haloNormal(volume: SparseSDFVolume, halo: Bounds, samples: Float32Array
       x0 = ix - ox,
       y0 = iy - oy,
       z0 = iz - oz,
-      base = x0 - hx + row * (y0 - hy) + plane * (z0 - hz);
+      base = x0 - hx + row * (y0 - hy) + plane * (z0 - hz),
+      interior = x0 > 0 && x0 < nx - 2 && y0 > 0 && y0 < ny - 2 && z0 > 0 && z0 < nz - 2;
     let dx = 0,
       dy = 0,
       dz = 0;
@@ -108,8 +161,14 @@ function haloNormal(volume: SparseSDFVolume, halo: Bounds, samples: Float32Array
         for (let i = 0; i <= 1; i++) {
           const w = (i ? fx : 1 - fx) * (j ? fy : 1 - fy) * (k ? fz : 1 - fz);
           if (!w) continue;
-          const at = base + i + j * row + k * plane,
-            xm = x0 + i > 0 ? 1 : 0,
+          const at = base + i + j * row + k * plane;
+          if (interior) {
+            dx += (w * (samples[at + 1] - samples[at - 1])) / 2;
+            dy += (w * (samples[at + row] - samples[at - row])) / 2;
+            dz += (w * (samples[at + plane] - samples[at - plane])) / 2;
+            continue;
+          }
+          const xm = x0 + i > 0 ? 1 : 0,
             xp = x0 + i < nx - 1 ? 1 : 0,
             ym = y0 + j > 0 ? 1 : 0,
             yp = y0 + j < ny - 1 ? 1 : 0,
@@ -120,7 +179,8 @@ function haloNormal(volume: SparseSDFVolume, halo: Bounds, samples: Float32Array
           dz += (w * (samples[at + zp * plane] - samples[at - zm * plane])) / (zp + zm);
         }
     const length = Math.hypot(dx, dy, dz);
-    return length > 1e-12 ? [dx / length, dy / length, dz / length] : [0, 1, 0];
+    if (length > 1e-12) target.push(dx / length, dy / length, dz / length);
+    else target.push(0, 1, 0);
   };
 }
 /** Marching tetrahedra extracts the zero isosurface independently of rendering/UI. */
@@ -147,7 +207,7 @@ export function extractRegion(
   let local = detail?.local;
   const zeroTolerance = detail?.zeroTolerance ?? volume.step * Number.EPSILON * 32;
   let readCell: ((x: number, y: number, z: number, values: number[]) => void) | undefined;
-  let gatheredNormal: ((point: Point) => Point) | undefined;
+  let appendNormal: ((point: readonly number[]) => void) | undefined;
   let crossingCells: ((y: number, z: number) => number) | undefined;
   if (scratch && volume instanceof SparseSDFVolume) {
     const halo = meshSamplingBounds(bounds, volume.dimensions);
@@ -159,7 +219,7 @@ export function extractRegion(
       volume.constructor === SparseSDFVolume &&
       volume.normalAt === SparseSDFVolume.prototype.normalAt
     ) {
-      gatheredNormal = haloNormal(volume, halo, scratch);
+      appendNormal = haloNormal(volume, halo, scratch, normals);
       // An X row has one more sample column than cells. Neighbours share
       // four signs. Only cells with both signs need the eight corner values.
       const width = bounds.max[0] - bounds.min[0],
@@ -210,7 +270,6 @@ export function extractRegion(
     });
   const normal =
     detail?.normalAt ??
-    gatheredNormal ??
     (haloRead && volume instanceof SparseSDFVolume
       ? (point: Point) => volume.normalAt(point, haloRead)
       : (point: Point) => volume.normalAt(point));
@@ -228,29 +287,31 @@ export function extractRegion(
       }
   if (!local?.intersects(bounds)) local = undefined;
   if (!local && (!negative || !exterior)) return { positions, normals, mixedSigns: false };
+  if (crossingCells && readCell && appendNormal && bounds.max[1] - bounds.min[1] <= 16)
+    return extractIndexedChunk(
+      volume,
+      bounds,
+      zeroTolerance,
+      crossingCells,
+      readCell,
+      appendNormal,
+      positions,
+      normals,
+    );
   const values = new Array<number>(8);
   const edges: (Point | undefined)[] = new Array(64);
   let retainedCorners = 0;
   const indices = new Array<number>(8);
   const points: Point[] = corners.map(() => [0, 0, 0]);
-  // The tetrahedralization uses only the seven nonzero positive
-  // lattice directions. Every edge starts on the current or next Z plane.
-  const slab = 17 * 17 * 7;
-  const slots =
-    crossingCells && bounds.max[1] - bounds.min[1] <= 16
-      ? new Array<Point | undefined>(slab * 2)
-      : undefined;
-  const sharedEdges = indexed && !slots ? new Map<number, Point>() : undefined;
+  const sharedEdges = indexed ? new Map<number, Point>() : undefined;
   const triangleIndices = indexed ? ([] as number[]) : undefined;
   const edge = (key: number): Point => {
     const a = key >> 3,
       b = key & 7;
     const cached = edges[key];
     if (cached) return cached;
-    const sharedKey = slots
-      ? (indices[a] % (17 * 17 * 2)) * 7 + directions[key]
-      : indices[a] * 7 + directions[key];
-    const shared = slots ? slots[sharedKey] : sharedEdges?.get(sharedKey);
+    const sharedKey = indices[a] * 7 + directions[key];
+    const shared = sharedEdges?.get(sharedKey);
     if (shared) {
       edges[key] = shared;
       return shared;
@@ -274,8 +335,7 @@ export function extractRegion(
           start[2] + t * (end[2] - start[2]),
         ];
     edges[key] = vertex;
-    if (slots) slots[sharedKey] = vertex;
-    else sharedEdges?.set(sharedKey, vertex);
+    sharedEdges?.set(sharedKey, vertex);
     return vertex;
   };
 
@@ -287,9 +347,14 @@ export function extractRegion(
       vertex.vertexIndex = index;
     }
     positions.push(vertex[0], vertex[1], vertex[2]);
+    if (appendNormal) {
+      appendNormal(vertex);
+      return;
+    }
     vertex.normal ??= normal(vertex);
     normals.push(vertex.normal[0], vertex.normal[1], vertex.normal[2]);
   }
+  const areaTolerance = volume.step * volume.step * 1e-12;
   function triangle(
     a: Point,
     b: Point,
@@ -297,23 +362,9 @@ export function extractRegion(
     exteriorPoint: Point,
     interiorPoint: Point,
   ): void {
-    const abx = b[0] - a[0],
-      aby = b[1] - a[1],
-      abz = b[2] - a[2],
-      acx = c[0] - a[0],
-      acy = c[1] - a[1],
-      acz = c[2] - a[2],
-      nx = aby * acz - abz * acy,
-      ny = abz * acx - abx * acz,
-      nz = abx * acy - aby * acx;
-    // Exact-zero lattice intersections can collapse a tetrahedron to a line or
-    // point. Do not publish zero-area primitives (picking/export/reconstruction).
-    if (Math.hypot(nx, ny, nz) <= volume.step * volume.step * 1e-12) return;
-    const reverse =
-      nx * (exteriorPoint[0] - interiorPoint[0]) +
-        ny * (exteriorPoint[1] - interiorPoint[1]) +
-        nz * (exteriorPoint[2] - interiorPoint[2]) <
-      0;
+    const order = winding(a, b, c, exteriorPoint, interiorPoint, areaTolerance);
+    if (!order) return;
+    const reverse = order < 0;
     pushVertex(a);
     pushVertex(reverse ? c : b);
     pushVertex(reverse ? b : c);
@@ -321,10 +372,6 @@ export function extractRegion(
   let row = 0;
   for (let z = bounds.min[2]; z < bounds.max[2]; z++)
     for (let y = bounds.min[1]; y < bounds.max[1]; y++) {
-      if (slots && y === bounds.min[1]) {
-        const upper = ((z - bounds.min[2] + 1) & 1) * slab;
-        slots.fill(undefined, upper, upper + slab);
-      }
       const mask = crossingCells?.(y, z);
       for (let x = bounds.min[0]; x < bounds.max[0]; x++) {
         if (mask !== undefined && !(mask & (1 << (x - bounds.min[0])))) continue;
@@ -349,11 +396,7 @@ export function extractRegion(
         // Most cells in a thin sculpt are empty: keep that fast path free of
         // tolerance work and edge/gradient allocations.
         if (!crossingCells && values.every((v) => v >= 0)) continue;
-        let pattern = 0;
-        for (let i = 0; i < 8; i++) {
-          if (Math.abs(values[i]) <= zeroTolerance) values[i] = 0;
-          if (values[i] < 0) pattern |= 1 << i;
-        }
+        const pattern = classify(values, zeroTolerance);
         if (!pattern || pattern === 255) continue;
         // Reuse the eight corners and edge table within the region. Indexed
         // intersections surviving this cell must own their endpoint data.
@@ -366,13 +409,7 @@ export function extractRegion(
           point[1] = volume.coordinate(y + c[1], 1);
           point[2] = volume.coordinate(z + c[2], 2);
           point.normal = undefined;
-          indices[i] = slots
-            ? x +
-              c[0] -
-              bounds.min[0] +
-              17 * (y + c[1] - bounds.min[1]) +
-              17 * 17 * (z + c[2] - bounds.min[2])
-            : volume.index(x + c[0], y + c[1], z + c[2]);
+          indices[i] = volume.index(x + c[0], y + c[1], z + c[2]);
         }
         retainedCorners = 0;
         const spec = cellTriangles[pattern];
@@ -389,4 +426,118 @@ export function extractRegion(
     }
   if (rows) rows.offsets[row] = triangleIndices?.length ?? positions.length;
   return { positions, normals, mixedSigns: true, indices: triangleIndices };
+}
+
+// Only standard indexed chunks enter here. Seven possible edge directions
+// start at each corner. Alternate the current and next 17×17 planes so a
+// shared edge has the same slot in all cells that touch it.
+const slotStride = 17 * 17 * 7;
+const edgeOffsets = [1, -1].map((sign) =>
+  directions.map((d, key) => {
+    const [x, y, z] = corners[key >> 3];
+    return 7 * (x + 17 * y) + sign * slotStride * z + d;
+  }),
+);
+// Keep the output index with the exact intersection. A degenerate triangle
+// can touch a vertex that still has no output index.
+type Vertex = [x: number, y: number, z: number, index: number];
+function extractIndexedChunk(
+  volume: VolumeStore,
+  bounds: Bounds,
+  zeroTolerance: number,
+  crossing: (y: number, z: number) => number,
+  readCell: (x: number, y: number, z: number, v: number[]) => void,
+  appendNormal: (point: readonly number[]) => void,
+  positions: number[],
+  normals: number[],
+) {
+  const [x0, y0, z0] = bounds.min,
+    [, y1, z1] = bounds.max;
+  const slots = new Array<Vertex | undefined>(slotStride * 2);
+  const values = new Array<number>(8);
+  const points: Vertex[] = corners.map(() => [0, 0, 0, -1]);
+  const indices: number[] = [];
+  let retainedCorners = 0;
+  const edge = (key: number, slot: number): Vertex => {
+    const shared = slots[slot];
+    if (shared) return shared;
+    const a = key >> 3,
+      b = key & 7;
+    const start = points[a],
+      end = points[b];
+    const t = values[a] / (values[a] - values[b]);
+    // Distinct edges can share an exact-zero corner within a cell. Keep the
+    // corner alive in the slots and give the next cell fresh storage.
+    if (t === 0 || t === 1) {
+      retainedCorners |= 1 << (t === 0 ? a : b);
+      const point = t === 0 ? start : end;
+      slots[slot] = point;
+      return point;
+    }
+    const vertex: Vertex = [
+      start[0] + t * (end[0] - start[0]),
+      start[1] + t * (end[1] - start[1]),
+      start[2] + t * (end[2] - start[2]),
+      -1,
+    ];
+    slots[slot] = vertex;
+    return vertex;
+  };
+  const pushVertex = (v: Vertex) => {
+    if (v[3] < 0) {
+      v[3] = positions.length / 3;
+      positions.push(v[0], v[1], v[2]);
+      appendNormal(v);
+    }
+    indices.push(v[3]);
+  };
+  const areaTolerance = volume.step * volume.step * 1e-12;
+  for (let z = z0; z < z1; z++) {
+    const parity = (z - z0) & 1,
+      upper = (1 - parity) * slotStride,
+      delta = edgeOffsets[parity];
+    slots.fill(undefined, upper, upper + slotStride);
+    const za = volume.coordinate(z, 2),
+      zb = volume.coordinate(z + 1, 2);
+    for (let y = y0; y < y1; y++) {
+      let mask = crossing(y, z);
+      if (!mask) continue;
+      const ya = volume.coordinate(y, 1),
+        yb = volume.coordinate(y + 1, 1);
+      // Pop the least significant crossing first to retain X-major order.
+      while (mask) {
+        const x = x0 + (31 - Math.clz32(mask & -mask));
+        mask &= mask - 1;
+        readCell(x, y, z, values);
+        const pattern = classify(values, zeroTolerance);
+        const xa = volume.coordinate(x, 0),
+          xb = volume.coordinate(x + 1, 0);
+        for (let i = 0; i < 8; i++) {
+          if (retainedCorners & (1 << i)) points[i] = [0, 0, 0, -1];
+          const point = points[i],
+            c = corners[i];
+          point[0] = c[0] ? xb : xa;
+          point[1] = c[1] ? yb : ya;
+          point[2] = c[2] ? zb : za;
+        }
+        retainedCorners = 0;
+        const spec = cellTriangles[pattern],
+          base = parity * slotStride + 7 * (x - x0 + 17 * (y - y0));
+        for (let i = 0; i < spec.length; i += 5) {
+          const a = edge(spec[i], base + delta[spec[i]]),
+            b = edge(spec[i + 1], base + delta[spec[i + 1]]),
+            c = edge(spec[i + 2], base + delta[spec[i + 2]]);
+          const outside = points[spec[i + 3]],
+            inside = points[spec[i + 4]];
+          const order = winding(a, b, c, outside, inside, areaTolerance);
+          if (!order) continue;
+          const reverse = order < 0;
+          pushVertex(a);
+          pushVertex(reverse ? c : b);
+          pushVertex(reverse ? b : c);
+        }
+      }
+    }
+  }
+  return { positions, normals, indices, mixedSigns: true };
 }

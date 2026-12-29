@@ -955,3 +955,36 @@ test("desktop paint pauses off-surface, keeps existing colour, resumes without a
     l.dispose();
   }
 });
+
+test("empty overlays skip plain remeshes and resume for local mask and paint edits", (t) => {
+  const l = make(64);
+  t.after(() => l.dispose());
+  const { surface, volume, mesher, paintSurface } = l.active;
+  l.updateMaskOverlays(Infinity);
+  mesher.invalidate();
+  assert(l.active.rebuild(Infinity, Infinity));
+  const meshes = surface.group.children;
+  const untouched = t.mock.method(meshes[0].geometry, "getAttribute");
+  l.updateMaskOverlays(Infinity);
+  assert.equal(untouched.mock.callCount(), 0);
+  untouched.mock.restore();
+
+  const mask = sculptMask(volume);
+  mask.write(volume.index(31, 31, 48), 1);
+  l.updateMaskOverlays(Infinity);
+  const attributes = meshes.map((m) => m.geometry.getAttribute("sculptMaskWeight"));
+  assert(attributes.some((a) => !a));
+  assert(attributes.some((a) => a?.array.some((value) => value > 0)));
+  mask.uniform(0);
+  l.updateMaskOverlays(0);
+  l.updateMaskOverlays(Infinity);
+  assert(attributes.every((a) => !a || a.array.every((value) => value === 0)));
+
+  dab(volume);
+  l.updateMaskOverlays(Infinity);
+  for (const { geometry } of meshes)
+    assert.deepEqual(
+      geometry.getAttribute("color").array,
+      paintColours(geometry, volume, paintSurface.base),
+    );
+});

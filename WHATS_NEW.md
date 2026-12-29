@@ -1,3 +1,35 @@
+### Pliant 0.10.10 · 29 December 2026
+
+- Broad Clay reuses more of the work needed to read, shape and update a row of samples when a stroke begins.
+
+### Pliant 0.10.9 · 29 December 2026
+
+- Broad Clay uses fewer allocations for Undo at first contact. In VR, untouched parts of a combined mesh can stay on the GPU as you start sculpting.
+
+### Pliant 0.10.8 · 29 December 2026
+
+- Broad Clay Add and Subtract now skip unchanged runs of samples and share surface updates along each row. In VR, large unpainted sparse layers can combine stable chunks while idle to reduce draw calls.
+
+### Pliant 0.10.7 · 29 December 2026
+
+- Releasing a broad Clay stroke on a large sparse sculpture takes less work. The editor packs Undo history by row and can finish the last few surface chunks in the same frame when time allows.
+
+### Pliant 0.10.6 · 29 December 2026
+
+- Broad Clay strokes on large sparse sculptures now do less work on repeat contacts and when adding or removing surface chunks as you sculpt.
+
+### Pliant 0.10.5 · 29 December 2026
+
+- Broad free-space Clay now batches edits as you start moving the brush on large sparse sculptures. Add and Subtract share the same path through the first few samples.
+
+### Pliant 0.10.4 · 29 December 2026
+
+- Broad free-space Clay strokes on large sparse sculptures now record the first brush contact in rows to reduce the pause when you press the trigger.
+
+### Pliant 0.10.3 · 29 December 2026
+
+- Broad Add and Subtract strokes in free space take less time to apply on large sparse sculptures. Brush shape, surface detail and Undo stay the same.
+
 ### Pliant 0.10.2 · 29 December 2026
 
 - If you have Pliant Connector installed, choose **Pliant → Connect assistant…** to pair this tab. Access starts read-only. Turn on **Allow editing** for direct changes, or select **Review before applying** first.

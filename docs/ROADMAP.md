@@ -338,7 +338,7 @@ memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLO
   and tracked-controller latency.
 - Phases 10.3 and 10.4 profiled per-chunk indexed geometry on desktop and Quest 3.
   Indexed geometry, compact Move and faster sparse Clay expansion now default on.
-  XR batching remains optional. [Switches and rollback](VR_FACE_PERFORMANCE.md#quest-sculpting-switches)
+  XR batching was opt-in at this checkpoint. [Switches and rollback](VR_FACE_PERFORMANCE.md#quest-sculpting-switches)
   [Reproduction and results](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md)
 - Phase 10.5 adds opt-in persistent background extraction for live sparse
   chunks. [Reproduction and results](PHASE_10_5_BACKGROUND_MESHING.md)
@@ -348,6 +348,42 @@ memory measurements move to Phase 10. [Closure and measured results](PHASE_9_CLO
 - Pliant 0.10.2 speeds up indexed sparse extraction and gives the brush a
   turn even with older chunks queued. [Saved sculpt measurements](SCULPT_PERFORMANCE_0102.md)
   cover nearby changes, complete drain and CPU cost during a sustained stroke.
+- Pliant 0.10.3 reduces broad free-space Clay application time on sparse
+  sculptures. The [Quest 3 and host comparison](SCULPT_PERFORMANCE_0103.md)
+  records the remaining gap to 90 Hz and release time after long strokes.
+- Pliant 0.10.4 groups first-contact history and field writes on sparse
+  Clay. The [physical Quest and desktop replays](SCULPT_PERFORMANCE_0104.md)
+  compare a fresh first stroke, repeated taps and transitions from smaller brushes.
+- Pliant 0.10.5 keeps row recording active through broad free-space strokes.
+  [The first four callbacks and Subtract trials](SCULPT_PERFORMANCE_0105.md)
+  show faster main stroke starts and slower typical taps after repeated Undo.
+- Pliant 0.10.6 reduces work on stationary contacts and when surface chunks
+  appear or disappear. The [repeated contact and sustained mesh study](SCULPT_PERFORMANCE_0106.md)
+  tracks actual changed chunks, callback pacing and elapsed time through release.
+- Pliant 0.10.7 packs sparse Undo data by row and processes the last
+  queued chunks within the available release time. The
+  [release comparison](SCULPT_PERFORMANCE_0107.md) found shorter waits
+  after release and a younger queue while drawing. Held cadence remains
+  near 47 Hz on the Quest sculpture.
+- Pliant 0.10.8 skips redundant work along Clay rows, skips settled empty
+  overlays and groups stable chunks on large indexed sparse layers in XR.
+  The [Quest and desktop comparison](SCULPT_PERFORMANCE_0108.md) measured
+  47.1 → 56.9 held callbacks per second. First Add after open and the
+  longest waits for the nearest change still need separate attention.
+- The local 0.10.9 candidate reduces history allocations, repeat mesh
+  capture and first-draw upload traffic on prepared XR batches. The
+  [first-contact comparison](SCULPT_PERFORMANCE_0109.md) found mixed
+  fresh timings and more frame overruns on the long ellipse. Separate
+  field startup and release submission before promoting these changes.
+- The [0.10.10 comparison](SCULPT_PERFORMANCE_01010.md) found faster
+  field computation over the first four callbacks in nine paired main
+  strokes. Publishing the first rows still took longer. Compare the two
+  writers separately before treating the first-contact hitch as resolved.
+- The [0.10.11 control and round summary](SCULPT_PERFORMANCE_01011.md)
+  compares both writers in three fresh Quest sessions. Keep the 0.10.10
+  editor. Restoring the older writer helped repeat presses and failed to
+  shorten fresh contact. Next measure time to the first visible change,
+  costs within publication and pending work under sustained strokes.
 - Phase 10.6 covers hardware acceleration.
 
 ## Phase 8.4 — VR Sculpting Experience Polish (2026-11-12)

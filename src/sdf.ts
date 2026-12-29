@@ -6,6 +6,20 @@ import type { VolumeBounds, VolumeRegion, VolumeStore } from "./volume-store";
 export type VoxelChangeListener = ((index: number, before: number, after: number) => void) & {
   hasPendingSample?: (index: number) => boolean;
   reservePendingSamples?: (additional: number) => void;
+  /** Internal sparse history can probe a whole dab before reservation and
+   * record a clipped X run before publication. Infinity marks unchanged samples.
+   * Row callbacks must not retain the borrowed arrays or change the volume. */
+  clayRows?: {
+    probeClay: (bounds: Bounds, scratch: Float32Array) => number;
+    recordClayRow: (
+      index: number,
+      page: Float32Array,
+      offset: number,
+      scratch: Float32Array,
+      at: number,
+      count: number,
+    ) => void;
+  };
 };
 export type BrushMode =
   | "paint"
@@ -128,6 +142,12 @@ export abstract class LatticeVolume implements VolumeStore {
   abstract getDenseView(): Float32Array | undefined;
   readSample(x: number, y: number, z: number): number {
     return this.readVoxel(this.index(x, y, z));
+  }
+  protected hasMaterial({ min, max }: Bounds): boolean {
+    for (let z = min[2]; z <= max[2]; z++)
+      for (let y = min[1]; y <= max[1]; y++)
+        for (let x = min[0]; x <= max[0]; x++) if (this.readSample(x, y, z) <= 0) return true;
+    return false;
   }
   protected writeSample(x: number, y: number, z: number, value: number): void {
     this.writeVoxel(this.index(x, y, z), value);
@@ -458,7 +478,6 @@ export abstract class LatticeVolume implements VolumeStore {
     const advanced = mode === "flatten" || mode === "inflate" || mode === "scrape" || resampling;
     if (advanced) freeSpace = false;
     amount = Math.min(amount, mode === "smooth" ? 1 : this.step * 0.5);
-    const [nx, ny, nz] = this.shape;
     if (
       ![start.x, start.y, start.z].every(Number.isFinite) ||
       (mirror && (!["x", "y", "z"].includes(mirror.axis) || !Number.isFinite(mirror.offset)))
@@ -498,28 +517,14 @@ export abstract class LatticeVolume implements VolumeStore {
     // Empty-space erase/smooth must not churn positive fields, history or meshes.
     // Include a neighbor halo for Smooth's diffusion kernel.
     if (freeSpace && mode !== "add") {
-      let material = false;
-      const halo = mode === "smooth" ? 1 : 0;
-      for (
-        let z = Math.max(0, bounds.min[2] - halo);
-        z <= Math.min(nz - 1, bounds.max[2] + halo) && !material;
-        z++
-      )
-        for (
-          let y = Math.max(0, bounds.min[1] - halo);
-          y <= Math.min(ny - 1, bounds.max[1] + halo) && !material;
-          y++
-        )
-          for (
-            let x = Math.max(0, bounds.min[0] - halo);
-            x <= Math.min(nx - 1, bounds.max[0] + halo);
-            x++
-          )
-            if (this.readSample(x, y, z) <= 0) {
-              material = true;
-              break;
+      const region: Bounds =
+        mode === "smooth"
+          ? {
+              min: bounds.min.map((v) => Math.max(0, v - 1)) as Vec3,
+              max: bounds.max.map((v, a) => Math.min(this.shape[a] - 1, v + 1)) as Vec3,
             }
-      if (!material) return null;
+          : bounds;
+      if (!this.hasMaterial(region)) return null;
     }
     // Freeze tangent planes before Jacobi writes. Project the applicator centre
     // onto the sampled zero set; distant empty space does not seed clay.

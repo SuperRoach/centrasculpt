@@ -401,7 +401,11 @@ test("released sparse queues use available Clay time only when the batch can fin
   assert.equal(m.pendingChunks, 8);
   check(8, 6, 2);
   now = 21;
-  check(8, 6, 6);
+  // After the fresh slice the indexed tail can finish in one callback.
+  check(8, 8, 8);
+  check(5.5, 8, 5.5);
+  check(10, 8, 8);
+  check(-1, 8, 0);
   budget.mock.restore();
   assert(e.drainSparseMeshes(0));
   assert.equal(m.pendingChunks, 7);

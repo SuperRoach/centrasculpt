@@ -85,7 +85,18 @@ export class SparseSDFVolume extends LatticeVolume {
     this.sampledPageId = -1;
     this.sampledPage = undefined;
   }
-  private readonly dirtyPages = new Map<number, number>();
+  private readonly generations = new Map<number, number>();
+  private lastWrittenPage = -1;
+  // A contiguous run typically writes several samples to the same page.
+  // Only its last generation survives. Flush before any observer reads or
+  // mutates the map, including callbacks in the middle of a brush pass.
+  private get dirtyPages(): Map<number, number> {
+    if (this.lastWrittenPage !== -1) {
+      this.generations.set(this.lastWrittenPage, this.writeRevision);
+      this.lastWrittenPage = -1;
+    }
+    return this.generations;
+  }
   private readonly nonresident = new Map<number, { negative: boolean; loading: boolean }>();
   private readonly leases = new Map<number, number>();
   private durable?: Set<number>;
@@ -602,6 +613,25 @@ export class SparseSDFVolume extends LatticeVolume {
     }
     return this.sampledPage ? pageValue(this.sampledPage, this.offset(x, y, z)) : this.defaultValue;
   }
+  /** Check the erase footprint before reserving scratch or history. Skip
+   * implicit spans while keeping read order for nonresident pages. */
+  protected override hasMaterial(bounds: Bounds): boolean {
+    if (!this.fastClay) return super.hasMaterial(bounds);
+    const { min, max } = bounds;
+    for (let z = min[2]; z <= max[2]; z++)
+      for (let y = min[1]; y <= max[1]; y++)
+        for (let x = min[0]; x <= max[0]; ) {
+          const page = this.samplePage(this.key(x, y, z));
+          const end = Math.min(max[0], this.pageEnd(x, 0));
+          if (page && !(page instanceof PackedSdfPage && !page.nonPositive)) {
+            const offset = this.offset(x, y, z);
+            for (let i = offset; i <= offset + end - x; i++)
+              if (pageValue(page, i) <= 0) return true;
+          }
+          x = end + 1;
+        }
+    return false;
+  }
   /** Interpolation usually visits several samples in the same page. An empty
    * cached page must be looked up again if an edit made new pages resident. */
   prepareSampleReader(): (x: number, y: number, z: number) => number {
@@ -661,8 +691,16 @@ export class SparseSDFVolume extends LatticeVolume {
   }
   private publishSample(key: number, page: Float32Array, offset: number, next: number) {
     page[offset] = next;
-    this.dirtyPages.set(key, ++this.writeRevision);
-    if (next === this.defaultValue && !this.historyPinned.has(key)) this.reclaimCandidates.add(key);
+    this.markWrites(key, 1, next === this.defaultValue);
+  }
+  private markWrites(key: number, count: number, implicit: boolean) {
+    if (this.lastWrittenPage !== key) {
+      if (this.lastWrittenPage !== -1)
+        this.generations.set(this.lastWrittenPage, this.writeRevision);
+      this.lastWrittenPage = key;
+    }
+    this.writeRevision += count;
+    if (implicit && !this.historyPinned.has(key)) this.reclaimCandidates.add(key);
   }
   /** Copy only resident samples for a detached exact source. */
   captureSamples(): (x: number, y: number, z: number) => number {
@@ -749,7 +787,7 @@ export class SparseSDFVolume extends LatticeVolume {
     return ((sample + origin) | 7) - origin;
   }
   /** Evaluate the full capsule box in the existing brush scratch. Keep the
-   * exterior distances, arithmetic order and Float32 rounding of brushSteps. */
+   * exterior distances and Float32 rounding of brushSteps. */
   protected override applyFreeClay(
     bounds: Bounds,
     scratch: Float32Array,
@@ -760,72 +798,200 @@ export class SparseSDFVolume extends LatticeVolume {
     depth: number,
     record?: VoxelChangeListener,
   ): Bounds | null | undefined {
-    if (!this.fastClay) return undefined;
+    if (!this.fastClay || radius < 1e-120 || radius > 1e120) return undefined;
     this.gather(bounds, scratch);
     const { min, max } = bounds,
-      dx = center.x - start.x,
-      dy = center.y - start.y,
-      dz = center.z - start.z,
-      length = dx * dx + dy * dy + dz * dz,
-      band = this.step * 2,
-      limit = this.extent * 4;
+      x0 = min[0],
+      x1 = max[0],
+      y0 = min[1],
+      y1 = max[1],
+      z0 = min[2],
+      z1 = max[2],
+      { x: sx, y: sy, z: sz } = start,
+      // A zero squared length also covers a displacement that underflows.
+      ux = center.x - sx,
+      uy = center.y - sy,
+      uz = center.z - sz,
+      squared = ux * ux + uy * uy + uz * uz,
+      dx = squared ? ux : 0,
+      dy = squared ? uy : 0,
+      dz = squared ? uz : 0,
+      direction = add ? 1 : -1,
+      { step, extent } = this,
+      [ox, oy, oz] = this.origin,
+      [nx, ny] = this.sparseShape,
+      band = step * 2,
+      limit = this.defaultValue,
+      // Use the same bulk history probe throughout broad strokes. Small
+      // footprints and custom listeners retain scalar probes in row order.
+      bulk =
+        (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) >= 16 ** 3 ? record?.clayRows : undefined,
+      probe = bulk ? undefined : record;
+    if (!Number.isFinite(squared)) return undefined;
     let at = 0,
       changed = false,
       additional = 0;
-    for (let z = min[2]; z <= max[2]; z++) {
-      const pz = this.coordinate(z, 2) - start.z;
-      for (let y = min[1]; y <= max[1]; y++) {
-        const py = this.coordinate(y, 1) - start.y,
-          row = this.index(0, y, z);
-        for (let x = min[0]; x <= max[0]; x++, at++) {
-          const px = this.coordinate(x, 0) - start.x,
-            t = length ? Math.max(0, Math.min(1, (px * dx + py * dy + pz * dz) / length)) : 0,
-            d = Math.hypot(px - t * dx, py - t * dy, pz - t * dz) / radius,
-            signed = (d - 1) * radius,
-            field = signed >= -band ? signed : -band + (signed + band) * depth,
-            before = scratch[at],
-            next = Math.fround(add ? Math.min(before, field) : Math.max(before, -field));
-          scratch[at] = Math.max(-limit, Math.min(limit, next));
-          if (scratch[at] !== before) {
-            changed = true;
-            if (record?.hasPendingSample?.(row + x) === false) additional++;
+    // Keep the per-sample arithmetic in a small loop independent of page
+    // allocation, history reservation and publication.
+    const exactSample = (vx: number, vy: number, vz: number) => {
+      const exact = (Math.hypot(vx, vy, vz) / radius - 1) * radius;
+      return Math.fround(exact >= -band ? exact : -band + (exact + band) * depth);
+    };
+    // Share the row loop between the first sphere and later capsules.
+    // Taps have zero displacement, so their dot product selects t = 0.
+    const evaluateRow = (py: number, pz: number, at: number) => {
+      const dotY = py * dy,
+        dotZ = pz * dz;
+      for (let x = x0; x <= x1; x++, at++) {
+        const px = -extent + (x + ox) * step - sx;
+        const dot = px * dx + dotY + dotZ,
+          t = dot <= 0 ? 0 : dot >= squared ? 1 : dot / squared;
+        const vx = px - t * dx,
+          vy = py - t * dy,
+          vz = pz - t * dz;
+        const distance = Math.sqrt(vx * vx + vy * vy + vz * vz),
+          signed = distance - radius,
+          field = signed >= -band ? signed : -band + (signed + band) * depth,
+          before = scratch[at];
+        // Bound double rounding on the scale of the inputs, even at a
+        // cancellation near the surface. The depth ramp has slope <= 1.
+        // Use the original expression if either end can round differently.
+        const error = (distance + radius + band) * 1e-12;
+        let value = Math.fround(field - error);
+        // Both operations take the lower field in their own sign.
+        // Even the lowest possible rounded value cannot change this sample.
+        const previous = before * direction;
+        if (previous <= value && Math.abs(before) <= limit) {
+          scratch[at] = Infinity;
+          continue;
+        }
+        if (value !== Math.fround(field + error) || value === 0) {
+          value = exactSample(vx, vy, vz);
+        }
+        const next = direction * Math.min(previous, value);
+        scratch[at] = Math.max(-limit, Math.min(limit, next));
+        if (scratch[at] !== before) {
+          changed = true;
+        } else scratch[at] = Infinity;
+      }
+    };
+    for (let z = z0; z <= z1; z++) {
+      const pz = -extent + (z + oz) * step - sz;
+      for (let y = y0; y <= y1; y++) {
+        const py = -extent + (y + oy) * step - sy,
+          row = nx * (y + ny * z);
+        evaluateRow(py, pz, at);
+        if (probe) {
+          for (let x = x0; x <= x1; x++) {
+            if (scratch[at + x - x0] !== Infinity && probe.hasPendingSample?.(row + x) === false)
+              additional++;
           }
         }
+        at += x1 - x0 + 1;
       }
     }
     if (!changed) return null;
+    if (bulk) additional = bulk.probeClay(bounds, scratch);
     record?.reservePendingSamples?.(additional);
-    this.reserveWrites(bounds, scratch);
-    // Publish X spans within a page in the original listener order. A packed
-    // or shared page may detach on its first write, but each offset is read once.
-    at = 0;
-    for (let z = min[2]; z <= max[2]; z++)
-      for (let y = min[1]; y <= max[1]; y++) {
-        const row = this.index(0, y, z);
-        for (let x = min[0]; x <= max[0]; ) {
-          const key = this.key(x, y, z),
-            page = this.samplePage(key),
-            end = Math.min(this.pageEnd(x, 0), max[0]);
-          if (!page) {
-            at += end - x + 1;
-            x = end + 1;
-            continue;
-          }
-          let writable: Float32Array | undefined;
-          for (let offset = this.offset(x, y, z); x <= end; x++, at++, offset++) {
-            const before = pageValue(page, offset),
-              next = scratch[at];
-            if (before !== next) {
-              record?.(row + x, before, next);
-              writable ??= this.writablePage(key, page);
-              this.publishSample(key, writable, offset, next);
+    // Values are clamped to the finite Float32 field limit. Infinity marks
+    // unchanged samples without a second scratch buffer or a page read.
+    this.reserveWrites(bounds, scratch, Infinity);
+    if (bulk) {
+      // Internal recorders observe a complete span before its writes. Keep
+      // only the current Y/Z page row's detached writable arrays. A column
+      // can be reused across up to eight adjacent rows, including signed clips.
+      const width = x1 - x0 + 1,
+        first = (x0 + ox) >> 3;
+      const pages: (Float32Array | undefined)[] = new Array(((x1 + ox) >> 3) - first + 1);
+      let last = -1;
+      const publish = (y: number, z: number, at: number) => {
+        const row = nx * (y + ny * z) - at + x0,
+          pageRow = sparsePageId(0, (y + oy) >> 3, (z + oz) >> 3),
+          pageOffset = 8 * ((y + oy) & 7) + 64 * ((z + oz) & 7),
+          xOffset = x0 + ox - at,
+          stop = at + width;
+        if (pageRow !== last) {
+          pages.fill(undefined);
+          last = pageRow;
+        }
+        while (at < stop) {
+          while (at < stop && scratch[at] === Infinity) at++;
+          if (at === stop) break;
+          const x = xOffset + at,
+            column = x >> 3,
+            key = pageRow + column,
+            count = Math.min(stop - at, 8 - (x & 7)),
+            offset = pageOffset + (x & 7);
+          let target = pages[column - first];
+          if (!target) {
+            const page = this.samplePage(key);
+            if (!page) {
+              at += count;
+              continue;
             }
+            target = pages[column - first] = this.writablePage(key, page);
+          }
+          bulk.recordClayRow(row + at, target, offset, scratch, at, count);
+          // Leading unchanged samples were skipped above. Holes can still
+          // occur later in the span and must never be published.
+          let writes = 1,
+            implicit = scratch[at] === limit;
+          target[offset] = scratch[at];
+          for (let i = 1; i < count; i++) {
+            const next = scratch[at + i];
+            if (next === Infinity) continue;
+            target[offset + i] = next;
+            writes++;
+            if (next === limit) implicit = true;
+          }
+          this.markWrites(key, writes, implicit);
+          at += count;
+        }
+      };
+      at = 0;
+      for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++, at += width) publish(y, z, at);
+      return bounds;
+    }
+    // Ordinary callbacks can observe intermediate generations or throw.
+    // Keep per-sample publication and detach only after the first callback.
+    const publishRow = (y: number, z: number, at: number) => {
+      // The fixed Y/Z portion of a page address is shared by every
+      // changed X run, including the clipped runs on either side.
+      const row = nx * (y + ny * z),
+        pageRow = sparsePageId(0, (y + oy) >> 3, (z + oz) >> 3);
+      for (let x = x0; x <= x1; ) {
+        while (x <= x1 && scratch[at] === Infinity) {
+          x++;
+          at++;
+        }
+        if (x > x1) break;
+        const absoluteX = x + ox,
+          key = pageRow + (absoluteX >> 3),
+          page = this.samplePage(key),
+          end = Math.min(x + 7 - (absoluteX & 7), x1);
+        if (!page) {
+          at += end - x + 1;
+          x = end + 1;
+          continue;
+        }
+        let writable: Float32Array | undefined;
+        for (let offset = this.offset(x, y, z); x <= end; x++, at++, offset++) {
+          const next = scratch[at];
+          if (next !== Infinity) {
+            const before = pageValue(page, offset);
+            record?.(row + x, before, next);
+            writable ??= this.writablePage(key, page);
+            this.publishSample(key, writable, offset, next);
           }
         }
       }
+    };
+    at = 0;
+    for (let z = z0; z <= z1; z++)
+      for (let y = y0; y <= y1; y++, at += x1 - x0 + 1) publishRow(y, z, at);
     return bounds;
   }
-  protected reserveWrites(bounds: Bounds, values?: Float32Array): void {
+  protected reserveWrites(bounds: Bounds, values?: Float32Array, unchanged?: number): void {
     const keys = new Set<number>();
     const { min, max } = bounds;
     const width = max[0] - min[0] + 1,
@@ -841,14 +1007,13 @@ export class SparseSDFVolume extends LatticeVolume {
           }
           page: for (let pz = z; pz <= Math.min(this.pageEnd(z, 2), max[2]); pz++)
             for (let py = y; py <= Math.min(this.pageEnd(y, 1), max[1]); py++)
-              for (let px = x; px <= Math.min(this.pageEnd(x, 0), max[0]); px++)
-                if (
-                  values[px - min[0] + width * (py - min[1] + height * (pz - min[2]))] !==
-                  this.defaultValue
-                ) {
+              for (let px = x; px <= Math.min(this.pageEnd(x, 0), max[0]); px++) {
+                const value = values[px - min[0] + width * (py - min[1] + height * (pz - min[2]))];
+                if (value !== this.defaultValue && value !== unchanged) {
                   keys.add(key);
                   break page;
                 }
+              }
         }
     this.allocatePages(keys);
   }
@@ -870,26 +1035,40 @@ export class SparseSDFVolume extends LatticeVolume {
   }
   /** Gather one page intersection at a time, keeping the output X-major. */
   gather(bounds: Bounds, target: Float32Array): void {
-    const { min, max } = bounds;
-    const width = max[0] - min[0] + 1,
-      height = max[1] - min[1] + 1,
-      plane = width * height;
-    target.fill(this.defaultValue, 0, plane * (max[2] - min[2] + 1));
-    for (let z = min[2]; z <= max[2]; z = this.pageEnd(z, 2) + 1)
-      for (let y = min[1]; y <= max[1]; y = this.pageEnd(y, 1) + 1)
-        for (let x = min[0]; x <= max[0]; x = this.pageEnd(x, 0) + 1) {
+    const [x0, y0, z0] = bounds.min,
+      [x1, y1, z1] = bounds.max;
+    const width = x1 - x0 + 1,
+      plane = width * (y1 - y0 + 1);
+    target.fill(this.defaultValue, 0, plane * (z1 - z0 + 1));
+    for (let z = z0; z <= z1; z = this.pageEnd(z, 2) + 1)
+      for (let y = y0; y <= y1; y = this.pageEnd(y, 1) + 1)
+        for (let x = x0; x <= x1; x = this.pageEnd(x, 0) + 1) {
           const stored = this.samplePage(this.key(x, y, z));
           if (!stored) continue;
           const page = rawPage(stored);
-          const endZ = Math.min(this.pageEnd(z, 2), max[2]),
-            endY = Math.min(this.pageEnd(y, 1), max[1]),
-            length = Math.min(this.pageEnd(x, 0), max[0]) - x + 1;
-          for (let pz = z; pz <= endZ; pz++)
-            for (let py = y; py <= endY; py++) {
-              const from = this.offset(x, py, pz),
-                to = x - min[0] + width * (py - min[1]) + plane * (pz - min[2]);
-              for (let i = 0; i < length; i++) target[to + i] = page[from + i];
+          const endZ = Math.min(this.pageEnd(z, 2), z1),
+            endY = Math.min(this.pageEnd(y, 1), y1),
+            length = Math.min(this.pageEnd(x, 0), x1) - x + 1;
+          // A page's X spans are contiguous. Advance by fixed strides even
+          // when the footprint clips the first or last row of the page.
+          let source = this.offset(x, y, z),
+            destination = x - x0 + width * (y - y0) + plane * (z - z0);
+          for (let pz = z; pz <= endZ; pz++, source += 64, destination += plane) {
+            let from = source,
+              to = destination;
+            for (let py = y; py <= endY; py++, from += 8, to += width) {
+              if (length === 8) {
+                target[to] = page[from];
+                target[to + 1] = page[from + 1];
+                target[to + 2] = page[from + 2];
+                target[to + 3] = page[from + 3];
+                target[to + 4] = page[from + 4];
+                target[to + 5] = page[from + 5];
+                target[to + 6] = page[from + 6];
+                target[to + 7] = page[from + 7];
+              } else for (let i = 0; i < length; i++) target[to + i] = page[from + i];
             }
+          }
         }
   }
 }

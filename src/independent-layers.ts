@@ -346,6 +346,24 @@ export class LayerRuntime {
       headroomMs = Math.min(headroomMs, canFinish ? CLAY_MESH_BUDGET_MS : 2);
     }
     if (!(this.volume instanceof SparseSDFVolume)) return this.rebuild(2, Math.max(0, headroomMs));
+    // Once a release has waited a frame, let the indexed path finish the
+    // remaining FIFO tail in this slice if time allows. A depth of six used
+    // to force a second frame even when all six chunks were cheap.
+    if (
+      !fresh &&
+      depth <= 12 &&
+      this.mesher.indexed &&
+      !this.mesher.localClay &&
+      !this.backgroundLiveMesh &&
+      !this.resumableLiveMesh
+    )
+      return this.rebuild(
+        depth,
+        Math.max(0, Math.min(8, headroomMs)),
+        undefined,
+        this.predictReleasedMeshCost,
+        true,
+      );
     return this.rebuild(
       chunks,
       Math.max(0, Math.min(8, headroomMs, 2 + depth / 2)),
@@ -488,16 +506,28 @@ export class IndependentLayers {
     this.revision = value;
   }
   private undoMeshEnabled = false;
-  private readonly batchChunks =
-    typeof location !== "undefined" &&
-    new URLSearchParams(location.search).get("batchChunks") === "1";
+  private readonly batchChunks = new URLSearchParams(globalThis.location?.search).get(
+    "batchChunks",
+  );
   private batchedSurface?: ChunkSurface;
+  private get batchBytes() {
+    return this.batchedSurface?.batchBytes ?? 0;
+  }
+  private makeStrokeRoom(required: number, available: number) {
+    if (required <= available) return;
+    if (this.batchBytes) {
+      available += this.batchBytes;
+      this.releaseRenderBatches();
+    }
+    if (required > available) this.undoMesh = undefined;
+  }
   releaseRenderBatches() {
     this.batchedSurface?.releaseBatches();
     this.batchedSurface = undefined;
   }
   renderXR(draw: () => void, allowBuild = true) {
-    if (!this.batchChunks) return draw();
+    if (this.batchChunks === "0") return draw();
+    const automatic = this.batchChunks !== "1";
     const runtime = this.runtimes.get(this.project.activeLayerId);
     if (this.batchedSurface && this.batchedSurface !== runtime?.surface)
       this.releaseRenderBatches();
@@ -513,6 +543,19 @@ export class IndependentLayers {
       this.disposed
     )
       return draw();
+    if (
+      automatic &&
+      (!runtime.mesher.indexed ||
+        runtime.adaptiveSurface ||
+        runtime.surface.group.children.length < 256 ||
+        runtime.material.transparent ||
+        runtime.material.vertexColors ||
+        !sculptPaint(runtime.volume).empty ||
+        !sculptMask(runtime.volume).empty)
+    ) {
+      this.releaseRenderBatches();
+      return draw();
+    }
     this.batchedSurface = runtime.surface;
     runtime.surface.renderBatched(
       draw,
@@ -520,13 +563,14 @@ export class IndependentLayers {
         this.sparseMemoryLimit -
         this.memoryEstimate(true) -
         this.composite.trackedBytes -
-        8 * 1024 ** 2,
+        (automatic ? 32 : 8) * 1024 ** 2,
       allowBuild &&
         !this.drawing &&
         !this.pendingChunks &&
         !this.baking &&
         !this.copyPending &&
         !this.backgroundBytes,
+      automatic,
     );
   }
   private readonly fastGrowth =
@@ -895,13 +939,16 @@ export class IndependentLayers {
         runtime.volume,
         runtime.material,
         deadline,
-        runtime.surface.revision,
+        runtime.material.vertexColors || !sculptPaint(runtime.volume).empty
+          ? runtime.surface.revision
+          : runtime.surface.attributeRevision,
       );
       runtime.maskOverlay.update(
         runtime.surface.group,
         runtime.volume,
         this.maskOverlayVisible,
         deadline,
+        runtime.surface,
       );
     }
   }
@@ -1307,7 +1354,7 @@ export class IndependentLayers {
     if (this.modellingOwner !== owner) throw new Error("Invalid modelling lease.");
     this.modellingOwner = null;
   }
-  private assertAvailable(): void {
+  private assertAvailable(keepBatches = false): void {
     if (this.modellingOwner && !this.modellingAccess)
       throw new Error("A modelling transaction is active.");
     this.interruptBackground();
@@ -1318,11 +1365,14 @@ export class IndependentLayers {
     if (this.previewOwner) throw new Error("Finish the Move preview first.");
     if (this.movePending) throw new Error("Wait for Move reconstruction to finish or cancel it.");
     if (this.baking) throw new Error("Wait for Bake to finish or cancel it.");
+    // Non-brush operations can stage an entire layer. Release the optional
+    // render cache before those operations estimate their available memory.
+    if (!keepBatches && this.batchChunks !== "1") this.releaseRenderBatches();
   }
   private editableRuntime(id: string, history = false): LayerRuntime {
     if (this.selectedGroupId && !history)
       throw new Error("Select a child layer to sculpt. Groups contain no SDF.");
-    this.assertAvailable();
+    this.assertAvailable(true);
     assertIndependentLayerVolumes(this.project.layerStack.layers);
     const runtime = this.runtime(id);
     if (runtime.volume !== runtime.layer.volume)
@@ -1350,13 +1400,13 @@ export class IndependentLayers {
       runtime.volume.admitAllocation = (bytes) => {
         const available =
           this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes - bytes;
-        const withoutCache = available + this.undoMeshCacheBytes;
+        const withoutCache = available + this.undoMeshCacheBytes + this.batchBytes;
         if (runtime.history.pendingMemoryEstimate > available) {
           if (runtime.history.pendingMemoryEstimate > withoutCache)
             throw new Error(
               "Sparse edit exceeds the resident and transient memory budget. Try a smaller brush or save and reopen a copy.",
             );
-          this.undoMesh = undefined;
+          this.makeStrokeRoom(runtime.history.pendingMemoryEstimate, available);
         }
         if (runtime.history.active)
           runtime.history.pendingBudgetBytes = Math.min(
@@ -1458,6 +1508,7 @@ export class IndependentLayers {
     // Growth retires this optional cache anyway. Release it before staging
     // so it cannot prevent a valid expansion or shrink the next dab's budget.
     this.undoMesh = undefined;
+    this.releaseRenderBatches();
     const chunks = runtime.mesher.allocatedChunks;
     const limit = options.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes;
     let staged =
@@ -1777,6 +1828,7 @@ export class IndependentLayers {
     const runtime = this.editableRuntime(this.project.activeLayerId);
     this.assertSculptable(runtime.layer);
     uniformScale(runtime.layer.transform);
+    if (mask || this.localClaySpan) this.releaseRenderBatches();
     if (this.localClaySpan) {
       if (mask || this.localClayOwner !== runtime.mesher) this.releaseLocalClay();
       if (
@@ -1803,7 +1855,8 @@ export class IndependentLayers {
     runtime.history.pendingBudgetBytes = Math.max(
       0,
       (this.growthLimits.maxTransientBytes ?? DENSE_GROWTH_LIMITS.maxTransientBytes) -
-        this.trackedBytes,
+        this.trackedBytes +
+        this.batchBytes,
     );
     this.strokeLayer = runtime.layer.id;
     this.strokeMirror = { ...this.symmetry };
@@ -1939,10 +1992,9 @@ export class IndependentLayers {
             if (this.undoMesh !== snapshot || seen.has(id)) return;
             seen.add(id);
             if (!geometry) return;
-            const bytes = Object.values(geometry.attributes).reduce(
-              (n, a) => n + a.array.byteLength,
-              geometry.index?.array.byteLength ?? 0,
-            );
+            let bytes = geometry.index?.array.byteLength ?? 0;
+            for (const key in geometry.attributes)
+              bytes += geometry.attributes[key].array.byteLength;
             if (
               snapshot.bytes + bytes > 40 * 1024 ** 2 ||
               snapshot.bytes + bytes + runtime.history.pendingMemoryEstimate >
@@ -1952,17 +2004,23 @@ export class IndependentLayers {
               snapshot.chunks.clear();
               return;
             }
+            if (
+              snapshot.bytes + bytes + runtime.history.pendingMemoryEstimate + this.batchBytes >
+              runtime.history.pendingBudgetBytes
+            )
+              this.releaseRenderBatches();
             snapshot.chunks.set(id, geometry);
             snapshot.bytes += bytes;
           }
         : undefined;
-    const invalidate = this.replayInvalidator(runtime, capture);
+    const invalidate = this.replayInvalidator(runtime, capture, seen);
     return Object.assign(
       (index: number, before: number, after: number) => {
         runtime.history.record(index, before, after);
         invalidate(index, before, after);
       },
       {
+        clayRows: runtime.history.clayRows(invalidate),
         hasPendingSample: (index: number) => runtime.history.hasPendingSample(index),
         reservePendingSamples: (additional: number) => {
           // Account for scratch and the current mesh before publishing this
@@ -1971,11 +2029,12 @@ export class IndependentLayers {
             this.sparseMemoryLimit - this.trackedBytes - this.composite.trackedBytes;
           const budget = Math.min(
             runtime.history.pendingBudgetBytes,
-            available + this.undoMeshCacheBytes,
+            available + this.undoMeshCacheBytes + this.batchBytes,
           );
-          runtime.history.reservePendingSamples(additional, budget);
+          runtime.history.reservePendingSamples(additional, budget, (bytes) =>
+            this.makeStrokeRoom(bytes, available),
+          );
           runtime.history.pendingBudgetBytes = budget;
-          if (runtime.history.pendingMemoryEstimate > available) this.undoMesh = undefined;
         },
       },
     );
@@ -1983,11 +2042,14 @@ export class IndependentLayers {
   private replayInvalidator(
     runtime: LayerRuntime,
     capture?: (id: number, g?: BufferGeometry | null) => void,
+    captured?: ReadonlySet<number>,
   ) {
-    const invalidate = runtime.mesher.stampInvalidator(capture),
+    const invalidate = runtime.mesher.stampInvalidator(capture, captured),
       tolerance = -runtime.volume.step * Number.EPSILON * 32;
-    return (index: number, before: number, after: number) =>
+    const notify = (index: number, before: number, after: number) =>
       invalidate(index, before < tolerance !== after < tolerance);
+    notify.clayMesh = { span: invalidate, tolerance };
+    return notify;
   }
   /** Preserve the Pinch entry point for existing clients/tests. */
   *applyPinchSteps(
@@ -2503,7 +2565,7 @@ export class IndependentLayers {
   }
   undo(redo = false): string | null {
     this.releaseLocalClay();
-    this.assertAvailable();
+    this.assertAvailable(true);
     this.finishStroke();
     this.finishTransform();
     const from = redo ? this.future : this.past,

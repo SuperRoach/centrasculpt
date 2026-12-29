@@ -1,5 +1,541 @@
 # Pliant development status
 
+## 29 December 2026 · Pliant 0.10.10 release and performance handoff
+
+### 1. What changed
+
+The [three-build study](SCULPT_PERFORMANCE_01011.md) closes this round.
+The release keeps **0.10.10**. The isolated 0.10.11 experiment used
+the shared field computation with the 0.10.9 writer. It was measured on
+the December sculpture and retained as a replayable comparison.
+
+### 2. Architectural decisions
+
+Retain the 0.10.10 writable page reuse and the original sample reads.
+Neither writer reliably removed the first-contact hitch. No timing
+instrumentation, brush policy or mesh budget changes entered the editor.
+
+### 3. Build and test results
+
+All six desktop suites ran against each baseline. Matching project and
+mesh hashes covered 27 main strokes, with 30 repeated saves checked.
+All 183 headset strokes drained. A clean reconstruction reproduced the
+source fingerprints and the instrumented Quest bundle. The isolated
+0.10.11 comparison passed all 2,453 tests and the persistence, touch and
+Move browser checks. Biome reported 877 warnings on that snapshot.
+
+### 4. Benchmarks and regressions
+
+In 0.10.9 / 0.10.10 / 0.10.11 order the median fresh Add through draw
+submission took 29.4 / 27.7 / 30.2 ms. Repeated presses took 18.40 /
+18.05 / 16.55 ms at the median. Held rates were 57.03 / 57.13 /
+57.46 callbacks per second. Four-callback CPU totals differed by under
+1%. The standard Chromium first Add was slower against both baselines.
+
+### 5. Known limitations and blockers
+
+Only three first presses per version ran on the headset. All used
+scripted input and the same sculpture. Even the fastest fresh press
+took over twice the 90 Hz frame interval. Draw timing ends at submission.
+
+### 6. Next recommendations
+
+Keep 0.10.9 as the comparison point for release testing. Measure actual
+first visible response and separate history recording, invalidation
+and field stores before changing the writer again. Include a long
+stroke, interrupted release and the large painted or masked case.
+
+## 29 December 2026 · Pliant 0.10.10 first-use Clay candidate
+
+### 1. What changed
+
+The [first-use comparison](SCULPT_PERFORMANCE_01010.md) measures the
+initial press, the first four callbacks, repeated starts, held strokes
+and release in two build orders on the December Quest sculpture.
+
+### 2. Architectural decisions
+
+[Sparse Clay](../src/sparse-sdf.ts) uses one field loop for taps and
+sweeps, with the exact rounding fallback. The broad writer reuses
+writable pages across adjoining rows within a page band. Recording
+still precedes publication. The final editor retains the 0.10.9 sample
+reads after a separate browser control showed higher first-use costs
+in the pilot. Profiling only exists in the replay harness.
+
+### 3. Build and test results
+
+Both measured revisions passed 63 quick and 371 focused tests and all
+2,453 tests across 220 files through `npm run check`. Biome reported
+877 warnings. Production Chromium passed persistence, touch, graphics
+recovery, Move, mirrored Move, Undo/Redo and Cut All. The working tree
+also passed strict TypeScript and 83 focused tests alongside separate
+Connector and desktop work. Same-pass device saves, settled meshes,
+104 additional replays and 20 sampled device archives matched.
+
+### 4. Benchmarks and regressions
+
+The final first four callbacks used 5.7% less total CPU across nine
+main starts. Field calculation improved in all nine. Eight had lower
+whole-callback CPU. The two first Add draws took 35.4 → 35.2 and
+31.1 → 29.7 ms. First publication rose in both runs. Repeated starts
+rose 16.65 → 17.20 ms at the median. Including release, 38 of 52
+additional trials finished sooner. Main held cadence stayed near 57 Hz.
+
+### 5. Known limitations and blockers
+
+Only two fresh Add pairs were measured per revision. The final primary
+run exceeded 11.11 ms on 173 of 288 held poses. Host load varied.
+Drawing times end at submission. The pilot launcher initially displayed
+an outdated heading. Both final runs used the corrected launcher.
+
+### 6. Next recommendations
+
+Test the shared field loop with the original writer on the headset.
+Separate history recording, chunk invalidation and field stores before
+making further publication changes. Retain first-use and release checks.
+
+## 29 December 2026 · Pliant 0.10.9 first-contact candidate
+
+### 1. What changed
+
+Broad Clay allocates fewer Undo buffers and skips repeat mesh captures.
+The [paired Quest 3 and desktop study](SCULPT_PERFORMANCE_0109.md)
+includes two fresh VR runs on the December sculpture and six host suites.
+
+### 2. Architectural decisions
+
+[Sparse history](../src/sparse-stroke-history.ts) groups up to 64 admitted
+pages per buffer. [Mesh capture](../src/mesh.ts) still visits pre-existing
+work, partial builds and outstanding live requests when required.
+[Automatic XR batching](../src/chunk-batches.ts) keeps the longer untouched
+run of indexed chunks when at least two remain together. Retained
+allocations count in full against the existing 8 MiB cache limit.
+
+### 3. Build and test results
+
+The isolated editor passed 63 quick, 369 focused and all 2,451 tests in
+220 files via `npm run check`, including the production build and strict
+TypeScript. Biome reported 877 warnings. Production browser checks passed
+for persistence, touch, recovery, Move, mirrored Move, Undo/Redo and
+Cut All. The working tree including separate Connector and desktop edits
+also passed strict TypeScript and 62 focused tests. The two Quest runs
+matched the settled reference geometry and corresponding archives.
+Independent replay checked 104 extra starts and Undo with 20 device saves.
+
+### 4. Benchmarks and regressions
+
+First Add used 170 → 3 history buffers and requested 128,592 → 63,024
+upload bytes. The first Quest callback took 35.2 → 39.2 ms, then
+33.5 → 28.5 ms with reversed order on a fresh page. Across 52 additional
+starts, CPU p95 fell 29.4 → 24.8 ms and median rose 17.25 → 18.20 ms.
+Held cadence was 55.95 → 55.69 callbacks/s. CPU overruns rose from
+181 to 226 of 288 poses. Release accounted for nearly all of the extra
+elapsed time across repeated trials.
+
+### 5. Known limitations and blockers
+
+Two orders leave first contact inconclusive. Previously drawn original
+chunks eliminated the desktop upload difference at equal work. The
+nearest-change probe misses repeat touches of already dirty chunks.
+Use direct geometry publications in brush range for moving strokes.
+A submitted draw cannot establish display latency. Host load varied.
+
+### 6. Next recommendations
+
+Keep 0.10.8 as the reference. Profile first-use field evaluation, history
+and row publication on Quest. Test the renderer change separately after
+drawing the original chunks. Recheck release and the long ellipse.
+
+## 29 December 2026 · Pliant 0.10.8 held Clay performance
+
+### 1. What changed
+
+Broad Add and Subtract do less redundant work while drawing. Large opaque,
+indexed sparse layers in XR can combine stable chunks automatically. The
+[paired study](SCULPT_PERFORMANCE_0108.md) separates application, live
+meshing, overlays, submission and release.
+
+### 2. Architectural decisions
+
+[Clay](../src/sparse-sdf.ts) skips division outside a segment's end planes.
+[Row history](../src/sparse-stroke-history.ts) preserves every changed sample
+but can reuse identical mesh coverage. [Empty overlays](../src/mask-overlay.ts)
+track the last publication they saw so later arrivals still refresh correctly.
+[Automatic XR batches](../src/chunk-batches.ts) use up to 8 MiB of additional
+CPU geometry on eligible layers with at least 256 chunks. Admission leaves
+32 MiB of estimated headroom. Accepted history reservations can reclaim
+those buffers before allocating pages. Use `batchChunks=0` to disable it.
+
+### 3. Build and test results
+
+Final isolated checks passed 63 quick tests, 365 focused tests and all
+2,447 tests in 220 files via `npm run check`. The full check included
+formatting, lint, strict TypeScript and production build. Biome reported
+877 warnings. Dependency annotations and bundle sizes still warn.
+Production Chromium passed persistence, touch, graphics recovery, Move,
+mirrored Move, Undo/Redo and Cut All. The comparison excludes concurrent
+Connector and desktop work.
+
+All 12 main Quest outputs, 104 additional replay checks, 20 sampled
+device saves and 761 release callbacks passed. Overlapping strokes matched
+at 11 project and history checkpoints and five drained mesh checkpoints.
+A background-mask mismatch found during validation was corrected before
+the final headset comparison.
+
+### 4. Benchmarks and regressions
+
+Held callback rate on Quest 3 rose 47.1 → 56.9 per second. Median CPU
+fell 13.9 → 11.5 ms. The six main strokes took 16.5% less elapsed time
+through the final draw. Repeated trials finished sooner in 47 of 52 pairs.
+Warmed Subtract tap application fell 10.4 → 9.2 ms. First Add callback
+CPU rose 37.1 → 41.8 ms and short Add release rose 91.8 → 98.55 ms.
+The Mac improved on broad moving strokes and regressed on first and
+repeated Add callbacks. Capacity and detail results were mixed.
+
+### 5. Known limitations and blockers
+
+The 90 Hz CPU budget was exceeded on 174 of 288 main poses. The prepared
+cache used 7.97 MiB plus GPU memory. Grouped chunks can submit more
+off-screen triangles. The replay excludes cache construction and measures
+submission, leaving controller feel and display time unmeasured. The two
+headset sessions disagreed on pooled nearest p95. Desktop load varied.
+
+### 6. Next recommendations
+
+Separate first Add history reservation, scratch growth, mesh capture and
+first upload on freshly opened copies. Compare automatic and disabled
+grouping under identical warmup. Keep moving brush cadence, recent
+Subtract taps, nearest-change latency and final drain as separate checks.
+
+## 29 December 2026 · Pliant 0.10.7 release latency and queued mesh work
+
+### 1. What changed
+
+The [Quest 3 and desktop study](SCULPT_PERFORMANCE_0107.md) tracks time
+from trigger release to the last queued draw. It separates stroke commit,
+subsequent callback work and time between callbacks. Held poses are
+measured independently.
+
+### 2. Architectural decisions
+
+[Sparse history](../src/sparse-stroke-history.ts) counts changed samples
+and bounds in eight-sample rows and fills the existing packed action
+directly. [Indexed extraction](../src/mesh-extraction.ts) uses direct
+shared edge offsets across two planes. [Mesh publication](../src/mesh.ts)
+keeps the picking box it needs to calculate the render sphere. On the
+foreground indexed sparse path, the [release scheduler](../src/independent-layers.ts)
+can finish up to 12 queued chunks within the caller's budget once the
+oldest has waited 16 ms. Fresh queues retain their earlier limits.
+Active brush spacing, resolution, held slice, file format and memory
+limits are unchanged.
+
+### 3. Build and test results
+
+Both the measurements and the full checks used isolated source copies
+that exclude concurrent Connector and desktop work. The 63 quick and
+241 focused tests passed. One XR re-entry test now forces an actual
+one-chunk slice so fast extraction cannot drain the queue before the
+next press. The full `npm run check` passed formatting, lint, strict
+TypeScript, the production build and 2,442 tests in 220 files with no
+failures or skips. Biome reported 877 warnings. Build warnings covered
+dependency annotations and bundle sizes. Production Chromium passed
+sparse persistence, graphics recovery, touch sculpting, Move, mirrored
+Move, Undo/Redo and Cut All.
+
+All 12 main Quest results matched the previous recording. The independent
+host replay checked 104 additional trials and Undo, including 20 headset
+archive checkpoints. All 928 release callbacks accounted for their queue
+reductions. A separate overlapping-stroke test matched both versions at
+11 archive, field and history checkpoints and five drained meshes.
+
+### 4. Benchmarks and regressions
+
+Over 52 paired trials, release was faster in 51 and took 31% less time
+in total. Median Add tap release fell 172.4 → 115.4 ms and Subtract fell
+156.2 → 111.3 ms. The six main strokes cleared 131 outstanding updates
+in 34 → 25 callbacks. Their total release time fell 540.7 → 398.3 ms.
+After pose four, changed geometry rose 125.6 → 158.4 chunks per second
+and oldest queue age p95 fell 365.2 → 254.6 ms.
+
+The first Add after opening took 24.9 → 28.4 ms to apply and warmed
+Subtract tap application rose 10.25 → 11.95 ms. Full held cadence was
+46.77 → 46.83 Hz. On the desktop, release improved for all 12 broad
+paths in the four plain browser pairs. Among ten extent
+workloads, complete edit p95 fell in seven. Application p95 fell in two.
+
+### 5. Known limitations and blockers
+
+One scripted 90 Hz stereo session measures draw submission. Controller
+feel, long thermal sessions and time to actual pixel display remain
+unmeasured. The first chunk can exceed the cooperative budget. Some
+desktop tests overlapped other work on the Mac. Both versions retain
+extra empty pages after Undo, with identical populated samples.
+
+### 6. Next recommendations
+
+Break down the held callback by field application, overlay processing
+and draw submission. Track first Add and repeated Subtract independently.
+Keep per-pose nearest-change latency and the final drain as separate
+checks when testing changes to rendering.
+
+## 29 December 2026 · Pliant 0.10.6 repeated Clay contact and sustained meshing
+
+### 1. What changed
+
+Broad Clay taps and sweeps now require less computation on large sparse
+sculptures. The [Quest 3 and desktop comparison](SCULPT_PERFORMANCE_0106.md)
+separates warmed contacts from opening a sculpture and tracks mesh work
+after the first four poses of each main stroke.
+
+### 2. Architectural decisions
+
+The [brush](../src/sparse-sdf.ts) skips projection on stationary taps and
+shares row calculations on sweeps. Both paths preserve Float32 comparisons.
+Sparse sampling reads clipped page rows by stride. [Indexed extraction](../src/mesh-extraction.ts)
+writes normals directly and avoids length checks on clearly nondegenerate
+triangles. [Surface updates](../src/surface.ts) maintain the
+[picking index](../src/chunk-spatial-index.ts) incrementally, rebuilding
+when leaves fill or the tree becomes sparse. No change to detail, spacing,
+Undo reservations, project format, time slices or mesh priorities.
+
+### 3. Build and test results
+
+The isolated 0.10.6 candidate passed 63 quick and 218 focused tests.
+After a lint-only adjustment to a void return, `npm run check` passed
+formatting, lint, strict TypeScript, production build and 2,438 tests
+in 220 files with no skips. Biome reported 877 warnings. The build
+reported dependency annotation and chunk size warnings. Production
+Chromium passed persistence, recovery, touch sculpting, Move, mirrored
+Move, Undo/Redo and Cut All. These runs excluded concurrent connector
+and desktop work in the shared tree.
+
+The measured and lint-corrected builds produced identical host checks for
+all 12 main Quest results and 104 further trials, including 20 device archive
+checkpoints. Populated fields matched after Undo. An independent bounds scan
+agreed on all 13,600 queries after 1,112 edit batches.
+
+### 4. Benchmarks and regressions
+
+On the Quest, median Add tap application fell 14.90 → 11.60 ms and Subtract
+11.90 → 9.45 ms. Subtract p95 fell 20.7 → 15.4 ms. Maximum Add rose
+20.9 → 23.3 ms. The candidate finished 45 of 52 repeated trials sooner.
+From pose five, published updates rose 142.6 → 170.9 per second and changed
+geometry rose 108.9 → 131.2 per second. Oldest pending p95 fell
+456.7 → 349.1 ms. Held callback rate over all poses rose 45.27 → 47.60 Hz.
+
+Desktop median mesh time fell on all five paths. Ellipse release rose
+19.25 → 26.90 ms in the plain run and fell 27.05 → 26.65 ms with tracing.
+Over three repeats of the 806-action fixtures, application p95 improved
+in five workloads and complete edit p95 improved in seven. The 1,000 mm
+islands case was slower on both measures.
+
+### 5. Known limitations and blockers
+
+One scripted 90 Hz stereo session cannot establish manual feel, pixel
+latency or sustained thermal behaviour. The first Add pose and first
+four Subtract poses after opening were slower. Active cadence still falls
+well short of 90 Hz. Other jobs on the Mac overlapped desktop benchmarks.
+
+### 6. Next recommendations
+
+Profile release and queue age alongside the nearest visible brush change.
+Check the slowest Add taps and the first Subtract across multiple fresh
+headset sessions. Keep the repeated trials separate from cold starts.
+
+## 29 December 2026 · Pliant 0.10.5 broad Clay stroke starts
+
+### 1. What changed
+
+Broad free-space Clay now records rows as the brush moves. The
+[Quest and desktop comparison](SCULPT_PERFORMANCE_0105.md) covers the first
+four callbacks together, single taps after Undo and sustained sculpting.
+
+### 2. Architectural decisions
+
+The [sparse brush](../src/sparse-sdf.ts) evaluates each X row separately
+from page allocation. Add and Subtract share a signed comparison and use
+the exact distance expression when Float32 rounding is uncertain. The
+[editor recorder](../src/independent-layers.ts) stays available throughout
+the stroke. Row recording starts at 4,096 samples in the footprint.
+[History](../src/sparse-stroke-history.ts) retains whole-dab reservation.
+[Mesh invalidation](../src/mesh.ts) reuses Y and Z chunk bounds along a row.
+Brush spacing, memory limits, file format and mesh budgets are unchanged.
+
+### 3. Build and test results
+
+The isolated measured editor passed 63 quick and 202 focused tests,
+including [four-pose and reversal cases](../tests/broad-clay.test.mjs)
+against the general brush. The full `npm run check` passed formatting, lint,
+strict TypeScript, production build and all 2,436 tests in 220 files with
+no skips. Biome reported 877 warnings. Vite retained dependency annotation
+and chunk size warnings.
+Production Chromium passed save, reopen, Library import, recovery, context
+loss, touch input, sparse and mirrored Move, Undo/Redo and mixed-source Cut All.
+The measured source used matching installed dependencies and excluded
+concurrent connector and desktop changes in the shared checkout.
+
+All 12 main Quest outputs matched the corresponding 0.10.4 saves and
+meshes. Independent host replay matched all 104 further starts and Undo
+results, including 20 headset archive checkpoints. The two short saves
+in pass 2 include 38 additional empty pages in both versions after Undo.
+
+### 4. Benchmarks and regressions
+
+In the six main Quest starts, median brush time over four callbacks fell
+62.95 → 48.40 ms. Elapsed time to the fifth callback fell 128.2 → 108.0 ms.
+Subtract taps above 20 ms fell from 5/24 to 1/24, with p95 falling from
+35.5 to 18.8 ms. The median rose 9.75 → 12.05 ms for Subtract and
+12.30 → 15.25 ms for Add. Repeated four-pose starts also had slower medians.
+Whole-stroke Subtract stayed at 48.8 callbacks per second. Median ellipse
+release rose 87.85 → 102.00 ms.
+
+Desktop mixed-size replay reduced first-four brush time from 13.05 to
+8.95 ms for broad Add and from 10.95 to 7.15 ms for Subtract.
+Application p95 improved in six of the ten extent workloads over three
+806-action runs per editor. Complete edit p95 improved in five.
+
+### 5. Known limitations and blockers
+
+The 90 Hz Quest session used scripted poses and two passes per build.
+Held callbacks averaged 45.59 Hz in 0.10.5. Manual feel, motion-to-photon
+latency and long thermal sessions remain unmeasured. Other test jobs on
+the Mac increased timing variability in the supplementary desktop suites.
+
+### 6. Next recommendations
+
+Profile repeated stationary taps after Undo and the work queued during
+the ellipse. Keep first-touch, full-stroke and warmed pairs separate.
+Retain Subtract-first tests and watch latency after callback four.
+
+## 29 December 2026 · Pliant 0.10.4 first Clay contact
+
+### 1. What changed
+
+Large free-space Add and Subtract strokes can now record the first contact
+in short rows on sparse clay. The [headset and desktop study](SCULPT_PERFORMANCE_0104.md)
+compares the exact 0.10.3 editor with this update.
+
+### 2. Architectural decisions
+
+[The editor](../src/independent-layers.ts) offers [history callbacks](../src/history.ts)
+for the first sample. The [sparse brush](../src/sparse-sdf.ts) uses them for
+stationary footprints of at least 32,768 samples. [Stroke history](../src/sparse-stroke-history.ts)
+reserves the whole dab before publishing page rows in X order. Actual write
+counts preserve revisions. Masked, mirrored and surface paths, memory guards,
+the project format and the mesh scheduler retain their previous behaviour.
+
+### 3. Build and test results
+
+The isolated measured source passed `npm run test:quick` with 63 tests and
+the focused suite with 117. The new tests exercise [recording and retry](../tests/contact-history.test.mjs)
+and [editor history and mesh parity](../tests/broad-clay.test.mjs). All
+12 full-stroke saves and meshes matched the corresponding 0.10.3 outputs.
+We reproduced 36 additional tap and Undo results on the host, including eight
+native checkpoints from the headset.
+
+The isolated snapshot used installed dependencies from a matching worktree.
+Its `npm run check` passed formatting, lint, strict TypeScript, production
+build and 2,434 tests in 220 files with no skips. Biome reported 877
+warnings. Vite retained dependency annotation and bundle size warnings.
+Production Chromium passed touch, context loss, sparse and dense reopen,
+Library import, save, recovery, Move, mirrored Move, Undo/Redo and mixed-source
+Cut All. Concurrent connector work was outside this snapshot.
+
+### 4. Benchmarks and regressions
+
+On the physical Quest 3 the first short Add took 50.6 → 48.4 ms after
+opening and 35.6 → 30.3 ms on a second pass. Median repeated Add application
+fell from 17.95 to 14.40 ms. Subtract was faster in three of six tap pairs
+but slower at the median, 13.05 → 18.40 ms. Held callback throughput was
+42.08 → 42.12 per second. The first four Add samples together were slower
+on the first pass and faster on the second.
+
+Desktop Chromium first Add after opening improved from 21.80 to 16.45 ms
+at the median. First Add at 0.50 after 0.09 and 0.25 regressed from 3.80
+to 7.25 ms. Removing the size threshold helped that transition but cost
+more at 0.25, so the experiment stayed outside the editor. Application p95
+improved in eight of ten scenes across three 806-action suites per build.
+The 100 and 500 mm tubes were slower.
+
+### 5. Known limitations and blockers
+
+Every held Quest sample exceeded the 90 Hz CPU budget. The session used
+scripted poses in stereo WebXR and measured through draw submission.
+Longer manual sessions, thermal limits and actual controller latency remain
+untested. Concurrent host work increased desktop timing variability.
+
+### 6. Next recommendations
+
+Measure the first four callbacks as a group, including transitions from
+small to broad brushes, and collect more Quest Subtract pairs. Separate
+history page allocation, field writes and stereo submission in that run.
+
+## 29 December 2026 · Pliant 0.10.3 broad Clay application
+
+### 1. What changed
+
+Broad free-space Add and Subtract take less time on sparse sculptures.
+The [Quest 3 comparison](SCULPT_PERFORMANCE_0103.md) uses the same saved
+project and three scripted paths as the previous physical headset run.
+Brush settings, lattice resolution, file format and mesh scheduling are unchanged.
+
+### 2. Architectural decisions
+
+[The sparse brush](../src/sparse-sdf.ts) reuses scratch to mark unchanged
+samples. A rounding guard selects the original distance formula when needed.
+Consecutive writes to a page share a dirty map update, with generations
+available to observers between writes. [Material checks](../src/sdf.ts)
+skip implicit positive spans during sparse erase. [Open history](../src/sparse-stroke-history.ts)
+uses signed lattice addresses bounded by the supported volume size.
+The full comparison uses 0.10.2 at `485d329` because `fastClay=0` keeps
+the shared history and dirty page changes.
+
+### 3. Build and test results
+
+The quick suite passed 63 tests and the focused suite passed 115. Eight new
+[brush](../tests/broad-clay.test.mjs) and [history](../tests/broad-clay-history.test.mjs)
+cases cover rounding, empty footprints, residency, observed writes, clipped
+rows, signed growth, budgets and Undo. Two independent comparisons against
+0.10.2 covered 1,460 brush operations. Every matched headset archive and
+mesh digest agreed with 0.10.2.
+
+An isolated snapshot of the measured source passed `npm run check` including
+formatting, lint, strict TypeScript, production build and 2,432 tests across
+219 files with no skips. It used installed dependencies from a matching
+worktree. Biome reported 877 warnings. Vite retained dependency annotation
+and bundle size warnings. Production Chromium passed touch, graphics recovery,
+save, Library import, reopen, recovery, sparse and mirrored Move, Undo/Redo
+and mixed-source Cut All. Separate connector changes are outside this snapshot.
+
+### 4. Benchmarks and regressions
+
+On the Quest 3, median application fell from 16.15 to 11.70 ms for broad Add,
+10.15 to 6.00 ms for Subtract and 11.80 to 7.70 ms for sustained Add.
+Held callbacks rose from 34.82 to 41.85 per second. Median sustained
+release took 105.40 → 108.85 ms over two trials per build. The first short
+Add pose still took 34.5–45.6 ms to apply.
+
+The [host replays](SCULPT_PERFORMANCE_0103.md#previous-benchmark-fixtures)
+include 806 actions per suite, repeated three times per build. Application
+p95 improved at nine of ten checkpoints. The 100 mm tube was slower.
+Small desktop Add strokes showed higher total p95. The capacity, growth
+and face workloads showed mixed results.
+
+### 5. Known limitations and blockers
+
+Every held Quest callback exceeded the 90 Hz CPU budget. The test measured
+scripted poses through stereo draw submission. Longer controller-driven
+sessions and thermal effects remain untested. Both builds retained 38 empty
+pages after Undo of the ellipse. This affected archive size on the second
+pass while the nonempty field and mesh stayed identical.
+
+### 6. Next recommendations
+
+Time the first broad Add separately from later poses on the headset. Measure
+field reads, distance evaluation, history, writes and stereo submission.
+Keep queue age and release time in the comparison. Check sustained controller
+input on the physical device before changing the mesh budget again.
+
 ## 29 December 2026 · Pliant 0.10.2 mesh generation
 
 ### 1. What changed

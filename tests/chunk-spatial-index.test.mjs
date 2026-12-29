@@ -135,3 +135,59 @@ test("indexed preview never reads distant chunk attributes and has no 300k verte
     material.dispose();
   }
 });
+
+test("small membership edits refit branches while dense insertions and erasures rebalance", (t) => {
+  const material = new MeshStandardMaterial(),
+    surface = new ChunkSurface(material),
+    owned = [];
+  const update = (id, x) => {
+    const geometry =
+      x === null ? new BufferGeometry() : new BoxGeometry(0.5, 0.5, 0.5).translate(x, 0, 0);
+    if (x === null) geometry.setAttribute("position", new Float32BufferAttribute([], 3));
+    owned.push(geometry);
+    return { id, geometry, bounds: { min: [0, 0, 0], max: [1, 1, 1] } };
+  };
+  t.after(() => {
+    surface.clear();
+    for (const g of owned) g.dispose();
+    material.dispose();
+  });
+  surface.update(Array.from({ length: 64 }, (_, i) => update(i, i - 32)));
+  const spy = t.mock.method(surface.spatial, "rebuild");
+  const verify = () => {
+    const meshes = surface.group.children;
+    assert.equal(surface.spatial.chunks, meshes.length);
+    const out = [];
+    for (const x of [-40, -30, -12, 0, 11, 31, 43, 100]) {
+      const sphere = new Sphere(new Vector3(x, 0, 0), 1.5);
+      const ray = new Ray(new Vector3(x, 0, 8), new Vector3(0, 0, -1));
+      for (const [query, shape, intersects] of [
+        ["sphere", sphere, "intersectsSphere"],
+        ["ray", ray, "intersectsRay"],
+      ]) {
+        surface.spatial[query](shape, out);
+        const hits = meshes.filter(
+          (m) =>
+            m.visible &&
+            (query === "ray"
+              ? shape.intersectsBox(m.geometry.boundingBox)
+              : m.geometry.boundingBox[intersects](shape)),
+        );
+        assert.equal(out.length, hits.length);
+        assert.deepEqual(new Set(out), new Set(hits));
+      }
+    }
+  };
+  surface.update([update(0, null), update(64, -40), update(5, 43)]);
+  surface.chunkMesh(2).visible = false;
+  verify();
+  assert.equal(spy.mock.callCount(), 0);
+  for (let i = 65; i < 78; i++) surface.update([update(i, 100)]);
+  assert(spy.mock.callCount() > 0);
+  verify();
+  for (let i = 1; i < 78; i++) surface.update([update(i, null)]);
+  verify();
+  assert.equal(surface.spatial.nodes, 0);
+  surface.update([update(4, -30)]);
+  verify();
+});

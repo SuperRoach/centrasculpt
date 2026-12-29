@@ -250,12 +250,26 @@ export class SculptHistory {
       this.stroke = new SparseStrokeHistory(this.volume);
     this.pending = new Map();
   }
+  clayRows(invalidate: VoxelChangeListener): VoxelChangeListener["clayRows"] {
+    const stroke = this.stroke;
+    if (!stroke) return;
+    return {
+      probeClay: (bounds, scratch) => stroke.probeClay(bounds, scratch),
+      recordClayRow: (index, page, offset, scratch, at, count) => {
+        this.revision += stroke.recordClayRow(index, page, offset, scratch, at, count, invalidate);
+      },
+    };
+  }
   hasPendingSample(index: number): boolean {
     return this.stroke?.probe(index) ?? this.pending?.has(index) ?? true;
   }
-  reservePendingSamples(additional: number, budget = this.pendingBudgetBytes): void {
+  reservePendingSamples(
+    additional: number,
+    budget = this.pendingBudgetBytes,
+    beforeAllocate?: (bytes: number) => void,
+  ): void {
     if (this.stroke) {
-      this.stroke.reserve(additional, budget);
+      this.stroke.reserve(additional, budget, beforeAllocate);
       return;
     }
     if (this.pending && (this.pending.size + additional) * 160 > this.pendingBudgetBytes)

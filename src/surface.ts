@@ -8,6 +8,10 @@ import { type ChunkUpdate, meshCornerCount } from "./mesh";
 export class ChunkSurface {
   readonly group = new Group();
   revision = 0;
+  // Unpainted, unmasked layers need no attribute work for plain geometry.
+  // Imported or reused attributes still require the usual full scan.
+  attributeRevision = 0;
+  readonly publishedAt = new WeakMap<BufferGeometry, number>();
   readonly spatial = new ChunkSpatialIndex();
   private batches?: ChunkBatches;
   private readonly meshes = new Map<number, Mesh>();
@@ -23,10 +27,10 @@ export class ChunkSurface {
   get batchBytes() {
     return this.batches?.bytes ?? 0;
   }
-  renderBatched(draw: () => void, headroom: () => number, build = true) {
+  renderBatched(draw: () => void, headroom: () => number, build = true, automatic = false) {
     if (!this.batches) {
       if (!build) return draw();
-      this.batches = new ChunkBatches(this.material);
+      this.batches = new ChunkBatches(this.material, automatic);
       for (const [id, mesh] of this.meshes) this.batches.update(id, mesh);
     }
     this.batches.render(draw, headroom, build);
@@ -44,14 +48,17 @@ export class ChunkSurface {
   }
   update(updates: ChunkUpdate[]): void {
     if (updates.length) this.revision++;
-    // Replacement keeps the same leaf even without XR batching. Refit its
-    // ancestors only. Membership changes still need one complete rebuild.
+    // Refit the affected branches until a membership change requires
+    // rebalancing. A single full rebuild then covers the rest of this batch.
     let rebuild = false;
     for (const { id, geometry } of updates) {
+      this.publishedAt.set(geometry, this.revision);
+      if (geometry.hasAttribute("color") || geometry.hasAttribute("sculptMaskWeight"))
+        this.attributeRevision = this.revision;
       let mesh = this.meshes.get(id);
       if (!geometry.getAttribute("position").count) {
         if (mesh) {
-          rebuild = true;
+          if (!rebuild && !this.spatial.remove(mesh)) rebuild = true;
           this.batches?.update(id, mesh, true);
           this.group.remove(mesh);
           this.meshes.delete(id);
@@ -62,13 +69,13 @@ export class ChunkSurface {
         mesh.geometry = geometry;
         if (!rebuild && !this.spatial.refit(mesh)) rebuild = true;
       } else {
-        rebuild = true;
         mesh = new Mesh(geometry, this.material);
         mesh.castShadow = this.castReceiveShadows;
         mesh.receiveShadow = this.castReceiveShadows;
         mesh.name = `Chunk ${id}`;
         this.meshes.set(id, mesh);
         this.group.add(mesh);
+        if (!rebuild && !this.spatial.insert(mesh)) rebuild = true;
       }
       this.batches?.update(id, mesh);
     }

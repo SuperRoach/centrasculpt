@@ -2,7 +2,7 @@ import { Box3, type Mesh, type Ray, type Sphere, Vector3 } from "three";
 
 type Entry = { mesh: Mesh; box: Box3 };
 type Node = { parent?: Node; box: Box3; left?: Node; right?: Node; entries?: Entry[] };
-/** Layer-local BVH over existing chunk bounds, rebuilt at mesh publication only.
+/** Layer-local BVH over chunk bounds, maintained at mesh publication only.
  * Queries write into caller-owned arrays and never inspect vertex attributes. */
 export class ChunkSpatialIndex {
   private leaves = new WeakMap<Mesh, Node>();
@@ -49,7 +49,41 @@ export class ChunkSpatialIndex {
     if (node.right) node.right.parent = node;
     return node;
   }
-  /** Geometry replacement only. Insertions and removals still rebuild the tree. */
+  /** Keep small membership changes local to an existing balanced tree.
+   * An overfull leaf or a tree depleted by erasing asks the caller to rebuild. */
+  insert(mesh: Mesh): boolean {
+    if (!this.root || this.leaves.has(mesh)) return false;
+    let node: Node = this.root;
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    if (!g.boundingBox || g.boundingBox.isEmpty()) return false;
+    const box = g.boundingBox.clone();
+    box.getCenter(this.point);
+    while (node.left && node.right) {
+      const { left, right } = node;
+      node =
+        left.box.distanceToPoint(this.point) <= right.box.distanceToPoint(this.point)
+          ? left
+          : right;
+    }
+    if (!node.entries || node.entries.length >= 8) return false;
+    node.entries.push({ mesh, box });
+    this.leaves.set(mesh, node);
+    this.chunks++;
+    this.updateBounds(node);
+    return true;
+  }
+  remove(mesh: Mesh): boolean {
+    const leaf = this.leaves.get(mesh);
+    if (!leaf?.entries || this.chunks <= this.nodes) return false;
+    const i = leaf.entries.findIndex((e) => e.mesh === mesh);
+    if (i === -1) return false;
+    leaf.entries.splice(i, 1);
+    this.leaves.delete(mesh);
+    this.chunks--;
+    this.updateBounds(leaf);
+    return true;
+  }
   refit(mesh: Mesh): boolean {
     const leaf = this.leaves.get(mesh),
       entry = leaf?.entries?.find((e) => e.mesh === mesh);
@@ -58,6 +92,10 @@ export class ChunkSpatialIndex {
     if (!g.boundingBox) g.computeBoundingBox();
     if (!g.boundingBox || g.boundingBox.isEmpty()) return false;
     entry.box.copy(g.boundingBox);
+    this.updateBounds(leaf);
+    return true;
+  }
+  private updateBounds(leaf: Node): void {
     for (let node: Node | undefined = leaf; node; node = node.parent) {
       node.box.makeEmpty();
       if (node.entries) for (const e of node.entries) node.box.union(e.box);
@@ -65,7 +103,6 @@ export class ChunkSpatialIndex {
       if (node.right) node.box.union(node.right.box);
     }
     this.revision++;
-    return true;
   }
   sphere(sphere: Sphere, out: Mesh[]): void {
     out.length = 0;

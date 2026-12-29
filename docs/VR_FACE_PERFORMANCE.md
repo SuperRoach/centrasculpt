@@ -6,21 +6,67 @@ Free-space XR Clay Add, Subtract and Smooth finish their history transaction on 
 
 Steady and Straight Line retain their buffered replay for Clay. Smooth still ignores those path filters. Surface follow, rotating turntable sweeps and staged tools retain their existing processing. The XR feedback hook still refreshes sculpture information on a brush change. The desktop layer list and export estimate refresh on unlock. Desktop light, world, assembly, enclosure, component and reference controls skip their regular updates during immersive editing. Scene lighting and reference objects still update.
 
+## Broad Clay comparison and handoff
+
+The [three-build comparison](SCULPT_PERFORMANCE_01011.md) keeps 0.10.10 as the working editor. On Quest 3, using the original row writer with the new calculation reduced repeated contact from 18.05 to 16.55 ms at the median. Fresh Add rose from 27.7 to 30.2 ms at the median. The three versions sustained about 57 callbacks per second. Future profiling should measure visible response and separate recording Undo, marking dirty chunks and copying the changed field values.
+
+## First-use Clay in the 0.10.10 candidate
+
+The [Quest 3 and desktop study](SCULPT_PERFORMANCE_01010.md) separates field evaluation, history admission and row publication. A shared computation loop handles stationary and moving strokes. The bulk writer reuses detached pages across adjacent rows. The final candidate retains the 0.10.9 sample reads. Across both physical sessions eight of nine main starts used less CPU through the fourth callback, but first-press publication cost more in both sessions. Primary held cadence remained near 57 callbacks per second.
+
+## First contact in the 0.10.9 candidate
+
+The [first-contact study](SCULPT_PERFORMANCE_0109.md) measured two fresh Quest 3 Add presses in opposing build orders. Fewer history buffers and fewer WebGL uploads on prepared batches did not consistently shorten the first press. The 52 additional starts had lower p95 and a higher median. The long ellipse exceeded the 90 Hz CPU budget more often.
+
+When a change splits an automatic indexed batch, the renderer can draw the largest surviving contiguous group of at least two chunks directly from the existing buffers. It charges the whole allocation until eviction or idle replacement. A prior draw of the original chunks can remove the upload saving. For moving strokes compare actual changed chunk submissions within the brush. The old enqueue probe misses repeat visits skipped by the new capture path.
+
+## Held brush work in 0.10.8
+
+The [Quest 3 and desktop comparison](SCULPT_PERFORMANCE_0108.md) measures brush application, mesh rebuild, mask and paint updates, and draw submission separately. In the final 90 Hz immersive comparison, the median held callback fell from 13.9 to 11.5 ms. The six main strokes finished 16.5% sooner in total. The first Add after opening was slower. See the study for nearest-change latency, repeated Subtract and the remaining frame overruns.
+
+Automatic XR batches require an opaque indexed sparse layer in Separate Layers view with at least 256 nonempty chunks and no active paint, mask or adaptive surface. The renderer merges compatible groups only while idle, preferring the most draw calls saved per byte. It retains at most 8 MiB of extra CPU geometry and leaves 32 MiB of estimated headroom when building. GPU buffers cost additional memory. Original chunks still serve picking, editing, Undo and export. Larger bounding volumes can draw more triangles near a view edge.
+
+## Release and outstanding work in 0.10.7
+
+The [paired Quest 3 and desktop study](SCULPT_PERFORMANCE_0107.md) measures release from the callback that commits the stroke through the last queued draw. In the headset replay, 51 of 52 repeated trials finished sooner after release. Total release time fell 31%. The main strokes cleared 131 outstanding updates in 25 callbacks, down from 34. From pose five, the oldest outstanding work fell from 365 to 255 ms at p95. Held cadence stayed near 47 callbacks per second. Some brush starts took longer.
+
+Sparse history now counts changed samples and bounds by eight-sample rows before writing the exact packed action. Standard indexed mesh chunks use two planes of shared edges. During release, once the oldest queued chunk reaches 16 ms, the foreground indexed path can finish up to 12 remaining chunks within the caller's available time. The older depth-based limit could force another frame even when the last chunks were cheap. The first chunk still makes progress at zero headroom. The held Clay budget and the fresh queue rule are unchanged.
+
+## Repeated contact and sustained strokes in 0.10.6
+
+Stationary Clay skips segment projection while keeping the same distance and Float32 checks as moving Clay. Sparse reads advance through clipped page rows by fixed strides. The indexed mesh extractor writes normal components directly and uses central differences for interior samples. Changes to visible chunks update the affected branches in the layer’s picking index. A full rebuild handles large changes and rebalances crowded leaves.
+
+The [0.10.6 Quest 3 and desktop study](SCULPT_PERFORMANCE_0106.md) tracks poses 5 onward separately. The measured rate of changed chunk submissions increased from 109 to 131 per second. The whole-stroke callback rate rose from 45.3 to 47.6 Hz. The 90 Hz display target remains open. Both tools had faster median taps. The slowest single Add tap was longer in this run.
+
+## Stroke starts in 0.10.5
+
+Large free-space Add and Subtract now use the same row calculation as the brush starts moving. On sparse layers, an empty mask and Mirror off allow row recording for footprints of at least 4,096 samples. Each dab still reserves its full history and field pages before publication. Mesh invalidation reuses the Y and Z chunk bounds along an X row. The scheduler and per-frame budgets stay unchanged.
+
+The [Quest 3 and desktop study](SCULPT_PERFORMANCE_0105.md) compares the exact 0.10.4 baseline. In the main Quest replay all six starts used less CPU time across the first four callbacks. Repeated Subtract taps exceeded 20 ms less often, while median application time rose. Keep the main replay and the additional warmed trials separate in future comparisons.
+
+## First contact in 0.10.4
+
+The first broad free-space Add or Subtract on a sparse layer can record history in short rows. It requires an empty mask, Mirror off and a footprint of at least 32,768 samples. Smaller footprints and moving capsules keep per-sample recording. The [Quest 3 and desktop study](SCULPT_PERFORMANCE_0104.md) includes repeated taps, a slower transition from smaller to broader strokes on desktop and the original facial detail tests. For an isolated comparison use the measured 0.10.3 source. The `fastClay=0` switch also turns off the earlier brush optimisations.
+
+## Brush application in 0.10.3
+
+Broad free-space Add and Subtract on an unmasked sparse layer with Mirror off now skip unchanged writes and use the original distance calculation when Float32 rounding is uncertain. The [Quest 3 and desktop comparison](SCULPT_PERFORMANCE_0103.md) reports brush application, nearby surface updates and final release separately. The face fixture still exercises Mirror and Smooth.
+
 ## Mesh generation in 0.10.2
 
 The normal indexed sparse XR Clay path can finish up to eight chunks in the existing 3 ms extraction slice. The time check runs between chunks. Older work keeps its turn after 50 ms. When time allows another chunk, the second choice favors the current brush. Desktop pointer drawing keeps its four-chunk, 2 ms slice and shares that priority rule. The [0.10.2 comparison](SCULPT_PERFORMANCE_0102.md) measures nearby changes separately from full mesh completion.
 
 ## Quest sculpting switches
 
-**Hands-on feedback, 19 December 2026.** The sculptor reported excellent results with indexed geometry on the headset, compact Move and faster Clay expansion. XR batching remains a separate experiment. The feedback records how the tools felt. The exact combination of switches, paired timings and session duration were not recorded with that feedback.
+**Hands-on feedback, 19 December 2026.** The sculptor reported excellent results with indexed geometry on the headset, compact Move and faster Clay expansion. XR batching was experimental at the time. The feedback records how the tools felt. The exact combination of switches, paired timings and session duration were not recorded with that feedback.
 
-**Fast Move and faster broad Clay strokes are on by default**, alongside indexed geometry, compact Move and faster sparse growth. XR batching and local mesh row reuse remain off. To restore the 0.10.0 brush and Move settings, open the same saved copy in a fresh tab and append this query to the editor URL. The 0.10.2 extraction and queue changes stay active with these switches.
+**Fast Move and faster broad Clay strokes are on by default**, alongside indexed geometry, compact Move and faster sparse growth. XR batching is automatic on eligible layers. Local mesh row reuse remains off. To disable the faster brush, Fast Move and XR batching together, open the same saved copy in a fresh tab and append this query to the editor URL. The extraction, queue and empty overlay changes stay active with these switches.
 
 ```text
-?fastMove=0&fastClay=0
+?fastMove=0&fastClay=0&batchChunks=0
 ```
 
-To measure Move alone, compare the plain URL with `?fastMove=0` while keeping the pull, radius and layer identical. For Clay, `?fastClay=0` restores the earlier brush calculation. The faster Undo page lookup stays active with either setting. Use the [paired builds](SCULPT_PERFORMANCE_0101.md) to include that change in a comparison.
+To measure Move alone, compare the plain URL with `?fastMove=0` while keeping the pull, radius and layer identical. For Clay, `?fastClay=0` selects the general brush calculation. Both settings retain the shared sparse history and dirty page tracking changes. Compare against the full 0.10.2 build at `485d329` to measure all of the 0.10.3 changes together.
 
 Use `=0` to switch a feature off and `=1` to switch it on. Remove a key to restore its default. Join additional parameters with `&` and use each key only once. Switches belong to the URL and are never saved in the `.form` file.
 
@@ -32,7 +78,7 @@ Use `=0` to switch a feature off and `=1` to switch it on. Remove a key to resto
 | Fast Move worker | On | `fastMove=0` | Skips timer pauses in the dedicated Move worker. The foreground fallback still yields. | Measure release to commit, cancellation and frame timing. Hold `compactMove` fixed. |
 | Faster Clay | On | `fastClay=0` | Processes free-space Add and Subtract strokes on sparse clay in rows when the mask is empty and Mirror is off. | Compare the brush update and time for the mesh to catch up separately. |
 | Local row reuse | Off | `localClayMesh=1` | Reuses unchanged rows when rebuilding the surface after a stroke. Use `2` to try four-cell runs instead. | Compare first feedback and continuous strokes. This controls remeshing independently of `fastGrowth`. |
-| XR batching | Off | `batchChunks=1` | Groups stable chunks on the active sparse layer in XR Separate Layers view. | Compare draw calls, frame intervals and brush lag. The cache can use up to 24 MiB and larger batches may draw more off-screen triangles. |
+| XR batching | Automatic | `batchChunks=0` disables grouping. `batchChunks=1` selects the earlier 24 MiB experiment. | Groups stable chunks on eligible active layers in XR Separate Layers view. | Compare draw calls, frame intervals, brush lag and memory. The automatic cache is limited to 8 MiB. |
 
 To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETAIL.md#quest-session-and-capacity-study) in this build, use `?fastMove=1&localClayMesh=1&indexedLiveMesh=1&compactMove=0&fastGrowth=0&fastClay=0`. Change one value at a time. Record the full query, active-layer triangle count, brush radius, symmetry and session length with each result. These switches leave the 1.5 million project limit and 256 MiB working guard unchanged.
 

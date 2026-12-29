@@ -1,5 +1,6 @@
 import { Box3, BufferAttribute, type Group, Mesh, type MeshStandardMaterial } from "three";
 import { sculptMask } from "./sculpt-mask";
+import type { ChunkSurface } from "./surface";
 import type { VolumeStore } from "./volume-store";
 /** Existing surface shader tint: no duplicate mesh, raycast target or exported material. */
 export class MaskOverlay {
@@ -35,11 +36,30 @@ export class MaskOverlay {
   }
   private readonly dirtyBox = new Box3();
   private next = 0;
-  update(group: Group, volume: VolumeStore, visible: boolean, deadline: number): void {
+  private settledEmpty?: {
+    group: Group;
+    volume: VolumeStore;
+    attributes: number;
+    revision: number;
+  };
+  update(
+    group: Group,
+    volume: VolumeStore,
+    visible: boolean,
+    deadline: number,
+    surface?: ChunkSurface,
+  ): void {
     this.enabled.value = visible ? 1 : 0;
     const mask = sculptMask(volume),
       dirty = mask.takeDirty(),
-      point = { x: 0, y: 0, z: 0 },
+      previous = this.settledEmpty,
+      wasEmpty = previous?.group === group && previous.volume === volume;
+    if (wasEmpty && !dirty && mask.empty && previous.attributes === surface?.attributeRevision) {
+      previous.revision = surface.revision;
+      return;
+    }
+    this.settledEmpty = undefined;
+    const point = { x: 0, y: 0, z: 0 },
       pending: {
         geometry: Mesh["geometry"];
         attribute: BufferAttribute;
@@ -71,7 +91,15 @@ export class MaskOverlay {
           (!!dirty &&
             (!geometry.boundingSphere || this.dirtyBox.intersectsSphere(geometry.boundingSphere)));
       if (fresh) {
-        state = { revision: mask.revision, volume, cursor: mask.empty ? p.count : 0 };
+        // Only skip plain chunks already present during the last empty pass.
+        // Later publications need the same refresh as a late worker reply.
+        const untouched =
+          wasEmpty &&
+          dirty &&
+          !affected &&
+          !attribute &&
+          (surface?.publishedAt.get(geometry) ?? Infinity) <= previous.revision;
+        state = { revision: mask.revision, volume, cursor: mask.empty || untouched ? p.count : 0 };
         this.states.set(geometry, state!);
       }
       if (!affected && !fresh && state!.cursor === p.count) continue;
@@ -83,7 +111,7 @@ export class MaskOverlay {
         state!.cursor = p.count;
         continue;
       }
-      if (!attribute && !fresh && !affected && state!.cursor === p.count) continue;
+      if (!attribute && !affected && state!.cursor === p.count) continue;
       if (!attribute) {
         attribute = new BufferAttribute(new Float32Array(p.count), 1);
         geometry.setAttribute("sculptMaskWeight", attribute);
@@ -115,5 +143,12 @@ export class MaskOverlay {
       }
     }
     this.next = 0;
+    if (mask.empty && surface)
+      this.settledEmpty = {
+        group,
+        volume,
+        attributes: surface.attributeRevision,
+        revision: surface.revision,
+      };
   }
 }

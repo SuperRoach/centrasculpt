@@ -5,7 +5,7 @@ import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
 import { expandMeshTriples, IncrementalMesher } from "../work/test-build/mesh.mjs";
 import { extractRegion } from "../work/test-build/mesh-extraction.mjs";
-import { saveSculptProject } from "../work/test-build/project.mjs";
+import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 
 function setup(t, volume = new SparseSDFVolume(65, 1)) {
@@ -39,6 +39,52 @@ function drain(editor) {
 function queued(mesher) {
   return [...mesher.pendingRegions(Infinity)].map(({ id }) => mesher.chunkKey(id));
 }
+
+test("Clay row spans preserve per-sample queue order, partial redraws and Undo", (t) => {
+  t.mock.method(performance, "now", () => 1);
+  const initial = saveSculptProject(setup(t).project);
+  function replay(scalar) {
+    const editor = new IndependentLayers(openSculptProject(initial.slice(0))),
+      { history, mesher, volume } = editor.active,
+      rows = history.clayRows.bind(history),
+      stamp = mesher.stampInvalidator.bind(mesher),
+      states = [];
+    t.after(() => editor.dispose());
+    editor.setUndoMeshCacheEnabled(true);
+    let visits = 0;
+    if (scalar)
+      history.clayRows = (invalidate) => rows((i, before, after) => invalidate(i, before, after));
+    mesher.stampInvalidator = (capture) => {
+      const invalidate = stamp(capture);
+      return (index, flip) => {
+        visits++;
+        return invalidate(index, flip);
+      };
+    };
+    for (const mode of ["add", "subtract"]) {
+      editor.beginStroke();
+      for (const x of [-0.15, 0.02, 0.19]) {
+        dab(editor, mode, x, 0.09, 0.02);
+        states.push([volume.fieldRevision, history.pendingMemoryEstimate, queued(mesher)]);
+        assert(editor.active.rebuildLive(1, Infinity));
+      }
+      assert(editor.finishStroke(true));
+      drain(editor);
+      states.push(saveSculptProject(editor.project));
+    }
+    const during = visits;
+    for (const redo of [false, true]) {
+      assert(editor.undo(redo));
+      drain(editor);
+      states.push(saveSculptProject(editor.project));
+    }
+    return { states, during };
+  }
+  const scalar = replay(true),
+    spans = replay(false);
+  assert.deepEqual(spans.states, scalar.states);
+  assert(spans.during > 0 && spans.during < scalar.during);
+});
 
 test("deep indexed queues use available Clay time and preserve limits and aged FIFO order", (t) => {
   let now = 1,
@@ -275,4 +321,24 @@ test("Redo supersedes unfinished cached Undo after a partial broad release", (t)
   drain(editor);
   assert.deepEqual(save(), carved);
   checkPublished(runtime);
+});
+
+test("overlapping halos capture each original once and requeue rebuilt chunks", (t) => {
+  const editor = setup(t),
+    { mesher, volume } = editor.active;
+  const captured = new Set(),
+    calls = [];
+  const invalidate = mesher.stampInvalidator((id) => {
+    calls.push(id);
+    captured.add(id);
+  }, captured);
+  invalidate(volume.index(16, 16, 16), true);
+  const first = queued(mesher);
+  assert.equal(first.length, 8);
+  invalidate(volume.index(18, 18, 18), true);
+  assert.equal(calls.length, first.length);
+  assert.deepEqual(queued(mesher), first);
+  mesher.rebuildChunks();
+  invalidate(volume.index(18, 18, 18), true);
+  assert.equal(mesher.pendingChunks, 1);
 });

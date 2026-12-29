@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry } from "three";
+import { Box3, BufferAttribute, BufferGeometry, Sphere } from "three";
 import { assertExactLatticeGrowth } from "./dense-growth";
 import { liveMeshWorker } from "./live-mesh-client";
 import { type LiveMeshRegion, meshSampleReader, snapshotMeshChunk } from "./live-mesh-snapshot";
@@ -10,8 +10,39 @@ import { SparseSDFVolume, sparsePageCoordinates, sparsePageId } from "./sparse-s
 import type { VolumeStore } from "./volume-store";
 
 type Point = Bounds["min"];
+// The renderer needs a sphere and the picking tree needs a box. Three's
+// computeBoundingSphere scans the positions for a box but discards it.
+// Keep both bounds using the same Float32 positions and midpoint.
+function setChunkBounds(geometry: BufferGeometry, positions: Float32Array) {
+  const box = new Box3(),
+    sphere = new Sphere();
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i],
+      y = positions[i + 1],
+      z = positions[i + 2];
+    box.min.x = Math.min(box.min.x, x);
+    box.min.y = Math.min(box.min.y, y);
+    box.min.z = Math.min(box.min.z, z);
+    box.max.x = Math.max(box.max.x, x);
+    box.max.y = Math.max(box.max.y, y);
+    box.max.z = Math.max(box.max.z, z);
+  }
+  const center = box.getCenter(sphere.center);
+  let squared = 0;
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i] - center.x,
+      y = positions[i + 1] - center.y,
+      z = positions[i + 2] - center.z;
+    squared = Math.max(squared, x * x + y * y + z * z);
+  }
+  sphere.radius = Math.sqrt(squared);
+  geometry.boundingBox = box;
+  geometry.boundingSphere = sphere;
+}
+
 function geometryFromRegions(
   regions: Iterable<{ positions: ArrayLike<number>; normals: ArrayLike<number> }>,
+  chunk = false,
 ): BufferGeometry {
   const all = Array.from(regions);
   const count = all.reduce((sum, region) => sum + region.positions.length, 0);
@@ -26,7 +57,8 @@ function geometryFromRegions(
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(normals, 3));
-  geometry.computeBoundingSphere();
+  if (chunk) setChunkBounds(geometry, positions);
+  else geometry.computeBoundingSphere();
   return geometry;
 }
 /** Number of triangle corners in draw order, including shared vertices. */
@@ -471,18 +503,34 @@ export class IncrementalMesher {
   }
   /** Coalesce identical chunk/gradient-halo coverage during a staged stamp patch.
    * A rebuild or any outside invalidation clears the cache, so later writes still
-   * dirty geometry extracted between publication slices. Clay keeps its API. */
+   * dirty geometry extracted between publication slices. Return the exclusive
+   * end of identical X coverage for a synchronous run of the same sign change. */
   stampInvalidator(
     capture?: (id: number, previous?: BufferGeometry | null) => void,
-  ): (index: number, signChanged: boolean) => void {
+    captured?: ReadonlySet<number>,
+  ): (index: number, signChanged: boolean) => number {
     if (this.chunkSize < 4)
-      return (index, signChanged) => this.invalidateSample(index, signChanged);
+      return (index, signChanged) => {
+        this.invalidateSample(index, signChanged);
+        return index + 1;
+      };
     const layout = this.layout,
+      [nx, ny] = layout.dimensions,
+      c = this.chunkSize,
       visited = new Set<number>();
     let revision = this.editRevision,
       spanStart = 0,
       spanEnd = 0,
-      spanSign = false;
+      spanSign = false,
+      rowStart = 0,
+      rowEnd = 0,
+      rowKey = 0,
+      y = 0,
+      z = 0,
+      ly = 0,
+      hy = 0,
+      lz = 0,
+      hz = 0;
     return (index, signChanged) => {
       if (this.layout !== layout || this.disposed)
         throw new Error("Stamp mesher changed during publication.");
@@ -493,12 +541,26 @@ export class IncrementalMesher {
       // Consecutive X samples usually share the same chunk and normal
       // neighbours. A pending snapshot still needs each individual rejection.
       const pending = this.liveSelection?.size || this.partial;
-      if (!pending && index >= spanStart && index < spanEnd && spanSign === signChanged) return;
-      const [nx, ny] = layout.dimensions,
-        x = index % nx,
-        y = Math.floor(index / nx) % ny,
-        z = Math.floor(index / (nx * ny)),
-        c = this.chunkSize;
+      if (!pending && index >= spanStart && index < spanEnd && spanSign === signChanged)
+        return spanEnd;
+      // Brush rows share the same Y/Z halo. Reuse it across all X spans,
+      // even when the sign changes. Undo may also revisit rows out of order.
+      if (index < rowStart || index >= rowEnd) {
+        const row = Math.floor(index / nx);
+        rowStart = row * nx;
+        rowEnd = rowStart + nx;
+        y = row % ny;
+        z = Math.floor(row / ny);
+        const ay = y + layout.origin[1],
+          az = z + layout.origin[2];
+        ly = Math.max(layout.min[1], Math.floor((ay - 2) / c));
+        hy = Math.min(layout.max[1], Math.floor((ay + 1) / c));
+        lz = Math.max(layout.min[2], Math.floor((az - 2) / c));
+        hz = Math.min(layout.max[2], Math.floor((az + 1) / c));
+        const cell = layout.size[0] * (ly - layout.min[1] + layout.size[1] * (lz - layout.min[2]));
+        rowKey = (cell - layout.min[0]) * 16 + (hy > ly ? 4 : 0) + (hz > lz ? 8 : 0);
+      }
+      const x = index - rowStart;
       if (pending) {
         const point: Point = [x, y, z];
         this.rejectLiveSamples({ min: point, max: point });
@@ -507,17 +569,8 @@ export class IncrementalMesher {
         left = Math.floor((absoluteX - 2) / c),
         right = Math.floor((absoluteX + 1) / c),
         lx = Math.max(layout.min[0], left),
-        ly = Math.max(layout.min[1], Math.floor((y + layout.origin[1] - 2) / c)),
-        lz = Math.max(layout.min[2], Math.floor((z + layout.origin[2] - 2) / c));
-      const hx = Math.min(layout.max[0], right),
-        hy = Math.min(layout.max[1], Math.floor((y + layout.origin[1] + 1) / c)),
-        hz = Math.min(layout.max[2], Math.floor((z + layout.origin[2] + 1) / c));
-      const cell =
-        lx -
-        layout.min[0] +
-        layout.size[0] * (ly - layout.min[1] + layout.size[1] * (lz - layout.min[2]));
-      const key =
-        cell * 16 + (hx > lx ? 2 : 0) + (hy > ly ? 4 : 0) + (hz > lz ? 8 : 0) + Number(signChanged);
+        hx = Math.min(layout.max[0], right),
+        key = rowKey + lx * 16 + (hx > lx ? 2 : 0) + Number(signChanged);
       if (!visited.has(key)) {
         this.clearUndoRestore();
         this.editRevision++;
@@ -525,8 +578,13 @@ export class IncrementalMesher {
           for (let y = ly; y <= hy; y++)
             for (let x = lx; x <= hx; x++) {
               const id = this.idAt(x, y, z);
-              if (signChanged || this.chunkAt(id)?.mixedSigns) {
-                capture?.(id, this.chunkAt(id)?.geometry);
+              // Overlapping halos commonly revisit an already queued chunk.
+              // Live/partial extraction still needs rejection, and a queue
+              // predating this recorder need not have been captured yet.
+              if (!pending && this.dirty.has(id) && (!capture || captured?.has(id))) continue;
+              const chunk = this.chunkAt(id);
+              if (signChanged || chunk?.mixedSigns) {
+                capture?.(id, chunk?.geometry);
                 this.enqueue(id);
               }
             }
@@ -538,6 +596,7 @@ export class IncrementalMesher {
       // Stop before either floor changes, including at clipped signed edges.
       spanEnd =
         index + Math.min(nx - x, (left + 1) * c + 2 - absoluteX, (right + 1) * c - 1 - absoluteX);
+      return pending ? index + 1 : spanEnd;
     };
   }
   private nextBrushChunk(
@@ -777,8 +836,8 @@ export class IncrementalMesher {
           geometry = new BufferGeometry();
           geometry.setAttribute("position", new BufferAttribute(region.positions, 3));
           geometry.setAttribute("normal", new BufferAttribute(region.normals, 3));
-          geometry.computeBoundingSphere();
-        } else geometry = geometryFromRegions(region ? [region] : []);
+          setChunkBounds(geometry, region.positions);
+        } else geometry = geometryFromRegions(region ? [region] : [], true);
         if (region?.indices?.length) {
           // A 16³ chunk has fewer than 7 × 17³ distinct tetrahedral edges.
           geometry.setIndex(

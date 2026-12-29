@@ -2,13 +2,23 @@ import { Box3, BufferAttribute, BufferGeometry, type Material, type Mesh, Sphere
 import { sparsePageCoordinates, sparsePageId } from "./sparse-sdf";
 
 const MAX_BYTES = 24 * 1024 ** 2;
+const AUTO_BYTES = 8 * 1024 ** 2;
 const MAX_TILE_BYTES = 1024 ** 2;
 const STABLE_FRAMES = 12;
+
+type Member = { mesh: Mesh; index: BufferAttribute | null; start: number; count: number };
 
 type Tile = {
   members: Set<Mesh>;
   ready: number;
-  batch?: { geometry: BufferGeometry; bytes: number; first: Mesh; original: BufferGeometry };
+  cost?: number;
+  batch?: {
+    geometry: BufferGeometry;
+    bytes: number;
+    first: Mesh;
+    original: BufferGeometry;
+    members: Member[];
+  };
   drawing?: boolean;
 };
 
@@ -78,7 +88,10 @@ function merge(tile: Tile, material: Material, available: number) {
     box = new Box3();
   let base = 0,
     offset = 0;
-  for (const { geometry: g } of tile.members) {
+  const members: Member[] = [];
+  for (const mesh of tile.members) {
+    const g = mesh.geometry;
+    members.push({ mesh, index: g.index, start: offset, count: g.index?.count ?? 0 });
     positions.set(g.attributes.position.array, base * 3);
     normals.set(g.attributes.normal.array, base * 3);
     if (indices && g.index) for (const i of g.index.array) indices[offset++] = base + i;
@@ -92,7 +105,7 @@ function merge(tile: Tile, material: Material, available: number) {
   if (indices) geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.boundingBox = box;
   geometry.boundingSphere = box.getBoundingSphere(new Sphere());
-  return { geometry, bytes, first, original: first.geometry };
+  return { geometry, bytes, first, original: first.geometry, members };
 }
 
 /** Render-only cache for one sparse layer. The ordinary chunks own all edit,
@@ -101,12 +114,38 @@ export class ChunkBatches {
   private tiles = new Map<number, Tile>();
   private frame = 0;
   bytes = 0;
-  constructor(private readonly material: Material) {}
+  private readonly limit: number;
+  constructor(
+    private readonly material: Material,
+    private readonly automatic = false,
+  ) {
+    this.limit = automatic ? AUTO_BYTES : MAX_BYTES;
+  }
   private drop(tile: Tile) {
     if (!tile.batch) return;
     this.bytes -= tile.batch.bytes;
     tile.batch.geometry.dispose();
     tile.batch = undefined;
+  }
+  // When a member changes, retain the larger consecutive run
+  // of untouched indexed members. Its draw range reuses the uploaded tile
+  // unchanged. The full buffer remains charged until idle rebuilding.
+  private split(tile: Tile, mesh: Mesh) {
+    const batch = tile.batch;
+    if (!batch || !this.automatic) return this.drop(tile);
+    const { members, geometry } = batch;
+    const i = members.findIndex((member) => member.mesh === mesh);
+    if (i < 0) return;
+    const after = members.length - i - 1;
+    if (Math.max(i, after) < 2) return this.drop(tile);
+    const from = after > i ? i + 1 : 0,
+      end = after > i ? members.length : i;
+    const start = members[from].start,
+      last = members[end - 1];
+    batch.members = members.slice(from, end);
+    batch.first = batch.members[0].mesh;
+    batch.original = batch.first.geometry;
+    geometry.setDrawRange(start, last.start + last.count - start);
   }
   update(id: number, mesh: Mesh, remove = false) {
     const key = tileKey(id);
@@ -116,7 +155,8 @@ export class ChunkBatches {
       tile = { members: new Set(), ready: 0 };
       this.tiles.set(key, tile);
     }
-    this.drop(tile);
+    this.split(tile, mesh);
+    tile.cost = undefined;
     if (remove) tile.members.delete(mesh);
     else tile.members.add(mesh);
     if (!tile.members.size) this.tiles.delete(key);
@@ -126,18 +166,51 @@ export class ChunkBatches {
     for (const tile of this.tiles.values()) this.drop(tile);
     this.tiles.clear();
   }
+  // In automatic mode prefer the most saved draw calls per byte. Only
+  // score a tile once between edits and skip non-indexed geometry.
+  private cheapest() {
+    let next: Tile | undefined,
+      best = Infinity;
+    for (const tile of this.tiles.values()) {
+      if (tile.ready > this.frame || tile.members.size < 2) continue;
+      if (tile.batch) return tile;
+      if (tile.cost === undefined) {
+        let bytes = 0;
+        for (const m of tile.members) {
+          const g = m.geometry;
+          if (!g.index) {
+            bytes = Infinity;
+            break;
+          }
+          bytes += g.attributes.position.count * 24 + g.index.count * 2;
+        }
+        tile.cost = bytes / (tile.members.size - 1);
+      }
+      if (tile.cost < best) {
+        next = tile;
+        best = tile.cost;
+      }
+    }
+    return next;
+  }
   // Admission must run with the original chunk geometries still attached.
   private prepare(headroom: () => number) {
     const deadline = performance.now() + 0.6;
     let attempts = 0,
       available: number | undefined;
-    for (const tile of this.tiles.values()) {
-      if (tile.batch || tile.ready > this.frame) continue;
-      if (attempts >= 3 || performance.now() >= deadline) break;
+    const iterator = this.tiles.values();
+    while (attempts < 3 && performance.now() < deadline) {
+      const tile = this.automatic ? this.cheapest() : iterator.next().value;
+      if (!tile) break;
+      if (tile.ready > this.frame) continue;
+      if (tile.batch) {
+        this.drop(tile);
+        available = undefined;
+      }
       tile.ready = Infinity;
       if (tile.members.size < 2) continue;
       attempts++;
-      available ??= Math.min(MAX_BYTES - this.bytes, headroom());
+      available ??= Math.min(this.limit - this.bytes, headroom());
       try {
         tile.batch = merge(tile, this.material, available);
       } catch (error) {
@@ -154,14 +227,16 @@ export class ChunkBatches {
   render(draw: () => void, headroom: () => number, build: boolean) {
     this.frame++;
     if (this.material.transparent) return draw();
-    if (build && this.bytes < MAX_BYTES) this.prepare(headroom);
+    if (build && (this.automatic || this.bytes < this.limit)) this.prepare(headroom);
     try {
       for (const tile of this.tiles.values()) {
         const batch = tile.batch;
         if (!batch) continue;
         let valid = true;
-        for (const mesh of tile.members) {
+        for (const { mesh, index, count } of batch.members) {
           if (
+            mesh.geometry.index !== index ||
+            (index && index.count !== count) ||
             !compatible(mesh, this.material) ||
             mesh.castShadow !== batch.first.castShadow ||
             mesh.receiveShadow !== batch.first.receiveShadow
@@ -178,14 +253,14 @@ export class ChunkBatches {
         // Keep the scene graph intact and restore it even on a failed submission.
         tile.drawing = true;
         batch.first.geometry = batch.geometry;
-        for (const mesh of tile.members) mesh.visible = mesh === batch.first;
+        for (const { mesh } of batch.members) mesh.visible = mesh === batch.first;
       }
       draw();
     } finally {
       for (const tile of this.tiles.values())
         if (tile.drawing && tile.batch) {
           tile.batch.first.geometry = tile.batch.original;
-          for (const mesh of tile.members) mesh.visible = true;
+          for (const { mesh } of tile.batch.members) mesh.visible = true;
           tile.drawing = false;
         }
     }
