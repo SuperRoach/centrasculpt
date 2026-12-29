@@ -84,7 +84,7 @@ import { ReferenceView } from "./reference-view";
 import { RENDER_STYLES, type RenderStyle, validateRenderStyle } from "./render-style";
 import { DEFAULT_RESOLUTION } from "./resolution";
 import { mountRegions } from "./sculpt-detail-ui";
-import { desktopGuide, headsetGuide, sculptTarget, selectionAdvice } from "./sculpt-guide";
+import { desktopGuide, sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { bindSculptTouch } from "./sculpt-touch";
 import { mountWorkspace } from "./sculpt-workspace";
 import { reflectPoint } from "./sdf";
@@ -3333,8 +3333,12 @@ const projectBrowser = new ProjectBrowser(
       }
     },
     saveSignal: () => libraryAbort.signal,
-    saved: (id) => (xrBlocked() ? headsetGuide : desktopGuide).saved(id),
-    opened: (id) => (xrBlocked() ? headsetGuide : desktopGuide).opened(id),
+    saved: (id) => {
+      if (!xrBlocked()) desktopGuide.saved(id);
+    },
+    opened: (id) => {
+      if (!xrBlocked()) desktopGuide.opened(id);
+    },
     thumbnail: async () => {
       if (
         layers.project.layerStack.layers.some((l) => l.booleanModifiers?.length || l.array?.enabled)
@@ -3847,6 +3851,7 @@ const recoveryTimer = setInterval(() => {
   }
 }, 500);
 import.meta.hot?.dispose(() => {
+  xrExperience?.onboarding.stop();
   xrExperience?.phone?.dispose();
   files.dispose();
   detachable.dispose();

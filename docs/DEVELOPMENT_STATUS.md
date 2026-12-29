@@ -1,5 +1,91 @@
 # Pliant development status
 
+## 30 December 2026 · Pliant 0.10.17 · First visit in VR
+
+### 1. What changed
+
+Studio and headset Passthrough offer a one-time hand choice to new and
+returning users. Blue marks Left and amber marks Right. The diagram uses
+the same four shortcut arrows as the Support controller. Press either
+trigger to choose. The floating question mark starts a short face lesson.
+Starting work dismisses the invitation. World → Preferences can replay it.
+
+The lesson uses a separate clay sphere. Sculpt two eyes, hold Support
+trigger to switch to Subtract, drag a smile with Tool trigger and use
+Support grip to turn it. Finish there or try brush size, Smooth and Undo.
+Saving adds a new browser Library project. Leaving restores the prior view.
+
+### 2. Architectural decisions
+
+Store presentation and hand preference separately in `pliant.xr.handSetup`
+and `pliant.xr.toolHand`. The first visible controller frame with a viewer
+pose consumes setup. A missed tap keeps the current hand. Old tips, desktop,
+phone AR and project files have no effect on eligibility. Storage failure
+falls back to page memory.
+
+`XROnboarding` routes controller input before editor commands. Practice
+owns separate layers, history, tools and a workspace. It shares the native
+brush, alternate, navigation and stick handling with the editor. It never
+opens or adopts a replacement document. The Library write uses a fresh ID,
+a single pending promise and an abort signal. A failed write keeps the
+sculpture available to retry.
+
+### 3. Build and test results
+
+The quick suite passed 63 tests. `npm run check` passed strict TypeScript,
+the production build and all 2,528 tests in 233 files with local loopback
+access. Biome reported 32 format warnings and 921 lint warnings, including
+stale browser-profile links. All 47 focused tests passed. In a local
+Chromium run with simulated stereo WebXR, the right trigger selected Left,
+the left trigger started the tutorial, two brush strokes reached Subtract
+and a reload into Passthrough retained Left without repeating setup.
+The phone touch and recovery smoke passed in isolation. Studio passed
+all assertions in a disposable copy of the smoke script with an extended
+wait for 253³ refinement. The unmodified script timed out after 45 seconds,
+and the measured refinement took 53 seconds. Desktop replay, the eight
+desktop tips and a round trip of all 262,144 samples passed.
+
+Tracked AR passed all assertions in a disposable copy with the mock XR
+session reporting 60 Hz and advancing its frame timestamp by 1000/60 ms.
+The stock run saw variable shadow pixels during placement checks. Slow
+software frames can switch sampling quality between screenshots. Touch
+events and application timers used the real clock throughout. Neither
+stock script was changed.
+
+Local verification commands for this working tree, including the ignored
+diagnostic copies under `work/`, were
+
+```sh
+npm run test:quick
+npm test -- xr-onboarding xr-practice xr-support-guide sculpt-workspace
+npm run check
+node work/xr-onboarding-smoke.mjs
+node scripts/sculpt-touch-browser-smoke.mjs
+DEFER_HIDDEN_MESHES=1 node work/onboarding-studio.mjs
+node work/onboarding-tracked-ar.mjs
+```
+
+### 4. Benchmarks and regressions
+
+Tests exercise all four pointing and chosen hand combinations, both UI
+sizes, reduced motion, interrupted strokes, both hand layouts, optional
+lessons, retry and disposal. Original native content, recovery key, brush
+settings, workspace transform and Undo/Redo counts survive practice.
+Simulated controller timestamps do not measure headset performance.
+
+### 5. Known limitations and blockers
+
+No physical Quest was connected. Stereo WebXR simulation cannot verify
+reach, comfort, button legibility or controller tracking on hardware.
+Clearing site data resets the prompts. Practice is transient until saved.
+
+### 6. Next recommendations
+
+On Quest, test both hands and both UI sizes in Studio and Passthrough.
+Check the chooser, shortcut symbols, controller reconnect, missed taps,
+replay, save confirmation and a mid-stroke exit with unsaved work open.
+Observe a new user trying the two-trigger shortcut without coaching.
+
 ## 29 December 2026 · Pliant 0.10.16 · GLB layer colours and a 3.5 million triangle limit
 
 ### 1. What changed

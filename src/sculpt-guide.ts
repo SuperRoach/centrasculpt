@@ -196,4 +196,3 @@ export class SculptGuide {
   }
 }
 export const desktopGuide = new SculptGuide(false);
-export const headsetGuide = new SculptGuide(true);

@@ -1,4 +1,4 @@
-import { type Group, type Matrix4, type Object3D, Quaternion, type WebGLRenderer } from "three";
+import type { Group, Matrix4, Object3D, WebGLRenderer } from "three";
 import { ARFrameQuality } from "./xr-ar-quality";
 import { XROcclusion } from "./xr-occlusion";
 import { TrackedARControls } from "./xr-tracked-ar";
@@ -14,7 +14,6 @@ import { questCapture } from "./performance-capture";
 import { PhonePassthrough } from "./phone-passthrough";
 import type { PrecisionTools } from "./precision-tools";
 import type { ReferenceView } from "./reference-view";
-import { headsetGuide, sculptTarget } from "./sculpt-guide";
 import { viewIcon } from "./view-controls";
 import { turntableSettings } from "./world-settings";
 import { XRAlternateTool } from "./xr-alternate-tool";
@@ -29,6 +28,7 @@ import { XRMenuModel } from "./xr-menu-model";
 import { XRMenuView } from "./xr-menu-view";
 import { XRMirrorPlane } from "./xr-mirror-plane";
 import { XRMoveTool } from "./xr-move-tool";
+import { XROnboarding } from "./xr-onboarding";
 import type { XREditMetrics, XRSculptureInfo } from "./xr-performance";
 import { XRPerformancePanel } from "./xr-performance";
 import type { XRSceneRig } from "./xr-scene";
@@ -77,7 +77,7 @@ export class XRExperience {
   private readonly occlusion = new XROcclusion();
   private readonly arQuality = new ARFrameQuality();
   readonly phone?: PhonePassthrough;
-  private readonly grabRotation = new Quaternion();
+  readonly onboarding: XROnboarding;
   readonly roles = new XRControllerRoles();
   readonly controllers: XRControllers;
   readonly diagnostics: XRDiagnostics;
@@ -129,6 +129,10 @@ export class XRExperience {
     private readonly hooks: XRExperienceHooks,
     readonly emulated = false,
   ) {
+    this.onboarding = new XROnboarding(rig, this.roles, {
+      browser: hooks.projectBrowser,
+      lighting: hooks.lighting,
+    });
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType("local");
     renderer.xr.setFramebufferScaleFactor(0.8);
@@ -138,6 +142,7 @@ export class XRExperience {
     if (hooks.tools)
       this.menus = new XRMenuView(
         new XRMenuModel(hooks.tools, {
+          startPractice: () => this.onboarding.requestPractice(),
           inspection: hooks.inspection,
           precision: hooks.precision,
           projectBrowser: hooks.projectBrowser,
@@ -179,14 +184,6 @@ export class XRExperience {
         () => !!this.sizing?.changing,
         rig.workspaceRoot,
       );
-    if (this.clay)
-      this.clay.session.onCommit = (mode, point) =>
-        headsetGuide.stroke(
-          mode,
-          hooks.layers!().active.layer.id,
-          point,
-          this.clay!.session.localRadius,
-        );
     if (hooks.tools && hooks.layers && this.clay) {
       this.move = new XRMoveTool(
         hooks.layers,
@@ -247,6 +244,7 @@ export class XRExperience {
       () => this.syncDebugControls(),
       {
         precision: hooks.precision,
+        onboarding: this.onboarding,
         supportGuide: this.supportGuide,
         lighting: hooks.lighting,
         references: hooks.references,
@@ -419,6 +417,7 @@ export class XRExperience {
       },
       changed: () => this.update(),
     });
+    this.syncDebugControls();
     document
       .querySelector<HTMLSelectElement>("#xr-environment")!
       .addEventListener("change", (event) => {
@@ -633,12 +632,13 @@ export class XRExperience {
       this.framesWithPose++;
     }
     this.controllers.setGuideViewer(pose?.transform.position ?? null);
-    const rotation = this.rig.workspaceRoot.quaternion;
-    const beforeTurn =
-      this.controllers.grab?.active && headsetGuide.action
-        ? this.grabRotation.copy(rotation)
-        : null;
+    this.onboarding.setPose(
+      pose?.transform ?? null,
+      VR_UI_SCALES[this.hooks.layers?.().display.vrUiScale ?? "normal"],
+    );
     this.controllers.update(time);
+    this.performancePanel.mesh.visible =
+      !!pose && this.performancePanel.enabled && !this.onboarding.exclusive;
     if (this.screen && performance.now() < this.screen.outlineUntil)
       this.selection?.showScreenSelection();
     const feedback = this.hooks.precision?.primitives.placing
@@ -648,13 +648,6 @@ export class XRExperience {
         : this.hooks.tools?.active === "move" && this.move?.notifying
           ? this.move.feedback
           : this.sizing?.feedback || this.alternate?.feedback || this.interaction?.feedback;
-    if (beforeTurn && this.controllers.grab?.active && beforeTurn.angleTo(rotation) > 0.001)
-      headsetGuide.mark("inspect");
-    if (
-      this.sizing?.changing &&
-      (this.hooks.tools?.active === "clay" || this.hooks.tools?.active === "smooth")
-    )
-      headsetGuide.mark("size");
     if (
       !this.interaction?.active &&
       ["clay", "smooth"].includes(this.hooks.tools?.active ?? "") &&
@@ -674,38 +667,23 @@ export class XRExperience {
       idle &&
       !!this.workingAreaWarning &&
       ["clay", "smooth"].includes(this.hooks.tools?.active ?? "");
-    const tools = this.hooks.tools;
-    const hint =
-      idle &&
-      !showWorkingArea &&
-      !this.interaction?.active &&
-      this.diagnostics.hints.mode !== "hidden" &&
-      tools &&
-      (tools.active === "clay" || tools.active === "smooth") &&
-      headsetGuide.action
-        ? headsetGuide.prompt(
-            sculptTarget(tools.port.layers(), true),
-            tools.alternateTool === "opposite" &&
-              tools.active === "clay" &&
-              tools.port.settings().mode === "add",
-          )
-        : "";
+    const confirmation = this.onboarding.confirmation(time);
     this.shortcutView.paint(
       this.controllers.shortcuts,
       time,
-      this.session.session?.visibilityState === "visible" && !this.interaction?.active,
+      this.session.session?.visibilityState === "visible" &&
+        !this.interaction?.active &&
+        !this.onboarding.exclusive,
       !this.menus,
       feedback
         ? `Tool: ${this.hooks.tools?.active === "clay" ? `Clay ${this.hooks.tools.port.settings().mode === "subtract" ? "SUBTRACT" : "ADD"}${this.alternate?.active ? " (alternate)" : ""}` : (this.hooks.tools?.active ?? "clay")} · ${feedback}`
         : showWorkingArea
           ? this.workingAreaWarning
-          : hint,
+          : confirmation,
       showWorkingArea
         ? this.workingAreaAdvice
-        : hint
-          ? headsetGuide.action === "save" || headsetGuide.action === "reopen"
-            ? "Recovery is temporary · Download .form for backup"
-            : `Tool · ${this.roles.dominant}   Support · ${this.roles.support}   Tips · Preferences`
+        : confirmation
+          ? "Your original project is still open"
           : this.selection?.feedback
             ? this.controllers.layerGrab?.active
               ? "Release Tool grip to commit · Undo available"

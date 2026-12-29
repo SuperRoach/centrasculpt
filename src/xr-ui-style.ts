@@ -18,6 +18,9 @@ export const VR_UI = Object.freeze({
   radial: 30,
   control: 38,
 });
+// Physical hand colours shared by the controller indicators and first-run diagrams.
+export const XR_HAND_COLOURS = Object.freeze({ left: "#63c8ee", right: "#efb665" });
+
 export const VR_UI_SCALES = Object.freeze({ normal: 1.25, large: 1.35 });
 export type VRUIScale = keyof typeof VR_UI_SCALES;
 export function validateVRUIScale(value: unknown): VRUIScale {

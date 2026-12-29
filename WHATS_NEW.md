@@ -1,3 +1,9 @@
+### Pliant 0.10.17 · 30 December 2026
+
+- Pick which hand sculpts the first time you enter VR after this update. The other hand turns the clay. Your browser remembers the choice, and you can still swap hands.
+- Tap the floating question mark to make a face on a practice sphere. Try smoothing, brush size and Undo, then keep the face in your Library or return to your project without saving it.
+- Start the tutorial again from World → Preferences. Physical Quest testing is pending.
+
 ### Pliant 0.10.16 · 29 December 2026
 
 - GLB exports now keep each layer’s colour and paint automatically, even when you’re sculpting in Clay view.

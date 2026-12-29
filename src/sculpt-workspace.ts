@@ -1,4 +1,4 @@
-import { desktopGuide, headsetGuide, type sculptTarget, selectionAdvice } from "./sculpt-guide";
+import { desktopGuide, type sculptTarget, selectionAdvice } from "./sculpt-guide";
 import { mountToolPanels } from "./tool-panels";
 import { createWorkspaceTabs, type Workspace } from "./workspace-tabs";
 
@@ -199,7 +199,6 @@ export function mountWorkspace(returnToBrush: () => void, onSwitch: () => void) 
   document.getElementById("replay-guide")!.onclick = () => {
     pip = false;
     desktopGuide.reset();
-    headsetGuide.reset();
     activateSculpt();
     sculpt.focus();
   };

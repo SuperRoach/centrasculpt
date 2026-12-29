@@ -12,9 +12,15 @@
 2. Right-drag to orbit. Use **Frame sculpture** if the work moves out of view. Toggle **Layers** to make room. Try **Undo** and **Redo**.
 3. Save with the header button. **Saved in browser** means the Library has a local copy. A recovery checkpoint is separate. Download a portable `.form` backup for another browser or device.
 4. **Build** brings the layer panel back and links to Enclosure, Components, Primitives and Assembly. **Sculpt** returns to the brush. Switching layouts keeps the same project and history.
-5. Dismiss tips with × or restart them from **Pliant → Replay sculpting tips**. Progress follows actions in any order, including actual clay commits. Desktop and headset progress are separate in local storage. Replay resets both.
+5. Dismiss tips with × or restart them from **Pliant → Replay sculpting tips**. Progress follows actions in any order, including actual clay commits. This resets desktop tips only.
 
-In VR, use the Tool trigger on the clay. With the opposite alternate selected, hold the Support trigger while adding to carve instead. Try Smooth, resize with the Tool stick, move the workspace with Support grip and try Undo with the Support stick left. Save through Project. Hints use controller roles and yield to active feedback. Hidden hints stay hidden. The layout buttons and new detail actions are desktop controls.
+### First visit in VR
+
+As of 0.10.17, point either controller at **Left hand** (blue) or **Right hand** (amber) and press its trigger. Choose the hand you want to sculpt with. The Support hand turns the work. Its four arrows show Undo, Redo, the Tool wheel and Layers. A missed tap keeps your current hand assignment. You can change it in the headset with **Swap Tool / Support**.
+
+Tap **?** to try a separate practice sphere or start working to dismiss the invitation. Both prompts appear once per browser profile across Studio and headset Passthrough. You can start fresh from **World → Preferences → Start sculpting tutorial** at any time.
+
+Make two eyes with the Tool trigger. For the smile, hold the Support trigger first to switch to Subtract. Keep it down while dragging with the Tool trigger. Release both triggers, hold Support grip, turn the face and release. **Learn more** offers brush size, smoothing and Undo in any order. Choose **Finish** to save a new Library copy or leave without saving. Either way your project stays open. **Exit** ends practice early and discards the practice sphere.
 
 ### Choosing detail
 

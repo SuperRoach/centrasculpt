@@ -78,6 +78,50 @@ function drawShortcutGlyph(ctx: CanvasRenderingContext2D, binding: XRShortcutBin
     ctx.stroke();
   }
 }
+/** Same arrow tabs, bindings and vector glyphs for the wrist and the hand chooser. */
+export function supportGuideCanvas(
+  bindings = SUPPORT_STICK_BINDINGS,
+  arrow: string = SUPPORT_GUIDE_STYLE.arrow,
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = SUPPORT_GUIDE_LAYOUT.width;
+  canvas.height = SUPPORT_GUIDE_LAYOUT.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Support guide requires a canvas context.");
+  ctx.clearRect(0, 0, 512, 512);
+  const { tipRadius, innerRadius, separatorWidth } = SUPPORT_GUIDE_LAYOUT.arrow;
+  ctx.fillStyle = arrow;
+  // One fill prevents alpha seams. The circular hole follows the controller's rounded face.
+  ctx.beginPath();
+  ctx.moveTo(256, 256 - tipRadius);
+  ctx.lineTo(256 + tipRadius, 256);
+  ctx.lineTo(256, 256 + tipRadius);
+  ctx.lineTo(256 - tipRadius, 256);
+  ctx.closePath();
+  ctx.moveTo(256 + innerRadius, 256);
+  ctx.arc(256, 256, innerRadius, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.fill("evenodd");
+  // Transparent diagonal cuts separate the four tabs without adding coloured borders.
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.lineWidth = separatorWidth;
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(512, 512);
+  ctx.moveTo(512, 0);
+  ctx.lineTo(0, 512);
+  ctx.stroke();
+  ctx.globalCompositeOperation = "source-over";
+  for (const [direction, point] of Object.entries(SUPPORT_GUIDE_LAYOUT.directions)) {
+    ctx.save();
+    ctx.translate(point.x, point.y);
+    drawShortcutGlyph(ctx, bindings[direction as keyof typeof bindings]);
+    ctx.restore();
+  }
+  return canvas;
+}
+
 /** One static, noninteractive texture in tracking space. No input or workspace ownership.
  * Centred above the controller face in grip-local metres; orientation follows the wrist.
  * Transparent centre leaves the physical thumbstick/model visible.
@@ -119,42 +163,7 @@ export class XRSupportGuide {
   private disposed = false;
   constructor(bindings = SUPPORT_STICK_BINDINGS) {
     this.applyProfile(this.profile, this.hand);
-    const canvas = document.createElement("canvas");
-    canvas.width = SUPPORT_GUIDE_LAYOUT.width;
-    canvas.height = SUPPORT_GUIDE_LAYOUT.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Support guide requires a canvas context.");
-    ctx.clearRect(0, 0, 512, 512);
-    const { tipRadius, innerRadius, separatorWidth } = SUPPORT_GUIDE_LAYOUT.arrow;
-    ctx.fillStyle = SUPPORT_GUIDE_STYLE.arrow;
-    // One fill prevents alpha seams. The circular hole follows the controller's rounded face.
-    ctx.beginPath();
-    ctx.moveTo(256, 256 - tipRadius);
-    ctx.lineTo(256 + tipRadius, 256);
-    ctx.lineTo(256, 256 + tipRadius);
-    ctx.lineTo(256 - tipRadius, 256);
-    ctx.closePath();
-    ctx.moveTo(256 + innerRadius, 256);
-    ctx.arc(256, 256, innerRadius, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.fill("evenodd");
-    // Transparent diagonal cuts separate the four tabs without adding coloured borders.
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.lineWidth = separatorWidth;
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(512, 512);
-    ctx.moveTo(512, 0);
-    ctx.lineTo(0, 512);
-    ctx.stroke();
-    ctx.globalCompositeOperation = "source-over";
-    for (const [direction, point] of Object.entries(SUPPORT_GUIDE_LAYOUT.directions)) {
-      ctx.save();
-      ctx.translate(point.x, point.y);
-      drawShortcutGlyph(ctx, bindings[direction as keyof typeof bindings]);
-      ctx.restore();
-    }
+    const canvas = supportGuideCanvas(bindings);
     this.texture = new CanvasTexture(canvas);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.magFilter = LinearFilter;

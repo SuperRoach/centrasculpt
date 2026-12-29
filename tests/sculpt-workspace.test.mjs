@@ -4,13 +4,7 @@ import { createHeadlessEditor } from "../scripts/headless-enclosure.mjs";
 import { fineBrushMinimum } from "../work/test-build/brush-settings.mjs";
 import { ClayPathControls } from "../work/test-build/clay-path.mjs";
 import { ClayStrokeSession } from "../work/test-build/clay-stroke-session.mjs";
-import {
-  headsetGuide,
-  SculptGuide,
-  sculptTarget,
-  selectionAdvice,
-} from "../work/test-build/sculpt-guide.mjs";
-import { XRControllerRoles } from "../work/test-build/xr-controller-roles.mjs";
+import { SculptGuide, sculptTarget, selectionAdvice } from "../work/test-build/sculpt-guide.mjs";
 import { XRWorldMenu } from "../work/test-build/xr-world-menu.mjs";
 
 test("guide tracks unique actions in any order and supports dismissal and replay", () => {
@@ -161,30 +155,27 @@ test("reopen requires the saved entry, including out-of-order saves", () => {
   guide.saved("new");
   assert.equal(guide.text, "");
 });
-test("headset preferences dismiss and replay tips independently for either Tool hand", () => {
+test("headset Preferences starts practice only on request while idle", () => {
   const { layers } = createHeadlessEditor();
   try {
-    const menu = new XRWorldMenu({ port: { layers: () => layers }, busy: false });
+    let starts = 0;
+    const tools = { port: { layers: () => layers }, busy: false };
+    const menu = new XRWorldMenu(tools, {
+      diagnostics: () => false,
+      performance: () => false,
+      startPractice: () => starts++,
+    });
     menu.section = "preferences";
-    for (const hand of ["left", "right"]) {
-      const roles = new XRControllerRoles();
-      roles.setDominant(hand);
-      headsetGuide.reset();
-      assert.match(headsetGuide.text, /Tool trigger/);
-      assert.equal(roles.bindingsFor(hand).trigger, "sculpt-stamp-apply");
-      headsetGuide.mark("add");
-      assert.match(headsetGuide.prompt("clay", true), /Support/);
-      assert.equal(roles.bindingsFor(roles.support).trigger, "hold-alternate-tool");
-      assert.match(headsetGuide.prompt("assembly", true), /Layers/);
-      assert(menu.activate("world-sculpt-tips"));
-      assert.equal(headsetGuide.prompt("empty"), "");
-      assert.match(
-        menu.content().buttons.find((b) => b.id === "world-sculpt-tips").label,
-        /Replay/,
-      );
-      assert(menu.activate("world-sculpt-tips"));
-      assert.equal(headsetGuide.count, 0);
-    }
+    assert.match(
+      menu.content().buttons.find((b) => b.id === "world-sculpt-tips").label,
+      /Start sculpting tutorial/,
+    );
+    assert.equal(starts, 0);
+    assert(menu.activate("world-sculpt-tips"));
+    assert.equal(starts, 1);
+    tools.busy = true;
+    assert(menu.activate("world-sculpt-tips"));
+    assert.equal(starts, 1);
   } finally {
     layers.dispose();
   }

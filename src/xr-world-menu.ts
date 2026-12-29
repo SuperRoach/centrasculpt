@@ -10,7 +10,6 @@ import {
 import type { PrecisionTools } from "./precision-tools";
 import { libraryModifiedLabel } from "./project-library";
 import type { ReferenceView } from "./reference-view";
-import { headsetGuide } from "./sculpt-guide";
 import type { Turntable } from "./turntable";
 import { mirrorGuideSettings, STUDIO_BACKGROUNDS, turntableSettings } from "./world-settings";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
@@ -41,6 +40,7 @@ export type WorldSection =
   | "reference-delete"
   | "reference-more";
 export interface XRWorldMenuPort {
+  startPractice?: () => void;
   inspection?: XRInspectionPort;
   precision?: PrecisionTools;
   projectBrowser?: import("./project-browser").ProjectBrowser;
@@ -973,9 +973,11 @@ export class XRWorldMenu {
       );
       add(
         "world-sculpt-tips",
-        headsetGuide.action ? "Dismiss sculpting tips" : "Replay sculpting tips",
+        "Start sculpting tutorial",
         844,
-        "Headset only · respects hidden controller hints",
+        "Try both hands on a separate practice sphere",
+        false,
+        busy || !this.port?.startPractice,
       );
     }
     if (this.port?.references?.error && this.section.startsWith("reference"))
@@ -1023,7 +1025,7 @@ export class XRWorldMenu {
       return true;
     }
     if (id === "world-sculpt-tips") {
-      headsetGuide.reset(!!headsetGuide.action);
+      if (!this.tools.busy) this.port?.startPractice?.();
       return true;
     }
     if (this.port?.precision?.activate(id)) {

@@ -30,15 +30,16 @@ import type { XRDiagnostics } from "./xr-diagnostics";
 import { diagnosticAction } from "./xr-diagnostics";
 import { ControllerFeedback } from "./xr-feedback";
 import { XRHaptics } from "./xr-haptics";
-import { XRControllerInput } from "./xr-input";
+import { XRControllerInput, type XRControllerState } from "./xr-input";
 import { XRLayerGrab } from "./xr-layer-grab";
 import type { XRLayerSelection } from "./xr-layer-selection";
 import type { XRMenuInteraction } from "./xr-menu-view";
+import type { XROnboarding } from "./xr-onboarding";
 import { XRSizeRuler } from "./xr-size-ruler";
 import type { XRSupportGuide } from "./xr-support-guide";
 import type { XRShortcutOptions } from "./xr-support-shortcuts";
 import { XRSupportShortcuts } from "./xr-support-shortcuts";
-import { VR_UI_SCALES } from "./xr-ui-style";
+import { VR_UI_SCALES, XR_HAND_COLOURS } from "./xr-ui-style";
 
 type RayGroup = ReturnType<WebXRManager["getController"]>;
 type GripGroup = ReturnType<WebXRManager["getControllerGrip"]>;
@@ -145,6 +146,7 @@ export class XRControllers {
       layers.composite.setSuspended(paused);
   }
   suspend(): void {
+    this.options.onboarding?.suspend();
     this.suspendBoolean(true);
     this.options.lighting?.cancel();
     this.restoreMenuModels();
@@ -173,6 +175,7 @@ export class XRControllers {
     private readonly panel?: XRDiagnostics,
     private readonly changed: () => void = () => {},
     private readonly options: {
+      onboarding?: XROnboarding;
       precision?: PrecisionTools;
       supportGuide?: XRSupportGuide;
       lighting?: LightRig;
@@ -275,6 +278,7 @@ export class XRControllers {
         },
         disconnected = () => {
           if (!this.input.states[index].connected) return;
+          this.options.onboarding?.suspend();
           this.suspendBoolean(true);
           this.options.lighting?.cancel();
           this.restoreMenuModels();
@@ -354,6 +358,7 @@ export class XRControllers {
   setDominant(hand: unknown): void {
     this.options.lighting?.cancel();
     this.roles.setDominant(hand);
+    this.options.onboarding?.rememberHand(this.roles.dominant);
     this.supportGuide?.hide();
     this.processingSpinner.visible = false;
     this.shortcuts.reset();
@@ -424,6 +429,60 @@ export class XRControllers {
   ): void {
     this.panel?.place(position, rotation);
   }
+  private paintController(state: XRControllerState, tracked: boolean) {
+    const slot = this.slots[state.slot];
+    slot.halo.visible = slot.feedback.halo;
+    slot.halo.material.opacity = this.grab?.active ? 0.55 : 0.3;
+    slot.rayVisual.visible =
+      !!tracked &&
+      state.tracked &&
+      this.displayMode === "simple" &&
+      !this.grab?.active &&
+      !this.layerGrab?.active;
+    slot.gripVisual.visible =
+      !!tracked && state.gripTracked && (this.displayMode !== "minimal" || slot.feedback.halo);
+    slot.body.visible =
+      this.displayMode === "simple" ||
+      (this.displayMode === "realistic" && !this.options.models?.ready(state.slot));
+    slot.indicator.visible =
+      this.displayMode !== "realistic" ||
+      !this.options.models?.ready(state.slot) ||
+      slot.feedback.halo;
+    const model = this.options.models?.entries[state.slot].asset?.object;
+    if (model) model.visible = !!tracked && state.gripTracked && this.displayMode === "realistic";
+    if (this.shortcuts.menu) {
+      this.overlayMenuModel(slot.gripVisual);
+      if (model) this.overlayMenuModel(model);
+    }
+    if (slot.hand !== state.handedness) {
+      slot.hand = state.handedness;
+      slot.body.material.color.set(
+        state.handedness === "none" ? "#bbbbbb" : XR_HAND_COLOURS[state.handedness],
+      );
+    }
+    slot.line.material.color.copy(
+      state.buttons.trigger.pressed
+        ? slot.indicator.material.color.set("#ffffff")
+        : slot.body.material.color,
+    );
+    slot.line.material.opacity = state.role === "tool" ? 1 : 0.55;
+    slot.indicator.scale.setScalar(1 + state.buttons.trigger.value);
+    slot.indicator.material.color.set(
+      slot.feedback.halo ? "#9bc6ba" : state.buttons.grip.pressed ? "#c2d5c9" : "#ffffff",
+    );
+  }
+  private paintOnboardingBeam(state: XRControllerState) {
+    const distance = this.options.onboarding?.beams[state.slot];
+    if (!distance) return;
+    const slot = this.slots[state.slot];
+    slot.rayVisual.visible = state.tracked;
+    slot.line.scale.set(0.52, 0.52, distance / 1.5);
+    slot.line.renderOrder = 1001;
+    slot.line.material.depthTest = slot.line.material.depthWrite = false;
+    slot.line.material.opacity = 0.85;
+    slot.line.material.color.set("#9bc6ba");
+  }
+  private hidPanel = false;
   update(time: number): void {
     const start = performance.now(),
       active = this.session?.visibilityState === "visible";
@@ -448,7 +507,27 @@ export class XRControllers {
       this.suspendBoolean(
         !active || this.input.states.some((s) => s.connected && (!s.tracked || !s.gripTracked)),
       );
+    const owned = this.options.onboarding?.update(this, time, !!active);
     this.root.visible = !!active;
+    if (owned) {
+      if (this.panel?.group.visible) {
+        this.hidPanel = true;
+        this.panel.group.visible = false;
+      }
+      for (const state of this.input.states) {
+        const slot = this.slots[state.slot];
+        slot.feedback.reset();
+        this.paintController(state, state.tracked || state.gripTracked);
+        slot.rayVisual.visible = false;
+        this.paintOnboardingBeam(state);
+      }
+      this.inputMs = performance.now() - start;
+      return;
+    }
+    if (this.hidPanel && this.panel) {
+      this.panel.group.visible = true;
+      this.hidPanel = false;
+    }
     const hapticTool = this.input.byHand(this.roles.dominant);
     if (
       hapticTool &&
@@ -649,50 +728,8 @@ export class XRControllers {
         feedbackMessage = slot.feedback.message;
         feedbackUntil = slot.feedback.until;
       }
-      slot.halo.visible = slot.feedback.halo;
-      slot.halo.material.opacity = this.grab?.active ? 0.55 : 0.3;
-      slot.rayVisual.visible =
-        !!tracked &&
-        state.tracked &&
-        this.displayMode === "simple" &&
-        !this.grab?.active &&
-        !this.layerGrab?.active;
-      slot.gripVisual.visible =
-        !!tracked && state.gripTracked && (this.displayMode !== "minimal" || slot.feedback.halo);
-      slot.body.visible =
-        this.displayMode === "simple" ||
-        (this.displayMode === "realistic" && !this.options.models?.ready(state.slot));
-      slot.indicator.visible =
-        this.displayMode !== "realistic" ||
-        !this.options.models?.ready(state.slot) ||
-        slot.feedback.halo;
+      this.paintController(state, !!tracked);
       demand ||= state.buttons.thumbstick.touched;
-      const model = this.options.models?.entries[state.slot].asset?.object;
-      if (model) model.visible = !!tracked && state.gripTracked && this.displayMode === "realistic";
-      if (this.shortcuts.menu) {
-        this.overlayMenuModel(slot.gripVisual);
-        if (model) this.overlayMenuModel(model);
-      }
-      if (slot.hand !== state.handedness) {
-        slot.hand = state.handedness;
-        slot.body.material.color.set(
-          state.handedness === "left"
-            ? "#63c8ee"
-            : state.handedness === "right"
-              ? "#efb665"
-              : "#bbbbbb",
-        );
-      }
-      slot.line.material.color.copy(
-        state.buttons.trigger.pressed
-          ? slot.indicator.material.color.set("#ffffff")
-          : slot.body.material.color,
-      );
-      slot.line.material.opacity = state.role === "tool" ? 1 : 0.55;
-      slot.indicator.scale.setScalar(1 + state.buttons.trigger.value);
-      slot.indicator.material.color.set(
-        slot.feedback.halo ? "#9bc6ba" : state.buttons.grip.pressed ? "#c2d5c9" : "#ffffff",
-      );
       if (
         state.buttons.trigger.pressed &&
         (!this.grab?.active ||
@@ -992,10 +1029,13 @@ export class XRControllers {
         time < this.shortcuts.until;
       this.panel.support = this.roles.support;
     }
+    if (this.options.onboarding?.beams.some(Boolean))
+      for (const state of this.input.states) this.paintOnboardingBeam(state);
     this.panel?.paint(time, this.input.states);
     this.inputMs = performance.now() - start;
   }
   stop(): void {
+    this.options.onboarding?.stop();
     this.suspendBoolean(false);
     this.options.lighting?.stop();
     this.options.references?.cancel();
@@ -1021,6 +1061,7 @@ export class XRControllers {
     this.processingSpinner.visible = false;
     this.sizeRuler?.hide();
     this.root.visible = false;
+    this.hidPanel = false;
     this.panel?.stop();
     for (const slot of this.slots) {
       slot.feedback.reset();
