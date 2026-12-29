@@ -1,0 +1,29 @@
+#include "pliant-version.h"
+
+1 ICON "pliant.ico"
+1 24 "windows.manifest"
+
+1 VERSIONINFO
+ FILEVERSION PLIANT_NUMERIC_VERSION
+ PRODUCTVERSION PLIANT_NUMERIC_VERSION
+ FILEOS 0x40004
+ FILETYPE 0x1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "CompanyName", "Pliant"
+   VALUE "FileDescription", "Pliant Connector"
+   VALUE "FileVersion", PLIANT_VERSION
+   VALUE "InternalName", "pliant-connector"
+   VALUE "OriginalFilename", "Pliant Connector.exe"
+   VALUE "ProductName", "Pliant Connector"
+   VALUE "ProductVersion", PLIANT_VERSION
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END

@@ -6,17 +6,15 @@
     "node": ">=26"
   },
   "scripts": {
-    "stage": "node node_modules/electron/install.js && node stage.mjs",
+    "stage": "node stage.mjs",
     "smoke": "node smoke.mjs",
-    "start": "npm run stage && electron ../work/connector/app",
+    "start": "node stage.mjs --start",
     "test": "node --test test/*.test.mjs",
     "package": "npm run stage && node package.mjs"
   },
   "devDependencies": {
-    "@electron/notarize": "2.5.0",
-    "electron": "45.8.2",
-    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "smol-toml": "1.9.1"
-  }
+  },
+  "version": "0.11.0"
 }

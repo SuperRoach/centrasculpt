@@ -101,7 +101,7 @@ export async function launchConnectorCodex(root, helper, host, clients) {
   async function identify({ call }) {
     for (let i = 0; i < 15; i++) {
       const status = await call("get_connection_status");
-      const { assistants, requester } = host.snapshot();
+      const { assistants, requester } = await host.snapshot();
       const active = assistants.find((a) => a.id.slice(0, 8) === status.value?.connectionId);
       if (active) {
         assert.equal(status.value.state, "approval_required");
@@ -116,7 +116,11 @@ export async function launchConnectorCodex(root, helper, host, clients) {
   const primary = await startThread();
   const second = await startThread();
   assert.notEqual(primary.threadId, second.threadId);
-  assert.equal(host.snapshot().requester?.assistantId, undefined, "Discovery suggested a chat");
+  assert.equal(
+    (await host.snapshot()).requester?.assistantId,
+    undefined,
+    "Discovery suggested a chat",
+  );
 
   // Exercise the second chat first. Cancel its temporary editor request so the
   // browser checks begin with only the primary chat asking for access.
@@ -142,11 +146,11 @@ export async function launchConnectorCodex(root, helper, host, clients) {
     codeDigits: 3,
   });
   await post("pair/cancel", {}, request.ticket);
-  assert.equal(host.snapshot().editors.length, 0);
-  assert.equal(host.snapshot().requester?.assistantId, undefined);
+  assert.equal((await host.snapshot()).editors.length, 0);
+  assert.equal((await host.snapshot()).requester?.assistantId, undefined);
   const id = await identify(primary);
   assert.notEqual(id, secondId, "Two Codex chats shared one assistant");
-  assert.ok(host.snapshot().assistants.some((a) => a.id === secondId));
+  assert.ok((await host.snapshot()).assistants.some((a) => a.id === secondId));
   console.log(
     "Codex app-server verified",
     primary.count,

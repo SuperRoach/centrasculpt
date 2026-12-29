@@ -28,7 +28,15 @@ To remove the connector, disconnect, remove its MCP entry or extension from each
 
 ## Development
 
-Build with the official Node.js 26 distribution and its license file, plus Go 1.27. End users do not need either toolchain. From the repository root, build the editor first. On an existing development checkout keep any work in progress and avoid replacing dependencies in use by another build.
+The desktop window uses Go and Wails with the system webview. The app bundles the full offline editor, a local MCP helper, setup screens and all tool definitions. The external browser keeps the project library. Users do not need Node.js, Go or a source checkout. An assistant that sends requests to an online model will still need access to that service.
+
+| Target | End-user runtime | Additional build tools |
+| --- | --- | --- |
+| Apple silicon, macOS 14+ | System WebKit | Xcode command line tools, iconutil and hdiutil |
+| Windows x64 | WebView2 Runtime | MinGW x64 windres and GCC, NSIS 3 |
+| Debian or Ubuntu x64 | GTK 3 and WebKitGTK 4.1 | pkg-config, libgtk-3-dev, libwebkit2gtk-4.1-dev, dpkg-deb |
+
+Use Node.js 26 and Go 1.27 on the target OS. From the repository root in a clean checkout, build the editor first. Install the Playwright Chromium browser for the browser tests. On an existing development checkout keep work in progress and avoid replacing dependencies in use by another build.
 
 ```sh
 npm ci --ignore-scripts
@@ -36,14 +44,23 @@ npm --prefix desktop ci --ignore-scripts
 npm run build
 npm --prefix desktop run stage
 (cd desktop/native && go test -mod=readonly ./...)
+(cd desktop/app && go test -mod=readonly -tags=desktop,production,webkit2_41 ./...)
 npm --prefix desktop test
 npm --prefix desktop run smoke
 node desktop/package.mjs
 ```
 
-The last command packages the staged app. Use `npm --prefix desktop run package` to repeat staging and packaging after a source change. If the editor changed, rebuild it first. Run `npm --prefix desktop start` for a development window. The smoke test needs a graphical desktop, leaves setup screenshots under `work/connector/` and briefly uses port 43126. Close other connector instances before the test.
+The last command packages the staged app. Use `npm --prefix desktop run package` to repeat staging and packaging after a source change. If the editor changed, rebuild it first. Run `npm --prefix desktop start` for a development window. The smoke test uses Chromium to drive the bundled setup UI against a separate test build of the native service. Its temporary home, commands and loopback port are isolated from the installed app. Setup screenshots go under `work/connector/`.
 
-- The staged shell serves only its own UI through a private Electron protocol. A sandboxed renderer has a narrow preload API. It opens only the bundled editor or the fixed Pliant website in the default browser.
+To run the bundled editor and a local HTTPS test site through the real Codex app-server, run the following after staging. The command needs Codex on PATH and OpenSSL. On Windows use `pliant-mcp.exe`. The test creates temporary Codex sessions and imports a disposable case. It does not start a model turn or use a saved browser pairing.
+
+```sh
+npm run test:connector:browser -- --native --codex --helper=work/connector/resources/pliant-mcp
+```
+
+- The native window embeds only the setup screens in `desktop/app/ui`. Its Go bindings open the local editor or the fixed Pliant website in the default browser. The editor has no access to the setup API.
+- The Go host in `desktop/app/host` owns pairing, grants, tool calls and the loopback editor. Staging generates `host/validator.js` from the same Zod definitions as the development bridge. This validator runs in a local JavaScript interpreter without filesystem or network bindings. The JavaScript host remains a development reference.
+- The test-only stdio driver uses the `smoketest` build tag. The production binary has no test command channel.
 - The native stdio helper uses the Go MCP SDK. Staging generates `desktop/native/catalog.json` from the JavaScript adapter and embeds it for offline discovery. Run staging before Go tests and whenever the tool schemas change. Each chat needs its own stateful MCP session because a grant belongs to a single helper connection.
 - The local editor serves large assets from a single Brotli-compressed copy. Browsers that request uncompressed data get the original bytes. Keep the hidden `.br` directory and its index when inspecting builds. The website uses the regular production build.
 - Keep the helper path stable across updates. On macOS drag the app into Applications before setting up an assistant. The helper is under `Contents/Resources`. On Windows it sits beside the application executable. On Linux it lives in `/opt/Pliant Connector/resources`.
@@ -51,7 +68,9 @@ The last command packages the staged app. Use `npm --prefix desktop run package`
 
 ## Installer candidates
 
-The [manual workflow](../.github/workflows/connector.yml) stages and tests the helper on Apple silicon, Windows x64 and Ubuntu x64. It uploads build artifacts only. The default builds have no trusted publisher signature. A local Mac build uses an ad hoc signature.
+Set the Connector version with `npm --prefix desktop version X.Y.Z --no-git-tag-version --ignore-scripts`. The setup window, helper and installer use this version. The bundled editor keeps its own version from the root package. Tool compatibility depends on the protocol and schema fingerprint.
+
+The [manual workflow](../.github/workflows/connector.yml) builds the native window and helper, runs both Go suites and checks installer contents on Apple silicon, Windows x64 and Ubuntu x64. It uploads build artifacts only. The default builds have no trusted publisher signature. A local Mac build uses an ad hoc signature.
 
 Mac notarization is deferred until the stable release. See the [public preview and stable release instructions](../connect/README.md). Signed mode runs on main with the `connector-signing` environment. Restrict the environment to trusted release maintainers. Configure certificates and keys as environment secrets. Signing on macOS submits the DMG to Apple for notarization. The workflow does not publish downloads.
 
@@ -63,7 +82,7 @@ Mac notarization is deferred until the stable release. See the [public preview a
 
 The filename prefix is `Pliant-Connector-<version>-`. Each build produces a `.sha256` file next to the installer. A signed Linux build also produces `.deb.asc`. Distribute the verified public key fingerprint separately. Keep installers outside the website’s `dist` directory.
 
-For local previews on Apple silicon, stage once. Go cross-compiles the helper without external target runtimes. Run `node desktop/cross-preview.mjs linux` and `node desktop/cross-preview.mjs win32`. These unsigned previews go to `work/connector/cross/<platform>/installers/`. Use native builds for release testing.
+Use the target OS or the manual workflow for each preview. The macOS and Linux builds link to the system webview. Test a clean install and an upgrade with the assistant closed. Confirm the helper path, saved browser pairing, editor library and offline help survive the upgrade.
 
 ## Before stable distribution
 

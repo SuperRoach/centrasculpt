@@ -2,7 +2,22 @@ import { bindMark, markSvg } from "../../src/pliant-mark.js";
 import { labels } from "../setup.mjs";
 import "./index.css";
 
-const bridge = window.connector;
+// Only the embedded window receives Wails bindings. The external editor has
+// no access to this API, including permission grants or assistant setup.
+const api = window.go.main.Connector;
+const bridge = {
+  read: () => api.Read(),
+  observe: (refresh) => window.runtime.EventsOn("changed", refresh),
+  copy: (field, label) => api.Copy(field, label),
+  setupCodex: () => api.SetupCodex(),
+  extension: () => api.Extension(),
+  open: (editor) => api.Open(editor),
+  approve: (assistant, editor, key, remember) =>
+    api.Approve(assistant, editor, key ?? "", remember),
+  forgetCodex: () => api.ForgetCodex(),
+  reject: (id) => api.Reject(id),
+  disconnect: (cancel) => api.Disconnect(cancel),
+};
 const element = (id) => document.getElementById(id);
 const show = (id, visible) => {
   element(id).hidden = !visible;
@@ -232,7 +247,7 @@ async function run(action) {
     await action();
     await refresh();
   } catch (error) {
-    text("error", error.message.replace(/^Error invoking remote method .*?: Error: /, ""));
+    text("error", error?.message ?? String(error));
     show("error", true);
     element("error").scrollIntoView({ block: "nearest" });
   } finally {
