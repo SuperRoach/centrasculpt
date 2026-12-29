@@ -80,7 +80,7 @@ Use `=0` to switch a feature off and `=1` to switch it on. Remove a key to resto
 | Local row reuse | Off | `localClayMesh=1` | Reuses unchanged rows when rebuilding the surface after a stroke. Use `2` to try four-cell runs instead. | Compare first feedback and continuous strokes. This controls remeshing independently of `fastGrowth`. |
 | XR batching | Automatic | `batchChunks=0` disables grouping. `batchChunks=1` selects the earlier 24 MiB experiment. | Groups stable chunks on eligible active layers in XR Separate Layers view. | Compare draw calls, frame intervals, brush lag and memory. The automatic cache is limited to 8 MiB. |
 
-To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETAIL.md#quest-session-and-capacity-study) in this build, use `?fastMove=1&localClayMesh=1&indexedLiveMesh=1&compactMove=0&fastGrowth=0&fastClay=0`. Change one value at a time. Record the full query, active-layer triangle count, brush radius, symmetry and session length with each result. These switches leave the 1.5 million project limit and 256 MiB working guard unchanged.
+To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETAIL.md#quest-session-and-capacity-study) in this build, use `?fastMove=1&localClayMesh=1&indexedLiveMesh=1&compactMove=0&fastGrowth=0&fastClay=0`. Change one value at a time. Record the full query, active-layer triangle count, brush radius, symmetry and session length with each result. These switches leave the 3 million project limit and 256 MiB working guard unchanged.
 
 The experimental resumable mesher needs non-indexed triangles. `?resumableLiveMesh=1` selects them automatically. Explicit `indexedLiveMesh=1` takes precedence and disables resumable extraction.
 

@@ -3,12 +3,31 @@ import { land } from "./clay-audio";
 import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerGroup, validateHierarchy } from "./layer-hierarchy";
-import { newId } from "./layers";
+import { newId, type SdfLayer } from "./layers";
 import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import { semanticUI } from "./semantic-ui";
+import { isLegacyCubicGrid, volumeLabel } from "./volume-store";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 
 const PAGE = 4;
+function resampleChoices(layer: SdfLayer) {
+  if (
+    layer.detail ||
+    layer.adaptive ||
+    layer.procedural ||
+    layer.primitive ||
+    layer.array?.enabled ||
+    layer.booleanModifiers?.length ||
+    !isLegacyCubicGrid(layer.volume)
+  )
+    return {};
+  const { resolution } = layer.volume;
+  return {
+    up: [64, 128, 192].find((v) => v > resolution),
+    down: [192, 128, 64].find((v) => v < resolution),
+  };
+}
+
 type LayerEditor = "text" | "enclosure" | "cutout" | "mounting";
 const LAYER_EDITOR_LABELS: Record<LayerEditor, string> = {
   text: "Edit Text",
@@ -19,7 +38,13 @@ const LAYER_EDITOR_LABELS: Record<LayerEditor, string> = {
 /** Explicit ray targets instead of drag/drop. Page size stays fixed at both UI scales. */
 export class LayerPaletteModel {
   dragged: string | null = null;
-  private resample: { id: string; from: number; to: number } | null = null;
+  private resample: {
+    id: string;
+    revision: string;
+    from: string;
+    to?: number;
+    refined?: string;
+  } | null = null;
   page = 0;
   context: string | null = null;
   private overlaySize = 12;
@@ -46,11 +71,44 @@ export class LayerPaletteModel {
   close() {
     this.resample = null;
     this.dragged = null;
+    if (this.copy) this.feedback = "";
     this.copy?.abort();
     this.copy = undefined;
     this.context = null;
     this.view = "list";
     this.page = 0;
+  }
+  private async copyLayer(l: IndependentLayers, id: string, refine = false) {
+    const abort = new AbortController();
+    this.copy = abort;
+    this.feedback = refine ? "Preparing finer clay…" : "Preparing duplicate…";
+    try {
+      if (refine) await l.refineLayer(id, abort.signal);
+      else
+        await l.duplicateAsync(id, abort.signal, (text) => {
+          this.feedback = text;
+        });
+      if (this.copy !== abort || this.tools.port.layers() !== l) return;
+      this.tools.port.shape.sync(l.project.layerStack);
+      land("duplicate");
+      this.feedback = refine ? "Refined copy selected · Undo restores the original" : "";
+      this.resample = null;
+      this.view = "list";
+      this.context = null;
+    } catch (e) {
+      if (this.copy === abort && this.tools.port.layers() === l)
+        this.feedback =
+          refine && abort.signal.aborted
+            ? "Refinement cancelled. Original kept."
+            : e instanceof Error
+              ? e.message
+              : String(e);
+    } finally {
+      if (this.copy === abort) {
+        this.copy = undefined;
+        this.tools.port.changed();
+      }
+    }
   }
   beginDrag(id: string): void {
     const l = this.tools.port.layers();
@@ -133,6 +191,7 @@ export class LayerPaletteModel {
     const l = this.tools.port.layers(),
       h = l.project.layerStack.hierarchy,
       busy = this.tools.busy,
+      full = layerCapacity(l.project.layerStack.layers).layers >= MAX_PROJECT_LAYERS,
       buttons: MenuButton[] = [],
       labels: MenuContent["labels"] = [];
     const add = (
@@ -148,9 +207,18 @@ export class LayerPaletteModel {
     ) => buttons.push({ id, label, detail, rect: { x, y, width, height }, disabled, selected });
     const nav = () => add("hier:list", "‹ Layers", 40, 140, 340, 74, false);
     if (this.copy) {
-      add("hier:cancel-copy", "Cancel duplication", 40, 440, 1072, 136, false);
+      const refining = this.view === "resolution";
+      add(
+        "hier:cancel-copy",
+        refining ? "Cancel refinement" : "Cancel duplication",
+        40,
+        440,
+        1072,
+        136,
+        false,
+      );
       return {
-        title: "DUPLICATING LAYER",
+        title: refining ? "REFINING A COPY" : "DUPLICATING LAYER",
         subtitle: this.feedback,
         buttons,
         labels,
@@ -377,27 +445,36 @@ export class LayerPaletteModel {
     if (this.view === "resolution" && this.resample) {
       const r = this.resample;
       nav();
-      labels.push(
-        { text: `${r.from}³ → ${r.to}³`, x: 56, y: 280, width: 1000, height: 70, value: true },
-        {
-          text: "Resampling clears this layer’s sculpt Undo history.",
-          x: 56,
-          y: 390,
-          width: 1000,
-          height: 100,
-        },
-        {
-          text:
-            r.to < r.from
-              ? "Decreasing resolution can permanently remove fine detail."
-              : "Increasing resolution adds editing detail; it does not restore lost detail.",
-          x: 56,
-          y: 510,
-          width: 1000,
-          height: 120,
-        },
-      );
-      add("hier:resample-confirm", "Apply resolution change", 40, 714, 1072, 136, busy);
+      const label = (text: string, y: number) =>
+        labels.push({ text, x: 56, y, width: 1000, height: 78 });
+      label(`Current grid · ${r.from}`, 250);
+      if (r.refined) {
+        label("A refined copy hides the original. Undo restores it.", 332);
+        add(
+          "hier:refine-confirm",
+          `Refine a copy · ${r.refined}`,
+          40,
+          428,
+          1072,
+          136,
+          busy || full,
+          full
+            ? `Maximum of ${MAX_PROJECT_LAYERS} layers reached`
+            : "Half the voxel spacing · Uses one more layer",
+        );
+      } else if (r.to) {
+        const layer = l.project.layerStack.get(r.id);
+        label(
+          r.to < layer.volume.resolution
+            ? "Decreasing resolution can permanently remove fine detail."
+            : "A finer grid allows smaller marks. It cannot restore lost detail.",
+          390,
+        );
+      }
+      if (r.to) {
+        label("Resampling clears this layer’s sculpt Undo history.", 600);
+        add("hier:resample-confirm", `Resample this layer · ${r.to}³`, 40, 714, 1072, 136, busy);
+      }
       add("hier:node-back", "Cancel", 40, 884, 1072, 120, false);
       return {
         title: "CHANGE LAYER RESOLUTION",
@@ -486,20 +563,27 @@ export class LayerPaletteModel {
           busy || !n.editable || !!n.adaptive,
           n.detail ? "Add another on parent" : "Raise or carve at a surface point",
         );
-        const resolution = n.volume.resolution,
-          steps = [64, 128, 192],
-          up = steps.find((v) => v > resolution),
-          down = [...steps].reverse().find((v) => v < resolution),
-          blocked = busy || !n.editable || !!(n.procedural || n.primitive);
+        const { up, down } = resampleChoices(n),
+          refine = l.canRefineLayer(n),
+          blocked = busy || !n.editable,
+          grid = volumeLabel(n.volume);
         add(
           "hier:upres",
-          "Increase Res",
+          !up && refine ? "Refine a copy" : "Increase Res",
           588,
           244,
           524,
           110,
-          blocked || !up,
-          up ? `${resolution}³ → ${up}³` : `Maximum · ${resolution}³`,
+          blocked || (!up && (!refine || full)),
+          up
+            ? refine && !full
+              ? "Refine a copy or resample"
+              : `${grid} → ${up}³`
+            : refine
+              ? full
+                ? "Layer limit reached"
+                : "Half the voxel spacing"
+              : `Unavailable · ${grid}`,
         );
         add(
           "hier:downres",
@@ -509,7 +593,7 @@ export class LayerPaletteModel {
           524,
           110,
           blocked || !down,
-          down ? `${resolution}³ → ${down}³` : `Minimum · ${resolution}³`,
+          down ? `${grid} → ${down}³` : `Unavailable · ${grid}`,
         );
       }
       add("hier:duplicate", "Duplicate", 40, 524, 524, 110, busy || group || !n.editable);
@@ -553,7 +637,7 @@ export class LayerPaletteModel {
       }
       return {
         title: group ? "GROUP OPTIONS" : "LAYER OPTIONS",
-        subtitle: group ? n.name : `${n.name} · ${n.volume.resolution}³`,
+        subtitle: group ? n.name : `${n.name} · ${volumeLabel(n.volume)}`,
         buttons,
         labels,
         footer: this.feedback || "Resolution changes require confirmation",
@@ -619,7 +703,6 @@ export class LayerPaletteModel {
       );
       add(`hier:node:${n.id}`, "More", 944, y, 168, 112, busy);
     });
-    const full = layerCapacity(l.project.layerStack.layers).layers >= MAX_PROJECT_LAYERS;
     add(
       "new-layer",
       "＋ Add New Layer",
@@ -775,23 +858,46 @@ export class LayerPaletteModel {
       } else if (action === "upres" || action === "downres") {
         if (n instanceof LayerGroup || !n.editable || n.procedural || n.primitive)
           throw new Error("Select an editable sculpt layer.");
-        const steps = action === "upres" ? [64, 128, 192] : [192, 128, 64],
-          to = steps.find((v) =>
-            action === "upres" ? v > n.volume.resolution : v < n.volume.resolution,
-          );
-        if (to) {
-          this.resample = { id: n.id, from: n.volume.resolution, to };
+        const { up, down } = resampleChoices(n),
+          to = action === "upres" ? up : down,
+          refine = action === "upres" && l.canRefineLayer(n);
+        if (to || refine) {
+          this.feedback = "";
+          this.resample = {
+            id: n.id,
+            revision: l.modellingRevision,
+            from: volumeLabel(n.volume),
+            to,
+            refined: refine
+              ? isLegacyCubicGrid(n.volume)
+                ? `${2 * n.volume.resolution - 1}³`
+                : n.volume.dimensions.map((d) => 2 * d - 1).join("×")
+              : undefined,
+          };
           this.view = "resolution";
         }
-      } else if (action === "resample-confirm") {
+      } else if (action === "resample-confirm" || action === "refine-confirm") {
         const r = this.resample;
-        if (!r || r.id !== n.id || n instanceof LayerGroup || n.volume.resolution !== r.from)
-          throw new Error("Layer changed; choose resolution again.");
-        l.select(n.id);
-        l.resampleActive(r.to);
-        this.feedback = `Resolution changed to ${r.to}³`;
-        this.resample = null;
-        this.view = "node";
+        if (
+          this.view !== "resolution" ||
+          !r ||
+          r.id !== n.id ||
+          n instanceof LayerGroup ||
+          !n.editable ||
+          l.modellingRevision !== r.revision
+        )
+          throw new Error("Layer changed. Choose resolution again.");
+        if (action === "refine-confirm") {
+          if (!r.refined || !l.canRefineLayer(n))
+            throw new Error("Choose independent sparse clay.");
+          void this.copyLayer(l, n.id, true);
+        } else if (r.to) {
+          l.select(n.id);
+          l.resampleActive(r.to);
+          this.feedback = `Resolution changed to ${r.to}³`;
+          this.resample = null;
+          this.view = "node";
+        }
       } else if (action === "rename") {
         this.name = n.name;
         this.view = "rename";
@@ -825,26 +931,7 @@ export class LayerPaletteModel {
         l.deleteGroup(n.id, "delete");
         this.view = "list";
         this.context = null;
-      } else if (action === "duplicate") {
-        const abort = new AbortController();
-        this.copy = abort;
-        void l
-          .duplicateAsync(n.id, abort.signal, (text) => {
-            this.feedback = text;
-          })
-          .then(() => {
-            land("duplicate");
-            this.view = "list";
-            this.context = null;
-            this.tools.port.changed();
-          })
-          .catch((e) => {
-            this.feedback = e instanceof Error ? e.message : String(e);
-          })
-          .finally(() => {
-            this.copy = undefined;
-          });
-      }
+      } else if (action === "duplicate") void this.copyLayer(l, n.id);
     }
     this.tools.port.changed();
     return true;

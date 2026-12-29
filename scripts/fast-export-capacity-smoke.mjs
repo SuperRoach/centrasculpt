@@ -11,7 +11,7 @@ import { createBaseProject } from "../work/test-build/layers.mjs";
 import { saveSculptProject } from "../work/test-build/project.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 import { readGlb } from "./fixtures/export-node.mjs";
-import { fillSpheres } from "./fixtures/sculpt-capacity.mjs";
+import { fillSpheres, fillThreeMillion } from "./fixtures/sculpt-capacity.mjs";
 
 // Pass --presets for the cross-preset comparison on a single generated native project.
 const comparePresets = process.argv.includes("--presets");
@@ -43,10 +43,11 @@ function expected(editor) {
   return { glb: glb.digest("hex"), stl: stl.digest("hex") };
 }
 async function fixture(adaptive, triangles) {
-  const v = new SparseSDFVolume(comparePresets ? 128 : adaptive ? 192 : 81),
+  const v = new SparseSDFVolume(comparePresets ? 128 : adaptive ? 192 : 101),
     radius = 22.1976318359375;
   if (comparePresets) fillSpheres(v, 20);
   else if (adaptive) fillSpheres(v, radius);
+  else if (triangles === 3_000_000) fillThreeMillion(v);
   // Each isolated interior sample creates 24 triangles.
   else
     for (let i = 0; i < triangles / 24; i++)
@@ -146,9 +147,9 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
   });
-  for (const triangles of comparePresets ? [361_728] : [690_000, 1_498_668, 1_500_000]) {
+  for (const triangles of comparePresets ? [361_728] : [730_008, 1_498_668, 3_000_000]) {
     const adaptive = triangles === 1_498_668,
-      medium = triangles === 690_000;
+      medium = triangles === 730_008;
     const { hashes, buffer } = await fixture(adaptive, triangles);
     console.log({ triangles, nativeBytes: buffer.length });
     page = await browser.newPage({ viewport: { width: 1280, height: 850 }, locale: "en-US" });
@@ -190,7 +191,7 @@ try {
     assert.equal(await quality.inputValue(), "high");
     await quality.selectOption("fast");
     assert.equal(await memory.inputValue(), "auto");
-    assert.match(await loc("#export-quality-note").textContent(), /1,500,000.*Auto.*768 MiB/);
+    assert.match(await loc("#export-quality-note").textContent(), /3,000,000.*Auto.*768 MiB/);
     const run = () => loc("#export-selected").click();
     const link = loc("#export-download");
     const downloadBytes = async () => {
@@ -217,7 +218,7 @@ try {
     // Use the same mesh for all presets. A fixed limit must survive a quality change.
     for (const preset of comparePresets ? ["standard", "high", "fast"] : ["fast"]) {
       await quality.selectOption(preset);
-      const cap = { fast: "1,500,000", standard: "600,000", high: "500,000" }[preset];
+      const cap = { fast: "3,000,000", standard: "600,000", high: "500,000" }[preset];
       assert((await loc("#export-quality-note").textContent()).includes(cap));
       for (const format of ["stl", "glb"]) {
         await loc("#export-format").selectOption(format);
@@ -227,10 +228,10 @@ try {
         const expectedMiB = comparePresets
           ? { fast: 256, standard: 384, high: 768 }[preset]
           : medium
-            ? format === "stl"
+            ? 256
+            : adaptive
               ? 384
-              : 256
-            : 768;
+              : 768;
         const low = comparePresets
           ? { standard: "256", high: "384" }[preset]
           : medium

@@ -511,7 +511,7 @@ test("triangle-budget failure and a full stack keep original project and histori
   c.active.triangles = triangles;
   assert.deepEqual(new Uint8Array(saveSculptProject(c.project)), new Uint8Array(before));
   for (let i = 1; i < MAX_PROJECT_LAYERS; i++) c.create(64);
-  await assert.rejects(c.bake(options()), /25 independent layers/);
+  await assert.rejects(c.bake(options()), new RegExp(`${MAX_PROJECT_LAYERS} independent layers`));
   assert.equal(c.project.layerStack.layers.length, MAX_PROJECT_LAYERS);
   c.dispose();
 });

@@ -9,7 +9,11 @@ import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
 import { PackedSdfPage } from "../work/test-build/packed-sdf-page.mjs";
 import { paintColours } from "../work/test-build/paint-surface.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_TRIANGLES,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
@@ -418,11 +422,17 @@ test("project warning includes hidden layer meshes, yields to pressure and never
     first = e.active;
   e.create(64, false, "sparse");
   first.layer.visible = false;
-  first.triangles = 1450000;
+  // A warning starts only at 85% across all layers, including hidden meshes.
+  const threshold = MAX_PROJECT_TRIANGLES * 0.85;
+  first.triangles = threshold - e.active.triangles - 1;
+  assert.equal(e.sparseDiagnostics().capacityWarning, undefined);
+  first.triangles++;
   const warning = e.sparseDiagnostics();
   assert.match(warning.capacityWarning, /triangle/);
+  assert.equal(warning.remainingTriangles, MAX_PROJECT_TRIANGLES - threshold);
+  assert(warning.capacityDetail.includes(MAX_PROJECT_TRIANGLES.toLocaleString()));
   assert.match(warning.capacityAdvice, /project/);
-  assert.equal(warning.publishedTriangles, 1450000 + e.active.triangles);
+  assert.equal(warning.publishedTriangles, first.triangles + e.active.triangles);
   assert.match(warning.capacityDetail, /hidden/);
   e.growthLimits.maxTransientBytes = e.trackedBytes + 1024;
   assert.match(e.sparseDiagnostics().capacityWarning, /memory/);

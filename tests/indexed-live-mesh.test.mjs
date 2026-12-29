@@ -119,7 +119,12 @@ for (const Volume of [SparseSDFVolume, SDFVolume]) {
 
       const [soup, shared] = editors.map((editor) => editor.exportSources()[0]);
       assert(shared.chunks.some((chunk) => chunk.indices && chunk.colours));
-      assert.deepEqual(exportAdmission([shared], "fast"), exportAdmission([soup], "fast"));
+      for (const format of ["glb", "stl"]) {
+        const indexedCost = exportAdmission([shared], "fast", undefined, format);
+        const expandedCost = exportAdmission([soup], "fast", undefined, format);
+        assert.equal(indexedCost.corners, expandedCost.corners);
+        assert(indexedCost.estimatedBytes < expandedCost.estimatedBytes);
+      }
       assert.throws(() => exportAdmission([shared], "fast", 4096), /Not enough memory/);
       for (const quality of ["fast", "standard", "high"])
         assert.deepEqual(

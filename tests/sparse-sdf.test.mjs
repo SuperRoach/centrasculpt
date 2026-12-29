@@ -1071,3 +1071,98 @@ test("refine expanded sparse clay preserves bounds, original samples, paint, mas
     l.dispose();
   }
 });
+
+test("refined sparse clay keeps finer marks across Undo, native save and recovery without increasing dense limits", async () => {
+  for (const [initial, expected] of [
+    [64, 253],
+    [192, 383],
+  ]) {
+    const v = new SparseSDFVolume(initial);
+    const middle = Math.floor(initial / 2);
+    v.writeVoxel(v.index(middle, middle, middle), -0.1);
+    const l = new IndependentLayers(createBaseProject(v, settings));
+    try {
+      if (initial === 64) await l.refineActive();
+      const original = l.active.layer;
+      const refined = await l.refineActive();
+      const fine = refined.volume;
+      assert.equal(fine.resolution, expected);
+      assert.equal(fine.step, original.volume.step / 2);
+      assert.equal(
+        fine.readSample(...Array(3).fill(middle * (initial === 64 ? 4 : 2))),
+        Math.fround(-0.1),
+      );
+      assert(!original.visible);
+      assert(!l.canRefineLayer(refined));
+      await assert.rejects(l.refineActive(), /refinement limits/);
+      assert.equal(l.active.layer, refined);
+      l.beginStroke();
+      assert(
+        l.applyStrokeLocal({ x: 0.1, y: 0, z: 0 }, fine.step * 2.1, "add", 1, 1 / 60, 0.6, true),
+      );
+      assert(l.finishStroke());
+      drain(l);
+      const data = saveSculptProject(l.project);
+      const restored = openSculptProject(data);
+      assert.deepEqual(saveSculptProject(restored), data);
+      assert.equal(restored.activeLayer.volume.resolution, expected);
+      const { snapshot } = await captureProject(
+        l,
+        settings,
+        undefined,
+        undefined,
+        new AbortController().signal,
+        () => true,
+      );
+      l.backgroundBytes = 0;
+      assert.deepEqual(saveSculptProject(hydrateProject(snapshot)), data);
+      assert(l.undo());
+      drain(l);
+      assert(l.undo());
+      assert.equal(l.active.layer, original);
+      assert(original.visible);
+      assert(l.undo(true));
+      assert(l.undo(true));
+      drain(l);
+      assert.deepEqual(saveSculptProject(l.project), data);
+    } finally {
+      l.dispose();
+    }
+  }
+  for (const v of [new SparseSDFVolume(384), new SDFVolume(193, 1.6, false)]) {
+    assert.throws(() => saveSculptProject(createBaseProject(v, settings)), /grid exceeds/);
+  }
+});
+
+test("sparse recovery transfers one detached field and refuses a byte below its reservation", async () => {
+  const v = new SparseSDFVolume(65);
+  v.reset();
+  const l = new IndependentLayers(createBaseProject(v, settings));
+  try {
+    const signal = new AbortController().signal;
+    const expected = saveSculptProject(l.project);
+    const bytes = 3 * v.pageMemoryBytes + 65536;
+    const total = l.trackedBytes + l.composite.trackedBytes + bytes;
+    const capture = (limit) =>
+      captureProject(l, settings, undefined, undefined, signal, () => true, limit);
+    await assert.rejects(capture(total - 1), /Recovery memory/);
+    assert.equal(l.backgroundBytes, 0);
+    const { snapshot, temporaryBytes } = await capture(total);
+    assert.equal(temporaryBytes, bytes);
+    const buffers = projectFieldBuffers(snapshot);
+    assert.equal(buffers.length, v.allocatedPages);
+    const packet = structuredClone(snapshot, { transfer: buffers });
+    assert(buffers.every((buf) => buf.byteLength === 0));
+    const project = hydrateProject(packet);
+    const source = new Map(v.residentPages());
+    for (const [id, page] of project.activeLayer.volume.residentPages()) {
+      assert.equal(page.buffer, packet.layers[0].sparse.pages.get(id).buffer);
+      assert.notEqual(page.buffer, source.get(id).buffer);
+    }
+    assert.deepEqual(saveSculptProject(project), expected);
+    assert.deepEqual(saveSculptProject(l.project), expected);
+  } finally {
+    l.backgroundBytes = 0;
+    l.dispose();
+  }
+});

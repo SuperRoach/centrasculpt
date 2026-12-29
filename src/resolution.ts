@@ -1,12 +1,23 @@
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import { SDFVolume } from "./sdf";
-import { SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
+import { MAX_SPARSE_AXIS, SparseSDFVolume, sparsePageCoordinates } from "./sparse-sdf";
 import type { Vec3 } from "./transform";
 import type { VolumeStore } from "./volume-store";
 import { requireLegacyCubicGrid } from "./volume-store";
 export const DEFAULT_RESOLUTION = 64;
 export const MAX_RESOLUTION = 192;
+// A sparse copy inserts midpoints without reserving every sample in the enclosing cube.
+// Keep dense, resampling, page, and archive byte limits independent of this finer lattice.
+export const MAX_SPARSE_RESOLUTION = MAX_RESOLUTION * 2 - 1;
+export function canRefineSparse(volume: VolumeStore): boolean {
+  return (
+    volume instanceof SparseSDFVolume &&
+    volume.resolution * 2 - 1 <= MAX_SPARSE_RESOLUTION &&
+    volume.dimensions.every((n) => 2 * n - 1 <= MAX_SPARSE_AXIS) &&
+    volume.latticeMin.every((i) => 2 * i >= -MAX_SPARSE_AXIS)
+  );
+}
 /** Trilinear resampling in unchanged world bounds. This changes topology/detail and starts new history. */
 export function resampleVolume(
   source: VolumeStore,
@@ -91,9 +102,9 @@ export async function refineSparse(
   pause: () => Promise<void>,
 ) {
   const n = source.resolution * 2 - 1;
-  if (n > MAX_RESOLUTION)
+  if (!canRefineSparse(source))
     throw new Error(
-      "Doubling detail would exceed the initial grid limit. Use a separate detail layer.",
+      "Doubling detail would exceed the sparse grid limit. Use a separate detail layer.",
     );
   const origin = source.latticeMin;
   const dimensions = source.dimensions.map((d) => 2 * d - 1) as Vec3;

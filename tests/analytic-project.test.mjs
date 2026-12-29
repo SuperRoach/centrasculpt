@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { RecoveryBrowserWorker } from "../scripts/fixtures/node-recovery-worker.mjs";
+import { fillThreeMillion } from "../scripts/fixtures/sculpt-capacity.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
 import { importNative, renameNative } from "../work/test-build/library-codec.mjs";
@@ -14,6 +15,7 @@ import {
   openSculptProject,
   saveSculptProject,
 } from "../work/test-build/project.mjs";
+import { validateSparseVoxels, validateVoxels } from "../work/test-build/project-validation.mjs";
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { sculptMask } from "../work/test-build/sculpt-mask.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
@@ -251,7 +253,7 @@ test("native save, reopen and recovery support every modelling layer at full ana
   const data = saveSculptProject(project);
   const { meta, payload } = header(data);
   assert.equal(payload.byteLength, 0);
-  assert.equal(meta.layers.length, 25);
+  assert.equal(meta.layers.length, MAX_PROJECT_LAYERS);
   assert(
     meta.layers.every(
       (layer) =>
@@ -266,7 +268,7 @@ test("native save, reopen and recovery support every modelling layer at full ana
       saveSculptProject(
         new SculptProject(new LayerStack([...restored.layerStack.layers, extra]), settings),
       ),
-    /25 independent layers/,
+    new RegExp(`${MAX_PROJECT_LAYERS} independent layers`),
   );
   assert.throws(
     () =>
@@ -299,19 +301,16 @@ test("native save, reopen and recovery support every modelling layer at full ana
   }
 });
 
-test("native save and reopen admit exactly 1.5 million triangles including hidden layers", () => {
-  assert.equal(MAX_PROJECT_TRIANGLES, 1_500_000);
-  // Each isolated negative sample touches 24 tetrahedra. Leave room for one in a hidden layer.
-  const clay = new SparseSDFVolume(81);
-  for (let i = 0; i < 62_499; i++) {
-    const x = i % 40,
-      y = Math.floor(i / 40) % 40,
-      z = Math.floor(i / 1600);
-    clay.writeVoxel(clay.index(2 * x + 1, 2 * y + 1, 2 * z + 1), -0.1);
-  }
+test("native save and reopen admit exactly 3 million triangles including hidden layers", () => {
+  assert.equal(MAX_PROJECT_TRIANGLES, 3_000_000);
+  const clay = new SparseSDFVolume(103);
   const hidden = new SDFVolume(5, 1.6, false);
   hidden.values.fill(1);
-  hidden.writeVoxel(hidden.index(1, 1, 1), -0.1);
+  fillThreeMillion(clay, hidden);
+  assert.equal(
+    validateSparseVoxels(clay) + validateVoxels(hidden.values, hidden.dimensions, hidden.extent),
+    MAX_PROJECT_TRIANGLES,
+  );
   const layers = [new SdfLayer(clay), new SdfLayer(hidden, { order: 1, visible: false })];
   const project = new SculptProject(new LayerStack(layers), settings);
   assert.doesNotThrow(() => assertProjectTriangleBudget(layers));
@@ -328,8 +327,10 @@ test("native save and reopen admit exactly 1.5 million triangles including hidde
   new DataView(data).setFloat32(offset, -0.1, true);
   assert.throws(() => openSculptProject(data), /triangle budget/);
 
-  clay.writeVoxel(clay.index(77, 79, 79), -0.1);
-  clay.writeVoxel(clay.index(79, 79, 79), -0.1);
+  // Refill the missing sample in the sparse layer, then exceed the cap by one more.
+  clay.writeVoxel(clay.index(99, 99, 99), -0.1);
+  assert.equal(validateSparseVoxels(clay), MAX_PROJECT_TRIANGLES);
+  clay.writeVoxel(clay.index(101, 101, 101), -0.1);
   assert.throws(() => assertProjectTriangleBudget([layers[0]]), /triangle import limit/);
 });
 

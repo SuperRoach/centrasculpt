@@ -170,7 +170,7 @@ test("four explicit posts retain centres and through bores after floor resize; c
     const full = bytes(l);
     const overflow = await api.enclosure.setFeature(base, lid, cut(WALL_ANCHORS[1]), options(api));
     assert.equal(overflow.ok, false);
-    assert.match(overflow.error.message, /25 independent layers/);
+    assert.match(overflow.error.message, new RegExp(`${MAX_PROJECT_LAYERS} independent layers`));
     assert.deepEqual(bytes(l), full);
   } finally {
     l.dispose();

@@ -10,7 +10,11 @@ import { exportGlbAsync } from "../work/test-build/export-client.mjs";
 import { exportAdmission } from "../work/test-build/export-mesh.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject, SdfLayer } from "../work/test-build/layers.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_TRIANGLES,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { rebuildProjectMeshes } from "../work/test-build/project-staging.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 import { parseSTL } from "../work/test-build/stl.mjs";
@@ -237,4 +241,23 @@ test("nonactive and hidden adaptive layers rebuild independently, and Boolean ev
   await assert.rejects(prepareBooleanExport(r, r.project), /local detail/);
   r.select(first.id);
   checkMesh(r);
+});
+
+test("a hidden layer's local detail still consumes the budget when adding another sculpt", async (t) => {
+  const e = editor(t);
+  const r = e.active;
+  const p = await brush(e);
+  cut(p);
+  assert(p.commit());
+  p.dispose();
+  assert(r.layer.adaptive.extraTriangles > 0);
+  assert(!e.canRefineLayer(r.layer));
+  const second = e.create(64, false, "sparse");
+  e.setFlag(r.layer.id, "visible", false);
+  // Reserve just enough room for a second 64³ sphere, except for the hidden patch.
+  r.triangles = MAX_PROJECT_TRIANGLES - 2 * e.active.triangles;
+  assert(e.sparseDiagnostics().remainingTriangles < e.active.triangles);
+  assert.throws(() => e.create(64, false, "sparse"), /project triangle limit/);
+  assert.equal(e.active.layer, second);
+  assert.equal(e.project.layerStack.layers.length, 2);
 });

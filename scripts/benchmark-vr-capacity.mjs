@@ -1,5 +1,4 @@
-// The 2M experiment modifies only an isolated copy of the compiled Node modules.
-// No generated project or changed limit is written to the application.
+// Exercise the original, --2m, --2.5m and --3m surfaces against the installed editor limits.
 import "./compile-core.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,25 +8,26 @@ import { Vector3 } from "three";
 import { BrowserWorker } from "./fixtures/node-browser-worker.mjs";
 import { fillSpheres } from "./fixtures/sculpt-capacity.mjs";
 
-const candidate = process.argv.includes("--2m");
+const mixed = process.argv.includes("--40-layers");
+const threeMillion = process.argv.includes("--3m");
+const highLoad = threeMillion || process.argv.includes("--2.5m") || mixed;
+const [radius, expected] = threeMillion
+  ? [31.40625, 2_995_704]
+  : highLoad
+    ? [28.609375, 2_493_504]
+    : process.argv.includes("--2m")
+      ? [25.62628173828125, 1_997_784]
+      : [22.1976318359375, 1_492_992];
 mkdirSync("work/vr-face", { recursive: true });
 const build = mkdtempSync("work/vr-face/capacity-");
 cpSync("work/test-build", build, { recursive: true });
-if (candidate) {
-  const file = build + "/triangle-limits.mjs",
-    source = readFileSync(file, "utf8");
-  assert.match(source, /MAX_PROJECT_TRIANGLES = 1_500_000;/);
-  writeFileSync(
-    file,
-    source.replace("MAX_PROJECT_TRIANGLES = 1_500_000;", "MAX_PROJECT_TRIANGLES = 2_000_000;"),
-  );
-}
-const load = (name) => import(pathToFileURL(build + "/" + name + ".mjs").href);
+const load = (name) => import(pathToFileURL(`${build}/${name}.mjs`).href);
 const { IndependentLayers } = await load("independent-layers");
+const { newClayVolume } = await load("clay-volume");
 const { createBaseProject } = await load("layers");
 const { RadialMoveField } = await load("move-field");
 const { openSculptProject, saveSculptProject, MAX_PROJECT_TRIANGLES } = await load("project");
-const { captureProject } = await load("project-snapshot");
+const { captureProject, encodeManualProject, RecoveryMemoryError } = await load("project-snapshot");
 const { hydrateProject } = await load("project-transfer");
 const { SparseSDFVolume } = await load("sparse-sdf");
 const { validateSparseVoxels } = await load("project-validation");
@@ -38,17 +38,44 @@ const settings = {
   hardness: 0.6,
   camera: { position: [2, 2, 3], target: [0, 0, 0] },
 };
-assert.equal(MAX_PROJECT_TRIANGLES, candidate ? 2000000 : 1500000);
+assert.equal(MAX_PROJECT_TRIANGLES, 3_000_000);
 console.log(build, MAX_PROJECT_TRIANGLES);
 function spheres() {
   const volume = new SparseSDFVolume(192);
-  fillSpheres(volume, candidate ? 25.62628173828125 : 22.1976318359375);
-  assert.equal(validateSparseVoxels(volume), candidate ? 1997784 : 1492992);
+  fillSpheres(volume, radius);
+  assert.equal(validateSparseVoxels(volume), expected);
   return saveSculptProject(createBaseProject(volume, settings));
+}
+// --40-layers compares a nearly full project to a single heavy source. The
+// original sphere is retained. The local edit only needs its refined copy.
+async function mixedLayers() {
+  const editor = new IndependentLayers(createBaseProject(newClayVolume(192), settings));
+  try {
+    const source = editor.active.layer;
+    for (let i = 0; i < 38; i++) {
+      if (threeMillion) editor.create(i < 10 ? 128 : 64, i >= 18);
+      else editor.create(64, i >= 33);
+    }
+    const fine = await editor.refineLayer(source.id);
+    assert.equal(fine.volume.resolution, 383);
+    assert.equal(source.visible, false);
+    assert.equal(editor.project.layerStack.layers.length, 40);
+    assert.equal(
+      editor.sparseDiagnostics().publishedTriangles,
+      threeMillion ? 2_987_040 : 2_492_400,
+    );
+    assert.throws(() => editor.create(64, true), /40 independent layers/);
+    return saveSculptProject(editor.project);
+  } finally {
+    editor.dispose();
+  }
 }
 const archive = process.env.VR_FACE_ARCHIVE
   ? Uint8Array.from(readFileSync(process.env.VR_FACE_ARCHIVE)).buffer
-  : spheres();
+  : mixed
+    ? await mixedLayers()
+    : spheres();
+global.gc?.();
 function digest(volume) {
   const hash = createHash("sha256");
   for (const [id, page] of volume.orderedResidentPages())
@@ -73,6 +100,8 @@ async function trial(indexed, compact, worker) {
     indexed,
     compact,
     worker,
+    layers: editor.project.layerStack.layers.length,
+    activeTriangles: runtime.triangles,
     triangles: stats.triangles,
     meshBytes: stats.geometryBytes,
     tracked: editor.trackedBytes,
@@ -108,29 +137,56 @@ async function trial(indexed, compact, worker) {
     const dab = performance.now();
     editor.beginStroke();
     assert(editor.applyStrokeLocal(point, 0.09, "add", 0.8, 1 / 60, 0.6, true));
-    editor.finishStroke();
+    assert(editor.finishStroke());
     drain();
     row.clayMs = performance.now() - dab;
+    row.afterClay = editor.sparseDiagnostics().publishedTriangles;
     const edited = state();
     assert.notEqual(edited, before);
     // Indexed layouts have different vertex ordering. Use the same brush point
     // for every representation by choosing it once before the next trial.
     clay ??= edited;
     assert.equal(clay, edited);
-    const { snapshot } = await captureProject(
-      editor,
-      editor.project.settings,
-      undefined,
-      undefined,
-      signal,
-      () => true,
-    );
-    row.recoveryBytes = editor.trackedBytes;
-    assert.equal(
-      digest(openSculptProject(saveSculptProject(hydrateProject(snapshot))).activeLayer.volume),
-      edited,
-    );
-    editor.backgroundBytes = 0;
+    let data;
+    try {
+      const { snapshot } = await captureProject(
+        editor,
+        editor.project.settings,
+        undefined,
+        undefined,
+        signal,
+        () => true,
+      );
+      row.recoveryBytes = editor.trackedBytes;
+      data = saveSculptProject(hydrateProject(snapshot));
+    } catch (error) {
+      // Without indexing a large mesh and worker snapshot can exceed the
+      // working guard. Test the editor's manual save in that case.
+      if (!(error instanceof RecoveryMemoryError) || !highLoad || indexed) throw error;
+      row.recoveryRefused = error.message;
+      assert.equal(editor.backgroundBytes, 0);
+      try {
+        data = encodeManualProject(editor, editor.project.settings);
+      } catch (saveError) {
+        // At 3M, the unindexed fallback can leave too little space even
+        // for one archive. Verify the refusal left the edit intact.
+        if (
+          !threeMillion ||
+          saveError.message !== "Native archive exceeds the available memory budget."
+        )
+          throw saveError;
+        row.manualSaveRefused = saveError.message;
+        assert.equal(state(), edited);
+      }
+    } finally {
+      editor.backgroundBytes = 0;
+    }
+    if (!row.manualSaveRefused) {
+      row.archiveBytes = data.byteLength;
+      const reopened = openSculptProject(data);
+      assert.equal(reopened.layerStack.layers.length, row.layers);
+      assert.equal(digest(reopened.activeLayer.volume), edited);
+    }
     assert.equal(changeHistory(false), before);
     assert.equal(changeHistory(true), edited);
     assert.equal(changeHistory(false), before);
@@ -151,7 +207,7 @@ async function trial(indexed, compact, worker) {
       row.move = editor.lastMoveStats;
       assert(row.move.estimatedPeakBytes <= 256 * 1024 ** 2);
     } catch (e) {
-      if (!/memory/.test(e.message) || (compact && indexed)) throw e;
+      if (!/memory/.test(e.message) || (compact && indexed && (!highLoad || mixed))) throw e;
       row.refused = e.message;
       assert.equal(state(), before);
     } finally {
@@ -160,6 +216,10 @@ async function trial(indexed, compact, worker) {
       row.rss = rss;
       row.peakRss = peak;
       editor.endPreview(owner);
+    }
+    if (row.refused) {
+      assert.equal(changeHistory(true), edited);
+      assert.equal(changeHistory(false), before);
     }
     if (row.move) {
       const changed = state();
@@ -175,7 +235,7 @@ async function trial(indexed, compact, worker) {
     }
     rows.push(row);
     console.log(JSON.stringify(row));
-    writeFileSync(build + "/results.json", JSON.stringify(rows, null, 2));
+    writeFileSync(`${build}/results.json`, JSON.stringify(rows, null, 2));
   } finally {
     editor.dispose();
   }

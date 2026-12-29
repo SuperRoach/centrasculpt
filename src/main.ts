@@ -1967,13 +1967,7 @@ function updateSpacing() {
       ? ` · Preview ${(previewStep * mm).toPrecision(3)} mm per voxel may hide fine marks`
       : "";
   const expanded = !isLegacyCubicGrid(volume);
-  button.hidden =
-    !!layer.adaptive ||
-    !!layer.detail ||
-    !(volume instanceof SparseSDFVolume) ||
-    !!layer.primitive ||
-    !!layer.procedural ||
-    volume.resolution > 96;
+  button.hidden = !layers.canRefineLayer(layer);
   document.getElementById("inspect-region")!.hidden = !layer.detail;
   button.title = "Keep the original hidden and halve voxel spacing. Undo restores the original.";
   output.textContent =
@@ -1981,9 +1975,11 @@ function updateSpacing() {
       ? "Choose Sculpt overlay below to keep this object editable."
       : `${layer.detail ? (layer.operation === "difference" ? "Add carves · Subtract erases the recess. " : "Add raises clay. ") : ""}Radius ${(ui.radius * mm).toPrecision(3)} mm · ${(spacing * mm).toPrecision(3)} mm per voxel · ${((2 * ui.radius) / spacing).toFixed(1)} voxels across brush${warning}${expanded ? " · Expanded layer" : ""}${2 * ui.radius < 4 * spacing ? " · Brush may miss fine features" : ui.radius < 0.12 ? " · Fine radius for this session" : ""}`;
   if (!button.hidden) {
-    const samples = volume.dimensions.reduce((n, d) => n * (2 * d - 1), 1);
+    const dimensions = volume.dimensions.map((n) => 2 * n - 1);
+    const grid = expanded ? dimensions.join("×") : `${dimensions[0]}³`;
+    const samples = dimensions.reduce((n, d) => n * d, 1);
     const cap = compositeQuality.value;
-    output.textContent += ` · Refined step ${(spacing / 2).toPrecision(3)} world units (${((spacing * mm) / 2).toPrecision(3)} mm) · ${((samples * 4) / 2 ** 20).toFixed(1)} MiB field at full occupancy before page overhead, paint and mesh · Preview cap ${cap}³. Original hidden, Undo restores it.`;
+    output.textContent += ` · Refined copy ${grid} · ${(spacing / 2).toPrecision(3)} world units (${((spacing * mm) / 2).toPrecision(3)} mm) · ${((samples * 4) / 2 ** 20).toFixed(1)} MiB field at full occupancy before page overhead, paint and mesh · Preview cap ${cap}³. Original hidden, Undo restores it.`;
   }
 }
 document.getElementById("inspect-region")!.addEventListener("click", () => {
@@ -2068,7 +2064,7 @@ document.getElementById("apply-resolution")!.addEventListener("click", () => {
   if (requested === layers.active.layer.volume.resolution) return;
   if (!isLegacyCubicGrid(layers.active.volume)) {
     ui.toast(
-      layers.active.volume instanceof SparseSDFVolume && layers.active.volume.resolution <= 96
+      layers.canRefineLayer(layers.active.layer)
         ? "Use Refine a copy to preserve expanded bounds."
         : "This expanded layer cannot be resampled. Add a separate detail layer.",
     );

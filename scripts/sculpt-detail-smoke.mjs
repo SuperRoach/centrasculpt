@@ -66,7 +66,7 @@ try {
   await page.click("#preview-region");
   assert.match(
     await page.textContent("#sculpt-regions p"),
-    /1\/8 regions after creation · 1\/25 modelling slots free/,
+    new RegExp(`1/8 regions after creation · 1/${MAX_PROJECT_LAYERS} modelling slots free`),
   );
   await page.click("#cancel-region");
   await page.click("#preview-region");

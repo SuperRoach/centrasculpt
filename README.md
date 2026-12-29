@@ -53,6 +53,20 @@ production build. Deploy the complete `dist/` directory. See the
 
 Pliant is a browser-based 3D sculpting and modelling app for desktop and WebXR. Build with clay brushes, editable primitives and Boolean operations, then save an editable project or export geometry for other tools and 3D printing. It uses TypeScript, Three.js and a signed distance field (SDF) sculpting engine.
 
+## Sculpting a face
+
+Shape the head, jaw and cheeks on the default 64³ sparse sphere. Choose
+**Sculpt → Resolution & detail → Refine a copy** to halve the sample spacing.
+In VR, choose **Layers → More → Increase Res → Refine a copy**.
+Use 127³ for the nose and eye sockets, then refine again to 253³ and shrink
+the brush for eyelids and lips. Each copy hides its source. Undo restores it.
+
+Projects can hold 40 modelling layers and eight attached sculpt regions.
+All share a limit of 3 million voxel-surface triangles, including hidden
+copies. Memory and sparse page limits still apply. A 128³ start refines
+to 255³. A 192³ start can reach 383³ but leaves little space for growth on
+a full head. Keep a .form backup before moving to an older build.
+
 ## What you can do
 
 - Choose **Sculpt → Sculpt overlay** to raise clay or carve a recess on an object. Surface picks follow the parent. Editing a grip leaves the enclosure dimensions, posts and bores editable.

@@ -8,6 +8,8 @@ import {
   type ExportSource,
   ExportWork,
   exportAdmission,
+  exportCornerCount,
+  initialMeshStats,
   optimiseExportMesh,
 } from "./export-mesh";
 import type { RefinementStats } from "./export-refinement";
@@ -263,7 +265,7 @@ async function indexPrintMesh(p: Float32Array, work: ExportWork, retainEdges = f
   const next = (edge: number) => edge - (edge % 3) + ((edge + 1) % 3);
   const lower = (edge: number) => Math.min(ids[edge], ids[next(edge)]);
   const upper = (edge: number) => Math.max(ids[edge], ids[next(edge)]);
-  // Fast STL can have 4.5 million distinct corners, requiring up to 23 bits.
+  // Derive the width from the largest welded ID, including meshes beyond 22 bits.
   const vertexBits = Math.max(1, 32 - Math.clz32(vertex));
   order = await sortedPrintIndices(
     order,
@@ -360,6 +362,10 @@ export async function encodeSTL(
   if (curvedReduction) validateCurvedReduction(curvedReduction);
   const start = performance.now(),
     admission = exportAdmission(sources, quality, maxBytes, "stl");
+  work.check();
+  // Fast already knows the exact size. Transform every layer into its slice
+  // of one private buffer, then scale to millimetres in place.
+  const direct = quality === "fast" ? new Float32Array(admission.corners * 3) : undefined;
   const chunks: Float32Array[] = [],
     stats: GlbExportResult["stats"] = [],
     min = [Infinity, Infinity, Infinity],
@@ -368,34 +374,49 @@ export async function encodeSTL(
   let count = 0,
     patchDeviation = 0;
   for (const source of sources) {
+    work.check();
     const optimiseStart = performance.now();
-    const mesh = await optimiseExportMesh(source, quality, work);
-    optimiserMs += performance.now() - optimiseStart;
-    const matrix = transformMatrix(validateTransform(mesh.transform)),
-      length = mesh.indices?.length ?? mesh.positions.length / 3,
-      p = new Float32Array(length * 3),
+    // Fast STL writes transformed positions in draw order straight from each
+    // chunk. Normals are still validated, then regenerated from final winding.
+    const mesh = quality === "fast" ? undefined : await optimiseExportMesh(source, quality, work);
+    if (mesh) optimiserMs += performance.now() - optimiseStart;
+    const input = mesh ? [mesh] : source.chunks,
+      matrix = transformMatrix(validateTransform(source.transform)),
+      length = input.reduce((n, chunk) => n + exportCornerCount(chunk), 0),
+      sourceStats = mesh?.stats ?? initialMeshStats(length, quality),
+      p = direct?.subarray(count, count + length * 3) ?? new Float32Array(length * 3),
       v = new Vector3();
-    for (let i = 0; i < length; i++) {
-      if (i % 2048 === 0) await work.pause("Transforming model coordinates", i, length);
-      v.fromArray(mesh.positions, (mesh.indices?.[i] ?? i) * 3).applyMatrix4(matrix);
-      for (let a = 0; a < 3; a++) {
-        const x = v.getComponent(a);
-        p[i * 3 + a] = x;
-        min[a] = Math.min(min[a], x);
-        max[a] = Math.max(max[a], x);
+    let corner = 0;
+    for (const chunk of input) {
+      for (let i = 0, n = exportCornerCount(chunk); i < n; i++, corner++) {
+        if (corner % 2048 === 0) await work.pause("Transforming model coordinates", corner, length);
+        const vertex = (chunk.indices?.[i] ?? i) * 3;
+        v.fromArray(chunk.positions, vertex).applyMatrix4(matrix);
+        for (let a = 0; a < 3; a++) {
+          if (
+            !mesh &&
+            (!Number.isFinite(chunk.positions[vertex + a]) ||
+              !Number.isFinite(chunk.normals[vertex + a]))
+          )
+            throw new Error("Non-finite export attributes.");
+          const x = v.getComponent(a);
+          p[corner * 3 + a] = x;
+          min[a] = Math.min(min[a], x);
+          max[a] = Math.max(max[a], x);
+        }
       }
     }
     patchDeviation = Math.max(
       patchDeviation,
-      mesh.stats.planarPatchDeviationBound * Math.max(...mesh.transform.scale),
+      sourceStats.planarPatchDeviationBound * Math.max(...source.transform.scale),
     );
     chunks.push(p);
     count += p.length;
-    stats.push(mesh.stats);
+    stats.push(sourceStats);
   }
   const longest = Math.max(...max.map((v, i) => v - min[i]));
   if (!(longest > 0 && Number.isFinite(longest))) throw new Error("Empty or zero-size model.");
-  const p = new Float32Array(count),
+  const p = direct ?? new Float32Array(count),
     factor = targetMM / longest;
   let offset = 0;
   for (const chunk of chunks) {
@@ -409,7 +430,13 @@ export async function encodeSTL(
   const stable = await stabilisePrintCoordinates(
     p,
     work,
-    Math.max(0, maxBytes - admission.corners * 96),
+    // A second seam repair can briefly retain the original and two repair
+    // buffers. Leave 12 bytes per corner for seam maps at minimum admission.
+    Math.max(
+      0,
+      maxBytes -
+        (direct ? admission.estimatedBytes - admission.corners * 12 : admission.corners * 96),
+    ),
   );
   let finalPositions = stable.positions;
   // Only single, unpainted High sources. Never bridge parts or infer a

@@ -930,7 +930,7 @@ test("VR new-layer action is guarded during edits, at layer capacity, and report
     const content = f.model.content(),
       button = content.buttons.find((b) => b.id === "new-layer");
     assert(button.disabled);
-    assert.match(button.detail, /Maximum/);
+    assert.equal(button.detail, `Maximum of ${MAX_PROJECT_LAYERS} layers reached`);
     f.model.activate("new-layer");
     assert.equal(f.layers.project.layerStack.layers.length, MAX_PROJECT_LAYERS);
     for (const b of content.buttons) {
@@ -1489,7 +1489,9 @@ test("scroll viewport hides paging controls and clips hit targets; no overflow h
     let content = view.menuContent();
     assert.equal(content.scroll.max, 0);
     assert(!content.buttons.some((b) => b.id === "hier:next"));
-    for (let i = 1; i < 8; i++) f.layers.create(64);
+    const first = f.layers.project.activeLayerId;
+    for (let i = 1; i < MAX_PROJECT_LAYERS; i++) f.tools.createLayer();
+    f.layers.select(first);
     content = view.menuContent();
     assert(content.scroll.max > 0);
     const last = f.layers.project.layerStack.layers.at(-1),

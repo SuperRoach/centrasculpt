@@ -266,7 +266,7 @@ test("invalid commands, aliases, units, policy and limits fail without edits", a
       Array.from({ length: MAX_PROJECT_LAYERS }, () => ({ command: create })),
     );
     assert(!full.ok);
-    assert.match(full.error.message, /25 independent layers/);
+    assert.match(full.error.message, new RegExp(`${MAX_PROJECT_LAYERS} independent layers`));
     assert.deepEqual(snapshot(l), before);
   } finally {
     l.dispose();

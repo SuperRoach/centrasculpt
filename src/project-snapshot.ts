@@ -77,11 +77,13 @@ export async function captureProject(
   );
   if (adaptiveBytes || layers.localDetailReady)
     maxBytes = Math.min(maxBytes, layers.growthLimits.maxTransientBytes ?? Infinity);
+  // Sparse snapshots transfer to the worker, where hydration borrows the same
+  // page buffers. Allow one field each for the snapshot, archive and staging.
   const fields = layers.project.layerStack.layers.reduce(
       (n, { volume }) =>
         n +
         (volume instanceof SparseSDFVolume
-          ? volume.pageMemoryBytes * 4
+          ? volume.pageMemoryBytes * 3
           : volumeSampleCount(volume) * 16),
       0,
     ),

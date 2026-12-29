@@ -1,5 +1,171 @@
 # Pliant development status
 
+## 29 December 2026 · Pliant 0.10.15 · Hair and brows at 3 million triangles
+
+### 1. What changed
+
+The project limit is 3,000,000 triangles across 40 modelling layers,
+including hidden surfaces and local detail. The warning starts at
+2,550,000. Native save, recovery and Fast STL and GLB use the new limit.
+Open projects over 2,500,000 triangles in 0.10.15 or later.
+
+### 2. Architectural decisions
+
+Fast export accounts for the actual source buffers when selecting a
+memory tier. Standard and High still accept 600,000 and 500,000 triangles.
+The intermediate Boolean limit stays at 2 million. The recovery worker
+borrows transferred sparse pages. Reserve one copy each for the snapshot,
+archive and staging within the existing 256 MiB guard. The native
+format has not changed.
+
+### 3. Build and test results
+
+An isolated `npm run check` excluding concurrent desktop Connector changes
+passed formatting, lint, strict TypeScript, production build and all
+2,500 tests. The shared checkout also passed its production build and a
+subsequent Biome check with 892 warnings. All 63 quick tests and 18 guide
+checks passed. Chromium downloaded exactly 3 million triangles in both
+Fast formats at Auto 768 MiB. Both matched the source positions and
+refused fixed 384 MiB.
+
+### 4. Benchmarks and regressions
+
+- `node --expose-gc scripts/benchmark-vr-capacity.mjs --3m --40-layers`
+  started at 2,987,040 triangles. Clay reached 2,991,564. Compact Move
+  reconstructed 24,187 voxels. Recovery used an estimated 239.86 MiB.
+  A separate mirrored brow stroke reached 2,989,592 triangles and
+  passed worker recovery, Undo and Redo.
+- The 40-layer Mira study reached 2,595,896 triangles. Replaying 193
+  sculpt strokes and 19 paint strokes after rebuilding the hair and brow
+  layers produced the same 35,063,904-byte file in Chromium and Node.
+  Worker recovery reproduced it at an estimated 239 MiB including history.
+  A new pointer stroke changed eight field pages and Undo restored all eight.
+  The 40-mesh Fast GLB and Fast STL preserved the triangle count. The STL
+  reported no blocking checks.
+
+### 5. Known limitations and blockers
+
+One indexed layer at 2,995,704 triangles admitted Clay and recovery but
+exceeded the Move reconstruction budget. Disabling indexed live meshes
+also exhausted the save budget in this case. The first portrait trial
+with 41 additional paint strokes exceeded automatic recovery memory
+with history retained. Manual saves reopened. Physical Quest performance
+is unverified.
+
+### 6. Next recommendations
+
+Keep detailed features on separate layers when planning large Move pulls.
+Compare the mirrored brow stroke and recovery latency on a physical Quest.
+Profile paint history retention with many short highlight strokes.
+
+## 29 December 2026 · Pliant 0.10.14 · 2.5 million triangles
+
+### 1. What changed
+
+Sculpting, native save, recovery and Fast STL and GLB export now accept
+2,500,000 triangles across 40 layers. Hidden layers and local detail count.
+The warning starts at 2,125,000 triangles. Older builds may refuse these files.
+
+### 2. Architectural decisions
+
+Fast GLB writes the final buffer directly. Fast STL transforms all sources
+into one private buffer before topology checks. Admission includes oversized
+source buffers. Standard and High keep their existing limits, as does the
+2 million triangle intermediate Boolean stage. The 256 MiB editing guard,
+export memory tiers and native layout are unchanged.
+
+### 3. Build and test results
+
+`npm run check` passed formatting, strict TypeScript, production build and
+all 2,498 tests. Biome reported 924 lint warnings. All 63 quick tests
+and 18 guide checks passed. Chromium downloaded 2,500,000 triangles
+in both Fast formats with exact position hashes. Each used Auto 768 MiB
+and refused fixed 384 MiB. The full-colour worker GLB retained both
+transformed test sources and all vertex colours.
+
+### 4. Benchmarks and regressions
+
+- `node --expose-gc scripts/benchmark-vr-capacity.mjs --2.5m --40-layers`
+  tested a 383³ active layer in a 2,492,400-triangle project. Clay reached
+  2,496,924. Compact Move passed worker and cooperative reconstruction.
+  A separate mirrored eyelid trace reached 2,492,792 and recovered exactly.
+- A 40-layer portrait used a 249³ face. Replaying 52 sculpt strokes and
+  46 paint strokes produced the same 31,263,813-byte native file in
+  Chromium and Node. Recovery used 247.8 MiB including retained history.
+  A separate desktop pointer stroke changed nine field pages and Undo
+  restored them all. The final 2,177,852-triangle model reopened and
+  exported as a 40-mesh Fast GLB and a Fast STL with no blocking checks.
+
+### 5. Known limitations and blockers
+
+A single 2,493,504-triangle source admitted Clay and indexed recovery
+but exceeded the Move reconstruction guard. The painted 267³ face with
+a broad cheek brush also exceeded the automatic recovery budget during
+editing. Manual saves reopened. Physical headset performance is unverified.
+
+### 6. Next recommendations
+
+Compare first contact, mirrored strokes and recovery on a physical Quest.
+Keep large Move pulls early in the sculpt. Measure peak memory for a
+single large layer separately from projects split across small features.
+
+## 29 December 2026 · Pliant 0.10.13 · Larger sculpts and finer faces
+
+### 1. What changed
+
+The editor now supports 40 modelling layers plus eight attached sculpt
+regions. Native projects, recovery and Fast export allow up to 2 million
+triangles. On desktop and in VR, **Refine a copy** takes a sparse sphere
+from 64³ to 127³ and then 253³. Each copy hides the previous layer.
+The original samples, paint and masks survive refinement.
+
+### 2. Architectural decisions
+
+Hidden surfaces and adaptive detail share the project budget. Sparse
+copies can reach 383³ by inserting midpoints. Dense grids stay at 192³.
+Unedited primitives reuse their render mesh, avoiding a redundant voxel
+mesh. Fast STL transforms the original chunks directly and retains the
+topology checks. The native file layout and memory guards are unchanged.
+
+### 3. Build and test results
+
+`npm run check` passed formatting, strict TypeScript, production build
+and all 2,496 tests. Biome reported 924 lint warnings. The 63 quick
+checks and 18 guide checks passed. Chromium passed the sculpt workspace
+with deferred hidden meshes, export controls, print plate and Fast
+export capacity checks.
+
+### 4. Benchmarks and regressions
+
+- A host XR test refined a 192³ sphere to 383³ in slot 40. A small
+  Subtract dab near the eye brought the project to 1,960,852 triangles.
+  The file reopened byte-for-byte. Undo restored both the original surface
+  and the prior selection. Layer 41 was refused.
+- A 40-layer portrait displayed 1,746,896 triangles. A neck stroke and
+  a nose stroke on a separate starter refined twice both survived native
+  reopen and recovery. Undo restored the original files. Fast STL
+  reported no degenerate triangles or open edges for either project
+  at 200 mm. Fast GLB retained all 40 and six meshes respectively.
+- At 1,997,784 triangles the indexed, compact Move benchmark passed
+  worker and cooperative reconstruction, recovery and Undo/Redo.
+  Forty 63³ cylinders needed 230.39 MiB including recovery.
+- Fast STL and GLB downloads matched all 2 million input triangles in
+  Chromium with Auto selecting 768 MiB. Both refused a fixed 384 MiB
+  budget. Standard and High retain their existing triangle limits.
+
+### 5. Known limitations and blockers
+
+Older builds may refuse larger files. Layer slots do not guarantee memory
+for every layer at full resolution. A refined 383³ sphere consumed
+12,581 of 13,824 pages. Broad Move operations can still be slow or reach
+memory limits. Physical Quest performance is unverified.
+
+### 6. Next recommendations
+
+Test first contact, sustained fine strokes and recovery on Quest using
+a layered portrait. Shape the jaw and skull early, then refine for the
+eyelids and mouth. Check a long Move pull before and after refinement.
+
 ## 29 December 2026 · Pliant 0.10.10 release and performance handoff
 
 ### 1. What changed

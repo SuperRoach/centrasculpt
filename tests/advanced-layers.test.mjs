@@ -1285,6 +1285,7 @@ test("VR layer resolution options require confirmation and preserve other layers
     menu.activate("hier:upres");
     assert.equal(b.volume.resolution, 64);
     assert.equal(menu.palette.view, "resolution");
+    assert.match(menu.content().buttons.find((b) => b.id === "hier:refine-confirm").label, /127³/);
     menu.activate("hier:node-back");
     assert.equal(b.volume.resolution, 64);
     menu.activate("hier:upres");
@@ -1292,9 +1293,89 @@ test("VR layer resolution options require confirmation and preserve other layers
     assert.equal(b.volume.resolution, 128);
     assert.deepEqual(a.volume.values, original);
     menu.activate("hier:downres");
+    assert(!menu.content().buttons.some((b) => b.id === "hier:refine-confirm"));
     menu.activate("hier:resample-confirm");
     assert.equal(b.volume.resolution, 64);
     assert(menu.content().buttons.find((x) => x.id === "hier:downres").disabled);
+  } finally {
+    l.dispose();
+  }
+});
+
+test("VR can refine expanded 128³ clay to a separate 255³ layer with one Undo", async () => {
+  const { l, menu } = setup();
+  try {
+    const source = l.create(128, true, "sparse");
+    l.beginStroke();
+    l.applyStrokeLocal({ x: -1.8, y: 0, z: 0 }, 0.12, "add", 1, 0.02, 0.4, true);
+    assert(l.finishStroke());
+    const original = source.volume,
+      count = l.undoCount,
+      dimensions = original.dimensions.map((d) => 2 * d - 1);
+    assert(original.dimensions[0] > 128);
+    menu.setRequest("layers");
+    menu.activate(`hier:node:${source.id}`);
+    const button = (id) => menu.content().buttons.find((b) => b.id === id);
+    assert.equal(button("hier:upres").label, "Refine a copy");
+    assert(button("hier:downres").disabled);
+    menu.activate("hier:upres");
+    assert(!button("hier:resample-confirm"));
+    const confirm = button("hier:refine-confirm");
+    assert(confirm.label.includes(dimensions.join("×")));
+    const { x, y, width, height } = confirm.rect;
+    assert.equal(menu.hit(x + width / 2, y + height / 2), confirm.id);
+    menu.activate(confirm.id);
+    assert(l.duplicating);
+    while (l.duplicating) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(menu.palette.view, "list");
+    assert.equal(l.active.volume.resolution, 255);
+    assert.deepEqual(l.active.volume.dimensions, dimensions);
+    assert.equal(l.active.volume.step, original.step / 2);
+    assert(l.active.triangles > 0);
+    assert.equal(source.visible, false);
+    assert.equal(l.undoCount, count + 1);
+    menu.activate(`hier:node:${l.active.layer.id}`);
+    assert(button("hier:upres").disabled);
+    assert(l.undo());
+    assert.equal(l.active.volume, original);
+    assert.equal(source.visible, true);
+  } finally {
+    l.dispose();
+  }
+});
+
+test("VR refinement on a 192³ layer rejects stale selection and supports cancellation", async () => {
+  const { l, menu } = setup();
+  try {
+    const other = l.active.layer,
+      source = l.create(192, true, "sparse"),
+      count = l.undoCount;
+    menu.setRequest("layers");
+    menu.activate(`hier:node:${source.id}`);
+    menu.activate("hier:upres");
+    const confirm = menu.content().buttons.find((b) => b.id === "hier:refine-confirm");
+    assert.match(confirm.label, /383³/);
+    assert(!menu.content().buttons.some((b) => b.id === "hier:resample-confirm"));
+    l.select(other.id);
+    menu.activate(confirm.id);
+    assert.match(menu.feedback, /Layer changed/);
+    assert.equal(l.active.layer, other);
+    assert(!l.duplicating);
+    menu.activate("hier:node-back");
+    menu.activate("hier:upres");
+    menu.activate(confirm.id);
+    assert(l.duplicating);
+    assert.match(
+      menu.content().buttons.find((b) => b.id === "hier:cancel-copy").label,
+      /refinement/,
+    );
+    menu.activate("hier:cancel-copy");
+    while (l.duplicating) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.match(menu.content().footer, /cancelled/);
+    assert.equal(l.active.layer, other);
+    assert(source.visible);
+    assert.equal(l.project.layerStack.layers.length, 2);
+    assert.equal(l.undoCount, count);
   } finally {
     l.dispose();
   }

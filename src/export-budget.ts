@@ -7,8 +7,7 @@ import {
   ExportAdmissionBudgetError,
   type ExportQuality,
   type ExportSource,
-  exportCornerCount,
-  exportMemoryEstimate,
+  exportSourceEstimate,
 } from "./export-mesh";
 
 export type ExportMemoryChoice = number | "auto";
@@ -59,12 +58,8 @@ export class ExportBudget {
     reclaim?: (shortfall: number) => void,
     curved?: CurvedReductionOptions,
   ) {
-    let corners = 0;
-    for (const source of sources)
-      for (const chunk of source.chunks) corners += exportCornerCount(chunk);
-    const { meshBytes, estimatedBytes } = exportMemoryEstimate(
-      corners,
-      sources.length,
+    const { corners, meshBytes, estimatedBytes } = exportSourceEstimate(
+      sources,
       this.quality,
       format,
     );

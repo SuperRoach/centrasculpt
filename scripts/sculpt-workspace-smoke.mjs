@@ -421,6 +421,11 @@ try {
   await page.click("#resolution-tools > summary");
   await page.click("#refine-copy");
   await page.locator("#mesh-info").filter({ hasText: "127" }).waitFor();
+  await page.click("#refine-copy");
+  await page.locator("#mesh-info").filter({ hasText: "253" }).waitFor();
+  assert(await page.locator("#refine-copy").isHidden());
+  await page.click("#undo");
+  await page.locator("#mesh-info").filter({ hasText: "127" }).waitFor();
   await page.click("#undo");
   await page.locator("#mesh-info").filter({ hasText: "64" }).waitFor();
   await page.click("#place-detail");

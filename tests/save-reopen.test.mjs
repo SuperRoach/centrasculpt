@@ -240,6 +240,20 @@ test("native primitive staging retains exact render and export attributes withou
     await rebuildProjectMeshes(staged, () => {});
     assert(staged.recoveryReady);
     assert.equal(staged.active.mesher.ownedGeometryBytes, 0);
+    assert.equal(ordinary.active.mesher.ownedGeometryBytes, 0);
+    assert.equal(staged.trackedBytes, ordinary.trackedBytes);
+    // A native primitive can still yield its sole display mesh to the export encoder.
+    const restore = staged.beginExportDisplayLease();
+    staged.reclaimExportDisplayBytes(1);
+    assert.equal(staged.active.triangles, 0);
+    assert(staged.trackedBytes < ordinary.trackedBytes);
+    await restore();
+    assert.equal(staged.trackedBytes, ordinary.trackedBytes);
+    assert.equal(staged.active.mesher.ownedGeometryBytes, 0);
+    // Force a full remesh for the comparison. Only untouched queues may skip extraction.
+    ordinary.active.mesher.invalidate();
+    ordinary.active.rebuild();
+    assert(ordinary.active.mesher.ownedGeometryBytes > 0);
     assert(staged.trackedBytes < ordinary.trackedBytes);
     assert.equal(staged.active.triangles, ordinary.active.triangles);
     for (const key of ["position", "normal"]) {

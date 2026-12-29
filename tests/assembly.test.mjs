@@ -4,6 +4,7 @@ import test from "node:test";
 import { Euler, Quaternion, Vector3 } from "three";
 import { installFileReader } from "../scripts/fixtures/export-node.mjs";
 import { RecoveryBrowserWorker } from "../scripts/fixtures/node-recovery-worker.mjs";
+import { fillIsolated } from "../scripts/fixtures/sculpt-capacity.mjs";
 import {
   inspectFit,
   partMembers,
@@ -31,9 +32,14 @@ import { renameNative } from "../work/test-build/library-codec.mjs";
 import { ModellingAPI } from "../work/test-build/modelling-api.mjs";
 import { evaluatePrimitive } from "../work/test-build/parametric-primitive.mjs";
 import { PrimitiveTools } from "../work/test-build/primitive-tools.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_TRIANGLES,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
+import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 import { identityTransform } from "../work/test-build/transform.mjs";
 
 installFileReader();
@@ -93,19 +99,21 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
   let step = evaluate.next();
   while (!step.done) step = evaluate.next();
   const template = step.value;
-  // Each field contributes 74,424 triangles. Omitting even one lets the next sphere fit.
-  const sources = Array.from({ length: 20 }, (_, order) => {
+  // Each ellipsoid contributes 74,424 triangles. Omitting either lets a third fit.
+  const sources = Array.from({ length: 2 }, (_, order) => {
     const cache = new SDFVolume(template.resolution, template.extent, false);
     cache.values.set(template.values);
     return new SdfLayer(cache, {
       order,
       name: "Post " + (order + 1),
       visible: order === 0,
-      // Keep a visible and a hidden primitive. The other copies need only the
-      // same voxels, so save and reopen avoid validating 18 identical ellipsoids.
-      primitive: order < 2 ? primitive : undefined,
+      primitive,
     });
   });
+  // Fill the remaining budget with a single field, leaving spare layer slots.
+  const padding = new SparseSDFVolume(101);
+  fillIsolated(padding, 50, Math.floor((MAX_PROJECT_TRIANGLES - 2 * 74_424) / 24));
+  sources.push(new SdfLayer(padding, { order: 2, visible: false }));
   const project = new SculptProject(new LayerStack(sources), structuredClone(settings));
   const editor = new IndependentLayers(project);
   try {

@@ -12,3 +12,41 @@ export function fillSpheres(volume, radius) {
               volume.writeVoxel(volume.index(i, j, k), d * volume.step);
       }
 }
+
+// Every isolated negative sample touches 24 tetrahedra.
+export function fillIsolated(clay, side, count) {
+  for (let i = 0; i < count; i++) {
+    const x = i % side,
+      y = Math.floor(i / side) % side,
+      z = Math.floor(i / (side * side));
+    clay.writeVoxel(clay.index(2 * x + 1, 2 * y + 1, 2 * z + 1), -0.1);
+  }
+}
+
+// 83,328 isolated samples plus a 128-triangle cluster.
+export function fillTwoMillion(clay, tail = clay) {
+  fillIsolated(clay, 44, 83_328);
+  for (const x of [1, 2])
+    for (const [y, z] of [
+      [1, 1],
+      [2, 1],
+      [1, 2],
+    ])
+      tail.writeVoxel(tail.index(x, y, z + (tail === clay ? 88 : 0)), -0.1);
+}
+
+// A 97³ or larger grid fits 104,163 isolated samples and an 88-triangle square.
+// The square can also live in a separate hidden layer to test aggregate limits.
+export function fillTwoAndHalfMillion(clay, tail = clay) {
+  fillIsolated(clay, 48, 104_163);
+  for (const x of [1, 2])
+    for (const y of [1, 2]) tail.writeVoxel(tail.index(x, y, tail === clay ? 94 : 1), -0.1);
+}
+
+// A 101³ or larger grid fits exactly 50³ isolated samples. Move the final
+// sample to a hidden layer when checking the project-wide limit.
+export function fillThreeMillion(clay, tail = clay) {
+  fillIsolated(clay, 50, 50 ** 3 - 1);
+  const n = tail === clay ? 99 : 1;
+  tail.writeVoxel(tail.index(n, n, n), -0.1);
+}

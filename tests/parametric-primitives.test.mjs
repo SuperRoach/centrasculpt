@@ -128,6 +128,10 @@ test("mm cm inches source editing is undoable and retains independent duplicatio
     const dup = l.duplicate(id);
     assert.notEqual(dup.volume, p.volume);
     assert.notEqual(dup.primitive, p.primitive);
+    assert.equal(l.runtime(dup.id).mesher.ownedGeometryBytes, 0);
+    const copy = await l.duplicateAsync(id);
+    assert.equal(l.runtime(copy.id).mesher.ownedGeometryBytes, 0);
+    assert.equal(l.runtime(copy.id).triangles, l.runtime(id).triangles);
     await l.regeneratePrimitive({ ...box, width: 0.8 }, dup.id);
     near(p.primitive.width, changed);
     near(dup.primitive.width, 0.8);
@@ -200,7 +204,10 @@ test("native v24 and worker recovery retain independent primitive definitions", 
   try {
     const legacy = openSculptProject(saveSculptProject(l.project));
     assert.equal(legacy.activeLayer.primitive, undefined);
-    await l.regeneratePrimitive(sphere);
+    const layer = await l.regeneratePrimitive(sphere);
+    const runtime = l.runtime(layer.id);
+    assert(runtime.triangles > 0);
+    assert.equal(runtime.mesher.ownedGeometryBytes, 0);
     const bytes = saveSculptProject(l.project);
     assert.equal(new DataView(bytes).getUint32(8, true), 24);
     const opened = openSculptProject(bytes);

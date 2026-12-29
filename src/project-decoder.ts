@@ -51,6 +51,7 @@ import {
   validateVoxels,
 } from "./project-validation";
 import { REFERENCE_LIMITS } from "./reference-images";
+import { MAX_SPARSE_RESOLUTION } from "./resolution";
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import { SDFVolume } from "./sdf";
@@ -159,7 +160,12 @@ export function openSculptProject(
     const dims = dimensions as [number, number, number],
       n = version >= 4 ? grid.initialResolution : dimensions[0],
       extent = grid.extent;
-    if (typeof n !== "number" || !Number.isInteger(n) || n < 3 || n > MAX_PROJECT_RESOLUTION)
+    if (
+      typeof n !== "number" ||
+      !Number.isInteger(n) ||
+      n < 3 ||
+      n > (isSparse ? MAX_SPARSE_RESOLUTION : MAX_PROJECT_RESOLUTION)
+    )
       throw new Error("Invalid initial layer resolution.");
     const latticeMin = version >= 4 ? grid.latticeMin : [0, 0, 0];
     if (

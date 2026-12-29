@@ -81,10 +81,10 @@ reading detail in later versions.
 
 ## Version 26 enclosure detail
 
-Version 26 allows up to 25 modelling layers plus eight attached sparse
+Version 26 allows up to 40 modelling layers plus eight attached sparse
 regions per project. Each record counts once even when hidden. Readers
 check both counts before allocating fields and validate host links before
-publication. Versions 1–25 retain their original limits. All layers share
+publication. Earlier file versions cannot store attached regions. All layers share
 the same metadata, memory, geometry and archive budgets.
 
 Projects with attached sculpt regions require at least v26 for Library saves, downloads and recovery.
@@ -153,15 +153,17 @@ interoperability with older builds or an untested platform is required.
 
 ### Resource admission and publication
 
-- The existing 182,517,776-byte archive limit, 25-layer limit,
-  192 initial-resolution limit and 14,155,776 aggregate sample limit still
-  apply. The sample limit covers stored and regenerated fields together.
-- Analytic reconstruction allows one full 63³ cache for each of the 25
-  modelling layers (`25 × 63³ = 6,251,175` samples). Older builds with the
-  previous layer or analytic reconstruction limits may refuse larger designs.
-  Native saves, recovery and reopening share a 1,500,000-triangle limit
-  across voxel-backed surfaces, including hidden operands. Older builds
-  can reject files above 1,000,000 triangles. The file layout is unchanged.
+- The archive limit remains 182,517,776 bytes. The 40 modelling layers share
+  a 14,155,776-sample budget for dense and reconstructed fields. The maximum
+  initial resolution is 192³ for dense fields and 383³ for sparse fields.
+  Refined sparse copies use the existing signed page encoding, with at most
+  13,824 resident pages per layer and 1,153 samples per expanded axis.
+- Analytic reconstruction allows one full 63³ cache for each of the 40
+  modelling layers (`40 × 63³ = 10,001,880` samples).
+  Native saves, recovery and reopening share a 3,000,000-triangle limit
+  across voxel-backed surfaces, including hidden operands and local detail.
+  The file layout is unchanged. Older builds can reject files over their
+  previous layer, grid or triangle limits.
   Analytic fields use validated primitive display meshes and share the
   existing editor geometry and export limits.
 - The v24 decoder checks grids, declared sizes and offsets, graph and

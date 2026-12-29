@@ -226,7 +226,7 @@ const usb = {
   heightMm: 3,
   insetMm: 0,
 };
-test("grips preserve the last fit slot and all 25 modelling layers plus eight regions round-trip", async (t) => {
+test("grips preserve the last fit slot and all modelling layers plus eight regions round-trip", async (t) => {
   const { layers, api, base, lid, stack, add } = await fixture(t);
   const options = () => ({ expectedRevision: api.revision });
   while (stack.layers.length < MAX_PROJECT_LAYERS - 1) layers.create(64, true, "sparse");
@@ -240,7 +240,10 @@ test("grips preserve the last fit slot and all 25 modelling layers plus eight re
   assert.equal(stack.layers.length, MAX_PROJECT_LAYERS + 1);
   layers.undo(true);
   layers.undo(true);
-  assert.throws(() => layers.create(64, true), /25 independent layers/);
+  assert.throws(
+    () => layers.create(64, true),
+    new RegExp(`${MAX_PROJECT_LAYERS} independent layers`),
+  );
   layers.setFlag(first[0], "visible", false);
   add();
   add();
@@ -267,7 +270,10 @@ test("grips preserve the last fit slot and all 25 modelling layers plus eight re
   const text = new TextDecoder().decode(json);
   assert.ok(text.includes('"detail":'));
   json.set(new TextEncoder().encode(text.replace('"detail":', '"ignore":')));
-  assert.throws(() => openSculptProject(data), /25 independent layers/);
+  assert.throws(
+    () => openSculptProject(data),
+    new RegExp(`${MAX_PROJECT_LAYERS} independent layers`),
+  );
 });
 
 test("detail strokes supersede dirty previews without dropping edits or restarting the whole grid", async (t) => {

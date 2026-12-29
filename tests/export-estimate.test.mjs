@@ -34,9 +34,9 @@ test("evaluated geometry counts remain explicitly unknown; slider metadata valid
     const e = exportCountEstimate(12, quality, true);
     assert.equal(e.exact, false);
     assert.equal(e.upper, 2_000_000);
-    const limit = { fast: 1_500_000, standard: 600_000, high: 500_000 }[quality];
+    const limit = { fast: 3_000_000, standard: 600_000, high: 500_000 }[quality];
     assert.match(e.text, /unknown until preparation/);
-    assert(e.text.includes(limit.toLocaleString()));
+    assert(e.text.includes(`${limit.toLocaleString()} prepared triangles`));
   }
   for (const n of [-1, NaN, Infinity, 0.5])
     assert.throws(() => exportCountEstimate(n, "fast", false));

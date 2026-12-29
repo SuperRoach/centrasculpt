@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Box3, Group, Vector3 } from "three";
+import {
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Vector3,
+} from "three";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { installFileReader, readGlb } from "../scripts/fixtures/export-node.mjs";
 import { qualityVolume } from "../scripts/fixtures/mesh-quality.mjs";
 import { ExportBrowserWorker } from "../scripts/fixtures/node-export-worker.mjs";
@@ -83,6 +92,77 @@ function componentCount(g) {
 }
 const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0],
   up = [0, 0, 1, 0, 0, 1, 0, 0, 1];
+test("Fast GLB matches Three for indexed paint, transforms, layer IDs and normalized normals", async () => {
+  const painted = source(triangle, [0, 0, 0, 0, 0, 2, 0, 1, 1]);
+  painted.name = "Détail 色";
+  painted.layerId = "paint-1";
+  painted.transform = {
+    position: [1, 0.25, -0.5],
+    rotation: [0.2, -0.3, 0.1],
+    scale: [0.3, 0.5, 0.7],
+  };
+  painted.chunks[0].indices = new Uint16Array([1, 2, 0]);
+  painted.chunks[0].colours = new Float32Array([1, 0, 0, 0, 0.5, 0, 0, 0, 0.7]);
+  painted.chunks.push(source(triangle, up).chunks[0]);
+  const sources = [painted, source(triangle, up)];
+  const before = structuredClone(sources);
+  const group = new Group();
+  for (const s of sources) {
+    const r = await optimiseExportMesh(s, "fast");
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(r.positions, 3));
+    g.setAttribute("normal", new BufferAttribute(r.normals, 3));
+    if (r.colours) g.setAttribute("color", new BufferAttribute(r.colours, 3));
+    const m = new Mesh(
+      g,
+      new MeshStandardMaterial({
+        color: r.colours ? 0xffffff : "#afbd94",
+        vertexColors: !!r.colours,
+        metalness: 0.03,
+        roughness: 0.68,
+      }),
+    );
+    m.name = s.name;
+    if (s.layerId) m.userData.layerId = s.layerId;
+    m.position.fromArray(s.transform.position);
+    m.rotation.set(...s.transform.rotation);
+    m.scale.fromArray(s.transform.scale);
+    group.add(m);
+  }
+  const inspect = async (data) =>
+    meshes((await readGlb(data)).scene).map((m) => ({
+      name: m.name,
+      layerId: m.userData.layerId,
+      matrix: m.matrix.elements,
+      attributes: Object.fromEntries(
+        Object.entries(m.geometry.attributes).map(([key, attr]) => [key, attr.array]),
+      ),
+      color: m.material.color.toArray(),
+      roughness: m.material.roughness,
+      metalness: m.material.metalness,
+    }));
+  const baseline = await new GLTFExporter().parseAsync(group, { binary: true });
+  const result = await encodeExport(sources, "fast", EXPORT_MEMORY_LIMIT);
+  assert.deepEqual(await inspect(result.data), await inspect(baseline));
+  assert.deepEqual(sources, before);
+  const abort = new AbortController();
+  const work = new ExportWork(
+    abort.signal,
+    () => true,
+    ({ stage }) => {
+      if (stage === "Packing GLB") abort.abort();
+    },
+  );
+  await assert.rejects(encodeExport(sources, "fast", EXPORT_MEMORY_LIMIT, work), /cancelled/);
+  for (const key of ["positions", "normals"]) {
+    const invalid = structuredClone(sources);
+    invalid[0].chunks[0][key][0] = NaN;
+    await assert.rejects(
+      encodeExport(invalid, "fast", EXPORT_MEMORY_LIMIT),
+      /Non-finite export attributes/,
+    );
+  }
+});
 test("larger export budgets are opt-in, bounded and retain triangle safety limits", () => {
   assert.equal(exportMemoryBudget(256), EXPORT_MEMORY_LIMIT);
   assert.equal(exportMemoryBudget(384), 384 * 1024 ** 2);
@@ -111,19 +191,20 @@ test("larger export budgets are opt-in, bounded and retain triangle safety limit
   );
 });
 test("Fast GLB and STL admit the viewport limit across layers and reject over-budget work before copying", async () => {
-  assert.equal(MAX_PROJECT_TRIANGLES, 1_500_000);
+  assert.equal(MAX_PROJECT_TRIANGLES, 3_000_000);
   const indexed = (n) => {
     const s = source(triangle, up);
     s.chunks[0].indices = new Uint16Array(n * 3);
     return s;
   };
-  const sources = [indexed(1_000_000), indexed(500_000)];
+  const sources = [indexed(2_500_000), indexed(500_000)];
   const high = exportMemoryBudget(768);
   const glb = exportAdmission(sources, "fast", high, "glb");
   const stl = exportAdmission(sources, "fast", high, "stl");
   assert.equal(glb.corners, MAX_PROJECT_TRIANGLES * 3);
-  assert.equal(glb.estimatedBytes, glb.corners * 112 + 2 * 4096);
-  assert.equal(stl.estimatedBytes, glb.corners * 128);
+  const snapshot = glb.corners * 2 + 2 * (4096 + 1024 + 2 * 9 * 4);
+  assert.equal(glb.estimatedBytes, snapshot + glb.corners * 44);
+  assert.equal(stl.estimatedBytes, snapshot + glb.corners * 48);
   for (const quality of ["standard", "high"]) {
     assert.throws(() => exportAdmission(sources, quality, high), /Too many triangles/);
   }
@@ -141,7 +222,7 @@ test("Fast GLB and STL admit the viewport limit across layers and reject over-bu
     }
     await assert.rejects(
       exportGlbAsync([...sources, source(triangle, up)], "fast", { maxBytes: high, stlMM }),
-      /Too many triangles.*1500001.*1500000.*Export fewer layers/,
+      /Too many triangles.*3000001.*3000000.*Export fewer layers/,
     );
   }
 });

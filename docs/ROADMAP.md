@@ -135,7 +135,7 @@ See [Native project format](NATIVE_PROJECT_FORMAT.md).
 
 - The native triangle count now gates parametric changes and assembly batches.
   The [native project limit](NATIVE_PROJECT_FORMAT.md#resource-admission-and-publication)
-  has since increased to 1,500,000 triangles. Existing .form files remain readable.
+  has since increased to 3,000,000 triangles. Existing .form files remain readable.
 - The four bounded-fixture STL parts download in Chromium and match the
   previous native artifacts byte-for-byte.
 - Design a versioned analytic-source format and load-time cache budgets if

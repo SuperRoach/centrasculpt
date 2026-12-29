@@ -69,6 +69,37 @@ test("binary triangle bytes, exact millimetres and transformed bounds roundtrip"
   assert.deepEqual(r.report.blocking, []);
   assert.equal(r.report.boundaryEdges, 0);
 });
+test("Fast STL preserves transformed draw order across indexed and expanded chunks", async () => {
+  const box = new BoxGeometry(2.25, 0.78, 1.9);
+  const flat = source(box);
+  flat.transform = { position: [6, -3, 1.8], rotation: [0.1, 1.2, -0.7], scale: [1.2, 0.9, 0.5] };
+  const indexed = {
+    ...flat,
+    chunks: [0, 18].map((start) => ({
+      positions: box.attributes.position.array,
+      normals: box.attributes.normal.array,
+      indices: box.index.array.slice(start, start + 18),
+      colours: new Float32Array(box.attributes.position.array.length).fill(0.3),
+    })),
+  };
+  const before = structuredClone(indexed);
+  const other = source();
+  const reference = await encodeSTL([flat, other], "fast", budget, 101.5);
+  const result = await encodeSTL([indexed, other], "fast", budget, 101.5);
+  assert.deepEqual(result.data, reference.data);
+  assert.deepEqual(result.stats, reference.stats);
+  assert.deepEqual(result.report, reference.report);
+  assert.equal(result.report.components, 2);
+  assert.equal(result.stats[0].vertices, box.index.count);
+  assert.deepEqual(indexed, before);
+  for (const attribute of ["positions", "normals"]) {
+    const invalid = structuredClone(indexed);
+    const last = invalid.chunks[1];
+    last[attribute][last.indices.at(-1) * 3 + 2] = NaN;
+    await assert.rejects(encodeSTL([invalid], "fast", budget, 100), /Non-finite export attributes/);
+  }
+  box.dispose();
+});
 test("binary solid-prefixed header is binary; truncation and nonfinite normals rejected", async () => {
   const r = await encodeSTL([source()], "fast", budget, 10),
     b = new Uint8Array(r.data);
@@ -412,5 +443,5 @@ test("typed topology validates over 300k triangles with exact connectivity, wind
 });
 
 test("print validation refuses geometry beyond the Fast ceiling before allocating topology workspace", async () => {
-  await assert.rejects(validatePrintMesh(new Float32Array(1_500_001 * 9)), /1,500,000 triangles/);
+  await assert.rejects(validatePrintMesh(new Float32Array(3_000_001 * 9)), /3,000,000 triangles/);
 });

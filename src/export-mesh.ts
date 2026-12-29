@@ -6,7 +6,9 @@ export const EXPORT_PRESETS = Object.freeze({
   fast: {
     label: "Fast · existing triangles",
     maxTriangles: MAX_PROJECT_TRIANGLES,
-    bytesPerCorner: 112,
+    // Packed position/normal/colour (36) plus 8 bytes of headroom.
+    // Charge the actual snapshot separately, including every index buffer.
+    bytesPerCorner: 44,
   },
   standard: { label: "Standard · welded and cleaned", maxTriangles: 600_000, bytesPerCorner: 288 },
   high: {
@@ -17,6 +19,9 @@ export const EXPORT_PRESETS = Object.freeze({
 });
 /** Includes coordinate copies, binary packing and bounded typed topology validation. */
 export const STL_VALIDATION_BYTES_PER_CORNER = 128;
+// Beyond the snapshot, direct Fast STL uses transformed and repaired coordinates
+// (12 each), and up to 24 for topology or packing. Those stages run in sequence.
+const FAST_STL_BYTES_PER_CORNER = 48;
 export const EXPORT_MEMORY_LIMIT = 256 * 1024 * 1024;
 /** Temporary export workspace; editing and preview limits remain independent. */
 export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 768] as const;
@@ -120,7 +125,6 @@ export function exportAdmission(
 ): { corners: number; meshBytes: number; estimatedBytes: number } {
   if (!Object.hasOwn(EXPORT_PRESETS, quality) || !Number.isFinite(maxBytes) || maxBytes <= 0)
     throw new Error("Invalid export quality or memory limit.");
-  let corners = 0;
   for (const source of sources) {
     if (!(source.step > 0 && Number.isFinite(source.step)))
       throw new Error("Invalid export voxel spacing.");
@@ -135,19 +139,43 @@ export function exportAdmission(
             !c.colours.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)))
       )
         throw new Error("Invalid source triangle buffers.");
-      corners += exportCornerCount(c);
     }
   }
+  const { corners, meshBytes, estimatedBytes } = exportSourceEstimate(sources, quality, format);
+  if (estimatedBytes > maxBytes)
+    throw new ExportAdmissionBudgetError(
+      `Not enough memory for ${quality} export. Needs about ${Math.ceil(estimatedBytes / 1048576)} MiB; ${Math.floor(maxBytes / 1048576)} MiB available. ${quality === "fast" ? "Increase export memory in Advanced settings or export fewer layers." : "Increase export memory or choose Fast."} Your model is unchanged.`,
+    );
+  return { corners, meshBytes, estimatedBytes };
+}
+/** Same byte check before the browser snapshot and again in the worker. */
+export function exportSourceEstimate(
+  sources: readonly ExportSource[],
+  quality: ExportQuality,
+  format: "glb" | "stl",
+) {
+  let corners = 0,
+    snapshotBytes = 0;
+  for (const source of sources)
+    for (const c of source.chunks) {
+      corners += exportCornerCount(c);
+      // exportGlbAsync copies each view once, then transfers its buffer to
+      // the worker. Include unused indexed vertices and chunk bookkeeping.
+      if (quality === "fast")
+        snapshotBytes +=
+          c.positions.byteLength +
+          c.normals.byteLength +
+          (c.colours?.byteLength ?? 0) +
+          (c.indices?.byteLength ?? 0) +
+          1024;
+    }
   const { meshBytes, estimatedBytes } = exportMemoryEstimate(
     corners,
     sources.length,
     quality,
     format,
+    snapshotBytes,
   );
-  if (estimatedBytes > maxBytes)
-    throw new ExportAdmissionBudgetError(
-      `Not enough memory for ${quality} export. Needs about ${Math.ceil(estimatedBytes / 1048576)} MiB; ${Math.floor(maxBytes / 1048576)} MiB available. ${quality === "fast" ? "Increase export memory in Advanced settings or export fewer layers." : "Increase export memory or choose Fast."} Your model is unchanged.`,
-    );
   return { corners, meshBytes, estimatedBytes };
 }
 export function exportMemoryEstimate(
@@ -155,13 +183,18 @@ export function exportMemoryEstimate(
   sourceCount: number,
   quality: ExportQuality,
   format: "glb" | "stl",
+  // Count-only callers assume full position, normal, colour and Uint32 index.
+  snapshotBytes = quality === "fast" ? corners * 40 : 0,
 ) {
   if (!corners) throw new Error("No surface to export.");
   // Check the same peak before snapshotting and again in the encoder.
-  const meshBytes = corners * EXPORT_PRESETS[quality].bytesPerCorner + sourceCount * 4096;
+  const overhead = snapshotBytes + sourceCount * 4096;
+  const meshBytes = corners * EXPORT_PRESETS[quality].bytesPerCorner + overhead;
+  const stlBytesPerCorner =
+    quality === "fast" ? FAST_STL_BYTES_PER_CORNER : STL_VALIDATION_BYTES_PER_CORNER;
   const estimatedBytes = Math.max(
     meshBytes,
-    format === "stl" ? corners * STL_VALIDATION_BYTES_PER_CORNER : 0,
+    format === "stl" ? corners * stlBytesPerCorner + overhead : 0,
   );
   if (corners / 3 > EXPORT_PRESETS[quality].maxTriangles)
     throw new ExportAdmissionBudgetError(
@@ -171,6 +204,23 @@ export function exportMemoryEstimate(
 }
 export function exportCornerCount(chunk: ExportChunk): number {
   return chunk.indices?.length ?? chunk.positions.length / 3;
+}
+
+export function initialMeshStats(corners: number, quality: ExportQuality): ExportMeshStats {
+  return {
+    inputTriangles: corners / 3,
+    triangles: quality === "fast" ? corners / 3 : 0,
+    vertices: quality === "fast" ? corners : 0,
+    removedDegenerate: 0,
+    removedDuplicate: 0,
+    flipped: 0,
+    planarRemoved: 0,
+    maxPlanarDeviation: 0,
+    planarPatchDeviationBound: 0,
+    boundaryEdges: 0,
+    nonManifoldEdges: 0,
+    inconsistentEdges: 0,
+  };
 }
 
 const cross = (p: readonly number[] | Float32Array, a: number, b: number, c: number): number[] => {
@@ -201,20 +251,7 @@ async function optimiseMesh(
   options: { preserveWinding?: boolean; optimisedChunks?: boolean },
 ): Promise<ExportMesh> {
   const corners = source.chunks.reduce((n, c) => n + exportCornerCount(c), 0),
-    stats: ExportMeshStats = {
-      inputTriangles: corners / 3,
-      triangles: 0,
-      vertices: 0,
-      removedDegenerate: 0,
-      removedDuplicate: 0,
-      flipped: 0,
-      planarRemoved: 0,
-      maxPlanarDeviation: 0,
-      planarPatchDeviationBound: 0,
-      boundaryEdges: 0,
-      nonManifoldEdges: 0,
-      inconsistentEdges: 0,
-    };
+    stats = initialMeshStats(corners, quality);
   if (quality === "fast") {
     const positions = new Float32Array(corners * 3),
       normals = new Float32Array(corners * 3),
@@ -239,8 +276,6 @@ async function optimiseMesh(
           }
         }
       }
-    stats.triangles = corners / 3;
-    stats.vertices = corners;
     return {
       name: source.name,
       layerId: source.layerId,

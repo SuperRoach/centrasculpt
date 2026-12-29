@@ -106,7 +106,7 @@ import {
 } from "./project";
 import type { ReferenceView } from "./reference-view";
 import { applyRenderStyle } from "./render-style";
-import { refineSparse, resampleVolume } from "./resolution";
+import { canRefineSparse, MAX_RESOLUTION, refineSparse, resampleVolume } from "./resolution";
 import { sparseBrushLayout, workingArea } from "./sculpt-capacity";
 import { type DetailRegion, planRegion, resizedOverlay, type SurfaceRegion } from "./sculpt-detail";
 import {
@@ -213,7 +213,7 @@ export class LayerRuntime {
     this.mesher = this.createMesher();
     this.history = new SculptHistory(volume, 32 * 1024 * 1024, 100, layer.id, () => layer.editable);
     try {
-      if (!deferMesh) this.rebuild(Infinity, Infinity);
+      if (!deferMesh && !this.restorePrimitiveSurface()) this.rebuild(Infinity, Infinity);
     } catch (error) {
       this.primitiveGeometry?.dispose();
       this.mesher.dispose();
@@ -286,8 +286,8 @@ export class LayerRuntime {
     if (measured) this.metrics!.record("remesh", performance.now() - start);
     return true;
   }
-  /** The native decoder has already verified the primitive cache. The normal
-   * rebuild replaces all voxel chunks with this exact same render/export mesh. */
+  /** Freshly generated and restored primitives already supply their render/export mesh.
+   * Keeping a second voxel mesh for each source can crowd out recovery snapshots. */
   restorePrimitiveSurface() {
     if (!this.primitiveSource || !this.mesher.skipInitialPrimitiveExtraction()) return false;
     this.publishPrimitive();
@@ -1200,9 +1200,7 @@ export class IndependentLayers {
     if (!(volume instanceof SparseSDFVolume)) return undefined;
     const queue = this.sparseQueue();
     const trackedBytes = this.memoryEstimate(true);
-    let publishedTriangles = 0;
-    for (const r of this.runtimes.values())
-      publishedTriangles += r.triangles + (r.layer.adaptive?.extraTriangles ?? 0);
+    const publishedTriangles = MAX_PROJECT_TRIANGLES - this.remainingTriangles();
     return {
       backend: "sparse" as const,
       pages: volume.allocatedPages,
@@ -1574,7 +1572,8 @@ export class IndependentLayers {
   private remainingTriangles(replacing?: LayerRuntime) {
     let remaining = MAX_PROJECT_TRIANGLES;
     for (const runtime of this.runtimes.values())
-      if (runtime !== replacing) remaining -= runtime.triangles;
+      if (runtime !== replacing)
+        remaining -= runtime.triangles + (runtime.layer.adaptive?.extraTriangles ?? 0);
     return remaining;
   }
   private assertCapacity(
@@ -1639,7 +1638,7 @@ export class IndependentLayers {
             this.exportDisplayLeases === 0 &&
             !this.disposed &&
             this.runtimes.get(runtime.layer.id) === runtime &&
-            runtime.rebuild(2, 2)
+            (runtime.restorePrimitiveSurface() || runtime.rebuild(2, 2))
           )
             await yieldExportTask();
         } catch (error) {
@@ -1660,7 +1659,10 @@ export class IndependentLayers {
       .filter((runtime) => !runtime.adaptiveSurface && !this.exportDisplayMeshes.has(runtime))
       .map((runtime) => ({
         runtime,
-        bytes: runtime.mesher.ownedGeometryBytes + runtime.mesher.liveMeshBytes,
+        bytes:
+          runtime.sourceGeometryBytes +
+          runtime.mesher.ownedGeometryBytes +
+          runtime.mesher.liveMeshBytes,
       }))
       .sort((a, b) => b.bytes - a.bytes);
     const target = this.trackedBytes - shortfall;
@@ -3510,22 +3512,30 @@ export class IndependentLayers {
     }
   }
 
-  async refineActive(signal?: AbortSignal) {
-    const layer = this.active.layer;
-    if (
-      this.selectedGroupId ||
-      layer.detail ||
-      layer.assemblyPart ||
-      layer.primitive ||
-      layer.procedural ||
-      layer.array ||
-      layer.booleanModifiers?.length ||
-      layer.operation !== "union" ||
-      this.project.layerStack.layers.some((l) =>
+  canRefineLayer(layer: SdfLayer): boolean {
+    return (
+      canRefineSparse(layer.volume) &&
+      !layer.adaptive &&
+      !layer.detail &&
+      !layer.assemblyPart &&
+      !layer.primitive &&
+      !layer.procedural &&
+      !layer.array &&
+      !layer.booleanModifiers?.length &&
+      layer.operation === "union" &&
+      !this.project.layerStack.layers.some((l) =>
         l.booleanModifiers?.some((m) => m.sourceId === layer.id),
       )
-    )
-      throw new Error("Choose independent additive clay for refinement.");
+    );
+  }
+  async refineActive(signal?: AbortSignal) {
+    if (this.selectedGroupId) throw new Error("Select a child layer to refine.");
+    return this.refineLayer(this.project.activeLayerId, signal);
+  }
+  async refineLayer(id: string, signal?: AbortSignal) {
+    const layer = this.project.layerStack.get(id);
+    if (!this.canRefineLayer(layer))
+      throw new Error("Choose independent additive sparse clay within the refinement limits.");
     return this.duplicateSingleLayer(layer.id, signal, undefined, true);
   }
   private planDuplicate(source: SdfLayer, refine = false) {
@@ -3650,8 +3660,9 @@ export class IndependentLayers {
       const triangleBudget = this.remainingTriangles();
       while (candidate.mesher.pendingChunks) {
         check();
-        candidate.rebuild(2, 3);
-        this.copyStagingBytes = copyBytes + candidate.mesher.ownedGeometryBytes;
+        if (!candidate.restorePrimitiveSurface()) candidate.rebuild(2, 3);
+        this.copyStagingBytes =
+          copyBytes + candidate.mesher.ownedGeometryBytes + candidate.sourceGeometryBytes;
         if (
           this.trackedBytes + compositeBytes > memoryLimit ||
           candidate.triangles > triangleBudget
@@ -4912,7 +4923,8 @@ export class IndependentLayers {
     const activeId = this.project.activeLayerId,
       metadata = old ? JSON.stringify(old.layer.metadata()) : "",
       before = this.bakeState();
-    const n = old?.volume.resolution ?? this.active.volume.resolution,
+    // New procedural caches are dense even when the selected sculpt is finely refined.
+    const n = old?.volume.resolution ?? Math.min(MAX_RESOLUTION, this.active.volume.resolution),
       extent = old?.volume.extent ?? this.active.volume.extent,
       baseTracked = this.trackedBytes,
       sourceLabel = source.kind === "tube" ? "Tube" : "Primitive";
@@ -5040,7 +5052,7 @@ export class IndependentLayers {
         progress?.(0.65);
         while (candidate.mesher.pendingChunks) {
           check();
-          candidate.rebuild(2, 3);
+          if (!candidate.restorePrimitiveSurface()) candidate.rebuild(2, 3);
           progress?.(0.65 + 0.31 * (1 - candidate.mesher.pendingChunks / meshChunks));
           this.tubeStagingBytes =
             volumeSampleCount(volume) * 8 +

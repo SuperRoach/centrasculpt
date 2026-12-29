@@ -9,7 +9,11 @@ import { newClayVolume } from "../work/test-build/clay-volume.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
 import { extractRegion } from "../work/test-build/mesh-extraction.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_TRIANGLES,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 import { refineSparse } from "../work/test-build/resolution.mjs";
 import { sculptMask } from "../work/test-build/sculpt-mask.mjs";
 import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
@@ -281,7 +285,7 @@ test("preflight, cancellation, mesh limits and atomic stroke failure leave paren
   const other = e.sparseDiagnostics().publishedTriangles;
   const mock = t.mock.method(e, "sparseDiagnostics", () => ({
     trackedBytes: e.trackedBytes,
-    publishedTriangles: 1500000 + other,
+    publishedTriangles: MAX_PROJECT_TRIANGLES + other,
   }));
   await assert.rejects(AdaptiveDetail.create(e, box, 2, { pause }), /triangle limit/);
   mock.mock.restore();

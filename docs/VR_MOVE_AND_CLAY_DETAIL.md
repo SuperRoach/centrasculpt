@@ -6,7 +6,7 @@ The tested starting point is [1b7567d](https://github.com/SuperRoach/centrasculp
 
 ## Sculpting workflow
 
-Start with the 64³ sphere. Use broad Move pulls and Clay to establish the skull, jaw, nose and cheek volumes. Keep the working resolution while those forms are changing. When the proportions are right, choose **Refine a copy** on desktop. The 64³ lattice becomes 127³, with the old samples retained and the coarse source hidden. No automatic refinement or brush resizing occurs on refinement.
+Start with the 64³ sphere. Use broad Move pulls and Clay to establish the skull, jaw, nose and cheek volumes. Keep the working resolution while those forms are changing. When the proportions are right, choose **Refine a copy** on desktop. The 64³ lattice becomes 127³, with the old samples retained and the coarse source hidden. Choose **Refine a copy** a second time for 253³. In VR use **Layers → More → Increase Res → Refine a copy**. Each step uses a layer slot. Reduce brush size as you move to finer features.
 
 Move used to stop at a radius of 0.12 even when the layer supported a smaller Clay brush. On a fine layer where two sample intervals span 0.08 model units or less, Move can now use the two-sample minimum, subject to the existing 0.005 floor. At the default scale this gives a minimum near 0.051 on the refined head. Try 0.065 for a nostril rim or lip corner. The existing Move precision option still gives quarter sensitivity for hand movement.
 
@@ -87,7 +87,7 @@ The previous 1,000,000-triangle limit blocked recovery in the live tab. With the
 
 ### Testing larger projects locally
 
-The editor now allows **1,500,000 native triangles**. The exact boundary regression includes a hidden layer, rejection after adding another isolated sample, and refusal of an over-limit archive on open. Older builds can reject larger files. The 256 MiB working limits, file layout and independent export limits are unchanged.
+The editor now allows **3,000,000 native triangles**. The exact boundary regression includes a hidden layer, rejection after adding another isolated sample, and refusal of an over-limit archive on open. Older builds can reject larger files. The 256 MiB working limits, file layout and independent export limits are unchanged.
 
 An isolated Node build raised only the project triangle limit to 2,000,000 for the following comparison. The two synthetic cases each use one 192³ sparse field with 27 disjoint spheres. The sphere centers are 31.5, 95.5 and 159.5 along each sample axis. The radii are 22.1976318359375 and 25.62628173828125 samples, with positive distances beyond four samples left implicit. Each case starts from a fresh native archive, applies one radius 0.09 Clay dab, captures recovery data, reopens it, undoes the dab and tests a radius 0.12 Move pull by 0.035 units on a surface vertex. Tests ran on copies. The larger synthetic cases exercise capacity rather than face sculpting realism.
 
@@ -109,7 +109,7 @@ At 1,997,784 triangles the estimate including the small patch was 121.24 MiB aga
 
 ## Compact Move, sparse growth and XR batching
 
-The current editor still admits **1,500,000 native triangles** across the whole project. The 2 million candidate runs in a separate benchmark build. Keep the 256 MiB working guard, separate export limits, native format and 64³ → refined copy workflow. A file from a raised-limit experiment may fail to open in the regular editor.
+At the time of this study the editor admitted **1,500,000 native triangles** across the whole project. Pliant 0.10.13 adopted the 2 million candidate. Pliant 0.10.14 raised the project limit to 2.5 million and 0.10.15 to 3 million. Keep the 256 MiB working guard, separate export limits, native format and 64³ → refined copy workflow. A file from a raised-limit experiment may fail to open in the regular editor.
 
 New sessions use indexed live geometry, compact Move, fast Move worker scheduling, faster sparse growth and faster broad Clay strokes. To isolate worker scheduling, compare the default URL with `?fastMove=0`. To restore the settings before the original three defaults changed, use `?indexedLiveMesh=0&compactMove=0&fastGrowth=0&fastMove=0&fastClay=0`. XR batching and mesh row reuse remain opt-in.
 
@@ -133,7 +133,7 @@ The renderer uses one member to draw a merged tile and hides its other members f
 
 ### Reproduction
 
-Run each benchmark separately for timing. The capacity script copies compiled test modules to a fresh directory inside `work/vr-face` and changes only its own project triangle constant with `--2m`. Set `VR_FACE_ARCHIVE` to a **copy** of a sparse project to replace the sphere fixture. Each representation uses the same sampled point. The script checks edited and reopened field digests, recovery, Undo and Redo, ignoring only extra all-default resident pages. It samples process RSS every 4 ms and on progress, so short peaks may be missed. Results are stored locally.
+Run each benchmark separately for timing. The capacity script copies compiled test modules to a fresh directory inside `work/vr-face` and selects the larger sphere fixture with `--2m` at the normal project limit. Set `VR_FACE_ARCHIVE` to a **copy** of a sparse project to replace the sphere fixture. Each representation uses the same sampled point. The script checks edited and reopened field digests, recovery, Undo and Redo, ignoring only extra all-default resident pages. It samples process RSS every 4 ms and on progress, so short peaks may be missed. Results are stored locally.
 
 ```sh
 COMPACT_MOVE=1 npm run benchmark:vr-move
@@ -220,7 +220,7 @@ A local follow-up used the same 1,997,784-triangle array, selected a vertex near
 | 0.30 | 0.120 | No | 96,492 | 31,531 | 5.13 | 8.99 | 220.94 |
 | 0.30 | 0.120 | Yes | 192,984 | 63,251 | 16.60 | 16.50 | 222.45 |
 
-The largest mirrored pull finished at 1,997,932 triangles. Reconstruction latency remains too high for repeated broad pulls. Keep the 1.5 million cap and block out broad forms on the coarse layer before refining a copy. Prioritize reducing the cost per reconstructed sample for large regions in the next Move experiment.
+The largest mirrored pull finished at 1,997,932 triangles. Reconstruction latency remains too high for repeated broad pulls. Block out broad forms on the coarse layer before refining a copy. Prioritize reducing the cost per reconstructed sample for large regions in the next Move experiment.
 
 ### Verification and rollout
 

@@ -28,15 +28,15 @@ const create = { type: "primitive.create", unit: "mm", source };
 const job = (name, args = {}) => ({ name, args, id: "test", deadline: Date.now() + 10000 });
 const signal = () => new AbortController().signal;
 
-test("25 layers round-trip natively and the twenty-sixth is refused without history changes", async () => {
+test("40 layers round-trip natively and the forty-first is refused without history changes", async () => {
   const { layers, api } = createHeadlessEditor();
   try {
-    assert.equal(MAX_PROJECT_LAYERS, 25);
+    assert.equal(MAX_PROJECT_LAYERS, 40);
     while (layers.project.layerStack.layers.length < MAX_PROJECT_LAYERS - 1) layers.create(64);
     assert((await api.execute(create, { expectedRevision: api.revision })).ok);
     const capacity = api.query({ type: "scene.summary" }).value.capacity;
-    assert.equal(capacity.layers, 25);
-    assert.equal(capacity.layerLimit, 25);
+    assert.equal(capacity.layers, MAX_PROJECT_LAYERS);
+    assert.equal(capacity.layerLimit, MAX_PROJECT_LAYERS);
     const native = saveSculptProject(layers.project);
     const opened = openSculptProject(native);
     assert.deepEqual(
@@ -44,7 +44,7 @@ test("25 layers round-trip natively and the twenty-sixth is refused without hist
       layers.project.layerStack.layers.map((l) => l.id),
     );
     const history = layers.undoCount;
-    assert.throws(() => layers.create(64), /25 independent layers/);
+    assert.throws(() => layers.create(64), new RegExp(`${MAX_PROJECT_LAYERS} independent layers`));
     assert.equal(layers.undoCount, history);
     layers.undo();
     assert.equal(layers.project.layerStack.layers.length, MAX_PROJECT_LAYERS - 1);

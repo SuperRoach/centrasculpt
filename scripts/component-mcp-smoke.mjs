@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { chromium } from "@playwright/test";
 import { createHeadlessEditor } from "./headless-enclosure.mjs";
 
-const { saveSculptProject } = await import("../work/test-build/project.mjs");
+const { MAX_PROJECT_LAYERS, saveSculptProject } = await import("../work/test-build/project.mjs");
 
 const output = resolve(process.env.CENTRA_COMPONENT_REPORT ?? "work/phase-8-8e");
 await mkdir(output, { recursive: true });
@@ -818,7 +818,7 @@ try {
 
     await scenario("Two bounded grip regions require approval and undo together", async () => {
       const before = (await scene()).value.capacity;
-      assert.equal(before.layerLimit, 25);
+      assert.equal(before.layerLimit, MAX_PROJECT_LAYERS);
       assert.equal(before.detailLayerLimit, 8);
       const hostId = report.geometry[0].definition.association.partId;
       const recipe = {

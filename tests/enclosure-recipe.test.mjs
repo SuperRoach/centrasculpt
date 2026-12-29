@@ -12,7 +12,11 @@ import {
   validateEnclosure,
 } from "../work/test-build/enclosure-recipe.mjs";
 import { primitiveDistance } from "../work/test-build/parametric-primitive.mjs";
-import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import {
+  MAX_PROJECT_LAYERS,
+  openSculptProject,
+  saveSculptProject,
+} from "../work/test-build/project.mjs";
 
 installFileReader();
 const params = () => structuredClone(DEFAULT_ENCLOSURE);
@@ -294,22 +298,21 @@ test("failed/cancelled/stale recipe batches preserve bytes and redo, capacity/fe
     assert(!(await create(api, p)).ok);
     assert.deepEqual(bytes(l), before);
     const good = ok(await create(api));
-    ok(await create(api));
-    ok(await create(api));
-    ok(await create(api));
-    assert.equal(l.project.layerStack.layers.length, 21);
-    assert.equal(openSculptProject(saveSculptProject(l.project)).layerStack.layers.length, 21);
+    const perRecipe = l.project.layerStack.layers.length - 1;
+    const count = Math.floor((MAX_PROJECT_LAYERS - 1) / perRecipe);
+    for (let i = 1; i < count; i++) ok(await create(api));
+    const expected = 1 + count * perRecipe;
+    assert.equal(l.project.layerStack.layers.length, expected);
     const after = bytes(l);
+    assert.equal(
+      openSculptProject(saveSculptProject(l.project)).layerStack.layers.length,
+      expected,
+    );
     assert(!(await create(api)).ok);
     assert.deepEqual(bytes(l), after);
-    l.undo();
-    l.undo();
-    l.undo();
-    l.undo();
+    for (let i = 0; i < count; i++) assert(l.undo());
     assert.deepEqual(bytes(l), before);
-    l.undo(true);
-    l.undo(true);
-    l.undo(true);
+    for (let i = 1; i < count; i++) assert(l.undo(true));
     assert(l.project.layerStack.get(good.partIds.base));
   } finally {
     l.dispose();

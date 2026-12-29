@@ -2,7 +2,7 @@
 
 For the current desktop default, see [Curved surface reduction in High STL](EXPERIMENTAL_CURVED_DETAIL.md). The measurements here cover the earlier High path. To reproduce those files in the dialog, turn off **Advanced settings → Reduce curved surfaces**. Calibrated printable parts already bypass the additional step.
 
-The benchmarks below predate the [Phase 11.9 capacity changes](PHASE_11_9_SCULPT_CAPACITY.md). The integrated Fast preset admits up to 1,500,000 triangles for STL and GLB. Standard and High retain their 600,000 and 500,000 limits. Memory admission applies to every preset. The STL continuity check uses the bit width of the largest welded vertex ID, including meshes with more than 4,194,304 distinct vertices.
+The benchmarks below predate the [Phase 11.9 capacity changes](PHASE_11_9_SCULPT_CAPACITY.md). The integrated Fast preset admits up to 3,000,000 triangles for STL and GLB. Standard and High retain their 600,000 and 500,000 limits. Memory admission applies to every preset. The STL continuity check uses the bit width of the largest welded vertex ID, including meshes with more than 4,194,304 distinct vertices.
 
 ## Recommendation
 

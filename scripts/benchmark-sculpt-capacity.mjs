@@ -451,7 +451,7 @@ try {
         ref ??= row;
         assert.equal(row.triangles, ref.triangles);
         if (browser) assert.notDeepEqual(row.hashes[0], row.hashes[1]);
-        if (build === "current" && row.triangles === 1492992) assert.match(row.warning, /triangle/);
+        if (build === "current" && row.triangles === 1492992) assert.equal(row.warning, undefined);
         assert.deepEqual(row.hashes, ref.hashes);
         if (scheduling)
           for (const k of ["mesh", "cache", "peak", "pending", "history", "scratch", "halo"])

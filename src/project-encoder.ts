@@ -43,6 +43,7 @@ import {
   validateSparseVoxels,
   validateVoxels,
 } from "./project-validation";
+import { MAX_SPARSE_RESOLUTION } from "./resolution";
 import { sculptMask } from "./sculpt-mask";
 import { sculptPaint } from "./sculpt-paint";
 import type { SDFVolume } from "./sdf";
@@ -106,10 +107,15 @@ export function saveSculptProject(
   const descriptors = layers.map((layer, index) => {
     const metadata = layer.metadata(),
       volume = layer.volume,
-      n = volume.resolution;
-    if (n < 3 || n > MAX_PROJECT_RESOLUTION || volume.extent <= 0 || volume.extent > 10)
+      n = volume.resolution,
+      sparse = volume instanceof SparseSDFVolume ? volume : undefined;
+    if (
+      n < 3 ||
+      n > (sparse ? MAX_SPARSE_RESOLUTION : MAX_PROJECT_RESOLUTION) ||
+      volume.extent <= 0 ||
+      volume.extent > 10
+    )
       throw new Error("Project grid exceeds supported limits.");
-    const sparse = volume instanceof SparseSDFVolume ? volume : undefined;
     if (sparse && layer.primitive)
       throw new Error("Sparse native primitive caches are unsupported.");
     // Only the field section and its admission result are reusable. All graph,

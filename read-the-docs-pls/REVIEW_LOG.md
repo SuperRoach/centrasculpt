@@ -2,6 +2,20 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+## 29 December 2026 · Hair and eyebrows
+
+Updated the sculpt and export guides for the shared 3 million triangle limit. All 18 guide checks passed. Chromium opened a 40-layer portrait at 2,595,896 triangles and Undo restored every field page after a brush stroke. The Fast STL and GLB tests reached exactly 3 million triangles on Auto. A single layer near that limit still exceeded the Move memory budget.
+
+## 29 December 2026 · Fine facial details
+
+Updated the brush and export guides to 2.5 million triangles. All 18 guide checks passed. A 40-layer portrait opened at 2,177,852 triangles in Chromium. A pointer stroke and Undo restored every original sample. Fast STL and GLB downloads matched the editor at the new limit.
+
+## 29 December 2026 · Sculpting a face
+
+The brush and layer guides now cover two rounds of **Refine a copy**, the 40 modelling slots and the shared 2 million triangle limit. Hidden copies count towards both limits. The eight attached sculpt regions remain separate.
+
+All 18 guide checks passed. Chromium opened the 40-layer portrait and the six-layer starter. The host XR menu test reached layer 40 and restored the original after Undo. Physical headset testing remains open.
+
 <a id="ar-room-effects"></a>
 
 ## 27 December 2026 · G09 · Follow the light across the table

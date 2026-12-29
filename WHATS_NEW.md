@@ -1,3 +1,18 @@
+### Pliant 0.10.15 · 29 December 2026
+
+- Sculpt up to 3 million triangles across 40 layers. Projects above 2.5 million triangles require this version or later.
+- Fast STL and GLB export now use the size of the actual source buffers to choose a memory tier. Leave memory on Auto when exporting large models.
+
+### Pliant 0.10.14 · 29 December 2026
+
+- Sculpt up to 2.5 million triangles across 40 layers. Hidden layers still count. Projects above 2 million triangles need this version or later.
+- Fast export accepts the same triangle count for STL and GLB when memory allows. Leave memory on Auto for large models.
+
+### Pliant 0.10.13 · 29 December 2026
+
+- Sculpt across 40 layers with a shared limit of 2 million triangles. Fast GLB and STL export can use the same triangle count when memory allows. Older versions may refuse larger projects.
+- Use Refine a copy twice on a 64³ head to reach 253³ for eyelids, nostrils and lips. Each step hides the original and keeps it available for Undo. On desktop, open Sculpt → Resolution & detail. In VR, open Layers → More → Increase Res.
+
 ### Pliant 0.10.12 · 29 December 2026
 
 - Smaller Connector downloads for Mac, Windows and Linux keep the offline editor, camera tools and remembered Codex pairing. Restart your assistant after upgrading. Claude Desktop users should reinstall the extension.
