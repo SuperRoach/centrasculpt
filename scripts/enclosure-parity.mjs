@@ -357,9 +357,7 @@ export async function agentParity({
       await history("undo");
       assert.equal((await stage(recipe, stale.expectedRevision)).error.code, "revision_conflict");
       const downgrade = await approve(ok(await stage(recipe)).value);
-      await page
-        .getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true })
-        .uncheck();
+      await page.getByRole("checkbox", { name: "Allow editing", exact: true }).uncheck();
       await page.getByText("Connected · read-only", { exact: true }).waitFor();
       await refused(downgrade);
       await enable();

@@ -53,7 +53,7 @@ Restart the development agent server and reconnect the stdio adapter after upgra
 6. Open the printed browser origin. Choose **Approve connection** in **Local agent
    access (development)**. This approves the current editor tab and shares scene
    metadata with local MCP clients holding this session credential. Default is read-only.
-7. Check **Allow editing (includes Undo)** to allow writes. Uncheck it to revoke
+7. Check **Allow editing** to allow writes. Uncheck it to revoke
    write permission; choose **Revoke access** to revoke all access. Revocation aborts
    in-flight cooperative operations. Closing or restarting an MCP client preserves
    the same browser and project grant. A new bridge session requires approval. These controls are development tools, not project data.

@@ -153,7 +153,8 @@ async function testEditor(url, assistant, inactive) {
     if (await guide.isVisible())
       await page.getByRole("button", { name: "Connect", exact: true }).click();
   }
-  const editing = page.getByRole("checkbox", { name: "Allow editing (includes Undo)" });
+  const panel = page.locator("#local-agent-panel");
+  const editing = panel.getByRole("checkbox", { name: "Allow editing", exact: true });
   const review = page.getByRole("checkbox", { name: "Review before applying" });
   const pair = async () => {
     const editor = () => host.snapshot().editors.find((e) => e.origin === url);
@@ -163,6 +164,7 @@ async function testEditor(url, assistant, inactive) {
     await host.approve(assistant.id, editor().id);
     await state.filter({ hasText: "Connected · read-only" }).waitFor();
     assert.equal(host.snapshot().active.mode, "read-only");
+    await panel.getByText("Allow editing", { exact: true }).waitFor();
     assert.equal(await editing.isChecked(), false);
     assert.equal(await review.isChecked(), false);
     assert(await review.isEnabled());
@@ -191,6 +193,10 @@ async function testEditor(url, assistant, inactive) {
   assert.equal((await call("update_primitive", direct)).ok, false);
   await editing.check();
   await state.filter({ hasText: "Connected · direct" }).waitFor();
+  assert.doesNotMatch(
+    await panel.textContent(),
+    /Turn off editing to (?:return to read-only|go read-only)|assistant or browser may still ask/i,
+  );
   assert.equal((await ok("get_connection_status")).value.mode, "direct");
   const resized = await ok("update_primitive", direct);
   assert.equal(await width(), 100);

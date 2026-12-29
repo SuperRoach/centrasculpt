@@ -173,7 +173,7 @@ async function checkRememberedEditing(browser) {
     return route.abort();
   });
   const checkbox = (name) => page.getByRole("checkbox", { name, exact: true });
-  const edit = checkbox("Allow editing (includes Undo)");
+  const edit = checkbox("Allow editing");
   const remember = checkbox("Remember editing for Codex");
   const status = page.locator(".agent-access-status");
   const connected = (mode) => expect(status).toContainText(`Connected · ${mode}`);
@@ -202,6 +202,19 @@ async function checkRememberedEditing(browser) {
 
   await connect("Codex", "read-only");
   await expect(remember).toBeHidden();
+  const launcher = page.getByRole("button", { name: "Open assistant access", exact: true });
+  const panel = page.locator("#local-agent-panel");
+  await page.getByRole("button", { name: "Dismiss agent access" }).press("Escape");
+  await expect(launcher).toBeFocused();
+  await expect(launcher).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toHaveJSProperty("inert", true);
+  await expect(panel).toBeHidden();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await launcher.click();
+  await expect(launcher).toHaveAttribute("aria-expanded", "true");
+  await expect(panel).toHaveJSProperty("inert", false);
+  assert.equal(await panel.evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await edit.check();
   await connected("direct");
   await expect(remember).not.toBeChecked();
@@ -289,7 +302,7 @@ async function checkRememberedPairing(browser) {
   await button("Connect assistant…").click();
   await expect(status).toContainText("Connected · read-only");
   assert.equal(await saved(), true);
-  await checkbox("Allow editing (includes Undo)").check();
+  await checkbox("Allow editing").check();
   await expect(status).toContainText("Connected · direct");
   await checkbox("Remember editing for Codex").check();
   assert.equal(ready, 0);

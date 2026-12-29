@@ -25,6 +25,7 @@ import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-perform
 import { readAgentEditingPreference, saveAgentEditingPreference } from "./agent-preferences";
 import type { IndependentLayers } from "./independent-layers";
 import { ModellingAPI } from "./modelling-api";
+import { markSvg } from "./pliant-mark";
 import { websiteEditingControls } from "./website-editing";
 import { canRememberPairing, pairedBrowser, savePairing } from "./website-pairing";
 
@@ -94,7 +95,7 @@ export function mountAgentAccess(
     __AGENT_ENABLED__ && !installed ? "Local agent access (development)" : "Assistant access",
   );
   panel.innerHTML = `
-    <div class="agent-access-heading"><span class="agent-access-icon" aria-hidden="true">↗</span>
+    <div class="agent-access-heading">${markSvg}
       <div><h2>${installed ? "Assistant access" : "Local agent access"}</h2><span class="agent-access-eyebrow">${installed ? "Pliant Connector" : "DEVELOPMENT SESSION"}</span></div>
     </div>
     <p class="agent-access-status" role="status" aria-live="polite"></p>
@@ -106,9 +107,10 @@ export function mountAgentAccess(
     </div>
     <button class="agent-access-connect" type="button">Approve connection</button>
     <label class="agent-access-permission">
-      <span><strong>Allow editing (includes Undo)</strong><small id="agent-edit-scope">Direct modelling and saving in this scene. Request a proposal for review before applying.</small></span>
+      <strong id="agent-edit-label">Allow editing</strong>
       <input type="checkbox" disabled><span class="agent-access-switch" aria-hidden="true"></span>
     </label>
+    <small id="agent-edit-scope">Direct modelling and saving in this scene. Request a proposal for review before applying.</small>
     <label class="agent-access-remember agent-access-review"><input type="checkbox" disabled aria-label="Review before applying">Review before applying</label>
     <label class="agent-access-remember"><input type="checkbox" aria-label="Remember editing choice on this browser">Remember editing choice on this browser</label>
     <p class="agent-access-help"></p>
@@ -120,7 +122,7 @@ export function mountAgentAccess(
   const connect = panel.querySelector<HTMLButtonElement>(".agent-access-connect")!;
   const edit = panel.querySelector<HTMLInputElement>("input")!;
   // Keep the accessible name concise; supporting copy is a description.
-  edit.setAttribute("aria-label", "Allow editing (includes Undo)");
+  edit.setAttribute("aria-labelledby", "agent-edit-label");
   edit.setAttribute("aria-describedby", "agent-edit-scope");
   const revoke = panel.querySelector<HTMLButtonElement>(".agent-access-revoke")!;
   const remember = panel.querySelector<HTMLInputElement>(
@@ -139,8 +141,8 @@ export function mountAgentAccess(
   if (website) syncPairing();
   const describeEditing = () => {
     panel.querySelector("small#agent-edit-scope")!.textContent = review.checked
-      ? "Pliant will ask you to review each model change, Undo, Redo, Library save, rename or download."
-      : "The assistant can edit this model, use Undo and Redo, save or rename this project in the Library and request downloads without further review in Pliant.";
+      ? "Review edits, undo, redo, saves, renames and downloads first."
+      : "Edit, undo, redo, save, rename and request downloads without further review.";
   };
   if (installed) {
     remember.parentElement?.remove();
@@ -179,20 +181,18 @@ export function mountAgentAccess(
     installed ? "Open assistant access" : "Open local agent access",
   );
   launcher.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/><path d="m20 2 .6 1.4L22 4l-1.4.6L20 6l-.6-1.4L18 4l1.4-.6L20 2Z"/></svg>`;
-  launcher.setAttribute("aria-expanded", "false");
   launcher.setAttribute("aria-controls", "local-agent-panel");
   panel.id = "local-agent-panel";
-  panel.hidden = true;
   const dismiss = panel.querySelector<HTMLButtonElement>(".agent-access-dismiss")!;
-  const reveal = () => {
-    panel.hidden = false;
-    launcher.setAttribute("aria-expanded", "true");
+  const setOpen = (open: boolean) => {
+    // A closing panel can still be painted during its exit transition.
+    if (!open && panel.contains(document.activeElement)) launcher.focus();
+    panel.inert = !open;
+    panel.hidden = !open;
+    launcher.setAttribute("aria-expanded", String(open));
   };
-  dismiss.onclick = () => {
-    panel.hidden = true;
-    launcher.setAttribute("aria-expanded", "false");
-    launcher.focus();
-  };
+  setOpen(false);
+  dismiss.onclick = () => setOpen(false);
   panel.onkeydown = (event) => {
     if (event.key === "Escape") {
       event.stopPropagation();
@@ -200,9 +200,8 @@ export function mountAgentAccess(
     }
   };
   launcher.onclick = () => {
-    panel.hidden = !panel.hidden;
-    launcher.setAttribute("aria-expanded", String(!panel.hidden));
-    panel.querySelector<HTMLButtonElement>(".agent-access-dismiss")?.focus();
+    setOpen(panel.hidden);
+    if (!panel.hidden) dismiss.focus();
   };
   document.body.append(panel, launcher);
   let activityLabel = "";
@@ -506,7 +505,7 @@ export function mountAgentAccess(
     approvePlan.disabled = !p || p.state !== "awaiting approval" || !edit.checked;
     rejectPlan.disabled = !p || p.state === "applied";
     if (installed && p?.state === "awaiting approval") {
-      reveal();
+      setOpen(true);
       proposalPanel.scrollIntoView({ block: "nearest" });
     }
   });
@@ -541,7 +540,7 @@ export function mountAgentAccess(
     activityLabel = action ? (action.approved ? "Action approved" : "Needs review") : "";
     refreshLauncher();
     if (action) {
-      reveal();
+      setOpen(true);
       actionPanel.scrollIntoView({ block: "nearest" });
     }
   });
@@ -607,6 +606,17 @@ export function mountAgentAccess(
     }
     return response.json();
   };
+  const assistantBusy = () =>
+    execute.transactionRunning() ||
+    execute.diagnosticsRunning() ||
+    artifacts.busy() ||
+    !!(proposals.current && ["preview computing", "applying"].includes(proposals.current.state));
+  const syncActivity = () => {
+    // Ignore idle polling and local user edits. Some jobs outlive their request.
+    const busy = approved ? !!running || edit.disabled || assistantBusy() : connect.disabled;
+    if (panel.dataset.busy === String(busy)) return;
+    panel.dataset.busy = launcher.dataset.busy = String(busy);
+  };
   const reset = (message: string, keepDiagnostics = false) => {
     if (installed) {
       permissionVersion++;
@@ -649,6 +659,7 @@ export function mountAgentAccess(
     connect.hidden = false;
     revoke.hidden = true;
     panel.dataset.state = "disconnected";
+    syncActivity();
     const saved = websiteEditing?.beforePairing();
     help.textContent = saved?.size
       ? "Saved modes apply after you confirm in Pliant Connector. Uncheck a choice to forget it."
@@ -683,7 +694,7 @@ export function mountAgentAccess(
       identity.textContent = `${assistant} · ${scope().projectName}`;
       revoke.textContent = "Revoke access";
       help.textContent =
-        "This assistant can inspect this project. Your AI provider may receive tool results. To switch, choose another assistant in Pliant Connector or connect a different editor.";
+        "Your assistant can inspect this project and share results with its AI provider.";
     }
     setStatus(editing ? "Connected · editing allowed" : "Connected · read-only");
   };
@@ -734,6 +745,7 @@ export function mountAgentAccess(
   const beginConnection = async (fromMenu = false, invitation?: CodexOffer) => {
     if (approved || pairing || disposed) return;
     connect.disabled = true;
+    syncActivity();
     setStatus("Connecting…");
     const owner = editor(),
       projectId = owner.project.id;
@@ -804,12 +816,14 @@ export function mountAgentAccess(
                   connect.textContent = "Retry";
                   connect.hidden = false;
                   connect.disabled = false;
+                  syncActivity();
                 },
                 onRetry() {
                   checkProject();
                   localAccess.hidden = true;
                   connect.hidden = true;
                   connect.disabled = true;
+                  syncActivity();
                   setStatus("Access allowed · connecting…");
                   help.textContent = matchHelp;
                 },
@@ -849,10 +863,7 @@ export function mountAgentAccess(
         edit.checked = true;
         describeEditing();
         await changePermission();
-      } else if (editing) {
-        panel.hidden = true;
-        launcher.setAttribute("aria-expanded", "false");
-      }
+      } else if (editing) setOpen(false);
     } catch (error) {
       if (installed && token) void post("/revoke", {}, token).catch(() => {});
       if (controller.signal.aborted) return;
@@ -871,6 +882,7 @@ export function mountAgentAccess(
             : "Cannot reach the local bridge. Start dev:agent, then click Approve connection again. Your scene stays open.";
     } finally {
       if (pairing === attempt) pairing = undefined;
+      syncActivity();
     }
   };
   connect.onclick = () => {
@@ -900,6 +912,7 @@ export function mountAgentAccess(
       if (remember.checked) rememberChoice();
     }
     cancelWork("Editing permission changed.");
+    syncActivity();
     try {
       const state = await post("/permission", {
         editing: edit.checked,
@@ -924,22 +937,12 @@ export function mountAgentAccess(
               ? "Connected · direct editing"
               : "Connected · read-only",
         );
-        help.textContent =
-          website && mode !== "read-only"
-            ? "Turn off editing to go read-only and forget this choice. Uncheck Remember to keep editing just this time."
-            : mode === "review"
-              ? "Review each change here. Turn off review to allow direct edits and downloads for this session."
-              : mode === "direct"
-                ? "Turn off editing to return to read-only access. Your assistant or browser may still ask for permission."
-                : "The assistant can inspect this project. Editing is off.";
+        help.textContent = "";
         return;
       }
       setStatus(edit.checked ? "Connected · editing allowed" : "Connected · read-only");
       panel.dataset.state = edit.checked ? "editing" : "connected";
-      if (edit.checked) {
-        panel.hidden = true;
-        launcher.setAttribute("aria-expanded", "false");
-      }
+      if (edit.checked) setOpen(false);
       help.textContent = edit.checked
         ? review.checked
           ? "Stage modelling changes for exact review and approval."
@@ -947,6 +950,8 @@ export function mountAgentAccess(
         : "Agents can inspect your scene. Editing is off.";
     } catch {
       if (approved && version === permissionVersion) connectionLost({ status: 403 });
+    } finally {
+      syncActivity();
     }
   };
   edit.onchange = () => void changePermission();
@@ -963,12 +968,7 @@ export function mountAgentAccess(
     disconnect(
       pairing ? "Connection cancelled." : "Access revoked. Ordinary editing remains available.",
     );
-  const editorBusy = () =>
-    execute.transactionRunning() ||
-    execute.diagnosticsRunning() ||
-    artifacts.busy() ||
-    editor().modellingBusy ||
-    !!(proposals.current && ["preview computing", "applying"].includes(proposals.current.state));
+  const editorBusy = () => assistantBusy() || editor().modellingBusy;
   let polling = false;
   const timer = setInterval(async () => {
     if (
@@ -977,7 +977,7 @@ export function mountAgentAccess(
     ) {
       disconnect("Approval required · project changed");
       if (installed) {
-        reveal();
+        setOpen(true);
         help.textContent =
           "The previous project is disconnected. Connect again to approve this project in Pliant Connector.";
       }
@@ -1020,8 +1020,7 @@ export function mountAgentAccess(
           discoveryDelay = 1000;
           help.textContent =
             "Your scene is still open. Approve this new server session to reconnect.";
-          panel.hidden = false;
-          launcher.setAttribute("aria-expanded", "true");
+          setOpen(true);
         })
         .catch(() => {})
         .finally(() => {
@@ -1029,6 +1028,7 @@ export function mountAgentAccess(
         });
     }
     if (!approved || polling || pairing) return;
+    syncActivity();
     if (!live()) {
       disconnect("Connection expired. Connect again to resume.");
       return;
@@ -1090,6 +1090,7 @@ export function mountAgentAccess(
         const job = state.job as AgentJob;
         const controller = new AbortController();
         running = controller;
+        syncActivity();
         const deadline = setTimeout(
           () => controller.abort(),
           Math.max(0, job.deadline - Date.now()),
@@ -1532,6 +1533,7 @@ export function mountAgentAccess(
             if (evaluatingMesh) viewport?.onMeshEvaluation?.(false);
             clearTimeout(deadline);
             running = undefined;
+            syncActivity();
           });
       }
     } catch (error) {
@@ -1549,7 +1551,7 @@ export function mountAgentAccess(
     feedback?.dispose();
   });
   const open = () => {
-    reveal();
+    setOpen(true);
     dismiss.focus();
     if (installed && !approved && !pairing && !disposed) void beginConnection(true);
   };
@@ -1558,7 +1560,7 @@ export function mountAgentAccess(
       editor,
       () => !disposed && !approved && !pairing && !blocked(),
       (offer) => {
-        reveal();
+        setOpen(true);
         void beginConnection(false, offer);
       },
       syncPairing,

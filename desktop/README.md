@@ -18,7 +18,7 @@ For the website, optionally select **Remember pairing for Codex** before clickin
 
 Connector stores a digest for one browser. The website stores its pairing key in this browser’s local site data and checks for requests while available. Each connection gets a new session token. **Forget pairing** in Connector disables future automatic connections. **Disconnect** ends the active session. Replacing the remembered browser or clearing its site data requires a fresh manual pairing.
 
-Turn on **Allow editing (includes Undo)** for direct changes, Undo, Redo, saves, renames and exports. Turn it off to return to read-only access. If you want to approve each action, select **Review before applying** before enabling editing. A proposal you explicitly request always needs review.
+Turn on **Allow editing** for direct changes, Undo, Redo, saves, renames and exports. Turn it off to return to read-only access. If you want to approve each action, select **Review before applying** before enabling editing. A proposal you explicitly request always needs review.
 
 On the website, **Remember editing for Codex** restores your editing mode after each approved pairing in this browser. It applies to every project and chat you connect under that assistant type. Codex, Claude Desktop and Other MCP have separate preferences. All Other MCP clients share one preference. Uncheck the option to forget it, or turn off editing to forget it and go read-only immediately.
 

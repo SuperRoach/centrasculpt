@@ -120,7 +120,7 @@ async function editing() {
   await page
     .getByRole("checkbox", { name: "Remember editing choice on this browser", exact: true })
     .check();
-  await page.getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Allow editing", exact: true }).check();
   // The permission response collapses the panel asynchronously.
   await page.locator('#local-agent-panel[data-state="editing"]').waitFor({ state: "attached" });
   await showAgent();

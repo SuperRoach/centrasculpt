@@ -8,6 +8,7 @@ import { partOwner } from "./assembly";
 import { exportPartSTL, partBounds, previewAssembly } from "./assembly-tools";
 import { assemblyUI } from "./assembly-ui";
 import { type BakePlan, yieldBake } from "./bake";
+import { BooleanGrid, previewProcessing } from "./boolean-grid";
 import { fineBrushMinimum } from "./brush-settings";
 import { installSound, land, quietClay, spray } from "./clay-audio";
 import { ClayStrokeSession } from "./clay-stroke-session";
@@ -260,6 +261,7 @@ function syncView() {
 }
 syncView();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 camera.position.set(2.4, 1.7, 3.3);
 let renderAgentFeedback: (() => boolean) | undefined;
 let agentEvaluatingMesh = false;
@@ -281,7 +283,7 @@ const syncCameraBar = mountCameraBar({
 syncCameraBar(cameraView, flipped);
 function createCameraControls() {
   const orbit = new OrbitControls(camera, renderer.domElement);
-  orbit.enableDamping = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  orbit.enableDamping = !reducedMotion.matches;
   orbit.minDistance = 1.2;
   orbit.maxDistance = 9;
   orbit.mouseButtons = {
@@ -397,7 +399,7 @@ scene.add(light);
 const fill = new THREE.DirectionalLight(0xd6eaff, 1.4);
 fill.position.set(4, 1, -2);
 scene.add(fill);
-const grid = new THREE.GridHelper(8, 40, 0xc9cdc2, 0xdaddd3);
+const grid = new BooleanGrid();
 const defaultDesktopGridY = -1.12;
 grid.position.y = defaultDesktopGridY;
 scene.add(grid);
@@ -3960,11 +3962,7 @@ new ResizeObserver(resizeDesktop).observe(ui.viewport);
 refresh();
 let previous = performance.now();
 function pollComposite(now: number): void {
-  ui.compositeBusy(
-    booleanPreview &&
-      !layers.composite.failed &&
-      (layers.composite.interactionActive || layers.composite.pending || layers.composite.busy),
-  );
+  ui.compositeBusy(booleanPreview && previewProcessing(layers.composite));
   if (
     booleanPreview &&
     (!xrBlocked() ||
@@ -4142,6 +4140,7 @@ renderer.setAnimationLoop((now, frame) => {
     }
   }
   if (xrBlocked()) {
+    grid.sync(undefined, now, reducedMotion.matches);
     desktopTube.cancel();
     desktopMirrorPlane.group.visible = false;
     desktopFieldCursor.hide();
@@ -4314,6 +4313,11 @@ renderer.setAnimationLoop((now, frame) => {
     }
   }
   pollComposite(now);
+  grid.sync(
+    booleanPreview && !loadingProject ? layers.composite : undefined,
+    now,
+    reducedMotion.matches,
+  );
   if (ghostRotation) {
     ghostRotation.space =
       document.querySelector<HTMLSelectElement>("#shape-space")!.value === "world"

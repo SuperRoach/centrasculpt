@@ -175,9 +175,7 @@ try {
     await page
       .getByRole("checkbox", { name: "Remember editing choice on this browser", exact: true })
       .check();
-    await page
-      .getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true })
-      .check();
+    await page.getByRole("checkbox", { name: "Allow editing", exact: true }).check();
     await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
     await page.getByText("Connected · editing allowed", { exact: true }).waitFor();
   };

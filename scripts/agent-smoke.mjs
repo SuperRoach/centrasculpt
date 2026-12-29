@@ -184,6 +184,10 @@ smoke: try {
   }
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   await page.getByRole("button", { name: "Approve connection", exact: true }).waitFor();
+  // Measure the panel at rest, after the opening transition.
+  await page
+    .locator("#local-agent-panel")
+    .evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)));
   for (const viewport of [
     { width: 1440, height: 1000 },
     { width: 390, height: 600 },
@@ -256,7 +260,7 @@ smoke: try {
   await page
     .getByRole("checkbox", { name: "Remember editing choice on this browser", exact: true })
     .check();
-  await page.getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Allow editing", exact: true }).check();
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   await page.getByText("Connected · editing allowed", { exact: true }).waitFor();
   if (intelligent) {
@@ -1035,9 +1039,7 @@ smoke: try {
   await page.reload();
   await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   assert.equal(
-    await page
-      .getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true })
-      .isDisabled(),
+    await page.getByRole("checkbox", { name: "Allow editing", exact: true }).isDisabled(),
     true,
   );
   await page.getByRole("button", { name: "Approve connection", exact: true }).click();
@@ -1045,9 +1047,7 @@ smoke: try {
   if (await page.locator("#local-agent-panel").evaluate((node) => node.hidden))
     await page.getByRole("button", { name: "Open local agent access", exact: true }).click();
   assert.equal(
-    await page
-      .getByRole("checkbox", { name: "Allow editing (includes Undo)", exact: true })
-      .isChecked(),
+    await page.getByRole("checkbox", { name: "Allow editing", exact: true }).isChecked(),
     true,
   );
   assert.equal(await page.locator(".agent-history li").count(), 0);
