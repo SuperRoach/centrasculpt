@@ -5,22 +5,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { _electron as electron } from "@playwright/test";
-import electronPath from "electron";
+import { chromium } from "@playwright/test";
 import { schemaFingerprint } from "../scripts/agent-schemas.mjs";
 import { helperName } from "./setup.mjs";
+import { startNativeTest } from "./smoke-host.mjs";
 
 const home = await mkdtemp(join(tmpdir(), "pliant-smoke-"));
 const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: home };
 const stage = join(import.meta.dirname, "../work/connector");
-const instance = await electron.launch({
-  executablePath: electronPath,
-  args: ["--user-data-dir=" + join(home, "profile"), join(stage, "app")],
-  env,
-  timeout: 15000,
+const command = join(stage, "resources", helperName(process.platform));
+const instance = await startNativeTest({
+  home,
+  helper: command,
+  editor: join(stage, "resources/editor"),
 });
+let browser;
 const client = new Client({ name: "desktop-smoke", version: "1.0.0" });
-const origin = "http://127.0.0.1:43126";
+const origin = instance.url;
 const post = async (path, body, token, editorOrigin = origin) => {
   const response = await fetch(origin + "/mcp/" + path, {
     method: "POST",
@@ -35,14 +36,41 @@ const post = async (path, body, token, editorOrigin = origin) => {
   return response.json();
 };
 try {
-  const page = await instance.firstWindow({ timeout: 15000 });
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  });
+  const page = await browser.newPage({ viewport: { width: 700, height: 806 } });
+  await page.exposeFunction("invoke", instance.invoke);
+  await page.addInitScript(() => {
+    window.go = {
+      main: {
+        Connector: new Proxy(
+          {},
+          {
+            get:
+              (_, method) =>
+              (...args) =>
+                window.invoke(method, ...args),
+          },
+        ),
+      },
+    };
+    window.runtime = { EventsOn: (name, fn) => window.addEventListener(name, fn) };
+  });
+  instance.observe(() =>
+    page.evaluate(() => window.dispatchEvent(new Event("changed"))).catch(() => {}),
+  );
+  await page.route("http://connector.test/**", async (route) => {
+    const name = new URL(route.request().url()).pathname.slice(1);
+    if (!/^[a-z0-9.-]+$/.test(name) || name.includes("..")) return route.abort();
+    await route.fulfill({ path: join(import.meta.dirname, "app/ui", name) });
+  });
   page.setDefaultTimeout(8000);
   page.on("pageerror", (error) => console.error(error.message));
   page.on("console", (msg) => {
     if (msg.type() === "error") console.error(msg.text());
   });
-  await page.waitForURL("pliant://connector/index.html");
-  const command = join(stage, "resources", helperName(process.platform));
+  await page.goto("http://connector.test/index.html");
   const path = join(home, "config.toml");
   const original = '[mcp_servers.other]\ncommand = "unrelated"\n';
   await writeFile(path, original);
@@ -255,5 +283,6 @@ try {
 } finally {
   await client.close();
   await instance.close();
+  await browser?.close();
   await rm(home, { recursive: true, force: true });
 }

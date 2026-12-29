@@ -28,7 +28,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
-          cache-dependency-path: desktop/native/go.sum
+          cache-dependency-path: |
+            desktop/native/go.sum
+            desktop/app/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -36,12 +38,47 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             desktop/package-lock.json
+
+      - name: Install native Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config desktop-file-utils xvfb xauth x11-utils dbus-x11
+          pkg-config --exists gtk+-3.0 webkit2gtk-4.1
+
+      - name: Locate Windows x64 build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!(Get-Command windres.exe -ErrorAction Ignore) -or !(Get-Command gcc.exe -ErrorAction Ignore)) {
+            choco install mingw --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $env:Path = "C:\mingw64\bin;" + [Environment]::GetEnvironmentVariable('Path', 'Machine') + ";" + $env:Path
+          }
+          if ((gcc -dumpmachine) -notmatch '^x86_64-w64-mingw32') { throw 'Expected MinGW x64' }
+          foreach ($tool in 'gcc.exe', 'windres.exe') {
+            Split-Path -Parent (Get-Command $tool).Source >> $env:GITHUB_PATH
+          }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (!(Test-Path "$nsis\makensis.exe")) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          (Get-Item "$nsis\makensis.exe").DirectoryName >> $env:GITHUB_PATH
+          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $sign = Get-ChildItem "$sdk\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$sign) { throw 'Missing Windows SDK signing tool' }
+          $sign.DirectoryName >> $env:GITHUB_PATH
+
       - run: npm ci --ignore-scripts
       - run: npm --prefix desktop ci --ignore-scripts
       - run: npm run build
       - run: npm --prefix desktop run stage
       - run: go test -mod=readonly ./...
         working-directory: desktop/native
+      - run: go test -mod=readonly '-tags=desktop,production,webkit2_41' ./...
+        working-directory: desktop/app
       - run: npm --prefix desktop test
 
       - name: Build local candidates
@@ -52,32 +89,175 @@ jobs:
         if: ${{ inputs.signed && runner.os == 'macOS' }}
         env:
           PLIANT_SIGN: "true"
-          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
         run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/pliant-signing.keychain-db"
+          cert="$RUNNER_TEMP/pliant.p12"
+          password="$(openssl rand -hex 32)"
+          previous="$(security default-keychain -d user | cut -d '"' -f 2)"
+          search=()
+          while IFS= read -r item; do search+=("$item"); done < <(security list-keychains -d user | cut -d '"' -f 2)
+          cleanup() {
+            rm -f "$cert"
+            security default-keychain -d user -s "$previous"
+            security list-keychains -d user -s "${search[@]}"
+            security delete-keychain "$keychain"
+          }
+          security create-keychain -p "$password" "$keychain"
+          trap cleanup EXIT
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          printf '%s' "$MAC_CERTIFICATE" | base64 -D > "$cert"
+          security import "$cert" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$cert"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          MAC_SIGN_IDENTITY="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2}')"
+          [[ "$MAC_SIGN_IDENTITY" =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Expected one Developer ID Application certificate"; exit 1; }
+          export MAC_SIGN_IDENTITY MAC_SIGN_KEYCHAIN="$keychain"
+          xcrun notarytool store-credentials pliant-notary --keychain "$keychain" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD"
+          unset MAC_CERTIFICATE MAC_CERTIFICATE_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          umask 022
           node desktop/package.mjs
           xcrun stapler validate work/connector/installers/*.dmg
-          codesign --verify --deep --strict 'work/connector/installers/mac-arm64/Pliant Connector.app'
 
       - name: Sign and verify Windows installer and executables
         if: ${{ inputs.signed && runner.os == 'Windows' }}
         env:
           PLIANT_SIGN: "true"
-          WIN_CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         shell: pwsh
         run: |
-          node desktop/package.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $directory = "work/connector/installers"
-          $files = Get-Item "$directory/Pliant-Connector-*.exe", "$directory/win-unpacked/Pliant Connector.exe", "$directory/win-unpacked/pliant-mcp.exe"
-          if ($files.Count -ne 3) { throw "Missing signed binaries" }
-          foreach ($file in $files) {
-            if ((Get-AuthenticodeSignature $file.FullName).Status -ne "Valid") { throw "Invalid signature for $file" }
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'pliant.pfx'
+          $certs = @()
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $certs = @(Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password | Where-Object HasPrivateKey)
+            Remove-Item Env:\WINDOWS_CERTIFICATE, Env:\WINDOWS_CERTIFICATE_PASSWORD
+            if ($certs.Count -ne 1) { throw 'Expected one Authenticode signing key' }
+            $env:WIN_SIGN_THUMBPRINT = $certs[0].Thumbprint
+            node desktop/package.mjs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $directory = "work/connector/installers"
+            $files = Get-Item "$directory/Pliant-Connector-*.exe", "$directory/win-unpacked/Pliant Connector.exe", "$directory/win-unpacked/pliant-mcp.exe"
+            if ($files.Count -ne 3) { throw "Missing signed binaries" }
+            foreach ($file in $files) {
+              $sig = Get-AuthenticodeSignature $file.FullName
+              if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $env:WIN_SIGN_THUMBPRINT) { throw "Invalid signature for $file" }
+            }
+          } finally {
+            Remove-Item -Force $pfx -ErrorAction SilentlyContinue
+            foreach ($cert in $certs) { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -Force }
           }
+
+      - name: Verify Mac disk image and app
+        if: runner.os == 'macOS'
+        working-directory: work/connector/installers
+        shell: bash
+        run: |
+          hdiutil verify *.dmg
+          mount="$(mktemp -d)"
+          hdiutil attach *.dmg -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Pliant Connector.app"
+          codesign --verify --deep --strict "$app"
+          test -x "$app/Contents/MacOS/Pliant Connector"
+          test -x "$app/Contents/Resources/pliant-mcp"
+          test -s "$app/Contents/Resources/editor/index.html"
+          test -s "$app/Contents/Resources/editor/.br/.lengths.json"
+          test -L "$mount/Applications"
+
+      - name: Verify Windows installer payload
+        if: runner.os == 'Windows'
+        working-directory: work/connector/installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item 'Pliant-Connector-*.exe'
+          $dest = Join-Path $env:RUNNER_TEMP 'Pliant Test'
+          # NSIS requires /D and _?= to be the final, unquoted arguments.
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer failed with code $($install.ExitCode)" }
+          foreach ($name in 'Pliant Connector.exe', 'pliant-mcp.exe', 'resources/editor/index.html', 'resources/editor/.br/.lengths.json') {
+            $payload = Join-Path $dest $name
+            if ((Get-FileHash $payload).Hash -ne (Get-FileHash "win-unpacked/$name").Hash) { throw "Incorrect payload $name" }
+          }
+          # Exercise the installed GUI, WebView2 and the real SDK over a named pipe.
+          $profileDir = Join-Path $env:RUNNER_TEMP 'Pliant smoke profile'
+          New-Item -ItemType Directory -Path $profileDir | Out-Null
+          $oldHome = $env:HOME
+          $oldProfile = $env:USERPROFILE
+          $env:USERPROFILE = $env:HOME = $profileDir
+          $env:PLIANT_TEST_RUNNING = '1'
+          $app = Start-Process -FilePath "$dest/Pliant Connector.exe" -PassThru
+          try {
+            node "$env:GITHUB_WORKSPACE/desktop/verify-running.mjs" "$dest/pliant-mcp.exe"
+            if ($LASTEXITCODE) { throw "Installed helper or offline editor failed" }
+            for ($i=0; $i -lt 60; $i++) {
+              $app.Refresh()
+              if ($app.HasExited -or $app.MainWindowTitle -eq 'Pliant Connector') { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($app.HasExited -or $app.MainWindowTitle -ne 'Pliant Connector') { throw "Connector window did not open" }
+          } finally {
+            $env:HOME = $oldHome
+            $env:USERPROFILE = $oldProfile
+            if (!$app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (!$app.WaitForExit(10000)) { $app.Kill(); $app.WaitForExit(); throw "Connector did not close" }
+            }
+          }
+          $uninstaller = Join-Path $dest 'Uninstall Pliant Connector.exe'
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$dest" -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path "$dest/pliant-mcp.exe")) { throw 'Uninstall failed' }
+
+      - name: Verify Debian package and native libraries
+        if: runner.os == 'Linux'
+        working-directory: work/connector/installers
+        run: |
+          test "$(dpkg-deb -f *.deb Package)" = pliant-connector
+          test "$(dpkg-deb -f *.deb Architecture)" = amd64
+          dpkg-deb -f *.deb Depends | grep -F libwebkit2gtk-4.1-0
+          dest="$(mktemp -d)"
+          dpkg-deb -x *.deb "$dest"
+          desktop-file-validate "$dest/usr/share/applications/pliant-connector.desktop"
+          app="$dest/opt/Pliant Connector"
+          test -x "$app/pliant-connector"
+          test -x "$app/resources/pliant-mcp"
+          test -s "$app/resources/editor/index.html"
+          test -s "$app/resources/editor/.br/.lengths.json"
+          ldd "$app/pliant-connector" > "$dest/dependencies"
+          if grep -F 'not found' "$dest/dependencies"; then exit 1; fi
+          sudo apt-get install -y ./*.deb
+          test -x /usr/bin/pliant-connector
+          export HOME="$(mktemp -d)" PLIANT_TEST_RUNNING=1
+          dbus-run-session -- xvfb-run -a bash -euo pipefail -c '
+            /usr/bin/pliant-connector &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            node "$GITHUB_WORKSPACE/desktop/verify-running.mjs" "/opt/Pliant Connector/resources/pliant-mcp"
+            for i in {1..60}; do
+              kill -0 "$pid"
+              xwininfo -root -tree > "$HOME/windows"
+              if grep -F "Pliant Connector" "$HOME/windows"; then exit 0; fi
+              sleep 0.25
+            done
+            echo "Connector window did not open"
+            exit 1
+          '
+          sudo apt-get remove -y pliant-connector
+          test ! -e /usr/bin/pliant-connector
 
       - name: Sign and verify Debian package
         if: ${{ inputs.signed && runner.os == 'Linux' }}
@@ -87,9 +267,20 @@ jobs:
           DEB_SIGNING_PASSPHRASE: ${{ secrets.DEB_SIGNING_PASSPHRASE }}
         run: |
           export GNUPGHOME="$(mktemp -d)"
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
           printf '%s' "$DEB_SIGNING_KEY" | gpg --batch --import
           printf '%s' "$DEB_SIGNING_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign *.deb
           gpg --verify *.deb.asc *.deb
+
+      - name: Verify installer checksum
+        working-directory: work/connector/installers
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == 'macOS' ]]; then
+            shasum -a 256 -c Pliant-Connector-*.sha256
+          else
+            sha256sum -c Pliant-Connector-*.sha256
+          fi
 
       - name: Save test artifacts without publishing a release
         uses: actions/upload-artifact@v4

@@ -1,7 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import pkg from "../package.json" with { type: "json" };
 import {
   capabilityRegistry,
   commandTools,
@@ -9,6 +8,7 @@ import {
   schemaFingerprint,
   tools,
 } from "../scripts/agent-schemas.mjs";
+import pkg from "./package.json" with { type: "json" };
 import { assistantLink } from "./runtime-ipc.mjs";
 
 // This control terminates in the Connector. It never reaches the editor or
