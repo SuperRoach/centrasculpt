@@ -3,7 +3,7 @@ import { socialHead } from "./social-head.mjs";
 
 const repository = "SuperRoach/centrasculpt";
 const platforms = [
-  ["macOS", "Apple silicon", "mac-arm64.dmg"],
+  ["macOS", "Apple silicon · macOS 14+", "mac-arm64.dmg"],
   ["Windows", "Intel or AMD x64", "win-x64.exe"],
   ["Linux", "Ubuntu or Debian x64", "linux-x64.deb"],
 ];
@@ -12,8 +12,13 @@ const platforms = [
 // never needs to contact GitHub to find out whether an installer exists.
 export async function connectorDownloads(tag, request = fetch) {
   if (!tag) return null;
-  const version = /^connector-v(\d+\.\d+\.\d+)$/.exec(tag)?.[1];
-  if (!version) throw new Error("Expected PLIANT_CONNECTOR_RELEASE=connector-vX.Y.Z.");
+  const match = /^connector-v(\d+\.\d+\.\d+)(-preview\.[1-9]\d*)?$/.exec(tag);
+  if (!match)
+    throw new Error(
+      "Expected PLIANT_CONNECTOR_RELEASE=connector-vX.Y.Z or connector-vX.Y.Z-preview.N.",
+    );
+  const version = match[1];
+  const preview = Boolean(match[2]);
   const response = await request(
     `https://api.github.com/repos/${repository}/releases/tags/${tag}`,
     {
@@ -27,10 +32,14 @@ export async function connectorDownloads(tag, request = fetch) {
   if (
     release.tag_name !== tag ||
     release.draft !== false ||
-    release.prerelease !== false ||
+    release.prerelease !== preview ||
     !release.published_at
   )
-    throw new Error("The connector release must be published and stable.");
+    throw new Error(
+      preview
+        ? "The connector preview must be a published prerelease with the exact preview tag."
+        : "The connector release must be published and stable.",
+    );
   const file = (name) => {
     const asset = release.assets.find((item) => item.name === name);
     const url = `https://github.com/${repository}/releases/download/${tag}/${name}`;
@@ -49,17 +58,30 @@ export async function connectorDownloads(tag, request = fetch) {
     return {
       url: file(name),
       checksum: file(`${name}.sha256`),
-      signature: suffix.endsWith(".deb") ? file(`${name}.asc`) : null,
+      signature: !preview && suffix.endsWith(".deb") ? file(`${name}.asc`) : null,
     };
   });
-  return { version, installers };
+  return {
+    version,
+    installers,
+    preview,
+    notes: `https://github.com/${repository}/releases/tag/${tag}`,
+  };
 }
 
 function downloadList(release) {
-  const heading = release ? `Version ${release.version}` : "Installer preview";
-  const description = release
-    ? "Install Pliant Connector on the computer where you run your assistant."
-    : "Public downloads aren’t available yet. You can try the example above without installing anything.";
+  let heading = "Installer preview";
+  let description =
+    "Public downloads aren’t available yet. You can try the example above without installing anything.";
+  if (release?.preview) {
+    heading = `Public preview · ${release.version}`;
+    description =
+      "These builds have no verified publisher signature. The Mac app is not notarized. macOS and Windows may warn you or block installation.";
+  } else if (release) {
+    heading = `Version ${release.version}`;
+    description = "Install Pliant Connector on the computer where you run your assistant.";
+  }
+  const notes = release ? `<p><a href="${release.notes}">Release notes and checksums</a></p>` : "";
   const rows = platforms
     .map(([os, architecture, suffix], index) => {
       const file = release?.installers[index];
@@ -77,7 +99,7 @@ function downloadList(release) {
     })
     .join("");
   return `<div><h2 id="downloads-title">Get the app</h2><p class="availability">${heading}</p>
-    <p>${description}</p></div><ul class="installers">${rows}</ul>`;
+    <p>${description}</p>${notes}</div><ul class="installers">${rows}</ul>`;
 }
 
 export function connectPlugin() {
@@ -98,7 +120,7 @@ export function connectPlugin() {
       return html
         .replace("<!-- connector-social -->", () => social.head)
         .replace("<!-- connector-case -->", () => caseDrawing(80) + caseDrawing(100))
-        .replace("<!-- connector-preview -->", release ? "" : " · Preview")
+        .replace("<!-- connector-preview -->", release && !release.preview ? "" : " · Preview")
         .replace("<!-- connector-downloads -->", () => downloadList(release));
     },
     generateBundle() {

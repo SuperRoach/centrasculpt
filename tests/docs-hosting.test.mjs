@@ -37,12 +37,29 @@ test("Connector setup is reachable from About and keeps editor code off its land
   assert.ok(html.includes(`href="${base}"`));
   assert.match(html, /Pliant → Connect assistant…/);
   assert.doesNotMatch(html, /<!-- connector-|Loading Pliant…|src="[^"]*\/assets\/editor-/);
-  if (!process.env.PLIANT_CONNECTOR_RELEASE) {
+  const tag = process.env.PLIANT_CONNECTOR_RELEASE;
+  if (!tag) {
     assert.match(html, /Public downloads aren’t available yet/);
     assert.doesNotMatch(html, /releases\/download|href="[^"]+\.(dmg|exe|deb)"/);
   } else {
     assert.equal((html.match(/aria-label="Download (macOS|Windows|Linux)/g) ?? []).length, 3);
     assert.doesNotMatch(html, /Public downloads aren’t available yet/);
+    const version = tag.slice("connector-v".length).split("-")[0];
+    const releases = "https://github.com/SuperRoach/centrasculpt/releases";
+    assert.ok(html.includes(`href="${releases}/tag/${tag}"`), "Missing pinned release notes");
+    for (const suffix of ["mac-arm64.dmg", "win-x64.exe", "linux-x64.deb"]) {
+      const url = `${releases}/download/${tag}/Pliant-Connector-${version}-${suffix}`;
+      assert.ok(html.includes(`href="${url}"`), `Missing installer for ${suffix}`);
+      assert.ok(html.includes(`href="${url}.sha256"`), `Missing checksum for ${suffix}`);
+    }
+    if (tag.includes("-preview.")) {
+      assert.match(html, /Public preview/);
+      assert.match(html, /not notarized/i);
+      assert.doesNotMatch(html, /Linux signature|\.deb\.asc/);
+    } else {
+      assert.match(html, /Linux signature/);
+      assert.doesNotMatch(html, /Public preview/);
+    }
   }
 });
 

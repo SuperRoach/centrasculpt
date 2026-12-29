@@ -28,6 +28,7 @@ jobs:
       - name: Validate source, build for Pages and test the site
         env:
           CENTRA_PAGES_BASE: "${{ steps.pages.outputs.base_path }}/"
+          PLIANT_CONNECTOR_RELEASE: ${{ vars.PLIANT_CONNECTOR_RELEASE }}
           PLIANT_SITE_URL: "${{ steps.pages.outputs.base_url }}"
         run: |
           npm run check:build

@@ -45,7 +45,7 @@ The last command packages the staged app. Use `npm --prefix desktop run package`
 
 The [manual workflow](../.github/workflows/connector.yml) stages and tests the helper on Apple silicon, Windows x64 and Ubuntu x64. It uploads build artifacts only. The default builds have no trusted publisher signature. A local Mac build uses an ad hoc signature.
 
-Mac notarization is deferred until public release preparation. Signed mode runs on main with the `connector-signing` environment. Restrict the environment to trusted release maintainers. Configure certificates and keys as environment secrets. Signing on macOS submits the DMG to Apple for notarization. The workflow does not publish downloads.
+Mac notarization is deferred until the stable release. See the [public preview and stable release instructions](../connect/README.md). Signed mode runs on main with the `connector-signing` environment. Restrict the environment to trusted release maintainers. Configure certificates and keys as environment secrets. Signing on macOS submits the DMG to Apple for notarization. The workflow does not publish downloads.
 
 | Platform | Output | Signing inputs |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ The filename prefix is `Pliant-Connector-<version>-`. Each build produces a `.sh
 
 For local previews on Apple silicon, stage once and obtain the matching official [Node distribution](https://nodejs.org/dist/) archives. Check the Linux x64 and Windows x64 archives against that release’s signed SHA-256 list. Extract each under `work/connector/cross/`, preserving its versioned folder name. For example, Node 26.8.1 uses `node-v26.8.1-linux-x64/bin/node` and `node-v26.8.1-win-x64/node.exe`. Run `node desktop/cross-preview.mjs linux` and `node desktop/cross-preview.mjs win32`. These unsigned previews go to `work/connector/cross/<platform>/installers/`. Use native builds for release testing.
 
-## Before distribution
+## Before stable distribution
 
 1. Record the commit, editor and helper versions, supported clients and target browsers. Verify checksums and signatures on the files downloaded for a pilot.
 2. On clean macOS 14 Apple silicon, Windows 11 x64, Ubuntu Desktop 24.04 and 26.04 LTS x64, and Debian 13 x64, install through the graphical installer. Check Codex, Claude Desktop and an independent local MCP client against both editors. Record any limitations in the supported combinations.

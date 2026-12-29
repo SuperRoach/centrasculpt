@@ -93,7 +93,7 @@ Start with a brush or open the Shape Library to add geometry. Use the Layers pan
 
 ### Pliant Connector preview
 
-Pliant Connector runs on the same computer as your browser and assistant. The desktop app includes the editor and MCP helper. Users with an installer do not need Node.js or a checkout. The current builds are private previews. See the [desktop setup and build instructions](desktop/README.md) and [website release instructions](connect/README.md).
+Pliant Connector runs on the same computer as your browser and assistant. The desktop app includes the editor and MCP helper. Users with an installer do not need Node.js or a checkout. [Download the public preview](https://pliantsculpt.com/connect/#downloads) for Apple silicon Macs, Windows x64 or Debian and Ubuntu x64. These builds lack trusted publisher signatures and Mac notarization. See the [desktop setup and build instructions](desktop/README.md) and [website release instructions](connect/README.md).
 
 1. Open Pliant Connector and leave it running. Choose **Set up Codex** to remember approval for all current and future tools on the `pliant` server, then restart Codex. You can also use **Manual settings** or follow the **Claude Desktop** or **Other MCP** guide.
 2. Open your project in the local editor or on [pliantsculpt.com](https://pliantsculpt.com/). Choose **Pliant → Connect assistant…**. The local and website libraries are separate. Transfer a project using its editable `.form` file.
