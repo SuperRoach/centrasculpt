@@ -1,3 +1,7 @@
+### Pliant 0.10.12 · 29 December 2026
+
+- Smaller Connector downloads for Mac, Windows and Linux keep the offline editor, camera tools and remembered Codex pairing. Restart your assistant after upgrading. Claude Desktop users should reinstall the extension.
+
 ### Pliant 0.10.11 · 29 December 2026
 
 - On the website, you can remember pairing for Codex. After the first match, ask Codex to connect to your open project. Choose whether to remember editing separately.

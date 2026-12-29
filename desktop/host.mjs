@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { startAgentBridge } from "../scripts/agent-bridge.mjs";
-import { schemaFingerprint } from "../scripts/agent-schemas.mjs";
+import { schemaFingerprint, tools } from "../scripts/agent-schemas.mjs";
 import { rememberedCodex } from "./remember-codex.mjs";
 import { serveEditor } from "./runtime-editor.mjs";
 import { failure, secret, serveAssistants, settings } from "./runtime-ipc.mjs";
@@ -260,7 +260,18 @@ export async function startHost({
   }
   async function call(id, name, args, signal) {
     expire();
-    if (name === "connect_to_pliant") return connectCodex(id, signal);
+    // Local control calls bypass the modelling bridge's validateCall. Check
+    // their arguments here regardless of which helper version sent them.
+    if (name === "connect_to_pliant") {
+      if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length)
+        return failure("This connection request takes no arguments.");
+      return connectCodex(id, signal);
+    }
+    if (
+      name === "get_connection_status" &&
+      !tools.get_connection_status.schema.safeParse(args).success
+    )
+      return failure("Invalid connection status request.");
     const grant = active;
     const status = name === "get_connection_status";
     const connectionName = assistants.get(id)?.connectionName;

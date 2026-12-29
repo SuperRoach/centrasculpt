@@ -28,13 +28,14 @@ To remove the connector, disconnect, remove its MCP entry or extension from each
 
 ## Development
 
-Use an official Node.js 26 distribution with its license file on a build machine. End users do not need Node.js. From the repository root, build the editor first. On an existing development checkout keep any work in progress and avoid replacing dependencies in use by another build.
+Build with the official Node.js 26 distribution and its license file, plus Go 1.27. End users do not need either toolchain. From the repository root, build the editor first. On an existing development checkout keep any work in progress and avoid replacing dependencies in use by another build.
 
 ```sh
 npm ci --ignore-scripts
 npm --prefix desktop ci --ignore-scripts
 npm run build
 npm --prefix desktop run stage
+(cd desktop/native && go test -mod=readonly ./...)
 npm --prefix desktop test
 npm --prefix desktop run smoke
 node desktop/package.mjs
@@ -43,7 +44,8 @@ node desktop/package.mjs
 The last command packages the staged app. Use `npm --prefix desktop run package` to repeat staging and packaging after a source change. If the editor changed, rebuild it first. Run `npm --prefix desktop start` for a development window. The smoke test needs a graphical desktop, leaves setup screenshots under `work/connector/` and briefly uses port 43126. Close other connector instances before the test.
 
 - The staged shell serves only its own UI through a private Electron protocol. A sandboxed renderer has a narrow preload API. It opens only the bundled editor or the fixed Pliant website in the default browser.
-- The [Node single executable](https://nodejs.org/api/single-executable-applications.html) bundles the stdio adapter and SDK. It accepts one assistant label, ignores extra Node flags from the environment and uses same-user IPC. No credentials are copied into client settings.
+- The native stdio helper uses the Go MCP SDK. Staging generates `desktop/native/catalog.json` from the JavaScript adapter and embeds it for offline discovery. Run staging before Go tests and whenever the tool schemas change. Each chat needs its own stateful MCP session because a grant belongs to a single helper connection.
+- The local editor serves large assets from a single Brotli-compressed copy. Browsers that request uncompressed data get the original bytes. Keep the hidden `.br` directory and its index when inspecting builds. The website uses the regular production build.
 - Keep the helper path stable across updates. On macOS drag the app into Applications before setting up an assistant. The helper is under `Contents/Resources`. On Windows it sits beside the application executable. On Linux it lives in `/opt/Pliant Connector/resources`.
 - Preserve `http://127.0.0.1:43126` across releases so existing browser profiles can reopen local projects. A different port would address a different library.
 
@@ -61,7 +63,7 @@ Mac notarization is deferred until the stable release. See the [public preview a
 
 The filename prefix is `Pliant-Connector-<version>-`. Each build produces a `.sha256` file next to the installer. A signed Linux build also produces `.deb.asc`. Distribute the verified public key fingerprint separately. Keep installers outside the website’s `dist` directory.
 
-For local previews on Apple silicon, stage once and obtain the matching official [Node distribution](https://nodejs.org/dist/) archives. Check the Linux x64 and Windows x64 archives against that release’s signed SHA-256 list. Extract each under `work/connector/cross/`, preserving its versioned folder name. For example, Node 26.8.1 uses `node-v26.8.1-linux-x64/bin/node` and `node-v26.8.1-win-x64/node.exe`. Run `node desktop/cross-preview.mjs linux` and `node desktop/cross-preview.mjs win32`. These unsigned previews go to `work/connector/cross/<platform>/installers/`. Use native builds for release testing.
+For local previews on Apple silicon, stage once. Go cross-compiles the helper without external target runtimes. Run `node desktop/cross-preview.mjs linux` and `node desktop/cross-preview.mjs win32`. These unsigned previews go to `work/connector/cross/<platform>/installers/`. Use native builds for release testing.
 
 ## Before stable distribution
 

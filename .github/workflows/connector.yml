@@ -25,6 +25,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: desktop/native/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -36,6 +40,8 @@ jobs:
       - run: npm --prefix desktop ci --ignore-scripts
       - run: npm run build
       - run: npm --prefix desktop run stage
+      - run: go test -mod=readonly ./...
+        working-directory: desktop/native
       - run: npm --prefix desktop test
 
       - name: Build local candidates

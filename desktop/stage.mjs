@@ -1,10 +1,11 @@
 // Produce two small module graphs from source. The packaged app needs no node_modules.
-import { execFileSync } from "node:child_process";
-import { chmod, copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
 import pkg from "../package.json" with { type: "json" };
 import { schemaFingerprint } from "../scripts/agent-schemas.mjs";
+import { buildHelper, helperNotices } from "./build-helper.mjs";
+import { packEditor } from "./pack-editor.mjs";
 import { helperName } from "./setup.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -13,7 +14,6 @@ const app = join(staged, "app");
 const resources = join(staged, "resources");
 const dist = join(root, "dist");
 const binary = join(resources, helperName(process.platform));
-const helper = join(staged, "helper.mjs");
 
 async function verifyEditor() {
   const files = await readdir(join(dist, "assets"));
@@ -55,29 +55,6 @@ async function bundle(entry, outfile) {
   return Object.keys(metafile.inputs);
 }
 
-async function buildHelper() {
-  const inputs = await bundle("helper.mjs", helper);
-  const config = join(staged, "sea.json");
-  await writeFile(
-    config,
-    JSON.stringify({
-      main: helper,
-      mainFormat: "module",
-      output: binary,
-      disableExperimentalSEAWarning: true,
-      execArgvExtension: "none",
-    }),
-  );
-  execFileSync(process.execPath, ["--build-sea=" + config], { stdio: "inherit" });
-  await chmod(binary, 0o755);
-  if (process.platform === "darwin") {
-    // ARM requires a valid signature even in development. The distributor re-signs this
-    // nested executable along with the rest of the bundle for a release build.
-    execFileSync("codesign", ["--force", "--sign", "-", binary], { stdio: "inherit" });
-  }
-  return inputs;
-}
-
 async function buildUI() {
   const ui = join(app, "ui");
   await mkdir(ui, { recursive: true });
@@ -109,7 +86,7 @@ async function notices(inputs) {
     join(nodeDir, process.platform === "win32" ? "." : "..", "LICENSE"),
     "utf8",
   );
-  const texts = ["Node.js " + process.version + "\n" + nodeLicense];
+  const texts = ["Node.js " + process.version + "\n" + nodeLicense, await helperNotices()];
   for (const dir of [...modules].sort()) {
     const file = (await readdir(dir)).find((name) => /^licen[cs]e(\.md|\.txt)?$/i.test(name));
     const info = JSON.parse(await readFile(join(dir, "package.json")));
@@ -126,7 +103,7 @@ async function notices(inputs) {
 
 await mkdir(resources, { recursive: true });
 if (process.argv.includes("--helper")) {
-  await buildHelper();
+  await buildHelper(process.platform, binary);
 } else {
   await verifyEditor();
   for (const dir of [app, resources]) {
@@ -134,10 +111,10 @@ if (process.argv.includes("--helper")) {
     await mkdir(dir);
   }
   const inputs = await Promise.all([
-    buildHelper(),
     bundle("main.mjs", join(app, "main.mjs")),
     buildUI(),
-    cp(dist, join(resources, "editor"), { recursive: true }),
+    buildHelper(process.platform, binary),
+    packEditor(dist, join(resources, "editor")),
     ...(process.platform === "darwin" ? ["LICENSE", "LICENSES.chromium.html"] : []).map((name) =>
       copyFile(
         join(import.meta.dirname, "node_modules/electron/dist", name),
@@ -145,7 +122,7 @@ if (process.argv.includes("--helper")) {
       ),
     ),
   ]);
-  await notices(inputs.slice(0, 3).flat());
+  await notices(inputs.slice(0, 2).flat());
   await writeFile(
     join(app, "package.json"),
     JSON.stringify(

@@ -46,6 +46,7 @@ export async function makeInstaller(platform, staged) {
         ? { toolsets: { nsis: "1.2.1" } }
         : {}),
       asar: true,
+      compression: "maximum",
       electronFuses: {
         runAsNode: false,
         enableNodeOptionsEnvironmentVariable: false,
