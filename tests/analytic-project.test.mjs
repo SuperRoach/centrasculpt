@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { RecoveryBrowserWorker } from "../scripts/fixtures/node-recovery-worker.mjs";
-import { fillThreeMillion } from "../scripts/fixtures/sculpt-capacity.mjs";
+import { fillThreeAndHalfMillion } from "../scripts/fixtures/sculpt-capacity.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { LayerStack, SculptProject, SdfLayer } from "../work/test-build/layers.mjs";
 import { importNative, renameNative } from "../work/test-build/library-codec.mjs";
@@ -301,12 +301,12 @@ test("native save, reopen and recovery support every modelling layer at full ana
   }
 });
 
-test("native save and reopen admit exactly 3 million triangles including hidden layers", () => {
-  assert.equal(MAX_PROJECT_TRIANGLES, 3_000_000);
-  const clay = new SparseSDFVolume(103);
+test("native save and reopen admit exactly 3.5 million triangles including hidden layers", () => {
+  assert.equal(MAX_PROJECT_TRIANGLES, 3_500_000);
+  const clay = new SparseSDFVolume(109);
   const hidden = new SDFVolume(5, 1.6, false);
   hidden.values.fill(1);
-  fillThreeMillion(clay, hidden);
+  fillThreeAndHalfMillion(clay, hidden);
   assert.equal(
     validateSparseVoxels(clay) + validateVoxels(hidden.values, hidden.dimensions, hidden.extent),
     MAX_PROJECT_TRIANGLES,
@@ -328,9 +328,9 @@ test("native save and reopen admit exactly 3 million triangles including hidden 
   assert.throws(() => openSculptProject(data), /triangle budget/);
 
   // Refill the missing sample in the sparse layer, then exceed the cap by one more.
-  clay.writeVoxel(clay.index(99, 99, 99), -0.1);
+  clay.writeVoxel(clay.index(107, 107, 107), -0.1);
   assert.equal(validateSparseVoxels(clay), MAX_PROJECT_TRIANGLES);
-  clay.writeVoxel(clay.index(101, 101, 101), -0.1);
+  clay.writeVoxel(clay.index(105, 107, 107), -0.1);
   assert.throws(() => assertProjectTriangleBudget([layers[0]]), /triangle import limit/);
 });
 

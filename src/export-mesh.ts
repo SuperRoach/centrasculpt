@@ -1,3 +1,4 @@
+import { Color } from "three";
 import { edgeKey, simplifyPlanarPatches } from "./planar-patches";
 import type { VolumeTransform } from "./transform";
 import { MAX_PROJECT_TRIANGLES } from "./triangle-limits";
@@ -41,11 +42,18 @@ export type ExportChunk = {
 export type ExportSource = {
   name: string;
   layerId?: string;
+  /** sRGB #rrggbb swatch. Chunk colours already include this base in linear RGB. */
+  baseColour?: string;
   transform: VolumeTransform;
   step: number;
   chunks: ExportChunk[];
   current?: () => boolean;
 };
+const white = [1, 1, 1] as const;
+/** Fill chunks without paint in a mixed mesh at the same precision as sampled RGB. */
+export function exportVertexBase(source: ExportSource) {
+  return source.baseColour ? new Color(source.baseColour).toArray().map(Math.fround) : white;
+}
 export type ExportMesh = {
   name: string;
   layerId?: string;
@@ -126,6 +134,8 @@ export function exportAdmission(
   if (!Object.hasOwn(EXPORT_PRESETS, quality) || !Number.isFinite(maxBytes) || maxBytes <= 0)
     throw new Error("Invalid export quality or memory limit.");
   for (const source of sources) {
+    if (source.baseColour !== undefined && !/^#[0-9a-f]{6}$/i.test(source.baseColour))
+      throw new Error("Invalid export layer colour.");
     if (!(source.step > 0 && Number.isFinite(source.step)))
       throw new Error("Invalid export voxel spacing.");
     for (const c of source.chunks) {
@@ -250,14 +260,14 @@ async function optimiseMesh(
   work: ExportWork,
   options: { preserveWinding?: boolean; optimisedChunks?: boolean },
 ): Promise<ExportMesh> {
-  const corners = source.chunks.reduce((n, c) => n + exportCornerCount(c), 0),
+  const painted = source.chunks.some((c) => c.colours),
+    base = painted ? exportVertexBase(source) : white,
+    corners = source.chunks.reduce((n, c) => n + exportCornerCount(c), 0),
     stats = initialMeshStats(corners, quality);
   if (quality === "fast") {
     const positions = new Float32Array(corners * 3),
       normals = new Float32Array(corners * 3),
-      colours = source.chunks.some((c) => c.colours)
-        ? new Float32Array(corners * 3).fill(1)
-        : undefined;
+      colours = painted ? new Float32Array(corners * 3) : undefined;
     let offset = 0;
     for (const c of source.chunks)
       for (let i = 0, count = exportCornerCount(c); i < count; i += 5461) {
@@ -272,7 +282,7 @@ async function optimiseMesh(
               throw new Error("Non-finite export attributes.");
             positions[offset] = position;
             normals[offset] = normal;
-            if (c.colours) colours![offset] = c.colours[vertex + axis];
+            if (colours) colours[offset] = c.colours?.[vertex + axis] ?? base[axis];
           }
         }
       }
@@ -286,8 +296,7 @@ async function optimiseMesh(
       stats,
     };
   }
-  const painted = source.chunks.some((c) => c.colours),
-    colours: number[] = [];
+  const colours: number[] = [];
   const positions: number[] = [],
     normals: number[] = [],
     indices: number[] = [],
@@ -322,9 +331,9 @@ async function optimiseMesh(
           !Number.isFinite(nz)
         )
           throw new Error("Export source contains non-finite positions or normals.");
-        const r = chunk.colours?.[offset] ?? 1,
-          g = chunk.colours?.[offset + 1] ?? 1,
-          blue = chunk.colours?.[offset + 2] ?? 1;
+        const r = chunk.colours?.[offset] ?? base[0],
+          g = chunk.colours?.[offset + 1] ?? base[1],
+          blue = chunk.colours?.[offset + 2] ?? base[2];
         if (painted && !(r >= 0 && r <= 1 && g >= 0 && g <= 1 && blue >= 0 && blue <= 1))
           throw new Error("Invalid export colour.");
         // Hash only selects a short bucket. Compare all attributes exactly,

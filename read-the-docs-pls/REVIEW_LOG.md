@@ -2,6 +2,18 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="glb-layer-colours"></a>
+
+## 29 December 2026 · G02 · Keep Smiley’s colours in a GLB
+
+The paint guide described layer colours as a viewing aid. The paint and export pages now explain that GLB keeps layer colours and paint automatically in Fast, Standard and High, even in Clay view. The examples show where to look for Smiley’s freckles and which layer supplies the colour inside a Boolean cut.
+
+I checked the control labels and colour handling in the 0.10.16 working source. All 18 guide tests passed. Chromium checked 31 routes, search, keyboard navigation, both themes, accessibility and narrow layouts. The first-time reader check remains open.
+
+## 29 December 2026 · Eyes and eyelashes
+
+Updated the brush and export guides to 3.5 million triangles. All 18 guide checks passed. Chromium opened a 3,109,804-triangle portrait and selected a 338³ lash layer. A pointer stroke changed 11 pages and Undo restored all 11. Fast STL and painted GLB preserved the full 3.5 million triangles on Auto. A separate near-limit painted project with a hidden head copy required manual save.
+
 ## 29 December 2026 · Hair and eyebrows
 
 Updated the sculpt and export guides for the shared 3 million triangle limit. All 18 guide checks passed. Chromium opened a 40-layer portrait at 2,595,896 triangles and Undo restored every field page after a brush stroke. The Fast STL and GLB tests reached exactly 3 million triangles on Auto. A single layer near that limit still exceeded the Move memory budget.

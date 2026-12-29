@@ -2,7 +2,15 @@
 
 For the current desktop default, see [Curved surface reduction in High STL](EXPERIMENTAL_CURVED_DETAIL.md). The measurements here cover the earlier High path. To reproduce those files in the dialog, turn off **Advanced settings → Reduce curved surfaces**. Calibrated printable parts already bypass the additional step.
 
-The benchmarks below predate the [Phase 11.9 capacity changes](PHASE_11_9_SCULPT_CAPACITY.md). The integrated Fast preset admits up to 3,000,000 triangles for STL and GLB. Standard and High retain their 600,000 and 500,000 limits. Memory admission applies to every preset. The STL continuity check uses the bit width of the largest welded vertex ID, including meshes with more than 4,194,304 distinct vertices.
+The benchmarks below predate the [Phase 11.9 capacity changes](PHASE_11_9_SCULPT_CAPACITY.md). The integrated Fast preset admits up to 3,500,000 triangles for STL and GLB. Standard and High retain their 600,000 and 500,000 limits. Memory admission applies to every preset. The STL continuity check uses the bit width of the largest welded vertex ID, including meshes with more than 4,194,304 distinct vertices.
+
+Run `node scripts/fast-export-capacity-smoke.mjs --full-chromium` after a production build to check the current ceiling. A painted 3,500,000-triangle indexed layer used Auto 768 MiB for both formats. The downloaded Fast STL and GLB preserved every position and the GLB also preserved every vertex colour. Both declined a fixed 384 MiB budget. Fully expanded triangle arrays with paint can still exceed the top tier at the same triangle count.
+
+## GLB colours
+
+Since 0.10.16, Fast, Standard and High use each layer's sRGB swatch independently of the viewport mode. Solid layers share a material when their colours match. The exporter converts the swatch to a linear glTF base colour. On painted layers it blends paint over that base and writes the result to `COLOR_0` with a white material. Both routes keep the standard export roughness and metalness.
+
+Unified Boolean GLB uses the colour of the layer that supplies each surface, including a cutter on a subtraction face. A uniform result uses a solid material. Mixed colours use vertex sampling at the evaluated mesh resolution, so a transition can interpolate across a triangle. High preserves vertex colour boundaries by skipping planar simplification on those meshes. STL remains geometry only.
 
 ## Recommendation
 

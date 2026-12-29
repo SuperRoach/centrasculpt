@@ -7,7 +7,7 @@ import { type ProjectSettings, saveSculptProject } from "./project";
 import { MAX_NATIVE_DECODE_BYTES } from "./project-format";
 import { type MaskSnapshot, sculptMask } from "./sculpt-mask";
 import { type PaintSnapshot, sculptPaint } from "./sculpt-paint";
-import { type SparsePageSnapshot, SparseSDFVolume } from "./sparse-sdf";
+import { SDF_PAGE_MEMORY, type SparsePageSnapshot, SparseSDFVolume } from "./sparse-sdf";
 import type { ToolPreferences } from "./tool-preferences";
 import { volumeSampleCount } from "./volume-store";
 export type ProjectSnapshot<Page = Float32Array> = {
@@ -77,25 +77,29 @@ export async function captureProject(
   );
   if (adaptiveBytes || layers.localDetailReady)
     maxBytes = Math.min(maxBytes, layers.growthLimits.maxTransientBytes ?? Infinity);
-  // Sparse snapshots transfer to the worker, where hydration borrows the same
-  // page buffers. Allow one field each for the snapshot, archive and staging.
-  const fields = layers.project.layerStack.layers.reduce(
-      (n, { volume }) =>
-        n +
-        (volume instanceof SparseSDFVolume
-          ? volume.pageMemoryBytes * 3
-          : volumeSampleCount(volume) * 16),
+  let fields = 0,
+    sparseScratch = 0;
+  for (const { volume } of layers.project.layerStack.layers) {
+    if (volume instanceof SparseSDFVolume) {
+      // Hydration borrows transferred pages. Charge full expanded pages for
+      // both the snapshot and the archive, including packed and hidden layers.
+      const bytes = volume.allocatedPages * SDF_PAGE_MEMORY;
+      fields += 2 * bytes;
+      // Validation and ordered writes to the final DataView visit one layer
+      // at a time, so a single largest field covers temporary page indexing.
+      sparseScratch = Math.max(sparseScratch, bytes);
+    } else fields += volumeSampleCount(volume) * 16;
+  }
+  const temporaryBytes =
+    fields +
+    sparseScratch +
+    (adaptiveBytes ? adaptiveBytes * 4 + nativeScratch : 0) +
+    layers.project.layerStack.layers.reduce(
+      (n, l) => n + (sculptMask(l.volume).memoryBytes + sculptPaint(l.volume).memoryBytes) * 3,
       0,
-    ),
-    temporaryBytes =
-      fields +
-      (adaptiveBytes ? adaptiveBytes * 4 + nativeScratch : 0) +
-      layers.project.layerStack.layers.reduce(
-        (n, l) => n + (sculptMask(l.volume).memoryBytes + sculptPaint(l.volume).memoryBytes) * 3,
-        0,
-      ) +
-      65536 +
-      (display?.references?.reduce((n, r) => n + r.bytes.byteLength, 0) ?? 0) * 4;
+    ) +
+    65536 +
+    (display?.references?.reduce((n, r) => n + r.bytes.byteLength, 0) ?? 0) * 4;
   if (layers.trackedBytes + layers.composite.trackedBytes + temporaryBytes > maxBytes)
     throw new RecoveryMemoryError(
       "Recovery memory safety estimate reached. Use Save in Browser or Download current. Last checkpoint kept.",

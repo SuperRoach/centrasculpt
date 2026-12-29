@@ -111,8 +111,10 @@ test("native budget counts hidden voxel-backed primitive caches and rejects a ba
     });
   });
   // Fill the remaining budget with a single field, leaving spare layer slots.
-  const padding = new SparseSDFVolume(101);
-  fillIsolated(padding, 50, Math.floor((MAX_PROJECT_TRIANGLES - 2 * 74_424) / 24));
+  const count = Math.floor((MAX_PROJECT_TRIANGLES - 2 * 74_424) / 24);
+  const side = Math.ceil(Math.cbrt(count));
+  const padding = new SparseSDFVolume(2 * side + 1);
+  fillIsolated(padding, side, count);
   sources.push(new SdfLayer(padding, { order: 2, visible: false }));
   const project = new SculptProject(new LayerStack(sources), structuredClone(settings));
   const editor = new IndependentLayers(project);

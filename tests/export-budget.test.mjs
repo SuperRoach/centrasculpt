@@ -109,7 +109,7 @@ for (const [quality, limit, perCorner] of [
 }
 test("Manual budgets never escalate for any preset", () => {
   for (const [quality, triangles] of [
-    ["fast", 3_000_000],
+    ["fast", 3_500_000],
     ["standard", 600_000],
     ["high", 500_000],
   ]) {
@@ -141,7 +141,7 @@ test("Fast counts snapshot bytes for unreferenced vertices before copying an ind
     );
   }
 });
-test("Fast charges every painted non-indexed snapshot copy at three million triangles", () => {
+test("Fast counts every painted snapshot copy and refuses oversized buffers within the triangle cap", () => {
   const values = new Float32Array(10_000 * 9);
   // Snapshotting copies each view even when input buffers alias.
   const chunks = Array.from({ length: 300 }, () => ({
@@ -160,6 +160,10 @@ test("Fast charges every painted non-indexed snapshot copy at three million tria
     assert.equal(remaining, estimated);
     assert.equal(exportAdmission(mesh, "fast", remaining, format).estimatedBytes, estimated);
     assert.throws(() => auto().encoderBytes(mesh, format, () => 128 * MiB), /more than 768 MiB/);
+    // The full 3.5M non-indexed, painted input and required working space
+    // together exceed the top tier, even before adding the open editor.
+    const full = [{ step: 0.1, chunks: [...chunks, ...chunks.slice(0, 50)] }];
+    assert.throws(() => auto().encoderBytes(full, format, () => 0), /more than 768 MiB/);
   }
 });
 test("Optional curved reduction is bounded independently of the preset", () => {
@@ -192,9 +196,9 @@ test("Auto accounts for the smaller detail workspace and preserves fixed memory 
   );
 });
 
-test("Fast Auto stops above 768 MiB and 3M triangles, allowing only real reclaimed bytes", () => {
-  const mesh = [source(3_000_000)];
-  const overhead = EXPORT_MEMORY_MAX - 3_000_000 * 3 * (48 + 2) - (4096 + 1024 + 2 * 9 * 4);
+test("Fast Auto stops above 768 MiB and 3.5M triangles, allowing only real reclaimed bytes", () => {
+  const mesh = [source(3_500_000)];
+  const overhead = EXPORT_MEMORY_MAX - 3_500_000 * 3 * (48 + 2) - (4096 + 1024 + 2 * 9 * 4);
   assert(overhead > 100 * MiB);
   const b = auto();
   assert.equal(

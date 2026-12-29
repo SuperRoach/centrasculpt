@@ -64,7 +64,7 @@ test("native project restores layer colours by stable ID and display mode in a f
     const exported = runtime.exportGroup();
     try {
       assert.equal(exported.children.length, 1);
-      assert(exported.children[0].material.color.equals(runtime.neutral.color));
+      assert.equal(exported.children[0].material.color.getHexString(), "abcdef");
     } finally {
       exported.traverse((node) => {
         if (node.isMesh) node.geometry.dispose();

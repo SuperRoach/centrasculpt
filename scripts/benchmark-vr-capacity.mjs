@@ -1,4 +1,4 @@
-// Exercise the original, --2m, --2.5m and --3m surfaces against the installed editor limits.
+// Exercise the original, --2m, --2.5m, --3m and --3.5m surfaces against the installed editor limits.
 import "./compile-core.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,15 +9,19 @@ import { BrowserWorker } from "./fixtures/node-browser-worker.mjs";
 import { fillSpheres } from "./fixtures/sculpt-capacity.mjs";
 
 const mixed = process.argv.includes("--40-layers");
-const threeMillion = process.argv.includes("--3m");
+const threeAndHalf = process.argv.includes("--3.5m");
+const threeMillion = threeAndHalf || process.argv.includes("--3m");
 const highLoad = threeMillion || process.argv.includes("--2.5m") || mixed;
-const [radius, expected] = threeMillion
-  ? [31.40625, 2_995_704]
-  : highLoad
-    ? [28.609375, 2_493_504]
-    : process.argv.includes("--2m")
-      ? [25.62628173828125, 1_997_784]
-      : [22.1976318359375, 1_492_992];
+// Hollow tiles add an inner surface without joining adjacent spheres.
+const [radius, expected, innerRadius] = threeAndHalf
+  ? [31.40625, 3_496_608, 12.8]
+  : threeMillion
+    ? [31.40625, 2_995_704]
+    : highLoad
+      ? [28.609375, 2_493_504]
+      : process.argv.includes("--2m")
+        ? [25.62628173828125, 1_997_784]
+        : [22.1976318359375, 1_492_992];
 mkdirSync("work/vr-face", { recursive: true });
 const build = mkdtempSync("work/vr-face/capacity-");
 cpSync("work/test-build", build, { recursive: true });
@@ -38,11 +42,11 @@ const settings = {
   hardness: 0.6,
   camera: { position: [2, 2, 3], target: [0, 0, 0] },
 };
-assert.equal(MAX_PROJECT_TRIANGLES, 3_000_000);
+assert.equal(MAX_PROJECT_TRIANGLES, 3_500_000);
 console.log(build, MAX_PROJECT_TRIANGLES);
 function spheres() {
   const volume = new SparseSDFVolume(192);
-  fillSpheres(volume, radius);
+  fillSpheres(volume, radius, innerRadius);
   assert.equal(validateSparseVoxels(volume), expected);
   return saveSculptProject(createBaseProject(volume, settings));
 }
@@ -53,7 +57,7 @@ async function mixedLayers() {
   try {
     const source = editor.active.layer;
     for (let i = 0; i < 38; i++) {
-      if (threeMillion) editor.create(i < 10 ? 128 : 64, i >= 18);
+      if (threeMillion) editor.create(i < 10 ? 128 : 64, i >= (threeAndHalf ? 34 : 18));
       else editor.create(64, i >= 33);
     }
     const fine = await editor.refineLayer(source.id);
@@ -62,7 +66,7 @@ async function mixedLayers() {
     assert.equal(editor.project.layerStack.layers.length, 40);
     assert.equal(
       editor.sparseDiagnostics().publishedTriangles,
-      threeMillion ? 2_987_040 : 2_492_400,
+      threeAndHalf ? 3_491_616 : threeMillion ? 2_987_040 : 2_492_400,
     );
     assert.throws(() => editor.create(64, true), /40 independent layers/);
     return saveSculptProject(editor.project);
@@ -83,6 +87,11 @@ function digest(volume) {
   return hash.digest("hex");
 }
 const rows = [];
+function record(row) {
+  rows.push(row);
+  console.log(JSON.stringify(row));
+  writeFileSync(`${build}/results.json`, JSON.stringify(rows, null, 2));
+}
 let clay, move, brushPoint;
 async function trial(indexed, compact, worker) {
   globalThis.location = {
@@ -136,7 +145,23 @@ async function trial(indexed, compact, worker) {
     brushPoint ??= point.clone();
     const dab = performance.now();
     editor.beginStroke();
-    assert(editor.applyStrokeLocal(point, 0.09, "add", 0.8, 1 / 60, 0.6, true));
+    try {
+      assert(editor.applyStrokeLocal(point, 0.09, "add", 0.8, 1 / 60, 0.6, true));
+    } catch (error) {
+      // The optional non-indexed mesh can already exceed 256 MiB on open.
+      if (
+        !threeAndHalf ||
+        indexed ||
+        row.tracked <= 256 * 1024 ** 2 ||
+        !error.message.startsWith("Sparse edit exceeds the resident and transient memory budget.")
+      )
+        throw error;
+      editor.cancelStroke();
+      assert.equal(state(), before);
+      row.clayRefused = error.message;
+      record(row);
+      return;
+    }
     assert(editor.finishStroke());
     drain();
     row.clayMs = performance.now() - dab;
@@ -233,9 +258,7 @@ async function trial(indexed, compact, worker) {
       assert.equal(changeHistory(false), before);
       assert.equal(changeHistory(true), changed);
     }
-    rows.push(row);
-    console.log(JSON.stringify(row));
-    writeFileSync(`${build}/results.json`, JSON.stringify(rows, null, 2));
+    record(row);
   } finally {
     editor.dispose();
   }

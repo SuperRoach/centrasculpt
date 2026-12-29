@@ -62,7 +62,7 @@ Use 127³ for the nose and eye sockets, then refine again to 253³ and shrink
 the brush for eyelids and lips. Each copy hides its source. Undo restores it.
 
 Projects can hold 40 modelling layers and eight attached sculpt regions.
-All share a limit of 3 million voxel-surface triangles, including hidden
+All share a limit of 3.5 million voxel-surface triangles, including hidden
 copies. Memory and sparse page limits still apply. A 128³ start refines
 to 255³. A 192³ start can reach 383³ but leaves little space for growth on
 a full head. Keep a .form backup before moving to an older build.
@@ -372,7 +372,7 @@ includes these notices under `camera-ai/`.
 
 ## Saves, exports and deployment
 
-Native `.form` saves preserve editable project data. The Project Library uses browser storage, so download project files you want to keep independently of that browser profile. GLB is useful for moving meshes into other 3D software; STL and print diagnostics support printing workflows. See the [printing guide](docs/PHASE_5_3_PRINTING.md).
+Native `.form` saves preserve editable project data. The Project Library uses browser storage, so download project files you want to keep independently of that browser profile. GLB automatically carries layer colours and paint into other 3D software, even when you export from Clay view. Choose a viewer with vertex colour support to see the paint. STL and print diagnostics support printing workflows. See the [printing guide](docs/PHASE_5_3_PRINTING.md).
 
 To build the browser app and inspect the result locally:
 

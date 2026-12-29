@@ -64,6 +64,7 @@ export async function exportGlbAsync(
     copies.push({
       name: source.name,
       layerId: source.layerId,
+      baseColour: source.baseColour,
       transform: {
         position: [...source.transform.position],
         rotation: [...source.transform.rotation],

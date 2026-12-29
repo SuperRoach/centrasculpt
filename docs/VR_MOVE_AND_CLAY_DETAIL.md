@@ -87,7 +87,7 @@ The previous 1,000,000-triangle limit blocked recovery in the live tab. With the
 
 ### Testing larger projects locally
 
-The editor now allows **3,000,000 native triangles**. The exact boundary regression includes a hidden layer, rejection after adding another isolated sample, and refusal of an over-limit archive on open. Older builds can reject larger files. The 256 MiB working limits, file layout and independent export limits are unchanged.
+The editor now allows **3,500,000 native triangles**. The exact boundary regression includes a hidden layer, rejection after adding another isolated sample, and refusal of an over-limit archive on open. Older builds can reject larger files. The 256 MiB working limits, file layout and independent export limits are unchanged.
 
 An isolated Node build raised only the project triangle limit to 2,000,000 for the following comparison. The two synthetic cases each use one 192³ sparse field with 27 disjoint spheres. The sphere centers are 31.5, 95.5 and 159.5 along each sample axis. The radii are 22.1976318359375 and 25.62628173828125 samples, with positive distances beyond four samples left implicit. Each case starts from a fresh native archive, applies one radius 0.09 Clay dab, captures recovery data, reopens it, undoes the dab and tests a radius 0.12 Move pull by 0.035 units on a surface vertex. Tests ran on copies. The larger synthetic cases exercise capacity rather than face sculpting realism.
 
@@ -109,7 +109,7 @@ At 1,997,784 triangles the estimate including the small patch was 121.24 MiB aga
 
 ## Compact Move, sparse growth and XR batching
 
-At the time of this study the editor admitted **1,500,000 native triangles** across the whole project. Pliant 0.10.13 adopted the 2 million candidate. Pliant 0.10.14 raised the project limit to 2.5 million and 0.10.15 to 3 million. Keep the 256 MiB working guard, separate export limits, native format and 64³ → refined copy workflow. A file from a raised-limit experiment may fail to open in the regular editor.
+At the time of this study the editor admitted **1,500,000 native triangles** across the whole project. Pliant 0.10.13 adopted the 2 million candidate. Pliant 0.10.14 raised the project limit to 2.5 million, 0.10.15 to 3 million and 0.10.16 to 3.5 million. Keep the 256 MiB working guard, separate export limits, native format and 64³ → refined copy workflow. A file from a raised-limit experiment may fail to open in the regular editor.
 
 New sessions use indexed live geometry, compact Move, fast Move worker scheduling, faster sparse growth and faster broad Clay strokes. To isolate worker scheduling, compare the default URL with `?fastMove=0`. To restore the settings before the original three defaults changed, use `?indexedLiveMesh=0&compactMove=0&fastGrowth=0&fastMove=0&fastClay=0`. XR batching and mesh row reuse remain opt-in.
 

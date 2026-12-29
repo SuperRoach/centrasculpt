@@ -13,6 +13,7 @@ import {
   ExportWork,
   exportAdmission,
   exportCornerCount,
+  exportVertexBase,
   initialMeshStats,
   optimiseExportMesh,
 } from "./export-mesh";
@@ -20,6 +21,10 @@ import { transformMatrix } from "./transform";
 
 const clayColour = "#afbd94";
 const surface = { roughness: 0.68, metalness: 0.03 };
+// Vertex RGB already includes the underlying swatch, so use a white multiplier.
+function materialColour(source: ExportSource, painted: boolean) {
+  return painted ? undefined : (source.baseColour ?? clayColour);
+}
 export type GlbExportResult = {
   data: ArrayBuffer;
   stats: ExportMeshStats[];
@@ -41,12 +46,7 @@ export async function encodeExport(
   if (quality === "fast")
     return packFastGlb(sources, maxBytes, work, start, admission.estimatedBytes);
   const group = new Group(),
-    material = new MeshStandardMaterial({ color: clayColour, ...surface }),
-    paintMaterial = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      ...surface,
-    }),
+    materials = new Map<string | undefined, MeshStandardMaterial>(),
     stats: ExportMeshStats[] = [];
   let geometryBytes = 0,
     optimiserMs = 0;
@@ -67,7 +67,17 @@ export async function encodeExport(
         result.normals.byteLength +
         (result.colours?.byteLength ?? 0) +
         (result.indices?.byteLength ?? 0);
-      const mesh = new Mesh(geometry, result.colours ? paintMaterial : material),
+      const colour = materialColour(sources[i], !!result.colours);
+      let material = materials.get(colour);
+      if (!material) {
+        material = new MeshStandardMaterial({
+          color: colour ?? 0xffffff,
+          vertexColors: colour === undefined,
+          ...surface,
+        });
+        materials.set(colour, material);
+      }
+      const mesh = new Mesh(geometry, material),
         t = result.transform;
       mesh.name = result.name;
       if (result.layerId) mesh.userData.layerId = result.layerId;
@@ -98,8 +108,7 @@ export async function encodeExport(
     };
   } finally {
     for (const mesh of group.children) if (mesh instanceof Mesh) mesh.geometry.dispose();
-    material.dispose();
-    paintMaterial.dispose();
+    for (const material of materials.values()) material.dispose();
   }
 }
 
@@ -124,7 +133,7 @@ async function packFastGlb(
       max?: number[];
     }[] = [],
     bufferViews: { buffer: number; byteOffset: number; byteLength: number; target: number }[] = [];
-  const materials: boolean[] = [];
+  const materials: (string | undefined)[] = [];
   const normal = new Vector3();
   let geometryBytes = 0;
   for (const source of sources) {
@@ -173,8 +182,9 @@ async function packFastGlb(
       mesh: meshes.length,
       extras: source.layerId ? { layerId: source.layerId } : undefined,
     });
-    if (!materials.includes(painted)) materials.push(painted);
-    meshes.push({ primitives: [{ attributes, material: materials.indexOf(painted) }] });
+    const colour = materialColour(source, painted);
+    if (!materials.includes(colour)) materials.push(colour);
+    meshes.push({ primitives: [{ attributes, material: materials.indexOf(colour) }] });
   }
   const packingStart = performance.now();
   work.progress({ stage: "Packing GLB", completed: 0, total: layers.length });
@@ -189,9 +199,9 @@ async function packFastGlb(
       accessors,
       bufferViews,
       buffers: [{ byteLength: geometryBytes }],
-      materials: materials.map((painted) => ({
+      materials: materials.map((colour) => ({
         pbrMetallicRoughness: {
-          baseColorFactor: painted ? undefined : [...new Color(clayColour).toArray(), 1],
+          baseColorFactor: colour === undefined ? undefined : [...new Color(colour).toArray(), 1],
           metallicFactor: surface.metalness,
           roughnessFactor: surface.roughness,
         },
@@ -214,6 +224,7 @@ async function packFastGlb(
   view.setUint32(20 + jsonSize, geometryBytes, true);
   view.setUint32(24 + jsonSize, 0x004e4942, true);
   for (const { source, normalize, count, painted, offset } of layers) {
+    const base = exportVertexBase(source);
     let dest = binary + offset;
     for (const chunk of source.chunks) {
       for (let i = 0, n = exportCornerCount(chunk); i < n; i++, dest += 12) {
@@ -228,7 +239,7 @@ async function packFastGlb(
           const pos = dest + a * 4;
           view.setFloat32(pos, chunk.positions[at + a], true);
           view.setFloat32(pos + count * 12, normal.getComponent(a), true);
-          if (painted) view.setFloat32(pos + count * 24, chunk.colours?.[at + a] ?? 1, true);
+          if (painted) view.setFloat32(pos + count * 24, chunk.colours?.[at + a] ?? base[a], true);
         }
       }
     }

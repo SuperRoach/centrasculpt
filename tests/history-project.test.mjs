@@ -4,6 +4,7 @@ import { SculptHistory } from "../work/test-build/history.mjs";
 import {
   cameraForProjectSave,
   MAX_PROJECT_BYTES,
+  MAX_PROJECT_TRIANGLES,
   openProject,
   saveProject,
 } from "../work/test-build/project.mjs";
@@ -253,7 +254,8 @@ test("invalid import leaves existing sculpture and its history untouched", () =>
   assert.deepEqual(loaded.volume.values, before);
 });
 test("pathological surface complexity is rejected before mesh extraction", () => {
-  const n = 65,
+  // Each of the (n - 3)³ interior checkerboard cells contributes 12 triangles.
+  const n = Math.floor(Math.cbrt(MAX_PROJECT_TRIANGLES / 12)) + 4,
     v = new SDFVolume(n);
   for (let z = 1; z < n - 1; z++)
     for (let y = 1; y < n - 1; y++)

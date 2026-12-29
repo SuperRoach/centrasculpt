@@ -1,5 +1,93 @@
 # Pliant development status
 
+## 29 December 2026 · Pliant 0.10.16 · GLB layer colours and a 3.5 million triangle limit
+
+### 1. What changed
+
+Fast, Standard and High GLB preserve layer colours and paint even in Clay
+view. Separate meshes keep their swatches. A unified Boolean result takes
+each surface colour from its contributing layer, including cut faces.
+
+Sculpting, native save, recovery and Fast STL and GLB use a shared
+3,500,000-triangle limit across 40 modelling layers. Hidden layers and
+attached detail count. The warning begins at 2,975,000. Files above
+3 million triangles need 0.10.16 or later.
+
+### 2. Architectural decisions
+
+The export snapshot carries the swatch by layer ID and checks for colour
+changes while the worker runs. Solid layers share materials by swatch.
+Painted meshes use linear RGB over the layer base and a white material.
+Uniform Boolean results retain planar optimisation. Mixed results sample
+vertex colours on the evaluated mesh. STL and preview behaviour are unchanged.
+
+Recovery reserves expanded sparse pages for the snapshot and archive,
+including packed and hidden sources. Validation and ordered writes visit
+one layer at a time, so scratch space covers the largest sparse layer.
+The 256 MiB guard and native format are unchanged. Direct GLB export
+counts sampled paint arrays retained alongside the private worker copy.
+Standard and High still admit 600,000 and 500,000 triangles respectively.
+Intermediate Boolean geometry remains capped at 2 million.
+
+### 3. Build and test results
+
+`npm run check` passed formatting, lint, strict TypeScript, production
+build and 2,505 tests. Biome reported 32 formatting warnings and 923 lint
+warnings, including stale browser profile links. All 63 quick tests and
+17 guide checks in this commit passed. Chromium verified the export controls, print
+plate workflow and 31 guide pages. Worker tests reopened Fast, Standard
+and High GLBs from a saved Clay view and checked swatches, partial paint,
+hidden layers and selected-layer recolouring. A separate Boolean test
+checked the colour inside a cut and the single-material shortcut.
+
+`node scripts/fast-export-capacity-smoke.mjs --full-chromium` verified
+3,500,000 triangles at Auto 768 MiB in Fast STL and painted Fast GLB.
+Both downloads reproduced the source positions. GLB also preserved
+every colour. Both refused fixed 384 MiB. The smaller fixtures retained
+their 256 and 384 MiB choices.
+
+### 4. Benchmarks and regressions
+
+- In Chromium, Mira exported at actual size using Fast GLB, all visible
+  layers and Auto 768 MiB. The untouched 287,889,016-byte download reopened
+  as 40 named meshes and 3,109,804 triangles. All 26 solid swatches and
+  5,329,332 vertex colours across 14 painted meshes matched the native
+  sculpt. The binary geometry matched the earlier manually coloured GLB
+  byte for byte. The new file uses metre-calibrated node transforms.
+- `node --expose-gc scripts/benchmark-vr-capacity.mjs --3.5m --40-layers`
+  started at 3,491,616 triangles. Clay reached 3,496,140 and estimated
+  recovery memory was 244.87 MiB. Compact Move reconstructed 24,187
+  voxels identically in worker and cooperative modes. In a separate
+  41-pose XR simulation, a mirrored lid and four lashes reached 3,497,644.
+  The recovery worker reproduced the 51,386,179-byte archive exactly.
+- Rebuilding ten eye layers in Mira and replaying 132 sculpt strokes
+  and four paint strokes produced 3,109,804 triangles. Node, worker
+  recovery and the Chromium replay produced the same 39,816,975-byte
+  native file. Estimated recovery memory was 246.4 MiB with history.
+  A fresh pointer stroke on a 338³ lash layer changed 11 field pages.
+  Undo restored every sample. The 40-mesh Fast GLB and 200 mm Fast STL
+  retained the triangle count. STL reported no blocking checks.
+
+### 5. Known limitations and blockers
+
+Paint and multicolour Boolean results need a viewer that supports vertex
+colours. Colour transitions on a unified mesh follow its sampling resolution.
+
+At 3,496,608 triangles on one indexed layer, Clay and recovery passed
+but Move exceeded the reconstruction budget. Disabling indexed live
+meshes exhausted the working budget before Clay. A separate painted
+portrait stress case with a hidden face copy reached 3,499,640 and
+required manual save. Physical Quest performance remains unverified.
+
+### 6. Next recommendations
+
+Keep Mira as a large Fast GLB fixture. Use the smaller saved-project tests
+for Standard and High, which have lower triangle limits.
+
+Measure real controller latency and recovery on a physical Quest.
+Compare single-layer Move memory with the mixed-layer case and profile
+paint history for repeated short iris highlights.
+
 ## 29 December 2026 · Pliant 0.10.15 · Hair and brows at 3 million triangles
 
 ### 1. What changed

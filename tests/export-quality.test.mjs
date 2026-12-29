@@ -95,6 +95,7 @@ const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0],
 test("Fast GLB matches Three for indexed paint, transforms, layer IDs and normalized normals", async () => {
   const painted = source(triangle, [0, 0, 0, 0, 0, 2, 0, 1, 1]);
   painted.name = "Détail 色";
+  painted.baseColour = "#ff8000";
   painted.layerId = "paint-1";
   painted.transform = {
     position: [1, 0.25, -0.5],
@@ -143,7 +144,16 @@ test("Fast GLB matches Three for indexed paint, transforms, layer IDs and normal
     }));
   const baseline = await new GLTFExporter().parseAsync(group, { binary: true });
   const result = await encodeExport(sources, "fast", EXPORT_MEMORY_LIMIT);
-  assert.deepEqual(await inspect(result.data), await inspect(baseline));
+  const reloaded = await inspect(result.data);
+  assert.deepEqual(reloaded, await inspect(baseline));
+  const fallback = reloaded[0].attributes.color.slice(-3);
+  assert.equal(fallback[0], 1);
+  assert(Math.abs(fallback[1] - 0.21586) < 1e-5);
+  assert.equal(fallback[2], 0);
+  await assert.rejects(
+    encodeExport([{ ...painted, baseColour: "oops" }], "fast", EXPORT_MEMORY_LIMIT),
+    /layer colour/,
+  );
   assert.deepEqual(sources, before);
   const abort = new AbortController();
   const work = new ExportWork(
@@ -191,13 +201,13 @@ test("larger export budgets are opt-in, bounded and retain triangle safety limit
   );
 });
 test("Fast GLB and STL admit the viewport limit across layers and reject over-budget work before copying", async () => {
-  assert.equal(MAX_PROJECT_TRIANGLES, 3_000_000);
+  assert.equal(MAX_PROJECT_TRIANGLES, 3_500_000);
   const indexed = (n) => {
     const s = source(triangle, up);
     s.chunks[0].indices = new Uint16Array(n * 3);
     return s;
   };
-  const sources = [indexed(2_500_000), indexed(500_000)];
+  const sources = [indexed(3_000_000), indexed(500_000)];
   const high = exportMemoryBudget(768);
   const glb = exportAdmission(sources, "fast", high, "glb");
   const stl = exportAdmission(sources, "fast", high, "stl");
@@ -222,7 +232,7 @@ test("Fast GLB and STL admit the viewport limit across layers and reject over-bu
     }
     await assert.rejects(
       exportGlbAsync([...sources, source(triangle, up)], "fast", { maxBytes: high, stlMM }),
-      /Too many triangles.*3000001.*3000000.*Export fewer layers/,
+      /Too many triangles.*3500001.*3500000.*Export fewer layers/,
     );
   }
 });

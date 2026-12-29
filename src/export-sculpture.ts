@@ -152,10 +152,16 @@ export async function exportSculpture(
               display.precision.millimetresPerUnit * sizing.scale,
             );
           exportStage = "mesh encoding";
+          // Direct GLB sources sample fresh paint arrays outside the live mesh.
+          // They stay resident alongside the private snapshot sent to the worker.
+          let directPaintBytes = 0;
+          if (!prepared && format === "glb")
+            for (const source of sources)
+              for (const chunk of source.chunks) directPaintBytes += chunk.colours?.byteLength ?? 0;
           const maxBytes = budget.encoderBytes(
             sources,
             format,
-            prepared?.retainedBytes ?? (() => layers.trackedBytes),
+            prepared?.retainedBytes ?? (() => layers.trackedBytes + directPaintBytes),
             prepared ? (shortfall) => layers.reclaimExportDisplayBytes(shortfall) : undefined,
             curvedReduction,
           );

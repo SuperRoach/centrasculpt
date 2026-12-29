@@ -1166,3 +1166,47 @@ test("sparse recovery transfers one detached field and refuses a byte below its 
     l.dispose();
   }
 });
+
+test("recovery budgets every expanded field and shares scratch across sparse layers", async () => {
+  const first = new SparseSDFVolume(17),
+    hidden = new SparseSDFVolume(24),
+    last = new SparseSDFVolume(17),
+    dense = new SDFVolume(17);
+  first.writeVoxel(first.index(1, 1, 1), -0.1);
+  for (const x of [1, 9, 17])
+    for (const y of [1, 9, 17])
+      for (const z of [1, 9, 17]) hidden.writeVoxel(hidden.index(x, y, z), -0.1);
+  hidden.compactExactPages();
+  assert(hidden.packedPageMemoryBytes < hidden.pageMemoryBytes);
+  for (const x of [1, 9]) last.writeVoxel(last.index(x, 1, 1), -0.1);
+  const project = createBaseProject(first, settings);
+  project.layerStack.insert(new SdfLayer(hidden, { order: 1, visible: false }));
+  project.layerStack.insert(new SdfLayer(dense, { order: 2 }));
+  project.layerStack.insert(new SdfLayer(last, { order: 3 }));
+  const l = new IndependentLayers(project);
+  try {
+    const sparse = first.pageMemoryBytes + hidden.pageMemoryBytes + last.pageMemoryBytes;
+    const bytes = 2 * sparse + hidden.pageMemoryBytes + 4 * dense.values.byteLength + 65536;
+    const total = l.trackedBytes + l.composite.trackedBytes + bytes;
+    const capture = (limit) =>
+      captureProject(
+        l,
+        settings,
+        undefined,
+        undefined,
+        new AbortController().signal,
+        () => true,
+        limit,
+      );
+    await assert.rejects(capture(total - 1), /Recovery memory/);
+    assert.equal(l.backgroundBytes, 0);
+    const { snapshot, temporaryBytes } = await capture(total);
+    assert.equal(temporaryBytes, bytes);
+    assert.equal(l.backgroundBytes, bytes);
+    const transferred = structuredClone(snapshot, { transfer: projectFieldBuffers(snapshot) });
+    assert.deepEqual(saveSculptProject(hydrateProject(transferred)), saveSculptProject(project));
+  } finally {
+    l.backgroundBytes = 0;
+    l.dispose();
+  }
+});

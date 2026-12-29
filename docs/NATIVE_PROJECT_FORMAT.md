@@ -160,7 +160,7 @@ interoperability with older builds or an untested platform is required.
   13,824 resident pages per layer and 1,153 samples per expanded axis.
 - Analytic reconstruction allows one full 63³ cache for each of the 40
   modelling layers (`40 × 63³ = 10,001,880` samples).
-  Native saves, recovery and reopening share a 3,000,000-triangle limit
+  Native saves, recovery and reopening share a 3,500,000-triangle limit
   across voxel-backed surfaces, including hidden operands and local detail.
   The file layout is unchanged. Older builds can reject files over their
   previous layer, grid or triangle limits.

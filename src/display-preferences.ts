@@ -33,7 +33,7 @@ export type ProjectDisplayPreferences = {
   references?: ReferenceImage[];
   components?: ComponentReference[];
 };
-/** Optional native-project display metadata, kept separate from SDF data and export materials. */
+/** Optional native-project display metadata. GLB uses the layer swatches independently of viewport mode. */
 export function validateProjectDisplay(
   value: unknown,
   layerIds: readonly string[],

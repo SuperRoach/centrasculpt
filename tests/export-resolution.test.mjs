@@ -134,6 +134,58 @@ test("export layout ignores empty dense volumes and primitive cache padding with
     e.dispose();
   }
 });
+test("unified GLB uses solid and cutter swatches even in Clay view", async () => {
+  const body = box(3, 2, 2, 0);
+  const cutter = box(1, 3, 1, 1, [0, 0, 0], "difference");
+  const editor = new IndependentLayers(
+    new SculptProject(new LayerStack([body, cutter]), structuredClone(settings)),
+  );
+  const prepare = (format) =>
+    prepareBooleanExport(editor, editor.project, undefined, format, undefined, undefined, 64);
+  try {
+    editor.display.mode = "clay";
+    editor.setLayerColour(body.id, "#ff0000");
+    editor.setLayerColour(cutter.id, "#0000ff");
+    const result = await prepare(false);
+    try {
+      const glb = await encodeExport(result.sources, "fast", result.availableBytes());
+      const { scene } = await readGlb(glb.data);
+      const mesh = scene.getObjectByProperty("isMesh", true);
+      assert.equal(mesh.material.color.getHex(), 0xffffff);
+      const rgb = mesh.geometry.getAttribute("color");
+      const position = mesh.geometry.getAttribute("position");
+      let outer = 0,
+        inner = 0;
+      for (let i = 0; i < position.count; i++) {
+        const x = Math.abs(position.getX(i)),
+          z = Math.abs(position.getZ(i));
+        if (x > 1.3) {
+          assert.equal(rgb.getX(i), 1);
+          outer++;
+        } else if (Math.max(x, z) < 0.6 && Math.abs(position.getY(i)) < 0.7) {
+          assert.equal(rgb.getZ(i), 1);
+          inner++;
+        }
+      }
+      assert(outer > 0 && inner > 0);
+      editor.setLayerColour(cutter.id, "#ff0000");
+      assert.equal(result.sources[0].current(), false);
+    } finally {
+      result.dispose();
+    }
+    for (const format of [false, "geometry-only"]) {
+      const solid = await prepare(format);
+      try {
+        assert.equal(solid.sources[0].baseColour, format === false ? "#ff0000" : undefined);
+        assert(solid.sources[0].chunks.every((c) => !c.colours));
+      } finally {
+        solid.dispose();
+      }
+    }
+  } finally {
+    editor.dispose();
+  }
+});
 test("192 and 256 export grids preserve holder dimensions/topology/native bytes and 256 gives finer spacing", async () => {
   const e = fixture(),
     before = saveSculptProject(e.project),

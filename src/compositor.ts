@@ -1004,12 +1004,18 @@ export class BooleanComposite {
       this.invalidate();
     }
   }
-  private sourceMetadata(layers = this.project.layerStack.compositionLayers) {
-    const colours =
-      this.options.colours !== false &&
+  private needsColours(layers: readonly SdfLayer[]) {
+    // Staged exports can explicitly request colour even on unpainted solids.
+    // The interactive preview only samples colour when the scene needs it.
+    return (
+      this.options.colours ??
       layers.some(
         (l) => l.booleanModifiers?.length || l.array?.enabled || !sculptPaint(l.volume).empty,
-      );
+      )
+    );
+  }
+  private sourceMetadata(layers = this.project.layerStack.compositionLayers) {
+    const colours = this.needsColours(layers);
     return layers.map((l) => ({
       pose: l.transform,
       source: [
@@ -1410,11 +1416,7 @@ export class BooleanComposite {
           this.options.refinement.slots,
         );
     }
-    const needsColours =
-      this.options.colours !== false &&
-      layers.some(
-        (l) => l.booleanModifiers?.length || l.array?.enabled || !sculptPaint(l.volume).empty,
-      );
+    const needsColours = this.needsColours(layers);
     const colour = needsColours ? prepareCompositeColour(layers, this.paintBase) : undefined;
     const totalSamples = regions.reduce(
       (total, region) =>

@@ -5483,6 +5483,10 @@ export class IndependentLayers {
       this.movePending = false;
     }
   }
+  /** Clay mode changes the viewport only. Always export the layer's own swatch. */
+  exportLayerColour(layer: SdfLayer): string {
+    return this.display.colour(this.project.id, layer.id, layer.order);
+  }
   /** Borrow committed SDF-derived chunk buffers, never display/GPU deformation helpers.
    * Snapshotting owns copies; guards reject edits/replacement while those copies are made. */
   exportSources(scope: "visible" | "selected" = "visible", includePaint = true): ExportSource[] {
@@ -5535,12 +5539,15 @@ export class IndependentLayers {
         volume = runtime.volume,
         revision = runtime.surface.revision,
         paintRevision = sculptPaint(volume).revision,
+        baseColour = includePaint ? this.exportLayerColour(layer) : undefined,
+        paintBase = baseColour && !sculptPaint(volume).empty ? new Color(baseColour) : undefined,
         metadata = JSON.stringify(layer.metadata());
       if (runtime.mesher.pendingChunks)
         throw new Error("Wait for committed surface meshing before exporting.");
       return {
         name: layer.name,
         layerId: layer.id,
+        baseColour,
         step: volume.step / (layer.adaptive?.factor ?? 1),
         transform: copyTransform(layer.transform),
         chunks: runtime
@@ -5550,10 +5557,7 @@ export class IndependentLayers {
             positions: geometry.getAttribute("position").array as Float32Array,
             normals: geometry.getAttribute("normal").array as Float32Array,
             indices: geometry.index?.array as Uint16Array | Uint32Array | undefined,
-            colours:
-              !includePaint || sculptPaint(volume).empty
-                ? undefined
-                : paintColours(geometry, volume, runtime.paintSurface.base),
+            colours: paintBase ? paintColours(geometry, volume, paintBase) : undefined,
           })),
         current: () =>
           selection() === selectionKey &&
@@ -5566,6 +5570,7 @@ export class IndependentLayers {
           runtime.volume === volume &&
           runtime.surface.revision === revision &&
           sculptPaint(volume).revision === paintRevision &&
+          (!includePaint || this.exportLayerColour(layer) === baseColour) &&
           !runtime.mesher.pendingChunks &&
           JSON.stringify(layer.metadata()) === metadata,
       };
@@ -5600,16 +5605,21 @@ export class IndependentLayers {
       const r = this.runtime(layer.id);
       if (layer.adaptive) r.exportUpdates();
       const mesh = buildExportMesh(r.surface.group, this.neutral, "local");
-      if (!sculptPaint(r.volume).empty) {
-        mesh.geometry.setAttribute(
-          "color",
-          new BufferAttribute(paintColours(mesh.geometry, r.volume, r.paintSurface.base), 3),
-        );
-        mesh.material = this.paintedExport;
-      }
       if (!mesh.geometry.getAttribute("position").count) {
         mesh.geometry.dispose();
         continue;
+      }
+      const base = new Color(this.exportLayerColour(layer));
+      if (sculptPaint(r.volume).empty) {
+        const material = this.neutral.clone();
+        material.color.copy(base);
+        mesh.material = material;
+      } else {
+        mesh.geometry.setAttribute(
+          "color",
+          new BufferAttribute(paintColours(mesh.geometry, r.volume, base), 3),
+        );
+        mesh.material = this.paintedExport;
       }
       mesh.name = layer.name;
       mesh.userData.layerId = layer.id;

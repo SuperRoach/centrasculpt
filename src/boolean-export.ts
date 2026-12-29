@@ -1,4 +1,4 @@
-import { MeshBasicMaterial } from "three";
+import { Color, MeshBasicMaterial } from "three";
 import { overlaySources } from "./assembly";
 import { BooleanComposite } from "./compositor";
 import { ExportBudget } from "./export-budget";
@@ -12,6 +12,7 @@ import {
 import type { RefinementOptions, RefinementStats } from "./export-refinement";
 import type { IndependentLayers } from "./independent-layers";
 import { LayerStack, SculptProject } from "./layers";
+import { sculptPaint } from "./sculpt-paint";
 
 /** Selecting a mark for printing means its parent with all visible overlays. */
 export function selectedOverlayProject(project: SculptProject) {
@@ -79,6 +80,24 @@ export async function prepareBooleanExport(
   const budget =
     typeof memoryLimit === "number" ? new ExportBudget("fast", memoryLimit) : memoryLimit;
   if (resolution !== 64) exportResolution(resolution);
+  // A uniform result can use a single material and keep High's planar optimisation.
+  // Include hidden modifier operands, which may supply the colour on a cut face.
+  let solidColour: string | undefined;
+  if (format === false) {
+    const all = project.layerStack.layers;
+    const cutters = new Set(
+      all.flatMap((l) =>
+        (l.booleanModifiers ?? []).filter((m) => m.enabled).map((m) => m.sourceId),
+      ),
+    );
+    const operands = all.filter((l) => l.visible || cutters.has(l.id));
+    const swatch = operands.length && layers.exportLayerColour(operands[0]);
+    if (
+      swatch &&
+      operands.every((l) => sculptPaint(l.volume).empty && layers.exportLayerColour(l) === swatch)
+    )
+      solidColour = swatch;
+  }
   const revision = layers.sourceRevision,
     current = () => ready() && layers.sourceRevision === revision,
     work = new ExportWork(signal, current, progress, true),
@@ -116,11 +135,11 @@ export async function prepareBooleanExport(
         work.check();
         work.progress({ stage: "Meshing evaluated SDF", completed, total });
       },
-      colours: format === false,
+      colours: format === false && !solidColour,
     });
   const editorBytes = () => layers.trackedBytes + layers.composite.trackedBytes;
   composite.availableBytes = (required) => budget.available(editorBytes(), required);
-  composite.paintBase = (layer) => layers.runtime(layer.id).paintSurface.base;
+  composite.paintBase = (layer) => new Color(layers.exportLayerColour(layer));
   const cancel = () => composite.dispose();
   signal?.addEventListener("abort", cancel, { once: true });
   const dispose = () => {
@@ -140,6 +159,7 @@ export async function prepareBooleanExport(
     const evaluatedResolution = composite.stats!.resolution;
     let sources = composite.exportSources(),
       ownedBytes = 0;
+    if (solidColour) for (const source of sources) source.baseColour = solidColour;
     const extractionMs = performance.now() - compactionStart,
       precompactionStart = performance.now();
     let removedTriangles = 0,

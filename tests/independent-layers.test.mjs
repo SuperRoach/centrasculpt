@@ -271,7 +271,7 @@ test("layer transforms remain unbaked in SDF storage and target world-space brus
   disposeExport(exported);
   c.dispose();
 });
-test("visible layers export as separate GLB meshes/nodes with neutral materials and no colour attributes", async () => {
+test("visible layers export as separate GLB nodes with their own solid material colours", async () => {
   const c = create(),
     a = c.active.layer,
     b = c.create(64),
@@ -284,7 +284,11 @@ test("visible layers export as separate GLB meshes/nodes with neutral materials 
   const group = c.exportGroup();
   assert.equal(group.children.length, 2);
   assert.notEqual(group.children[0].geometry, group.children[1].geometry);
-  assert(group.children.every((mesh) => mesh.material.color.equals(c.neutral.color)));
+  for (const mesh of group.children)
+    assert.equal(
+      mesh.material.color.getHexString(),
+      mesh.userData.layerId === a.id ? "ff0000" : "0000ff",
+    );
   assert(group.children.every((mesh) => !mesh.geometry.getAttribute("color")));
   const originalReader = globalThis.FileReader;
   globalThis.FileReader = class {

@@ -328,8 +328,8 @@ test("documentation source facts still match app bindings and limits", async () 
   const format = await read("../src/project-format.ts");
   assert.match(format, /MAX_PROJECT_LAYERS = 40;/);
   assert.match(format, /MAX_DETAIL_LAYERS = 8;/);
-  assert.match(await read("../src/triangle-limits.ts"), /MAX_PROJECT_TRIANGLES = 3_000_000;/);
-  assert.match(pages.find((p) => p.id === "brushes").body, /Refine a copy.*253³.*3,000,000/);
+  assert.match(await read("../src/triangle-limits.ts"), /MAX_PROJECT_TRIANGLES = 3_500_000;/);
+  assert.match(pages.find((p) => p.id === "brushes").body, /Refine a copy.*253³.*3,500,000/);
   assert.doesNotMatch(JSON.stringify(pages), /20-layer capacity|20-layer and sampling/);
   assert.match(await read("../src/export-mesh.ts"), /EXPORT_MEMORY_BUDGETS_MIB = \[256, 384, 768\]/);
   assert.ok((await read("../src/export-dialog.ts")).includes("Actual size (1:1)"));

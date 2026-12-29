@@ -1,3 +1,9 @@
+### Pliant 0.10.16 · 29 December 2026
+
+- GLB exports now keep each layer’s colour and paint automatically, even when you’re sculpting in Clay view.
+- Sculpt up to 3.5 million triangles across 40 layers. Hidden layers count too. Projects above 3 million triangles need this version or later.
+- Fast STL and GLB can export the full count when memory allows. Leave export memory on Auto for large projects.
+
 ### Pliant 0.10.15 · 29 December 2026
 
 - Sculpt up to 3 million triangles across 40 layers. Projects above 2.5 million triangles require this version or later.

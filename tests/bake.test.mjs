@@ -391,7 +391,7 @@ test("baked layers retain normal transform rename lock visibility and independen
   sourcesPreserved(c, before);
   c.dispose();
 });
-test("both GLB workflows export the baked layer only while sources are hidden, with neutral materials", async () => {
+test("both GLB workflows export only the baked layer and its single material while sources are hidden", async () => {
   const c = create(),
     b = c.create(64);
   c.setActiveTransform(pose);

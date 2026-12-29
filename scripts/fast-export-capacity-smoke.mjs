@@ -9,16 +9,17 @@ import { AdaptiveDetail, detailBox } from "../work/test-build/adaptive-detail.mj
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
 import { saveSculptProject } from "../work/test-build/project.mjs";
+import { sculptPaint } from "../work/test-build/sculpt-paint.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 import { readGlb } from "./fixtures/export-node.mjs";
-import { fillSpheres, fillThreeMillion } from "./fixtures/sculpt-capacity.mjs";
+import { fillSpheres, fillThreeAndHalfMillion } from "./fixtures/sculpt-capacity.mjs";
 
 // Pass --presets for the cross-preset comparison on a single generated native project.
 const comparePresets = process.argv.includes("--presets");
 // Fixtures have identity transforms. Expand each indexed chunk in drawing order.
 // Hash all the float32 positions in model space and in the centred STL millimetre frame.
 function expected(editor) {
-  const [source] = editor.exportSources("selected", false);
+  const [source] = editor.exportSources("selected", true);
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
   for (const c of source.chunks)
@@ -26,28 +27,43 @@ function expected(editor) {
       lo[i % 3] = Math.min(lo[i % 3], c.positions[i]);
       hi[i % 3] = Math.max(hi[i % 3], c.positions[i]);
     }
-  const glb = createHash("sha256"),
+  const colours = source.chunks.some((c) => c.colours) ? createHash("sha256") : undefined,
+    glb = createHash("sha256"),
     stl = createHash("sha256");
   const centre = lo.map((v, i) => (v + hi[i]) / 2);
   const mm = editor.display.precision.millimetresPerUnit;
   for (const c of source.chunks) {
     const p = new Float32Array((c.indices?.length ?? c.positions.length / 3) * 3);
+    const rgb = colours ? new Float32Array(p.length) : undefined;
     for (let i = 0; i < p.length; i += 3) {
       const offset = (c.indices?.[i / 3] ?? i / 3) * 3;
-      for (let k = 0; k < 3; k++) p[i + k] = c.positions[offset + k];
+      for (let k = 0; k < 3; k++) {
+        p[i + k] = c.positions[offset + k];
+        if (rgb) rgb[i + k] = c.colours[offset + k];
+      }
     }
+    if (rgb) colours.update(rgb);
     glb.update(p);
     for (let i = 0; i < p.length; i++) p[i] = (p[i] - centre[i % 3]) * mm;
     stl.update(p);
   }
-  return { glb: glb.digest("hex"), stl: stl.digest("hex") };
+  return { glb: glb.digest("hex"), stl: stl.digest("hex"), colours: colours?.digest("hex") };
 }
 async function fixture(adaptive, triangles) {
-  const v = new SparseSDFVolume(comparePresets ? 128 : adaptive ? 192 : 101),
+  const v = new SparseSDFVolume(comparePresets ? 128 : adaptive ? 192 : 109),
     radius = 22.1976318359375;
   if (comparePresets) fillSpheres(v, 20);
   else if (adaptive) fillSpheres(v, radius);
-  else if (triangles === 3_000_000) fillThreeMillion(v);
+  else if (triangles === 3_500_000) {
+    fillThreeAndHalfMillion(v);
+    // A painted layer forces a full GLB colour attribute. Vary the colour
+    // locally to check interpolation and index expansion in the worker.
+    const [red, green, , coverage] = sculptPaint(v).channels;
+    const sample = v.index(1, 1, 1);
+    coverage.write(sample, 1);
+    red.write(sample, 0.25);
+    green.write(sample, 1);
+  }
   // Each isolated interior sample creates 24 triangles.
   else
     for (let i = 0; i < triangles / 24; i++)
@@ -99,14 +115,17 @@ async function verify(bytes, format, triangles, hashes) {
     const { scene } = await readGlb(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     );
+    const colours = hashes.colours ? createHash("sha256") : undefined;
     let count = 0;
     scene.traverse((m) => {
       if (!m.isMesh) return;
       assert(!m.geometry.index);
       count += m.geometry.attributes.position.count / 3;
       hash.update(m.geometry.attributes.position.array);
+      if (colours) colours.update(m.geometry.attributes.color.array);
     });
     assert.equal(count, triangles);
+    assert.equal(colours?.digest("hex"), hashes.colours);
   } else {
     assert.equal(bytes.readUInt32LE(80), triangles);
     assert.equal(bytes.length, 84 + triangles * 50);
@@ -145,13 +164,15 @@ try {
     server.on("exit", () => reject(Error("server unavailable")));
   });
   browser = await chromium.launch({
+    channel: process.argv.includes("--full-chromium") ? "chromium" : undefined,
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
   });
-  for (const triangles of comparePresets ? [361_728] : [730_008, 1_498_668, 3_000_000]) {
+  for (const triangles of comparePresets ? [361_728] : [730_008, 1_498_668, 3_500_000]) {
     const adaptive = triangles === 1_498_668,
       medium = triangles === 730_008;
     const { hashes, buffer } = await fixture(adaptive, triangles);
-    console.log({ triangles, nativeBytes: buffer.length });
+    console.log({ triangles, nativeBytes: buffer.length, colours: hashes.colours });
+    if (triangles === 3_500_000) assert(hashes.colours);
     page = await browser.newPage({ viewport: { width: 1280, height: 850 }, locale: "en-US" });
     const errors = [];
     page.on("pageerror", (err) => errors.push(err.message));
@@ -191,7 +212,7 @@ try {
     assert.equal(await quality.inputValue(), "high");
     await quality.selectOption("fast");
     assert.equal(await memory.inputValue(), "auto");
-    assert.match(await loc("#export-quality-note").textContent(), /3,000,000.*Auto.*768 MiB/);
+    assert.match(await loc("#export-quality-note").textContent(), /3,500,000.*Auto.*768 MiB/);
     const run = () => loc("#export-selected").click();
     const link = loc("#export-download");
     const downloadBytes = async () => {
@@ -218,7 +239,7 @@ try {
     // Use the same mesh for all presets. A fixed limit must survive a quality change.
     for (const preset of comparePresets ? ["standard", "high", "fast"] : ["fast"]) {
       await quality.selectOption(preset);
-      const cap = { fast: "3,000,000", standard: "600,000", high: "500,000" }[preset];
+      const cap = { fast: "3,500,000", standard: "600,000", high: "500,000" }[preset];
       assert((await loc("#export-quality-note").textContent()).includes(cap));
       for (const format of ["stl", "glb"]) {
         await loc("#export-format").selectOption(format);
@@ -329,7 +350,8 @@ try {
     console.error(
       await page
         .locator("#project-message, #mesh-info, #patch-message, #export-result")
-        .allTextContents(),
+        .allTextContents()
+        .catch(() => []),
     );
   throw err;
 } finally {

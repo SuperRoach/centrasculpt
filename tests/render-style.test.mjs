@@ -51,9 +51,11 @@ test("render styles change only existing viewport materials and preserve layer c
       assert.equal(c.undoCount, 0);
       const group = c.exportGroup();
       try {
-        assert(group.children.every((m) => m.material === c.neutral));
-        assert.equal(c.neutral.wireframe, false);
-        assert.equal(c.neutral.roughness, 0.68);
+        const material = group.children[0].material;
+        assert.equal(material.color.getHexString(), "4488cc");
+        assert.equal(material.wireframe, false);
+        assert.equal(material.roughness, 0.68);
+        assert.equal(material.metalness, 0.03);
       } finally {
         disposeExport(group);
       }
