@@ -1,5 +1,64 @@
 # Pliant development status
 
+## 30 December 2026 · Pliant 0.10.18 · Support arrows and Smooth in practice
+
+### 1. What changed
+
+The four arrows follow the Support wrist before a hand is picked, move
+with the hand choice and remain visible in practice. Learn more → Smooth
+now shows an upward stick cue. Hold the Support stick up, point at Smooth
+and press the Tool trigger. Release the stick and brush the sphere.
+
+### 2. Architectural decisions
+
+Update the guide after polling and role changes, before onboarding takes
+control of input. Draw the controller and guide above the lesson panel.
+Keep the normal tracking, face clearance and UI scale checks. The editor’s
+guide preference resumes when onboarding releases input.
+
+Practice reuses the Support shortcuts, Tool wheel view and sector layout.
+Only the temporary sculpture can receive tool selections or Undo. The
+wheel hides the lesson panel and consumes the release frame. Selecting
+Smooth early lets the user try a stroke and resume the current move.
+Keep the spare dot available until the Undo exercise ends.
+
+### 3. Build and test results
+
+`npm run test:quick` passed 63 tests. The focused run passed 128 tests
+across xr-onboarding, xr-practice, xr-support-guide, xr-menus, xr-controllers
+and xr-support-shortcuts. `npm run check` passed strict TypeScript, the
+production build and all 2,531 tests across 234 files. Biome reported
+32 formatting warnings and 921 lint warnings, matching the prior run.
+The 11 changed source and test files passed Biome individually.
+
+The local Chromium simulation passed with a left Tool hand in Studio
+and a right Tool hand in Passthrough. Both runs made the face, opened
+the wheel, selected Smooth, committed a stroke and re-entered the other
+environment without repeating setup.
+
+### 4. Benchmarks and regressions
+
+During onboarding the previous build drew the live arrows only at the
+invitation.
+The local stereo smoke checks for a draw in each eye at the chooser,
+invitation, initial practice step, Smooth prompt, wheel and after release.
+Regression tests cover both hands, reconnect with a held stick, tracking
+loss, editor guide settings, disabled sectors and releasing the stick
+before releasing the Tool trigger. No headset performance measurements.
+
+### 5. Known limitations and blockers
+
+No physical Quest was available. Simulated controllers cannot confirm the
+fit of the arrows on the physical controller or comfort in Passthrough.
+The practice wheel limits selection to Smooth and a return to Clay.
+
+### 6. Next recommendations
+
+Use a fresh browser profile to see the hand chooser. The one-time marker
+is unchanged. Replay practice via World → Preferences → Start sculpting
+tutorial. On Quest, check both hand layouts, wrist rotation, reach and
+legibility at each menu size.
+
 ## 30 December 2026 · Pliant 0.10.17 · First visit in VR
 
 ### 1. What changed

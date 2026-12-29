@@ -5,10 +5,13 @@ import { XRAlternateTool } from "./xr-alternate-tool";
 import { XRBrushSizing } from "./xr-brush-sizing";
 import { XRClayStroke } from "./xr-clay-stroke";
 import type { XRControllers } from "./xr-controllers";
+import { XRMenuView } from "./xr-menu-view";
 import { XRPractice } from "./xr-practice";
 import { type LessonAction, XRPracticeLesson } from "./xr-practice-lesson";
+import { XRPracticeWheel } from "./xr-practice-wheel";
 import type { XRSceneRig } from "./xr-scene";
-import { FourDirectionStick } from "./xr-stick-directions";
+import { XRSupportShortcuts } from "./xr-support-shortcuts";
+import { VR_UI_SCALES } from "./xr-ui-style";
 
 export type HeadsetRig = Pick<
   XRSceneRig,
@@ -28,7 +31,17 @@ export class XRPracticeSession {
   private readonly alternate: XRAlternateTool;
   private readonly navigation: WorkspaceNavigation;
   private readonly sizing: XRBrushSizing;
-  private readonly undoStick = new FourDirectionStick();
+  private wheel?: XRMenuView;
+  private readonly shortcuts = new XRSupportShortcuts({
+    interactiveMenus: true,
+    commands: {
+      undo: () => {
+        const ok = this.lesson.step === "undo" && this.practice.undo();
+        if (ok) this.lesson.undone();
+        return { ok, message: "" };
+      },
+    },
+  });
   private readonly startRotation = new Quaternion();
   private readonly sphereTransform = new Matrix4();
   private readonly radius = new Vector3(0.85, 0.85, 0.85);
@@ -96,7 +109,48 @@ export class XRPracticeSession {
     this.suspend();
     if (this.lesson.step === "undo" && action === "finish") this.practice.undo();
     this.lesson.select(action);
-    this.practice.select(this.lesson.step === "smooth" ? "smooth" : "clay");
+    this.practice.select("clay");
+  }
+
+  /** The wheel owns the ray until the stick is released, including the closing frame. */
+  updateShortcuts(
+    controllers: XRControllers,
+    time: number,
+    pose: HeadsetPose,
+    scale: number,
+  ): number | null {
+    const { input, roles, slots } = controllers;
+    const tool = input.byHand(roles.dominant);
+    const support = input.byHand(roles.support);
+    const enabled =
+      !!tool?.tracked &&
+      tool.gripTracked &&
+      (this.lesson.allowsWheel || this.lesson.step === "undo") &&
+      !this.clay.active &&
+      !this.alternate.active &&
+      !this.navigation.active &&
+      !this.sizing.changing;
+    const step = this.lesson.step;
+    this.shortcuts.step(support, input.states, "idle", time, enabled);
+    if (step !== this.lesson.step) this.rewardUntil = time + 420;
+    if (this.shortcuts.menu !== "tool-wheel" || !this.lesson.allowsWheel || !tool) {
+      if (!this.wheel?.active) return null;
+      this.wheel.close();
+      input.suspend();
+      return 0;
+    }
+    if (!this.wheel) {
+      this.wheel = new XRMenuView(new XRPracticeWheel(this.practice, this.lesson));
+      this.preview.add(this.wheel.mesh);
+    }
+    if (!this.wheel.active) {
+      this.clay.cancel();
+      this.practice.layers.display.vrUiScale = scale === VR_UI_SCALES.large ? "large" : "normal";
+      this.wheel.place(pose.position, pose.orientation);
+    }
+    return (
+      this.wheel.update("tool-wheel", tool, slots[tool.slot].ray.matrixWorld, time, true) ?? 1.5
+    );
   }
 
   update(controllers: XRControllers, time: number) {
@@ -148,18 +202,6 @@ export class XRPracticeSession {
       this.sizeChanged ||= this.sizing.changing;
       if (this.sizeChanged && Math.hypot(tool.stick.x, tool.stick.y) < 0.12) lesson.resized();
     }
-    if (step === "undo") {
-      const stick = support?.stick;
-      if (
-        this.undoStick.update(
-          stick?.x ?? 0,
-          stick?.y ?? 0,
-          !!support?.tracked && support.gripTracked && !!stick?.available && !grip && !trigger,
-        ) === "left" &&
-        practice.undo()
-      )
-        lesson.undone();
-    }
     // Permit preview/arming between steps. A premature Tool press can never add
     // clay while waiting for the actual Support-trigger alternate to engage.
     const drawing =
@@ -176,6 +218,7 @@ export class XRPracticeSession {
     const slot = slots[tool.slot];
     clay.update(tool, slot.ray.matrixWorld, time, enabled, slot.grip.matrixWorld);
     if (step !== lesson.step) {
+      if (step === "smooth") practice.select("clay");
       if (step !== "smile" || lesson.step !== "subtract") this.rewardUntil = time + 420;
       if (lesson.step === "turn") alternate.cancel();
       if (
@@ -196,13 +239,15 @@ export class XRPracticeSession {
     this.navigation.cancel();
     this.sizing.reset();
     this.sizeChanged = false;
-    this.undoStick.reset();
+    this.shortcuts.reset();
+    this.wheel?.close();
   }
 
   dispose() {
     this.rig.workspaceRoot.visible = this.wasVisible;
     this.preview.removeFromParent();
     this.suspend();
+    this.wheel?.dispose();
     this.clay.dispose();
     this.practice.dispose();
   }

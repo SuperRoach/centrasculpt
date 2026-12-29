@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { IDBFactory } from "fake-indexeddb";
-import { Group } from "three";
+import { Group, Vector3 } from "three";
+import { canvasContext } from "../scripts/fixtures/canvas-context.mjs";
+import { VR_WHEEL_TOOLS } from "../work/test-build/editor-tool-state.mjs";
 import { openSculptProject } from "../work/test-build/project.mjs";
 import { ProjectBrowser } from "../work/test-build/project-browser.mjs";
 import { ProjectLibrary } from "../work/test-build/project-library.mjs";
 import { XRControllerRoles } from "../work/test-build/xr-controller-roles.mjs";
 import { XRControllers } from "../work/test-build/xr-controllers.mjs";
+import { MENU_SIZE, WHEEL } from "../work/test-build/xr-menu-model.mjs";
 import { XROnboarding } from "../work/test-build/xr-onboarding.mjs";
 
 function controller(handedness) {
@@ -43,6 +46,11 @@ function controller(handedness) {
 }
 
 function headset(t, dominant) {
+  const document = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => canvasContext() }) };
+  t.after(() => {
+    globalThis.document = document;
+  });
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const records = new Map();
   Object.defineProperty(globalThis, "localStorage", {
@@ -137,6 +145,55 @@ function headset(t, dominant) {
     tool.button(0, false);
     frames(3);
   }
+  function selectSmooth() {
+    const { practice, lesson } = onboarding.session;
+    const count = practice.layers.undoCount;
+    const before = lesson.step;
+    support.gamepad.axes[3] = -1;
+    frames(3);
+    const wheel = onboarding.session.wheel;
+    assert(wheel.active && wheel.mesh.visible);
+    assert(!view.group.visible);
+    assert.equal(bridge.shortcuts.menu, null);
+    function aim(id) {
+      const index = VR_WHEEL_TOOLS.findIndex((entry) => entry.id === id);
+      const angle = -Math.PI / 2 + (2 * Math.PI * index) / VR_WHEEL_TOOLS.length;
+      const x = WHEEL.x + Math.cos(angle) * WHEEL.labelRadius;
+      const y = WHEEL.y + Math.sin(angle) * WHEEL.labelRadius;
+      tool.ray.position.copy(
+        wheel.mesh.localToWorld(
+          new Vector3((x / MENU_SIZE - 0.5) * 0.72, (0.5 - y / MENU_SIZE) * 0.72, 0.45),
+        ),
+      );
+      tool.ray.quaternion.copy(wheel.mesh.quaternion);
+      frames(2);
+      assert.equal(wheel.model.hover, `tool:${id}`);
+      assert(wheel.cursor.visible);
+    }
+    aim("inflate");
+    tool.button(0, true);
+    frames(2);
+    tool.button(0, false);
+    frames(2);
+    assert.equal(lesson.step, before);
+    assert.equal(practice.tools.active, "clay");
+    aim("smooth");
+    tool.button(0, true);
+    frames(2);
+    assert.equal(lesson.step, "smooth");
+    assert.equal(practice.tools.active, "smooth");
+    // Dropping the stick first must never turn the selection press into a stroke.
+    support.gamepad.axes[3] = 0;
+    tool.ray.quaternion.identity();
+    tool.ray.position.set(0, -0.15, -0.2);
+    frames(8);
+    assert(!wheel.active && !wheel.mesh.visible && view.group.visible);
+    assert(!onboarding.session.clay.active);
+    tool.button(0, false);
+    frames(3);
+    assert.equal(practice.layers.undoCount, count);
+    expectStep("smooth");
+  }
   expectStep("choose");
   tap(dominant, support);
   expectStep("invite");
@@ -154,7 +211,20 @@ function headset(t, dominant) {
     assert.equal(roles.dominant, dominant);
     assert.equal(rig.workspaceRoot.visible, true);
   }
-  return { onboarding, rig, tool, support, frames, tap, dab, expectStep, browser, file, reenter };
+  return {
+    onboarding,
+    rig,
+    tool,
+    support,
+    frames,
+    tap,
+    dab,
+    selectSmooth,
+    expectStep,
+    browser,
+    file,
+    reenter,
+  };
 }
 
 function field(volume) {
@@ -164,8 +234,20 @@ function field(volume) {
 for (const dominant of ["left", "right"]) {
   const keep = dominant === "right";
   test(`VR practice with ${dominant} Tool hand builds a face, undoes only a spare dot and ${keep ? "saves" : "returns"}`, async (t) => {
-    const { onboarding, rig, tool, support, frames, tap, dab, expectStep, browser, file, reenter } =
-      headset(t, dominant);
+    const {
+      onboarding,
+      rig,
+      tool,
+      support,
+      frames,
+      tap,
+      dab,
+      selectSmooth,
+      expectStep,
+      browser,
+      file,
+      reenter,
+    } = headset(t, dominant);
     const { layers, group, tools } = onboarding.session.practice;
     const volume = layers.active.volume;
     const original = field(volume);
@@ -224,12 +306,15 @@ for (const dominant of ["left", "right"]) {
       expectStep("extras");
       assert.equal(layers.undoCount, 3);
       tap("smooth");
-      expectStep("smooth");
-      assert.equal(tools.active, "smooth");
-      dab(group.position.x + 0.03, group.position.y - 0.06);
-      expectStep("extras");
-      assert.equal(layers.undoCount, 4);
+      expectStep("pickSmooth");
+      assert.equal(tools.active, "clay");
+      dab(group.position.x, group.position.y);
+      assert.equal(layers.undoCount, 3);
     }
+    selectSmooth();
+    dab(group.position.x + 0.03, group.position.y - 0.06);
+    expectStep("extras");
+    assert.equal(layers.undoCount, 4);
     tap("undo");
     expectStep("dot");
     assert.equal(tools.active, "clay");

@@ -1,3 +1,8 @@
+### Pliant 0.10.18 · 30 December 2026
+
+- The Support arrows appear while you choose your Tool hand and stay on the Support controller during practice.
+- To practise Smooth, hold the Support stick up, point at Smooth on the wheel and press the Tool trigger. Release the stick to brush the clay.
+
 ### Pliant 0.10.17 · 30 December 2026
 
 - Pick which hand sculpts the first time you enter VR after this update. The other hand turns the clay. Your browser remembers the choice, and you can still swap hands.

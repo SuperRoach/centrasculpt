@@ -77,6 +77,7 @@ const supportCues: Partial<Record<LessonStep, Cue>> = {
   subtract: "trigger",
   smile: "hold",
   turn: "grip",
+  pickSmooth: "wheel",
   undo: "undo",
 };
 

@@ -154,6 +154,8 @@ test("practice cues follow their hands and sphere, disappear on tracking loss an
   assert.ok(!tool.visible && !support.visible && !guide.visible);
   view.update({ ...lesson, step: "turn" });
   assert.ok(!guide.visible && support.visible);
+  view.update({ ...lesson, step: "pickSmooth" });
+  assert.ok(!tool.visible && support.visible && !guide.visible);
 });
 
 test("all practice prompts fit and each offered action is selectable at its label", (t) => {
@@ -170,6 +172,7 @@ test("all practice prompts fit and each offered action is selectable at its labe
     "size",
     "dot",
     "undo",
+    "pickSmooth",
     "smooth",
     "finish",
     "saving",

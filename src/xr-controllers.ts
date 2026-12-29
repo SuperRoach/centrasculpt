@@ -358,6 +358,9 @@ export class XRControllers {
   setDominant(hand: unknown): void {
     this.options.lighting?.cancel();
     this.roles.setDominant(hand);
+    // A hand choice can land after this frame's input poll.
+    for (const state of this.input.states)
+      if (state.connected) state.role = this.roles.roleFor(state.handedness);
     this.options.onboarding?.rememberHand(this.roles.dominant);
     this.supportGuide?.hide();
     this.processingSpinner.visible = false;
@@ -429,7 +432,11 @@ export class XRControllers {
   ): void {
     this.panel?.place(position, rotation);
   }
-  private paintController(state: XRControllerState, tracked: boolean) {
+  private paintController(
+    state: XRControllerState,
+    tracked: boolean,
+    overlay = !!this.shortcuts.menu,
+  ) {
     const slot = this.slots[state.slot];
     slot.halo.visible = slot.feedback.halo;
     slot.halo.material.opacity = this.grab?.active ? 0.55 : 0.3;
@@ -450,15 +457,16 @@ export class XRControllers {
       slot.feedback.halo;
     const model = this.options.models?.entries[state.slot].asset?.object;
     if (model) model.visible = !!tracked && state.gripTracked && this.displayMode === "realistic";
-    if (this.shortcuts.menu) {
-      this.overlayMenuModel(slot.gripVisual);
-      if (model) this.overlayMenuModel(model);
-    }
     if (slot.hand !== state.handedness) {
       slot.hand = state.handedness;
       slot.body.material.color.set(
         state.handedness === "none" ? "#bbbbbb" : XR_HAND_COLOURS[state.handedness],
       );
+    }
+    // Preserve the hand tint on the original material as well as the overlay.
+    if (overlay) {
+      this.overlayMenuModel(slot.gripVisual);
+      if (model) this.overlayMenuModel(model);
     }
     slot.line.material.color.copy(
       state.buttons.trigger.pressed
@@ -509,7 +517,22 @@ export class XRControllers {
       );
     const owned = this.options.onboarding?.update(this, time, !!active);
     this.root.visible = !!active;
+    // The physical guide follows the current Support grip even when onboarding owns input.
+    const supportState = this.input.byHand(this.roles.support);
+    if (this.supportGuide) {
+      const display = this.options.layers?.().display;
+      this.supportGuide.mesh.renderOrder = owned ? 1004 : 0;
+      this.supportGuide.update(
+        supportState,
+        supportState ? this.slots[supportState.slot].grip.matrix : undefined,
+        this.viewer,
+        time,
+        !!active && (owned || (display?.supportGuide ?? true)),
+        VR_UI_SCALES[display?.vrUiScale ?? "normal"],
+      );
+    }
     if (owned) {
+      if (!active) this.restoreMenuModels();
       if (this.panel?.group.visible) {
         this.hidPanel = true;
         this.panel.group.visible = false;
@@ -517,7 +540,7 @@ export class XRControllers {
       for (const state of this.input.states) {
         const slot = this.slots[state.slot];
         slot.feedback.reset();
-        this.paintController(state, state.tracked || state.gripTracked);
+        this.paintController(state, state.tracked || state.gripTracked, !!active);
         slot.rayVisual.visible = false;
         this.paintOnboardingBeam(state);
       }
@@ -534,7 +557,6 @@ export class XRControllers {
       (hapticTool.buttons.trigger.justPressed || hapticTool.buttons.grip.justPressed)
     )
       this.haptics.beginGesture(hapticTool);
-    const supportState = this.input.byHand(this.roles.support);
     const mode = this.options.toolMode?.() ?? "clay";
     const gripBlocksStroke = (toolMode: EditorTool) =>
       this.input.states.some(
@@ -557,15 +579,6 @@ export class XRControllers {
       this.options.alternate.cancel();
       this.input.suspend();
     }
-    const supportGrip = supportState ? this.slots[supportState.slot].grip : undefined;
-    this.supportGuide?.update(
-      supportState,
-      supportGrip?.matrix,
-      this.viewer,
-      time,
-      !!active && (this.options.layers?.().display.supportGuide ?? true),
-      VR_UI_SCALES[this.options.layers?.().display.vrUiScale ?? "normal"],
-    );
     const selectedBefore = this.options.layers?.().project.activeLayerId;
     const menuOwnsInput = !!this.shortcuts.menu || !!this.options.menus?.active;
     const anyGrip = this.input.states.some(

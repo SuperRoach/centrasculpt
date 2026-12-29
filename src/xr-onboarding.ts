@@ -185,8 +185,6 @@ export class XROnboarding {
     }
     view.group.visible = true;
     const practice = this.session;
-    const step = practice?.lesson.step ?? this.prompt;
-    if (!step) return false;
     const tool = input.byHand(roles.dominant);
     const support = input.byHand(roles.support);
     for (const state of input.states) {
@@ -194,6 +192,16 @@ export class XROnboarding {
       if (state.tracked) slot.ray.updateWorldMatrix(true, false);
       if (state.gripTracked) slot.grip.updateWorldMatrix(true, false);
     }
+    if (practice && !this.release) {
+      const distance = practice.updateShortcuts(controllers, time, pose, this.scale);
+      if (distance !== null) {
+        view.group.visible = false;
+        if (tool) this.beams[tool.slot] = distance;
+        return true;
+      }
+    }
+    const step = practice?.lesson.step ?? this.prompt;
+    if (!step) return false;
     const reducedMotion = this.motion?.matches ?? false;
     const opacity =
       this.fadingSince === undefined ? 1 : reducedMotion ? 0 : 1 - (time - this.fadingSince) / 220;

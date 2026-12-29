@@ -87,6 +87,10 @@ test("extra lessons count once in any order and Undo always starts with a spare 
   lesson.select("undo");
   check(lesson, "extras", "size", "smooth", "finish", "exit");
   lesson.select("smooth");
+  lesson.stroke("smooth", point, 0.2);
+  check(lesson, "pickSmooth", "finish", "exit");
+  assert.match(lesson.prompt, /Support stick up.*\n.*Tool trigger/);
+  lesson.selectSmooth();
   lesson.stroke("add", point, 0.2);
   check(lesson, "smooth", "finish", "exit");
   lesson.stroke("smooth", point, 0.2);
@@ -96,6 +100,25 @@ test("extra lessons count once in any order and Undo always starts with a spare 
   assert.match(lesson.prompt, /Tool stick up to grow\n.*down to shrink/);
   lesson.resized();
   check(lesson, "finish", "save", "return");
+});
+
+test("finding Smooth early resumes the current move and preserves the pending undo", () => {
+  const lesson = new XRPracticeLesson();
+  lesson.selectSmooth();
+  check(lesson, "smooth", "exit");
+  lesson.leaveSmooth();
+  check(lesson, "eye1", "exit");
+  lesson.selectSmooth();
+  lesson.stroke("smooth", undefined, 0.2);
+  check(lesson, "eye1", "exit");
+  const extras = face();
+  extras.select("more");
+  extras.select("undo");
+  extras.stroke("add", { x: 0, y: 0, z: 1 }, 0.2);
+  extras.selectSmooth();
+  check(extras, "undo", "finish", "exit");
+  extras.undone();
+  check(extras, "extras", "size", "smooth", "finish", "exit");
 });
 
 test("finishing midway through an extra ignores later input and leaves replay fresh", () => {

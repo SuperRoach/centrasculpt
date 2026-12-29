@@ -8,6 +8,7 @@ export type LessonStep =
   | "turn"
   | "choice"
   | "extras"
+  | "pickSmooth"
   | "smooth"
   | "size"
   | "dot"
@@ -36,6 +37,7 @@ const prompts: Record<LessonStep, string> = {
   choice: "You made a face!\nTry a few more moves or finish.",
   extras: "Pick a move to practise.\nFinish whenever you like.",
   size: "Tilt the Tool stick up to grow\nthe brush, or down to shrink it.",
+  pickSmooth: "Hold the Support stick up.\nPick Smooth with the Tool trigger.",
   smooth: "Smooth is ready.\nBrush an edge with the Tool trigger.",
   dot: "Tap the Tool trigger to add a dot.\nYou’ll undo it next.",
   undo: "Let go of triggers and grips.\nFlick Support stick left to undo.",
@@ -56,6 +58,7 @@ export class XRPracticeLesson {
   step: LessonStep = "eye1";
   private eye?: Point3 & { radius: number };
   private remaining: readonly LessonAction[] = extras;
+  private resumeAfterSmooth?: LessonStep;
 
   get prompt(): string {
     return prompts[this.step];
@@ -66,11 +69,12 @@ export class XRPracticeLesson {
         return choices;
       case "extras":
         return this.remaining;
+      case "pickSmooth":
       case "size":
       case "smooth":
       case "dot":
       case "undo":
-        return finish;
+        return this.resumeAfterSmooth ? exit : finish;
       case "finish":
         return save;
       case "error":
@@ -83,7 +87,29 @@ export class XRPracticeLesson {
     if (!this.actions.includes(action)) return;
     if (action === "more") this.step = "extras";
     else if (action === "undo") this.step = "dot";
-    else if (action === "finish" || action === "size" || action === "smooth") this.step = action;
+    else if (action === "smooth") this.step = "pickSmooth";
+    else if (action === "finish" || action === "size") this.step = action;
+  }
+  get allowsWheel(): boolean {
+    // Keep the spare dot at the top of the undo stack until the flick.
+    return (
+      this.step !== "undo" &&
+      this.step !== "saving" &&
+      this.step !== "finish" &&
+      this.step !== "error"
+    );
+  }
+  selectSmooth(): void {
+    if (!this.allowsWheel || this.step === "smooth") return;
+    // A learner can also find Smooth directly before reaching the extras.
+    if (this.step !== "pickSmooth" && this.step !== "choice" && this.step !== "extras")
+      this.resumeAfterSmooth = this.step;
+    this.step = "smooth";
+  }
+  leaveSmooth(): void {
+    if (this.step !== "smooth") return;
+    this.step = this.resumeAfterSmooth ?? "pickSmooth";
+    this.resumeAfterSmooth = undefined;
   }
   /** Called only for committed strokes. Two taps in the same place make one eye. */
   stroke(mode: string, point: Point3 | undefined, radius: number): void {
@@ -100,8 +126,10 @@ export class XRPracticeLesson {
         this.step = "subtract";
       }
     } else if (this.step === "smile" && mode === "subtract") this.step = "turn";
-    else if (this.step === "smooth" && mode === "smooth") this.complete("smooth");
-    else if (this.step === "dot" && mode === "add") this.step = "undo";
+    else if (this.step === "smooth" && mode === "smooth") {
+      if (this.resumeAfterSmooth) this.leaveSmooth();
+      else this.complete("smooth");
+    } else if (this.step === "dot" && mode === "add") this.step = "undo";
   }
   subtract(active: boolean): void {
     if (this.step === "subtract" && active) this.step = "smile";

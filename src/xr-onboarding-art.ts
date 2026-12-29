@@ -11,7 +11,7 @@ import {
 
 type Canvas = CanvasRenderingContext2D;
 export type Target = TextBox & { id: OnboardingAction };
-export type Cue = "trigger" | "hold" | "grip" | "size" | "undo";
+export type Cue = "trigger" | "hold" | "grip" | "size" | "wheel" | "undo";
 const { panel, text, muted, accent, border } = VR_UI;
 
 function box(ctx: Canvas, rect: TextBox, fill: string, stroke?: string, lineWidth = 3) {
@@ -82,7 +82,7 @@ function controller(ctx: Canvas, left: boolean, colour: string, cue?: Cue) {
   }
   ctx.stroke();
   ctx.restore();
-  if (cue === "size" || cue === "undo") {
+  if (cue === "size" || cue === "undo" || cue === "wheel") {
     const x = left ? 17 : -17;
     disc(ctx, x, -22, 12, accent);
     ctx.strokeStyle = accent;
@@ -90,12 +90,12 @@ function controller(ctx: Canvas, left: boolean, colour: string, cue?: Cue) {
     ctx.beginPath();
     ctx.moveTo(x, cue === "undo" ? -22 : -71);
     if (cue === "undo") ctx.lineTo(-71, -22);
-    else ctx.lineTo(x, 24);
+    else ctx.lineTo(x, cue === "wheel" ? -22 : 24);
     ctx.stroke();
     if (cue === "undo") arrow(ctx, -71, -22, Math.PI);
     else {
       arrow(ctx, x, -71, -Math.PI / 2);
-      arrow(ctx, x, 24, Math.PI / 2);
+      if (cue === "size") arrow(ctx, x, 24, Math.PI / 2);
     }
   }
 }
