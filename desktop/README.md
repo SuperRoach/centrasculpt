@@ -16,7 +16,9 @@ With several assistants open, Pliant preselects a single Codex connection that c
 
 Turn on **Allow editing (includes Undo)** for direct changes, Undo, Redo, saves, renames and exports. Turn it off to return to read-only access. If you want to approve each action, select **Review before applying** before enabling editing. A proposal you explicitly request always needs review.
 
-Disconnect before switching. If a job is running you can wait or cancel it. Each new connection starts read-only after you approve the pairing. Use a `.form` file to move between the local and website libraries. The selected assistant can send tool results to its provider.
+On the website, **Remember editing for Codex** restores your editing mode after each approved pairing in this browser. It applies to every project and chat you connect under that assistant type. Codex, Claude Desktop and Other MCP have separate preferences. All Other MCP clients share one preference. Uncheck the option to forget it, or turn off editing to forget it and go read-only immediately.
+
+Disconnect before switching. If a job is running you can wait or cancel it. Each new connection needs your approval. The bundled local editor always starts read-only. Use a `.form` file to move between the local and website libraries. The selected assistant can send tool results to its provider.
 
 To remove the connector, disconnect, remove its MCP entry or extension from each assistant and uninstall the app. Keep your browser profile and site data to retain the libraries. Export valuable projects first.
 

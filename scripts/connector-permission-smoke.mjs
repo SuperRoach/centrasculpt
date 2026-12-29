@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 
 const site = "https://editor.invalid";
-const pair = "http://127.0.0.1:43126/mcp/pair";
+const connector = "http://127.0.0.1:43126/mcp/";
+const pair = `${connector}pair`;
 const headers = {
   "Access-Control-Allow-Origin": site,
   "Access-Control-Allow-Headers": "content-type, authorization",
@@ -34,19 +35,12 @@ function installPermission(initial) {
   };
 }
 
-async function check(browser, scenario) {
+async function editorPage(browser, initial, onPost) {
   const page = await browser.newPage({ serviceWorkers: "block" });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const ready = ["granted", "legacy", "invalid"].includes(scenario);
-  const code = {
-    code: scenario === "legacy" ? "654321" : scenario === "invalid" ? "6543" : "327",
-    ticket: "a".repeat(64),
-  };
-  await page.addInitScript(installPermission, ready ? "granted" : "prompt");
-  let attempts = 0;
-  let first;
+  await page.addInitScript(installPermission, initial);
   await page.route("**/*", (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -55,19 +49,39 @@ async function check(browser, scenario) {
       return route.fulfill({ path: join("dist", path) });
     }
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (url.href === pair && request.method() === "POST") {
-      assert.equal(request.postDataJSON().codeDigits, 3);
-      attempts++;
-      if (attempts === 1 && !ready) {
-        first = route;
-        return;
-      }
-      return route.fulfill({ headers, json: code });
-    }
-    if (url.href === `${pair}/status` || url.href === `${pair}/cancel`)
-      return route.fulfill({ headers, json: { pending: true } });
+    if (request.method() === "POST" && url.href.startsWith(connector))
+      return onPost(route, url, request);
     return route.abort();
   });
+  return { page, errors };
+}
+
+async function check(browser, scenario) {
+  const ready = ["granted", "legacy", "invalid"].includes(scenario);
+  const code = {
+    code: scenario === "legacy" ? "654321" : scenario === "invalid" ? "6543" : "327",
+    ticket: "a".repeat(64),
+  };
+  let attempts = 0;
+  let first;
+  const { page, errors } = await editorPage(
+    browser,
+    ready ? "granted" : "prompt",
+    (route, url, request) => {
+      if (url.href === pair) {
+        assert.equal(request.postDataJSON().codeDigits, 3);
+        attempts++;
+        if (attempts === 1 && !ready) {
+          first = route;
+          return;
+        }
+        return route.fulfill({ headers, json: code });
+      }
+      if (url.href === `${pair}/status` || url.href === `${pair}/cancel`)
+        return route.fulfill({ headers, json: { pending: true } });
+      return route.abort();
+    },
+  );
 
   await page.goto(site);
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -101,7 +115,9 @@ async function check(browser, scenario) {
       if (scenario === "denied") {
         await decide("denied");
         await expect(button("Retry")).toBeVisible();
-        await expect(panel.getByRole("status")).toContainText(/blocked|denied/i);
+        await expect(
+          panel.getByRole("status").filter({ hasText: /blocked|denied/i }),
+        ).toBeVisible();
         await expect(panel.getByText(/browser settings/i)).toBeVisible();
       }
       await decide("granted");
@@ -128,6 +144,96 @@ async function check(browser, scenario) {
   console.log("PASS website permission", scenario);
 }
 
+async function checkRememberedEditing(browser) {
+  const ticket = "a".repeat(64);
+  const token = "b".repeat(64);
+  const modes = [];
+  let pending, approval, editing;
+  const { page, errors } = await editorPage(browser, "granted", (route, url, request) => {
+    const reply = (json) => route.fulfill({ headers, json });
+    if (url.href === pair) return reply({ ticket, code: "327" });
+    if (url.href === `${pair}/status`) {
+      pending = route;
+      return;
+    }
+    if (url.pathname === "/mcp/approve") {
+      editing = request.postDataJSON().editing;
+      approval = route;
+      return;
+    }
+    if (url.pathname === "/mcp/permission") {
+      const data = request.postDataJSON();
+      editing = data.editing;
+      modes.push(data.mode);
+      return reply({ approved: true, editing });
+    }
+    if (url.pathname === "/mcp/poll") return reply({ approved: true, editing, job: null });
+    if (url.pathname === "/mcp/revoke") return reply({});
+    return route.abort();
+  });
+  const checkbox = (name) => page.getByRole("checkbox", { name, exact: true });
+  const edit = checkbox("Allow editing (includes Undo)");
+  const remember = checkbox("Remember editing for Codex");
+  const status = page.locator(".agent-access-status");
+  const connected = (mode) => expect(status).toContainText(`Connected · ${mode}`);
+  const connect = async (assistant, mode, forget = false) => {
+    // A fresh project on each visit must still wait for both steps of the handshake.
+    pending = approval = undefined;
+    modes.length = 0;
+    await page.goto(site);
+    await page.getByRole("button", { name: "Pliant project menu" }).click();
+    await page.getByRole("button", { name: "Connect assistant…" }).click();
+    await expect.poll(() => !!pending).toBe(true);
+    if (forget) {
+      await expect(remember).toBeChecked();
+      await remember.uncheck();
+    }
+    assert.equal(approval, undefined);
+    await pending.fulfill({ headers, json: { assistant, token } });
+    await expect.poll(() => !!approval).toBe(true);
+    assert.equal(editing, false);
+    assert.deepEqual(modes, []);
+    await approval.fulfill({ headers, json: { approved: true, editing: false } });
+    await connected(mode);
+    assert.deepEqual(modes, mode === "read-only" ? [] : [mode]);
+    await expect(edit).toBeChecked({ checked: mode !== "read-only" });
+  };
+
+  await connect("Codex", "read-only");
+  await expect(remember).toBeHidden();
+  await edit.check();
+  await connected("direct");
+  await expect(remember).not.toBeChecked();
+  await connect("Codex", "read-only");
+  await edit.check();
+  await connected("direct");
+  await remember.check();
+  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  assert(!stored.includes(ticket) && !stored.includes(token));
+  await connect("Claude Desktop", "read-only");
+  await connect("Codex", "direct");
+  await expect(remember).toBeChecked();
+  await remember.uncheck();
+  await expect(edit).toBeChecked();
+  assert.deepEqual(modes, ["direct"]);
+  await remember.check();
+  await checkbox("Review before applying").check();
+  await connected("review");
+  await connect("Codex", "review");
+  await expect(checkbox("Review before applying")).toBeChecked();
+  await edit.uncheck();
+  await connected("read-only");
+  await connect("Codex", "read-only");
+  await edit.check();
+  await connected("direct");
+  await remember.check();
+  await connect("Codex", "read-only", true);
+  await connect("Codex", "read-only");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("PASS remembered website editing, review, assistant isolation and opt-out");
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 });
@@ -142,6 +248,7 @@ try {
     "invalid",
   ])
     await check(browser, scenario);
+  await checkRememberedEditing(browser);
 } finally {
   await browser.close();
 }

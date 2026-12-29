@@ -80,13 +80,14 @@
             <p>Keep your project open on pliantsculpt.com or open the local editor from the app. In the editor, choose <strong>Pliant → Connect assistant…</strong>.</p>
             <p>On the website, click <strong>Connect</strong> if prompted. Chrome may ask to let pliantsculpt.com <strong>access other apps and services on this device</strong>. Choose <strong>Allow</strong> so the website can reach Pliant Connector on your computer. Pliant continues automatically, even if the first attempt timed out.</p>
             <p>This browser permission can cover other local apps too. If you prefer to keep it off, use the local editor. You approve access to your project separately.</p>
-            <p>Check that both screens show the same three digits. Nothing to type. In Pliant Connector, check the project and site, then click <strong>Connect</strong> for your assistant. Access starts read-only.</p>
+            <p>Check that both screens show the same three digits. Nothing to type. In Pliant Connector, check the project and site, then click <strong>Connect</strong> for your assistant. Access starts read-only unless the website restores a mode you chose to remember.</p>
             <p>Using several Codex chats? Ask the one you want to <strong>“Connect to Pliant”</strong>. Pliant Connector 0.10.7 or newer preselects the chat that asks for access. You can change the selection before connecting.</p>
             <p>If two chats ask at once, or you have an older connector, ask “What’s my Pliant connection name?” and choose that name. Older versions may show six digits or an <strong>Approve</strong> button. Match the full number on both screens.</p>
           </li>
           <li><h3>Try a measurement</h3>
             <p>With a part selected, ask “How wide is the selected part in millimetres? Leave the model unchanged.” Check the answer in the editor.</p>
             <p>Save a backup, then turn on <strong>Allow editing (includes Undo)</strong>. Your assistant can now edit directly. Try “Make this case 20 mm wider.” Check the result and use <strong>Undo</strong> to return to the original size.</p>
+            <p>On the website, check <strong>Remember editing for Codex</strong> to skip the editing switch next time. After you approve a connection, Pliant restores your choice of direct editing or review for any Codex chat and project you connect in this browser.</p>
           </li>
         </ol>
       </section>
@@ -104,8 +105,12 @@
             <p>Want to check each action first? Select <strong>Review before applying</strong> before you allow editing. Each approval covers one exact request. Your assistant’s own tool settings or your organisation’s policies may still require confirmation.</p>
             <p>Undo can reverse your own latest edit. An assistant save updates the browser’s Project Library. Download a fresh <code>.form</code> copy to keep the changes on disk.</p>
           </details>
+          <details><summary>How do I forget an editing preference?</summary>
+            <p>Uncheck <strong>Remember editing</strong> to keep editing for just this connection. Turn off <strong>Allow editing</strong> to forget the choice and go read-only immediately. You can also uncheck a saved mode on the website before you confirm a pairing.</p>
+            <p>This browser keeps separate choices for Codex, Claude Desktop and Other MCP. All clients set up as Other MCP share that choice. The local editor always starts read-only.</p>
+          </details>
           <details><summary>Can I switch assistants or projects?</summary>
-            <p>In Pliant Connector, choose <strong>Disconnect</strong>. For a running job, choose <strong>Wait and disconnect</strong> or <strong>Cancel job and disconnect</strong>. Connect again from the tab you want to share and approve the new pairing. Each connection starts read-only.</p>
+            <p>In Pliant Connector, choose <strong>Disconnect</strong>. For a running job, choose <strong>Wait and disconnect</strong> or <strong>Cancel job and disconnect</strong>. Connect again from the tab you want to share and approve the new pairing. Disconnecting keeps your saved editing preference.</p>
           </details>
           <details><summary>Where are my saved projects?</summary>
             <p>The website and the local editor each have a separate Project Library. To move a project, <a href="%BASE_URL%read-the-docs/projects.html">save a .form copy</a> and open it in the other editor. The copies stay separate.</p>

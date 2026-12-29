@@ -23,6 +23,7 @@ import { agentPerformanceEnabled, recordAgentPerformance } from "./agent-perform
 import { readAgentEditingPreference, saveAgentEditingPreference } from "./agent-preferences";
 import type { IndependentLayers } from "./independent-layers";
 import { ModellingAPI } from "./modelling-api";
+import { websiteEditingControls } from "./website-editing";
 
 export function mountAgentAccess(
   editor: () => IndependentLayers,
@@ -122,10 +123,12 @@ export function mountAgentAccess(
     '[aria-label="Remember editing choice on this browser"]',
   )!;
   const review = panel.querySelector<HTMLInputElement>(".agent-access-review input")!;
+  const websiteEditing = website ? websiteEditingControls() : undefined;
+  if (websiteEditing) help.before(websiteEditing.element);
   const describeEditing = () => {
     panel.querySelector("small#agent-edit-scope")!.textContent = review.checked
       ? "Pliant will ask you to review each model change, Undo, Redo, Library save, rename or download."
-      : "For this connection, the assistant can edit this model, use Undo and Redo, save or rename this project in the Library and request downloads without further review in Pliant.";
+      : "The assistant can edit this model, use Undo and Redo, save or rename this project in the Library and request downloads without further review in Pliant.";
   };
   if (installed) {
     remember.parentElement?.remove();
@@ -634,8 +637,10 @@ export function mountAgentAccess(
     connect.hidden = false;
     revoke.hidden = true;
     panel.dataset.state = "disconnected";
-    help.textContent =
-      remember.checked && remembered === true
+    const saved = websiteEditing?.beforePairing();
+    help.textContent = saved?.size
+      ? "Saved modes apply after you confirm in Pliant Connector. Uncheck a choice to forget it."
+      : remember.checked && remembered === true
         ? ""
         : "Starts read-only. You can revoke access at any time.";
   };
@@ -662,6 +667,7 @@ export function mountAgentAccess(
       ? "Direct edits join your Undo history. Optional review proposals require separate approval."
       : "Agents can inspect your scene. Editing is off.";
     if (installed) {
+      websiteEditing?.connected(assistant, "read-only");
       identity.textContent = `${assistant} · ${scope().projectName}`;
       revoke.textContent = "Revoke access";
       help.textContent =
@@ -721,6 +727,7 @@ export function mountAgentAccess(
       projectId = owner.project.id;
     const controller = new AbortController();
     const attempt = { controller, owner, projectId };
+    const saved = websiteEditing?.beforePairing();
     let token: string | undefined;
     try {
       if (installed) {
@@ -735,10 +742,12 @@ export function mountAgentAccess(
         if (permission?.state === "denied") throw new LocalAccessDenied();
         panel.dataset.state = "disconnected";
         localAccess.hidden = !website || permission?.state === "granted";
+        const accessHint = saved?.size
+          ? "Saved editing modes apply after you connect. Uncheck a choice to forget it."
+          : "Access starts read-only.";
         if (fromMenu && !localAccess.hidden) {
           setStatus("Connect to this computer");
-          help.textContent =
-            "You’ll approve this project separately in Pliant Connector. Access starts read-only.";
+          help.textContent = `You’ll approve this project separately in Pliant Connector. ${accessHint}`;
           connect.textContent = "Connect";
           connect.setAttribute("aria-describedby", localAccess.id);
           connect.disabled = false;
@@ -749,8 +758,7 @@ export function mountAgentAccess(
         connect.hidden = true;
         revoke.hidden = false;
         revoke.textContent = "Cancel connection";
-        const matchHelp =
-          "Check the project and assistant in the app, then confirm. Access starts read-only.";
+        const matchHelp = `Check the project and assistant in the app, then confirm. ${accessHint}`;
         help.textContent = matchHelp;
         if (!localAccess.hidden) {
           setStatus("Waiting for browser access");
@@ -801,7 +809,7 @@ export function mountAgentAccess(
       const editing = !installed && remember.checked && remembered === true;
       const state = await post("/approve", { editing, projectId });
       controller.signal.throwIfAborted();
-      if (!state.approved || (installed && state.editing))
+      if (state.approved !== true || (installed && state.editing !== false))
         throw new Error("Check the connection in Pliant Connector.");
       if (editor() !== owner || editor().project.id !== projectId) {
         void post("/revoke").catch(() => {});
@@ -811,7 +819,14 @@ export function mountAgentAccess(
       approvedProject = { id: projectId, owner };
       if (installed) grantExpiry = Date.now() + 9000;
       showConnected(editing);
-      if (editing) {
+      // A saved mode never replaces pairing or the read-only handshake.
+      const restore = saved && websiteEditing?.restore(saved, assistant);
+      if (restore) {
+        review.checked = restore === "review";
+        edit.checked = true;
+        describeEditing();
+        await changePermission();
+      } else if (editing) {
         panel.hidden = true;
         launcher.setAttribute("aria-expanded", "false");
       }
@@ -849,9 +864,10 @@ export function mountAgentAccess(
     running?.abort();
   };
   const changePermission = async () => {
-    if (!approved || !sameProject() || stopping) return;
+    if (!approved || !sameProject() || stopping || !live()) return;
     const version = ++permissionVersion;
     const mode = !edit.checked ? "read-only" : review.checked ? "review" : "direct";
+    const updateSavedMode = websiteEditing?.changing(assistant, confirmedMode);
     if (installed) {
       confirmedMode = "read-only";
       edit.disabled = true;
@@ -867,11 +883,14 @@ export function mountAgentAccess(
         mode,
         projectId: approvedProject?.id,
       });
-      if (!approved || version !== permissionVersion || !sameProject() || stopping) return;
-      if (!state.approved || state.editing !== edit.checked)
+      if (!approved || version !== permissionVersion || !sameProject() || stopping || !live())
+        return;
+      if (state.approved !== true || state.editing !== edit.checked)
         throw new Error("Permission update failed.");
       if (installed) {
         confirmedMode = mode;
+        if (updateSavedMode && mode !== "read-only") websiteEditing?.save(assistant, mode);
+        websiteEditing?.connected(assistant, mode);
         edit.disabled = false;
         review.disabled = false;
         panel.dataset.state = edit.checked ? "editing" : "connected";
@@ -883,11 +902,13 @@ export function mountAgentAccess(
               : "Connected · read-only",
         );
         help.textContent =
-          mode === "review"
-            ? "Review each change here. Turn off review to allow direct edits and downloads for this session."
-            : mode === "direct"
-              ? "Turn off editing to return to read-only access. Your assistant or browser may still ask for permission."
-              : "The assistant can inspect this project. Editing is off.";
+          website && mode !== "read-only"
+            ? "Turn off editing to go read-only and forget this choice. Uncheck Remember to keep editing just this time."
+            : mode === "review"
+              ? "Review each change here. Turn off review to allow direct edits and downloads for this session."
+              : mode === "direct"
+                ? "Turn off editing to return to read-only access. Your assistant or browser may still ask for permission."
+                : "The assistant can inspect this project. Editing is off.";
         return;
       }
       setStatus(edit.checked ? "Connected · editing allowed" : "Connected · read-only");

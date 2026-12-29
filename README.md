@@ -99,7 +99,8 @@ Pliant Connector runs on the same computer as your browser and assistant. The de
 2. Open your project in the local editor or on [pliantsculpt.com](https://pliantsculpt.com/). Choose **Pliant → Connect assistant…**. The local and website libraries are separate. Transfer a project using its editable `.form` file.
 3. In the Codex chat you want, ask “Connect to Pliant”. The connector preselects the requesting chat. If several chats request access, choose the connection name returned by `get_connection_status`. Check the matching number, project and site in Pliant Connector, then click **Connect**. Each connection starts read-only. Try asking “How wide is this part in millimetres? Leave the model unchanged.”
 4. Turn on **Allow editing** for direct changes during this connection, including Undo, Redo, saves, renames and exports. To approve each action individually, select **Review before applying** before enabling editing.
-5. Disconnect to switch assistants or editors. If a job is running, wait for it or cancel it. The next connection needs fresh approval.
+5. On the website, optionally check **Remember editing for Codex**. After you approve a pairing, this browser restores direct editing or review for every project and chat you connect under that assistant type. Uncheck it to forget future editing or turn off **Allow editing** to also go read-only immediately.
+6. Disconnect to switch assistants or editors. If a job is running, wait for it or cancel it. The next connection needs fresh approval.
 
 Only the approved tab and project are shared. The connector runs locally, and the assistant may send tool results, including images, to its provider. The bundled editor uses `http://127.0.0.1:43126`. Keep this address stable to retain access to its browser library.
 

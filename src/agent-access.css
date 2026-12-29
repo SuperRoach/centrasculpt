@@ -170,8 +170,10 @@
 }
 .agent-installed button:not(.agent-access-dismiss) { min-height: 44px; }
 .agent-installed .agent-access-dismiss { min-height: 40px; width: 40px; top: 9px; right: 8px; }
-.agent-installed .agent-access-review input { width: 18px; height: 18px; accent-color: #254b43; }
-.agent-installed .agent-access-review { min-height: 36px; margin-top: 4px; color: #254b43; }
+.agent-installed .agent-access-remember input { width: 18px; height: 18px; accent-color: #254b43; }
+.agent-installed .agent-access-remember { min-height: 36px; margin-top: 4px; color: #254b43; cursor: pointer; }
+.agent-installed .agent-website-editing { align-items: flex-start; padding: 6px 0; }
+.agent-website-editing small { display: block; margin-top: 2px; }
 .agent-installed .agent-access-permission { padding-top: 12px; margin-top: 10px; }
 .agent-installed .agent-access-help, .agent-installed small,
 .agent-installed .agent-access-revoke { font: 400 12px/1.5 'DM Sans', sans-serif; color: #4d6758; }
