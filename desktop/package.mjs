@@ -40,7 +40,11 @@ export async function makeInstaller(platform, staged) {
       electronVersion: metadata.version,
       electronDist: platform === process.platform ? runtime : undefined,
       npmRebuild: false,
-      toolsets: { nsis: "1.2.1" },
+      // The Apple silicon cross-build needs the newer bundle. On Windows use
+      // makensis.exe directly so the .cmd wrapper cannot reparse quoted metadata.
+      ...(platform === "win32" && process.platform === "darwin"
+        ? { toolsets: { nsis: "1.2.1" } }
+        : {}),
       asar: true,
       electronFuses: {
         runAsNode: false,
