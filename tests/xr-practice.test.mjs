@@ -8,7 +8,9 @@ import { ProjectBrowser } from "../work/test-build/project-browser.mjs";
 import { ProjectLibrary } from "../work/test-build/project-library.mjs";
 import { XRAlternateTool } from "../work/test-build/xr-alternate-tool.mjs";
 import { XRClayStroke } from "../work/test-build/xr-clay-stroke.mjs";
+import { XRControllerInput } from "../work/test-build/xr-input.mjs";
 import { XRPractice } from "../work/test-build/xr-practice.mjs";
+import { XRPracticeSession } from "../work/test-build/xr-practice-session.mjs";
 
 function browser() {
   return new ProjectBrowser(new ProjectLibrary(indexedDB, `practice-${crypto.randomUUID()}`), {
@@ -18,6 +20,58 @@ function browser() {
 }
 
 const field = (volume) => volume.readRegion({ min: [0, 0, 0], max: [63, 63, 63] }).values;
+
+test("holding the Tool trigger longer raises the first eye further and releasing commits it", (t) => {
+  function eyeHeight(heldFrames) {
+    const rig = {
+      workspaceRoot: new Group(),
+      trackingOrigin: new Group(),
+      controllerTracking: new Group(),
+    };
+    const session = new XRPracticeSession(rig, {
+      position: { x: 0, y: 0, z: 0 },
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+    });
+    t.after(() => session.dispose());
+    const input = new XRControllerInput();
+    const trigger = { value: 0 };
+    input.connect(0, {
+      handedness: input.roles.dominant,
+      profiles: ["meta-quest-touch-plus"],
+      gamepad: { buttons: [trigger], axes: [] },
+    });
+    input.setTracking(0, true, true);
+    const ray = new Group();
+    ray.position.set(-0.055, -0.1, -0.2);
+    ray.updateMatrixWorld();
+    const controllers = { input, roles: input.roles, slots: [{ ray, grip: ray }] };
+    const { layers } = session.practice;
+    const probe = new Raycaster(ray.position);
+    const distance = () => probe.intersectObject(layers.active.surface.group)[0].distance;
+    let tick = 0;
+    function frames(count) {
+      for (let i = 0; i < count; i++) {
+        input.update();
+        session.update(controllers, (++tick * 1000) / 90);
+      }
+    }
+    frames(1);
+    const initial = distance();
+    trigger.value = 0.75;
+    frames(heldFrames);
+    assert(session.clay.active);
+    assert.equal(layers.undoCount, 0);
+    assert.equal(session.lesson.step, "eye1");
+    trigger.value = 0;
+    frames(3);
+    assert.equal(session.lesson.step, "eye2");
+    assert.equal(layers.undoCount, 1);
+    return initial - distance();
+  }
+  const brief = eyeHeight(6);
+  assert(brief > 0);
+  assert(eyeHeight(24) > brief);
+});
 
 test("XR practice uses real surface strokes, two-handed Subtract and independent Undo", async (t) => {
   const library = browser(),

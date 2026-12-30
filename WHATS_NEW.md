@@ -1,3 +1,8 @@
+### Pliant 0.10.19 · 30 December 2026
+
+- In VR practice, a short animated arrow points to the control to use. Instructions name the left or right hand based on your Tool hand setting.
+- Hold the trigger longer to make a taller eye. For the smile, hold the Support trigger to use Subtract without opening the Tool wheel. Hold the Support stick up to open the wheel for Smooth.
+
 ### Pliant 0.10.18 · 30 December 2026
 
 - The Support arrows appear while you choose your Tool hand and stay on the Support controller during practice.

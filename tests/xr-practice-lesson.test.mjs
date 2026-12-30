@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { XRControllerRoles } from "../work/test-build/xr-controller-roles.mjs";
 import { XRPracticeLesson } from "../work/test-build/xr-practice-lesson.mjs";
 
 function check(lesson, step, ...actions) {
@@ -48,7 +49,7 @@ test("eyes require separate committed dabs and the smile requires the active alt
   lesson.stroke("subtract", point, 0.2);
   lesson.subtract(false);
   check(lesson, "turn", "exit");
-  assert.match(lesson.prompt, /Release both triggers.*\n.*Support grip/);
+  assert.match(lesson.prompt, /Release both triggers.*\n.*left side grip/);
   lesson.turned();
   check(lesson, "choice", "more", "finish", "exit");
 });
@@ -82,14 +83,14 @@ test("extra lessons count once in any order and Undo always starts with a spare 
   check(lesson, "dot", "finish", "exit");
   lesson.stroke("add", point, 0.2);
   check(lesson, "undo", "finish", "exit");
-  assert.match(lesson.prompt, /Support stick left/);
+  assert.match(lesson.prompt, /Flick left on the left stick/);
   lesson.undone();
   lesson.select("undo");
   check(lesson, "extras", "size", "smooth", "finish", "exit");
   lesson.select("smooth");
   lesson.stroke("smooth", point, 0.2);
   check(lesson, "pickSmooth", "finish", "exit");
-  assert.match(lesson.prompt, /Support stick up.*\n.*Tool trigger/);
+  assert.match(lesson.prompt, /left stick up.*\n.*right trigger/);
   lesson.selectSmooth();
   lesson.stroke("add", point, 0.2);
   check(lesson, "smooth", "finish", "exit");
@@ -97,9 +98,37 @@ test("extra lessons count once in any order and Undo always starts with a spare 
   check(lesson, "extras", "size", "finish", "exit");
   lesson.select("size");
   check(lesson, "size", "finish", "exit");
-  assert.match(lesson.prompt, /Tool stick up to grow\n.*down to shrink/);
+  assert.match(lesson.prompt, /right stick up to grow\n.*down to shrink/);
   lesson.resized();
   check(lesson, "finish", "save", "return");
+});
+
+test("eye duration, Subtract and every control instruction follow live hand swaps", () => {
+  const roles = new XRControllerRoles();
+  const lesson = new XRPracticeLesson(roles);
+  for (const hand of ["left", "right"]) {
+    roles.setDominant(hand);
+    const support = roles.support;
+    for (const [step, words] of Object.entries({
+      eye1: [`${hand} trigger`, "longer hold"],
+      eye2: [`${hand} trigger`, "Release"],
+      subtract: ["Shortcut · Skip the Tool wheel", `${support} trigger for Subtract`],
+      smile: [`holding the ${support} trigger`, `with the ${hand} trigger`],
+      turn: [`${support} side grip`],
+      size: [`${hand} stick`],
+      pickSmooth: [`Tool wheel · Hold the ${support} stick up`, `${hand} trigger`],
+      smooth: [`${hand} trigger`],
+      dot: [`${hand} trigger`],
+      undo: [`Flick left on the ${support} stick`],
+    })) {
+      lesson.step = step;
+      for (const word of words) assert(lesson.prompt.includes(word), lesson.prompt);
+      assert(
+        lesson.prompt.split("\n").every((line) => line.length <= 36),
+        lesson.prompt,
+      );
+    }
+  }
 });
 
 test("finding Smooth early resumes the current move and preserves the pending undo", () => {

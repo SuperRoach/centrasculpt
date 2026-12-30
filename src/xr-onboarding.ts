@@ -117,6 +117,7 @@ export class XROnboarding {
       pose,
       browser,
       lighting?.config.enabled || lighting?.inspection.enabled,
+      controllers.roles,
     );
   }
 
@@ -219,6 +220,16 @@ export class XROnboarding {
       toolGrip: tool?.gripTracked ? slots[tool.slot].grip.matrixWorld : null,
       supportGrip: support?.gripTracked ? slots[support.slot].grip.matrixWorld : null,
       sphere: practice?.sphere ?? null,
+      viewer: pose.position,
+      pendingRelease: this.release,
+      acting:
+        step === "turn"
+          ? support?.buttons.grip.pressed
+          : step === "subtract"
+            ? support?.buttons.trigger.pressed
+            : step === "size"
+              ? !!tool && Math.abs(tool.stick.y) > 0.2
+              : tool?.buttons.trigger.pressed,
       reducedMotion,
       reward: !!practice && time < practice.rewardUntil,
       fading: opacity,

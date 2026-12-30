@@ -158,6 +158,100 @@ test("practice cues follow their hands and sphere, disappear on tracking loss an
   assert.ok(!tool.visible && support.visible && !guide.visible);
 });
 
+for (const hand of ["left", "right"]) {
+  test(`first-use arrows track the ${hand} Tool hand and switch to the other trigger, grip and stick`, (t) => {
+    const { view, labels } = fixture(t);
+    const pointer = view.group.getObjectByName("Practice action arrow");
+    const sign = hand === "left" ? -1 : 1;
+    const tool = new Matrix4().makeRotationX(0.8).setPosition(sign * 0.17, -0.13, -0.5);
+    const support = new Matrix4().makeRotationY(0.65).setPosition(-sign * 0.2, -0.16, -0.48);
+    const practice = {
+      ...frame,
+      tool: hand,
+      toolGrip: tool,
+      supportGrip: support,
+      step: "eye1",
+      actions: ["exit"],
+    };
+    function pointsTo(grip, x, y, z) {
+      assert(pointer.visible);
+      const target = new Vector3(x, y, z).applyMatrix4(grip);
+      const heading = new Vector3(1, 0, 0).applyQuaternion(pointer.quaternion);
+      assert(heading.dot(target.sub(pointer.position).normalize()) > 0.9999);
+    }
+    view.update({ ...practice, pendingRelease: true });
+    assert(!pointer.visible);
+    view.update({ ...practice, toolGrip: null });
+    assert(!pointer.visible);
+    view.update({ ...practice, time: 3000 });
+    pointsTo(tool, -sign * 0.0095, -0.0281, -0.0261);
+    assert(
+      labels.some(
+        (l) => l.text.toLowerCase() === `${hand} trigger` && l.colour === XR_HAND_COLOURS[hand],
+      ),
+    );
+    assert(labels.some((l) => l.text === "Hold briefly"));
+    const start = pointer.position.clone();
+    const revision = pointer.material.map.version;
+    view.update({ ...practice, time: 3400 });
+    assert(start.distanceTo(pointer.position) > 0.01);
+    assert.equal(pointer.material.map.version, revision);
+    view.update({ ...practice, time: 3440, acting: true });
+    assert(!pointer.visible);
+    view.update({ ...practice, time: 3900, step: "eye2" });
+    assert(!pointer.visible);
+    view.update({ ...practice, time: 4100, step: "subtract" });
+    pointsTo(support, sign * 0.0095, -0.0281, -0.0261);
+    view.update({ ...practice, time: 4200, step: "smile" });
+    pointsTo(tool, -sign * 0.0095, -0.0281, -0.0261);
+    assert(labels.some((l) => l.text === "Keep holding"));
+    view.update({ ...practice, time: 4300, step: "subtract" });
+    assert(!pointer.visible, "a retry does not repeat the introduction");
+    view.update({ ...practice, time: 4700, step: "turn" });
+    pointsTo(support, sign * 0.0064, 0.0007, 0.0144);
+    view.update({ ...practice, time: 5200, step: "pickSmooth" });
+    pointsTo(support, -sign * 0.0091, -0.0021, -0.0318);
+    view.update({ ...practice, time: 5300, step: "size" });
+    pointsTo(tool, sign * 0.0091, -0.0021, -0.0318);
+    view.update({
+      ...practice,
+      step: "size",
+      time: 5400,
+      viewer: { x: sign * 0.17, y: -0.1, z: -0.4 },
+    });
+    assert(!pointer.visible);
+  });
+}
+
+test("reduced motion holds the arrow still, a hand swap or replay introduces the correct controller", (t) => {
+  const { view } = fixture(t);
+  const pointer = view.group.getObjectByName("Practice action arrow");
+  const practice = {
+    ...frame,
+    step: "eye1",
+    toolGrip: new Matrix4().makeTranslation(0.17, -0.1, -0.49),
+    reducedMotion: true,
+    actions: ["exit"],
+  };
+  view.update(practice);
+  assert(pointer.visible && pointer.position.x > 0);
+  const start = pointer.position.clone();
+  view.update({ ...practice, time: 400 });
+  assert(pointer.position.equals(start));
+  const swapped = {
+    ...practice,
+    tool: "left",
+    toolGrip: new Matrix4().makeTranslation(-0.17, -0.1, -0.49),
+  };
+  view.update(swapped);
+  assert(pointer.visible && pointer.position.x < 0);
+  view.update({ ...swapped, acting: true });
+  assert(!pointer.visible);
+  view.place(new Vector3(), new Quaternion());
+  view.update(swapped);
+  assert(pointer.visible && pointer.position.x < 0);
+});
+
 test("all practice prompts fit and each offered action is selectable at its label", (t) => {
   const { view, labels, ray } = fixture(t);
   const lesson = new XRPracticeLesson();

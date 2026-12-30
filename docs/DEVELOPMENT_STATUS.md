@@ -1,5 +1,72 @@
 # Pliant development status
 
+## 30 December 2026 · Pliant 0.10.19 · First-use controller cues in practice
+
+### 1. What changed
+
+The eye prompts explain that a longer hold builds a taller eye and
+releasing finishes it. The practice instructions name the left and right
+controls for the current Tool hand. A blue or amber arrow points to the
+control to use. The smile prompt calls out the shortcut that skips the
+Tool wheel. The Support caption says to keep holding while the arrow
+points to the Tool trigger. The Smooth lesson explains how to open the
+wheel by holding the Support stick up.
+
+### 2. Architectural decisions
+
+The lesson reads the same live controller roles as the input router. The
+arrow follows the control in grip space. The caption faces the viewer,
+stays outside the centre of the sculpture and shifts above a wide wrist.
+The first introduction to each gesture gets three small movements, then
+the arrow settles until the gesture begins. The second eye reuses the
+first gesture. Reduced motion keeps the pointer still. Replay starts a
+fresh set of introductions without changing the hand choice.
+
+Practice starts its separate sphere in Clay Add. Both eyes require
+committed Add strokes. Trying Smooth between eyes restores Clay Add
+when the smoothing stroke finishes. The practice wheel disables Smooth
+during the smile and shows the Subtract shortcut. The Support trigger
+temporarily reverses Clay Add. The prompt advances when the alternate
+is active and only a committed Subtract stroke completes the smile.
+No changes to stroke strength, trigger thresholds or saved project settings.
+
+### 3. Build and test results
+
+The quick suite passed 63 tests. The focused controller, practice,
+onboarding, menu and shortcut run passed 141 tests. `npm run check`
+passed strict TypeScript, the production build and all 2,544 tests in
+234 files in this working tree, including the existing menu discovery
+edits. Biome reported 32 formatting warnings and 921 lint warnings.
+The ten source and test files changed for practice passed individually.
+
+Local Chromium stereo WebXR runs passed in Studio with the left Tool
+hand and in headset Passthrough with the right Tool hand. Both runs
+checked the arrow colour and draw count per eye, the second eye without
+a repeated arrow, the wheel reminder at the smile, the two-trigger
+stroke, rotation, optional Smooth and re-entry with the saved hand.
+
+### 4. Benchmarks and regressions
+
+A raycast against the practice surface measured a taller first eye with
+24 held frames than with six at the same trigger value and aim. Each
+release committed a single edit. Tests cover rotated wrists, both hand
+layouts, a change of Tool hand, delayed tracking, face clearance, retries,
+reduced motion and fresh introductions on replay. Tests cover both
+finishing the smile and releasing the shortcut before drawing it,
+including a return from Smooth between eyes.
+
+### 5. Known limitations and blockers
+
+No physical Quest was connected. The pointer uses Quest Touch Plus
+control positions and other controller shapes can differ.
+
+### 6. Next recommendations
+
+Replay via World → Preferences → Start sculpting tutorial. Check the first
+trigger location, eye height and the two-handed smile with both hands
+at both UI sizes. Turn the wrists and spread the hands to check arrow
+alignment and caption visibility in Studio and Passthrough.
+
 ## 30 December 2026 · Pliant 0.10.18 · Support arrows and Smooth in practice
 
 ### 1. What changed

@@ -3,7 +3,7 @@ import {
   CircleGeometry,
   Group,
   type Intersection,
-  type Matrix4,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -12,7 +12,14 @@ import {
   SRGBColorSpace,
   Vector3,
 } from "three";
-import { type Cue, paintCue, paintGuide, paintOnboarding, type Target } from "./xr-onboarding-art";
+import {
+  type Cue,
+  paintCue,
+  paintGuide,
+  paintOnboarding,
+  paintPointer,
+  type Target,
+} from "./xr-onboarding-art";
 import type { LessonAction, LessonStep } from "./xr-practice-lesson";
 import { supportGuideCanvas } from "./xr-support-guide";
 import { VR_UI } from "./xr-ui-style";
@@ -27,6 +34,9 @@ export type OnboardingFrame = {
   actions: readonly LessonAction[];
   toolGrip: Matrix4 | null;
   supportGrip: Matrix4 | null;
+  viewer?: { x: number; y: number; z: number };
+  pendingRelease?: boolean;
+  acting?: boolean;
   sphere: Matrix4 | null;
   reducedMotion: boolean;
   reward: boolean;
@@ -65,20 +75,21 @@ function guideSurface() {
   return guide;
 }
 
-const toolCues: Partial<Record<LessonStep, Cue>> = {
-  eye1: "trigger",
-  eye2: "trigger",
-  smile: "trigger",
-  smooth: "trigger",
-  dot: "trigger",
-  size: "size",
+type ActionCue = readonly [Cue, string];
+const toolCues: Partial<Record<LessonStep, ActionCue>> = {
+  eye1: ["trigger", "Hold briefly"],
+  eye2: ["trigger", "Hold briefly"],
+  smile: ["trigger", "Hold + drag"],
+  smooth: ["trigger", "Hold + brush"],
+  dot: ["trigger", "Tap"],
+  size: ["size", "Tilt up/down"],
 };
-const supportCues: Partial<Record<LessonStep, Cue>> = {
-  subtract: "trigger",
-  smile: "hold",
-  turn: "grip",
-  pickSmooth: "wheel",
-  undo: "undo",
+const supportCues: Partial<Record<LessonStep, ActionCue>> = {
+  subtract: ["trigger", "Hold"],
+  smile: ["hold", "Keep holding"],
+  turn: ["grip", "Hold + turn"],
+  pickSmooth: ["wheel", "Hold up"],
+  undo: ["undo", "Flick left"],
 };
 
 export class XROnboardingView {
@@ -87,8 +98,23 @@ export class XROnboardingView {
   private readonly panel = surface("VR onboarding", 1280, 640, new PlaneGeometry(0.66, 0.33));
   private readonly guide = guideSurface();
   private readonly shortcuts = supportGuideCanvas(undefined, VR_UI.text);
-  private readonly tool = surface("Tool cue", 192, 192, new PlaneGeometry(0.065, 0.065));
-  private readonly support = surface("Support cue", 192, 192, new PlaneGeometry(0.065, 0.065));
+  private readonly tool = surface("Tool cue", 448, 192, new PlaneGeometry(0.126, 0.054));
+  private readonly support = surface("Support cue", 448, 192, new PlaneGeometry(0.126, 0.054));
+  private readonly pointer = surface(
+    "Practice action arrow",
+    256,
+    128,
+    new PlaneGeometry(0.052, 0.026),
+  );
+  private readonly introduced = new Set<LessonStep>();
+  private pointing?: LessonStep;
+  private pointedAt = 0;
+  private readonly viewer = new Vector3();
+  private readonly button = new Vector3();
+  private readonly direction = new Vector3();
+  private readonly up = new Vector3();
+  private readonly normal = new Vector3();
+  private readonly basis = new Matrix4();
   private readonly cursor = new Mesh(
     new CircleGeometry(0.005, 24),
     new MeshBasicMaterial({ ...overlay, color: "#ffffff" }),
@@ -109,7 +135,14 @@ export class XROnboardingView {
 
   constructor() {
     this.group.name = "VR first launch and practice";
-    this.group.add(this.panel.mesh, this.guide.mesh, this.tool.mesh, this.support.mesh);
+    this.group.add(
+      this.panel.mesh,
+      this.guide.mesh,
+      this.tool.mesh,
+      this.support.mesh,
+      this.pointer.mesh,
+    );
+    this.pointer.mesh.renderOrder = 1002;
     this.cursor.renderOrder = 1002;
     this.pulse.renderOrder = 999;
     this.pulse.position.y = 0.33 * (0.5 - 277 / 640);
@@ -129,6 +162,7 @@ export class XROnboardingView {
     this.forward.normalize();
     this.right.crossVectors(this.forward, this.group.up);
     this.frame = undefined;
+    this.introduced.clear();
   }
 
   update(frame: OnboardingFrame) {
@@ -138,6 +172,8 @@ export class XROnboardingView {
     const panel = this.panel.mesh;
     const changed = previous?.step !== step || previous.tool !== tool;
     if (changed) {
+      if (previous?.tool !== tool) this.introduced.clear();
+      this.pointing = undefined;
       this.entered = time;
       this.hovered = null;
       this.cursor.visible = false;
@@ -181,6 +217,8 @@ export class XROnboardingView {
     }
 
     const practice = step !== "choose" && step !== "invite";
+    this.pointer.mesh.visible = false;
+    this.viewer.copy(frame.viewer ?? this.eye);
     this.cue(
       this.tool,
       practice ? toolCues[step] : undefined,
@@ -214,38 +252,85 @@ export class XROnboardingView {
 
   private cue(
     surface: typeof this.tool,
-    cue: Cue | undefined,
+    instruction: ActionCue | undefined,
     grip: Matrix4 | null,
     left: boolean,
     changed: boolean,
     frame: OnboardingFrame,
   ) {
     const { mesh, ctx, texture } = surface;
-    if (!cue || !grip) {
+    const { step } = frame;
+    if (!instruction || !grip || step === "choose" || step === "invite" || frame.pendingRelease) {
       mesh.visible = false;
       return;
     }
-    mesh.position.setFromMatrixPosition(grip).sub(this.eye);
+    const [cue, action] = instruction;
+    mesh.position.setFromMatrixPosition(grip).sub(this.viewer);
     if (mesh.position.lengthSq() < 0.27 ** 2) {
       mesh.visible = false;
       return;
     }
     if (changed || !mesh.visible) {
-      paintCue(ctx, left, cue);
+      paintCue(ctx, left, cue, action);
       texture.needsUpdate = true;
     }
     mesh.visible = true;
-    // Leave the central 19° of the practice sphere clear, even when reaching
-    // across with the opposite hand. Keep close-up cues under 10° across.
+    // Keep captions outside the clay, including when reaching across it.
     const sign = left ? -1 : 1;
-    const edge = mesh.position.dot(this.forward) * 0.46;
-    const outward = Math.max(0.108, edge - sign * mesh.position.dot(this.right));
+    const scale = frame.scale * Math.min(1, mesh.position.length() / 0.55);
+    const depth = mesh.position.dot(this.forward);
+    const lateral = sign * mesh.position.dot(this.right);
+    const margin = 0.067 * scale;
+    const edge = depth * 0.36 + margin;
+    // Shift the caption above a wide wrist before it reaches the edge of an eye's view.
+    const room = depth * 0.86 - margin - 0.032 - lateral;
+    const outward = Math.max(0.016 * scale, edge - lateral, Math.min(0.111 * scale, room));
     mesh.position.addScaledVector(this.right, sign * outward);
-    mesh.position.y += 0.064;
-    mesh.scale.setScalar(frame.scale * Math.min(1, mesh.position.length() / 0.55));
-    mesh.position.add(this.eye);
-    mesh.lookAt(this.eye);
+    mesh.position.y += 0.078 * scale + 0.85 * Math.max(0, 0.111 * scale - outward);
+    mesh.scale.setScalar(scale);
+    mesh.position.add(this.viewer);
+    mesh.lookAt(this.viewer);
     mesh.material.opacity = frame.fading;
+
+    // During the smile, the held hand stays labelled. Point only at the next action.
+    if (cue === "hold") return;
+    const gesture = step === "eye2" ? "eye1" : step;
+    if (frame.acting) {
+      this.pointing = undefined;
+      this.introduced.add(gesture);
+      return;
+    }
+    if (!this.introduced.has(gesture)) {
+      this.introduced.add(gesture);
+      this.pointing = gesture;
+      this.pointedAt = frame.time;
+      paintPointer(this.pointer.ctx, left);
+      this.pointer.texture.needsUpdate = true;
+    }
+    if (this.pointing !== gesture) return;
+    // Touch Plus control centres in grip-local metres. The target rotates with
+    // the wrist, while the arrow stays readable from the current viewer pose.
+    if (cue === "trigger") this.button.set(-sign * 0.0095, -0.0281, -0.0261);
+    else if (cue === "grip") this.button.set(-sign * 0.0064, 0.0007, 0.0144);
+    else this.button.set(sign * 0.0091, -0.0021, -0.0318);
+    this.button.applyMatrix4(grip);
+    this.direction.subVectors(this.button, mesh.position).normalize();
+    this.normal.subVectors(this.viewer, this.button);
+    this.up.crossVectors(this.normal, this.direction).normalize();
+    this.normal.crossVectors(this.direction, this.up);
+    const arrow = this.pointer.mesh;
+    arrow.quaternion.setFromRotationMatrix(
+      this.basis.makeBasis(this.direction, this.up, this.normal),
+    );
+    const elapsed = frame.time - this.pointedAt;
+    const nudge =
+      frame.reducedMotion || elapsed >= 2400
+        ? 0
+        : 0.008 * (1 - Math.cos((elapsed * Math.PI) / 400));
+    arrow.position.copy(this.button).addScaledVector(this.direction, -(0.055 + nudge) * scale);
+    arrow.scale.setScalar(scale);
+    arrow.visible = true;
+    arrow.material.opacity = frame.fading;
   }
 
   private paint(frame: OnboardingFrame) {
@@ -294,7 +379,13 @@ export class XROnboardingView {
 
   dispose() {
     this.group.removeFromParent();
-    for (const { texture, mesh } of [this.panel, this.guide, this.tool, this.support]) {
+    for (const { texture, mesh } of [
+      this.panel,
+      this.guide,
+      this.tool,
+      this.support,
+      this.pointer,
+    ]) {
       texture.dispose();
       mesh.material.dispose();
       mesh.geometry.dispose();

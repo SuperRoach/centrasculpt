@@ -231,6 +231,31 @@ function field(volume) {
   return volume.readRegion({ min: [0, 0, 0], max: [63, 63, 63] }).values;
 }
 
+test("trying Smooth between eyes restores Clay Add before the Subtract shortcut", (t) => {
+  const { onboarding, support, frames, dab, selectSmooth, expectStep } = headset(t, "left");
+  const { tools } = onboarding.session.practice;
+  const mode = () => tools.port.settings().mode;
+  assert.equal(mode(), "add");
+  dab(-0.055, -0.1);
+  expectStep("eye2");
+  selectSmooth();
+  dab(-0.055, -0.1);
+  expectStep("eye2");
+  assert.equal(tools.active, "clay");
+  assert.equal(mode(), "add");
+  dab(0.055, -0.1);
+  expectStep("subtract");
+  assert.equal(mode(), "add");
+  support.button(0, true);
+  frames(3);
+  expectStep("smile");
+  assert.equal(mode(), "subtract");
+  support.button(0, false);
+  frames(3);
+  expectStep("subtract");
+  assert.equal(mode(), "add");
+});
+
 for (const dominant of ["left", "right"]) {
   const keep = dominant === "right";
   test(`VR practice with ${dominant} Tool hand builds a face, undoes only a spare dot and ${keep ? "saves" : "returns"}`, async (t) => {
@@ -269,12 +294,29 @@ for (const dominant of ["left", "right"]) {
     expectStep("eye2");
     dab(0.055, -0.1);
     expectStep("subtract");
+    const other = dominant === "right" ? "left" : "right";
+    assert(onboarding.session.lesson.prompt.includes(`Hold the ${other} trigger for Subtract`));
+    support.gamepad.axes[3] = -1;
+    frames(3);
+    const { wheel } = onboarding.session;
+    assert(wheel.active);
+    const reminder = wheel.model.content();
+    assert.equal(reminder.title, "Subtract shortcut");
+    assert(reminder.subtitle.includes(`${other} trigger`));
+    assert(reminder.buttons.find((b) => b.id === "tool:smooth").disabled);
+    wheel.model.activate("tool:smooth");
+    assert.equal(tools.active, "clay");
+    assert.equal(onboarding.session.lesson.step, "subtract");
+    support.gamepad.axes[3] = 0;
+    frames(3);
     // The Tool trigger alone must not turn a premature smile into a third eye.
     dab(0, -0.2);
     assert.equal(layers.undoCount, 2);
     support.button(0, true);
     frames(3);
     expectStep("smile");
+    assert.equal(tools.port.settings().mode, "subtract");
+    assert(onboarding.session.lesson.prompt.includes(`with the ${dominant} trigger`));
     tool.button(0, true);
     for (let i = -12; i <= 12; i++) {
       tool.ray.position.set(i * 0.005, -0.21 + 0.0002 * i * i, -0.2);
@@ -284,6 +326,7 @@ for (const dominant of ["left", "right"]) {
     frames();
     support.button(0, false);
     expectStep("turn");
+    assert.equal(tools.port.settings().mode, "add");
     assert.equal(layers.undoCount, 3);
     frames(2);
     support.button(1, true);

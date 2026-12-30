@@ -4,6 +4,7 @@ import { WorkspaceNavigation } from "./workspace-navigation";
 import { XRAlternateTool } from "./xr-alternate-tool";
 import { XRBrushSizing } from "./xr-brush-sizing";
 import { XRClayStroke } from "./xr-clay-stroke";
+import type { XRControllerRoles } from "./xr-controller-roles";
 import type { XRControllers } from "./xr-controllers";
 import { XRMenuView } from "./xr-menu-view";
 import { XRPractice } from "./xr-practice";
@@ -25,7 +26,7 @@ export type HeadsetPose = {
 /** A second, temporary workspace. No editor project swap, selection or history hooks. */
 export class XRPracticeSession {
   readonly practice: XRPractice;
-  readonly lesson = new XRPracticeLesson();
+  readonly lesson: XRPracticeLesson;
   readonly clay: XRClayStroke;
   private readonly preview = new Group();
   private readonly alternate: XRAlternateTool;
@@ -54,7 +55,9 @@ export class XRPracticeSession {
     pose: HeadsetPose,
     browser?: ProjectBrowser,
     workspaceLights = false,
+    roles?: XRControllerRoles,
   ) {
+    this.lesson = new XRPracticeLesson(roles);
     this.practice = new XRPractice(browser);
     const practice = this.practice;
     const { group, tools } = practice;

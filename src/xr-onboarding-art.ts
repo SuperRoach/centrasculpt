@@ -229,15 +229,49 @@ export function paintOnboarding(
   });
 }
 
-export function paintCue(ctx: Canvas, left: boolean, cue: Cue) {
-  ctx.clearRect(0, 0, 192, 192);
+export function paintCue(ctx: Canvas, left: boolean, cue: Cue, action: string) {
+  const hand = left ? "Left" : "Right";
+  const colour = XR_HAND_COLOURS[left ? "left" : "right"];
+  const control =
+    cue === "grip" ? "grip" : cue === "trigger" || cue === "hold" ? "trigger" : "stick";
+  ctx.clearRect(0, 0, 448, 192);
+  box(
+    ctx,
+    { x: 4, y: 4, width: 440, height: 184 },
+    cue === "hold" ? VR_UI.selected : panel,
+    colour,
+    6,
+  );
   ctx.save();
-  ctx.translate(96, 96);
+  ctx.translate(left ? 365 : 83, 96);
+  ctx.scale(0.86, 0.86);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  disc(ctx, 0, 0, 96, cue === "hold" ? VR_UI.selected : panel);
-  controller(ctx, left, border, cue);
+  controller(ctx, left, colour, cue);
   ctx.restore();
+  const x = left ? 157 : 291;
+  label(ctx, `${hand} ${control}`, x, 65, 41, colour);
+  label(ctx, action, x, 124, 38);
+}
+
+/** Outline keeps the tip visible against light clay and dark environments. */
+export function paintPointer(ctx: Canvas, left: boolean) {
+  ctx.clearRect(0, 0, 256, 128);
+  ctx.beginPath();
+  ctx.moveTo(10, 46);
+  ctx.lineTo(149, 46);
+  ctx.lineTo(149, 9);
+  ctx.lineTo(246, 64);
+  ctx.lineTo(149, 119);
+  ctx.lineTo(149, 82);
+  ctx.lineTo(10, 82);
+  ctx.closePath();
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = panel;
+  ctx.lineWidth = 15;
+  ctx.stroke();
+  ctx.fillStyle = XR_HAND_COLOURS[left ? "left" : "right"];
+  ctx.fill();
 }
 
 export function paintGuide(ctx: Canvas, step: OnboardingFrame["step"]) {

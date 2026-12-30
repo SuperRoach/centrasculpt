@@ -1,4 +1,5 @@
 import type { Point3 } from "./sdf";
+import { type ToolHand, XRControllerRoles } from "./xr-controller-roles";
 
 export type LessonStep =
   | "eye1"
@@ -28,23 +29,26 @@ export type LessonAction =
   | "return"
   | "retry";
 
-const prompts: Record<LessonStep, string> = {
-  eye1: "Aim at the clay for the first eye.\nHold the Tool trigger briefly.",
-  eye2: "One eye down. Aim beside it.\nHold the Tool trigger briefly.",
-  subtract: "Release the Tool trigger.\nHold the Support trigger to carve.",
-  smile: "Keep holding the Support trigger.\nDrag a smile with the Tool trigger.",
-  turn: "Release both triggers.\nHold the Support grip and turn.",
-  choice: "You made a face!\nTry a few more moves or finish.",
-  extras: "Pick a move to practise.\nFinish whenever you like.",
-  size: "Tilt the Tool stick up to grow\nthe brush, or down to shrink it.",
-  pickSmooth: "Hold the Support stick up.\nPick Smooth with the Tool trigger.",
-  smooth: "Smooth is ready.\nBrush an edge with the Tool trigger.",
-  dot: "Tap the Tool trigger to add a dot.\nYou’ll undo it next.",
-  undo: "Let go of triggers and grips.\nFlick Support stick left to undo.",
-  finish: "Keep your practice face?\nSave a copy in this browser.",
-  saving: "Saving your practice face…",
-  error: "Couldn’t save the sculpture.\nRetry or leave without saving.",
-};
+function promptsFor(tool: ToolHand, support: ToolHand): Record<LessonStep, string> {
+  return {
+    eye1: `First eye · Hold the ${tool} trigger.\nA longer hold makes a taller eye.`,
+    eye2: `Second eye · Hold the ${tool} trigger.\nRelease at the height you want.`,
+    subtract: `Shortcut · Skip the Tool wheel.\nHold the ${support} trigger for Subtract.`,
+    smile: `Keep holding the ${support} trigger.\nDrag a smile with the ${tool} trigger.`,
+    turn: `Release both triggers.\nHold the ${support} side grip and turn.`,
+    choice: "You made a face!\nTry a few more moves or finish.",
+    extras: "Pick a move to practise.\nFinish whenever you like.",
+    size: `Tilt the ${tool} stick up to grow\nthe brush, or down to shrink it.`,
+    pickSmooth: `Tool wheel · Hold the ${support} stick up\nPick Smooth with the ${tool} trigger.`,
+    smooth: `Smooth is ready.\nHold the ${tool} trigger and brush.`,
+    dot: `Tap the ${tool} trigger to add a dot.\nYou’ll undo it next.`,
+    undo: `Undo · Release triggers and grips.\nFlick left on the ${support} stick.`,
+    finish: "Keep your practice face?\nSave a copy in this browser.",
+    saving: "Saving your practice face…",
+    error: "Couldn’t save the sculpture.\nRetry or leave without saving.",
+  };
+}
+const prompts = { left: promptsFor("left", "right"), right: promptsFor("right", "left") };
 
 const exit = ["exit"] as const;
 const finish = ["finish", "exit"] as const;
@@ -55,13 +59,14 @@ const extras = ["size", "smooth", "undo", ...finish] as const;
 
 /** One lesson per practice sculpture. The caller owns the clay, input and save transaction. */
 export class XRPracticeLesson {
+  constructor(readonly roles = new XRControllerRoles()) {}
   step: LessonStep = "eye1";
   private eye?: Point3 & { radius: number };
   private remaining: readonly LessonAction[] = extras;
   private resumeAfterSmooth?: LessonStep;
 
   get prompt(): string {
-    return prompts[this.step];
+    return prompts[this.roles.dominant][this.step];
   }
   get actions(): readonly LessonAction[] {
     switch (this.step) {
@@ -99,8 +104,11 @@ export class XRPracticeLesson {
       this.step !== "error"
     );
   }
+  get allowsSmooth(): boolean {
+    return this.allowsWheel && this.step !== "subtract" && this.step !== "smile";
+  }
   selectSmooth(): void {
-    if (!this.allowsWheel || this.step === "smooth") return;
+    if (!this.allowsSmooth || this.step === "smooth") return;
     // A learner can also find Smooth directly before reaching the extras.
     if (this.step !== "pickSmooth" && this.step !== "choice" && this.step !== "extras")
       this.resumeAfterSmooth = this.step;
