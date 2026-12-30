@@ -472,6 +472,8 @@ test("VR mask shortcut preserves nine radial tools and Move submenu; contextual 
     assert.equal(VR_WHEEL_TOOLS.length, 9);
     assert(content.buttons.some((b) => b.id === "tool:mask"));
     menu.activate("tool:mask");
+    assert.equal(menu.page, "tool-wheel");
+    menu.activate("options");
     assert.equal(tools.active, "mask");
     assert.equal(menu.page, "tool-options");
     assert.deepEqual(

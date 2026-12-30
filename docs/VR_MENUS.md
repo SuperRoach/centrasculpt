@@ -1,4 +1,50 @@
-# Phase 1.13d — VR tools, layers and contextual options
+# VR tool palette and controller shortcuts
+
+Use the **Tool hand** to point and sculpt. Its trigger equips a brush immediately when the palette is open. To keep your current brush, release the Support stick without pressing either trigger. Release any held trigger before sculpting or using a temporary brush.
+
+| Control | Action |
+| --- | --- |
+| Support stick left or right | Undo or Redo once. Centre the stick before the next command. |
+| Hold Support stick down | Open Layers. |
+| Hold Support stick up | Replace the shortcut guide with the wrist palette. Roll or tilt the controller to move the targets. |
+| Tool trigger over a brush | Equip the highlighted brush. Settings stay closed. Move recalls its last variant. |
+| Support trigger over a brush | Assign the highlighted brush as the project's alternate. A small amber triangle identifies it. |
+| Hold Support trigger while sculpting | Use the alternate temporarily. Both switching and restoring wait for the current stroke or Move edit to finish. |
+| Double-tap A on the right Tool hand or X on the left | Switch Clay between Add and Subtract, or Paint between painting and erasing. The mode stays selected for the next stroke. |
+| Tap that button once with the stick centred | After 300 ms, Options opens and stays up. Tap again or choose Close. |
+
+## Try a primary tool and a secondary brush
+
+1. Hold the Support stick up and point at Clay. Press the **Tool trigger** to make Clay your primary tool. Look for the tick. Settings stay closed.
+2. Point at Smooth and press the **Support trigger**. The triangle marks Smooth as your secondary brush. Clay keeps the tick.
+3. Release the trigger and centre the stick. Hold the Support trigger again. Once the segmented amber ring appears, sculpt with the Tool trigger. Release the Support trigger. Clay returns after the stroke.
+4. With both triggers released, **double-tap A or X** to change Clay mode. The badge changes between + and −. The new mode stays selected when you let go.
+5. **Tap once** to adjust settings without holding the stick. This panel stays open after you release the button. Tap again or choose **Close**. If you open **Options** from the palette instead, keep holding the Support stick up and release it to close.
+
+Open **Help → VR tool palette and shortcuts** for an interactive guide to the nine tools and eleven shortcut icons.
+
+## Palette and badge reference
+
+**Finding a tool.** The ring starts at Clay and continues clockwise through Smooth, Flatten, Inflate, Stamp, Move, Tube, Transform and Cut. Point to see one name above the ring. A check marks the equipped tool. Cut opens the plane editor and requires a preview and explicit confirmation.
+
+**Lower controls.** Point at the fixed row for names and state, even with control hints hidden. From left to right the icons are Mask, Paint, Snap 15°, Layers, References, Options, World, Build, Project, Menu size and Pin section. The last icon names the pinned section once you choose one. Use **Options** for settings and mode controls on any controller, including those without mapped A/X buttons.
+
+**Alternate brushes.** Assign Clay, Smooth, Flatten, Inflate or Move on the ring, or Paint in the row. To assign another Move variant, equip Move and open **Options → Move variant**. Point at a choice and press the Support trigger. Rotate / Twist uses the current wrist operation. To choose between them, set the Move gesture first. Assigning Pinch and then equipping Elastic Move keeps Pinch available on the Support trigger. Stamp, Tube, Transform, Cut and Mask retain their own controls.
+
+**Reading the badge.** Look on the inside of the Tool hand for the active icon. Clay shows + for Add and − for Subtract. A segmented amber ring appears only when an alternate takes effect. Release the Support trigger mid-stroke and the ring stays until the original settings return. Options also offers Opposite, Smooth and Off. Older project files with the value `clay` retain Opposite. An explicit Clay assignment saves as `clay-brush`.
+
+## Quest checks still needed
+
+- Try both hands and both sizes in Studio and Passthrough. Tilt the controller and aim along every edge, through the clear centre and across the lower row. Verify guide visibility follows the saved preference. Repeat the Smooth lesson in guided practice.
+- Pass your hand and a real object in front of the sculpture and each menu. Check each eye separately. The clay should disappear behind the object while panels, labels, pointer and selection feedback remain visible and usable.
+- Test tap timing, mode persistence and interrupted presses during edits, hand swaps and tracking loss. Release the stick first with either trigger held and check for accidental strokes or history actions.
+- Try every assignment, including Rotate and Twist. Save and recover the project. Release the Support trigger during a Move edit and check for one Undo entry and exact restoration of variant, small radius, falloff and precision.
+
+---
+
+# Historical record of Phase 1.13d
+
+The original implementation notes and headset result below refer to the earlier fixed menu. Use the controls and verification list above for the wrist palette.
 
 Current follow-up: [Clay Steady](CLAY_STEADY.md) adds the Clay Steady slider, Straight Line priority and surface-ray VR Clay strokes. It supersedes the Clay-application deferral below; VR Smooth and stamp application remain deferred.
 

@@ -6,7 +6,7 @@ export const CONTROL_HINTS = Object.freeze([
   {
     role: "support",
     input: "Trigger",
-    label: "Hold alternate brush · release restores",
+    label: "Assign a brush in the palette · hold to use it while sculpting",
     working: true,
   },
   {
@@ -16,6 +16,12 @@ export const CONTROL_HINTS = Object.freeze([
     working: true,
   },
   { role: "tool", input: "Trigger", label: "Clay / stamp / menu selection", working: true },
+  {
+    role: "tool",
+    input: "A / X",
+    label: "Tap for Options · double tap for Clay or Paint mode",
+    working: true,
+  },
   {
     role: "tool",
     input: "Thumbstick",
@@ -33,7 +39,8 @@ export function hintText(role: ControllerRole, state: XRInteractionState): strin
   return CONTROL_HINTS.filter((h) => h.role === role).map((h) => {
     if (!h.working) return `${h.input}: Reserved: ${h.label}`;
     if (h.input === "Trigger" && role === "support")
-      return "Trigger: hold alternate brush · Options configures · release restores after stroke";
+      return "Trigger · Assign in the palette · hold for alternate while sculpting";
+    if (h.input === "A / X") return `${h.input} · ${h.label}`;
     if (h.input === "Trigger")
       return "Trigger: Move hold/release commits · Transform selects · Clay/Smooth hold · Stamp tap";
     if (h.input === "Thumbstick" && role === "tool")

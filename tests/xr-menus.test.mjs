@@ -14,13 +14,16 @@ import {
 import { ProjectBrowser } from "../work/test-build/project-browser.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { ShapePreviewModel } from "../work/test-build/shape-preview.mjs";
+import { XRAlternateTool } from "../work/test-build/xr-alternate-tool.mjs";
 import { XRClayStroke } from "../work/test-build/xr-clay-stroke.mjs";
 import { XRControllerRoles } from "../work/test-build/xr-controller-roles.mjs";
 import { XRControllers } from "../work/test-build/xr-controllers.mjs";
 import { projectHistoryShortcuts } from "../work/test-build/xr-history-shortcuts.mjs";
 import { MENU_SIZE, WHEEL, XRMenuModel } from "../work/test-build/xr-menu-model.mjs";
-import { XRMenuView } from "../work/test-build/xr-menu-view.mjs";
+import { XR_PALETTE_METRES_PER_UNIT, XRMenuView } from "../work/test-build/xr-menu-view.mjs";
+import { XR_OVERLAY_ORDER, xrOverlayGroup } from "../work/test-build/xr-overlay.mjs";
 import { XRSupportShortcuts } from "../work/test-build/xr-support-shortcuts.mjs";
+import { toolBadge } from "../work/test-build/xr-tool-badge.mjs";
 
 const initial = {
   mode: "add",
@@ -43,7 +46,7 @@ function fixture(worldPort) {
     settings: () => settings,
     setSettings: (v) => {
       settings = v;
-      if (v.mode !== "smooth") clay = v.mode;
+      if (v.mode === "add" || v.mode === "subtract") clay = v.mode;
     },
     mode: () => input.mode,
     selectTool: (id) => {
@@ -135,6 +138,8 @@ test("Tool Wheel opens, selects all enabled tools, shows active state, and dismi
     for (const id of ["smooth", "stamp", "transform", "move", "clay"]) {
       model.activate(`tool:${id}`);
       assert.equal(tools.active, id);
+      assert.equal(model.page, "tool-wheel");
+      model.activate("options");
       assert.equal(model.page, "tool-options");
       assert(model.content().title.includes(id === "move" ? "MOVE" : "OPTIONS"));
       model.activate("tools");
@@ -143,7 +148,6 @@ test("Tool Wheel opens, selects all enabled tools, shows active state, and dismi
     model.activate("tool:move");
     assert.equal(tools.active, "move");
     assert.equal(model.feedback, "");
-    model.activate("tools");
     model.activate("tool:clay");
     model.setRequest(null);
     model.activate("tool:smooth");
@@ -166,14 +170,39 @@ test("radial and rectangular hit tests align with every visible target, includin
     }
     assert.equal(m.hit(...buttonPoint(m, "project")), "project");
     assert.equal(m.hit(1100, 1050), "favourite:edit", "pin a section in the last slot");
-    assert.equal(m.hit(576, 554), "options");
-    assert.equal(m.hit(576, 626), "options");
+    assert.equal(m.hit(576, 554), null);
+    assert.equal(m.hit(576, 626), null);
+    const row = m
+      .content()
+      .buttons.filter((b) => b.rect)
+      .sort((a, b) => a.rect.x - b.rect.x);
+    assert.deepEqual(
+      row.map((b) => b.id),
+      [
+        "tool:mask",
+        "tool:paint",
+        "snap-toggle",
+        "nav:layers",
+        "nav:references",
+        "options",
+        "world",
+        "build",
+        "project",
+        "ui-scale",
+        "favourite:edit",
+      ],
+    );
+    for (const b of row) {
+      assert(b.glyph);
+      assert.equal(b.rect.y, row[0].rect.y);
+      assert.equal(m.hit(...buttonPoint(m, b.id)), b.id);
+    }
     for (const point of [
       [0, 0],
       [-1, 300],
       [NaN, 0],
       [1153, 200],
-      [1130, 1050],
+      [1149, 1050],
     ])
       assert.equal(m.hit(...point), null);
     m.activate("options");
@@ -193,7 +222,7 @@ test("Cut is a direct main-wheel control with a separate plane review and preser
       options = m.content().buttons.find((b) => b.id === "options");
     assert.equal(cut.sector, 8);
     assert.equal(cut.rect, undefined);
-    assert.deepEqual([options.rect.width, options.rect.height], [280, 144]);
+    assert.equal(options.rect.x + options.rect.width / 2, WHEEL.x);
     m.activate("tool:cut");
     assert.equal(m.page, "cut");
     assert.equal(m.content().title, "PLANE CUT");
@@ -438,7 +467,7 @@ test("tool trigger selects only a current hovered menu target, once per press, w
     trigger(s, true);
     view.update("tool-wheel", s, pose, 48, true);
     assert.equal(f.tools.active, "smooth");
-    assert.equal(f.model.page, "tool-options");
+    assert.equal(f.model.page, "tool-wheel");
     const changed = f.changed;
     for (let t = 64; t < 300; t += 16) {
       s.buttons.trigger.justPressed = false;
@@ -566,8 +595,10 @@ function bridgeFixture(hand, sculpt = false, worldPort) {
     workspace = new Group(),
     roles = new XRControllerRoles();
   roles.setDominant(hand);
+  grips[1].position.set(hand === "right" ? -0.18 : 0.18, 1.38, -0.45);
+  grips[1].rotation.x = (127.2 * Math.PI) / 180;
   workspace.add(f.layers.group);
-  root.add(view.mesh);
+  root.add(xrOverlayGroup().add(view.mesh));
   view.place({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0, w: 1 });
   const clay = sculpt ? new XRClayStroke(() => f.layers, f.tools, root) : undefined;
   const bridge = new XRControllers(
@@ -578,6 +609,7 @@ function bridgeFixture(hand, sculpt = false, worldPort) {
       () => {},
       {
         stroke: clay,
+        alternate: new XRAlternateTool(f.tools),
         workspace,
         layers: () => f.layers,
         toolMode: () => f.tools.active,
@@ -602,8 +634,14 @@ function bridgeFixture(hand, sculpt = false, worldPort) {
       update();
     },
     point = (id) => {
-      const p = rayPose(view, ...buttonPoint(f.model, id));
-      p.decompose(rays[0].position, rays[0].quaternion, rays[0].scale);
+      const [x, y] = buttonPoint(f.model, id);
+      if (view.ring.visible && y <= WHEEL.y + WHEEL.outer) {
+        const unit = XR_PALETTE_METRES_PER_UNIT;
+        rays[0].position.copy(
+          view.ring.localToWorld(new Vector3((x - WHEEL.x) * unit, (WHEEL.y - y) * unit, 0.2)),
+        );
+        view.ring.getWorldQuaternion(rays[0].quaternion);
+      } else rayPose(view, x, y).decompose(rays[0].position, rays[0].quaternion, rays[0].scale);
       update();
     };
   update();
@@ -640,11 +678,15 @@ for (const hand of ["left", "right"])
       h.point("tool:transform");
       h.press(h.tool, 0, true);
       assert.equal(h.tools.active, "transform");
-      assert.equal(h.model.page, "tool-options");
+      assert.equal(h.model.page, "tool-wheel");
       assert.equal(h.layers.transforming, false);
       assert.equal(h.layers.undoCount, 0);
       h.update();
       assert.equal(h.layers.undoCount, 0);
+      h.press(h.tool, 0, false);
+      h.point("options");
+      h.press(h.tool, 0, true);
+      assert.equal(h.model.page, "tool-options");
       h.press(h.tool, 0, false);
       h.point("inc:layer-0");
       h.press(h.tool, 0, true);
@@ -856,6 +898,7 @@ test("eight layer rows, paginated options and radial targets stay within the usa
     }
     f.model.setRequest("tool-wheel");
     f.model.activate("tool:stamp");
+    f.model.activate("options");
     for (let page = 0; page < 10; page++) {
       for (const b of f.model.content().buttons) {
         const r = b.rect;
@@ -1002,6 +1045,8 @@ for (const hand of ["left", "right"])
       h.point("tool:stamp");
       const line = h.bridge.slots[0].line;
       assert(h.bridge.slots[0].rayVisual.visible);
+      assert.equal(line.parent.renderOrder, XR_OVERLAY_ORDER);
+      assert.equal(line.parent.renderOrder, h.view.mesh.parent.renderOrder);
       assert(line.renderOrder > h.view.mesh.renderOrder);
       assert.equal(line.material.depthTest, false);
       assert.equal(line.material.depthWrite, false);
@@ -1017,6 +1062,7 @@ for (const hand of ["left", "right"])
       h.stick();
       assert.equal(h.view.cursor.visible, false);
       assert.equal(line.renderOrder, 0);
+      assert.equal(line.parent.renderOrder, 0);
       assert.equal(line.material.depthTest, true);
       assert.equal(line.material.depthWrite, true);
     } finally {
@@ -1024,7 +1070,7 @@ for (const hand of ["left", "right"])
     }
   });
 
-test("controller overlay includes realistic model meshes, restores materials and handles session cleanup", () => {
+test("simple and realistic controllers stay in the scene behind menu overlays", () => {
   const h = bridgeFixture("right"),
     model = new Group(),
     mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial()),
@@ -1039,22 +1085,18 @@ test("controller overlay includes realistic model meshes, restores materials and
   try {
     h.stick(0, -1);
     const body = h.bridge.slots[0].body;
-    assert(body.renderOrder > h.view.mesh.renderOrder);
-    assert(mesh.renderOrder > h.view.cursor.renderOrder);
-    assert.notEqual(mesh.material, original);
-    assert.equal(mesh.material.transparent, true);
-    assert.equal(mesh.material.depthTest, original.depthTest);
-    assert.equal(mesh.material.depthWrite, original.depthWrite);
+    assert(body.parent.renderOrder < h.view.mesh.parent.renderOrder);
+    assert(mesh.parent.renderOrder < h.view.mesh.parent.renderOrder);
+    assert.equal(mesh.material, original);
     assert.equal(original.transparent, false);
-    const overlay = mesh.material;
     h.update();
-    assert.equal(mesh.material, overlay);
+    assert.equal(mesh.material, original);
     h.stick();
     assert.equal(mesh.material, original);
     assert.equal(mesh.renderOrder, 0);
     assert.equal(body.renderOrder, 0);
     h.stick(0, -1);
-    assert.notEqual(mesh.material, original);
+    assert.equal(mesh.material, original);
     h.bridge.stop();
     assert.equal(mesh.material, original);
   } finally {
@@ -1064,27 +1106,23 @@ test("controller overlay includes realistic model meshes, restores materials and
   }
 });
 
-test("menu starts a fresh foreground depth layer for each eye while controller self-depth remains enabled", () => {
+test("panels, labels and selection feedback bypass depth without clearing the room mask", () => {
   const h = bridgeFixture("right");
   try {
     h.stick(0, -1);
-    let clears = 0;
-    let writable = false;
-    const renderer = {
-      state: { buffers: { depth: { setMask: (v) => (writable = v) } } },
-      clearDepth: () => {
-        assert(writable);
-        clears++;
-        writable = false;
-      },
-    };
-    h.view.mesh.onAfterRender(renderer);
-    h.view.mesh.onAfterRender(renderer);
-    assert.equal(clears, 2);
+    const renderer = { clearDepth: () => assert.fail("Menu cleared the room depth mask") };
+    h.view.mesh.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      assert.equal(mesh.material.transparent, true, mesh.name);
+      assert.equal(mesh.material.depthTest, false, mesh.name);
+      assert.equal(mesh.material.depthWrite, false, mesh.name);
+      assert(mesh.layers.isEnabled(0), "Visible to both eyes");
+      mesh.onAfterRender(renderer);
+    });
     const body = h.bridge.slots[0].body;
     assert.equal(body.material.depthTest, true);
     assert.equal(body.material.depthWrite, true);
-    assert(body.renderOrder > h.view.mesh.renderOrder);
+    assert(body.renderOrder < h.view.mesh.renderOrder);
     h.stick();
     assert.equal(body.material.depthTest, true);
     assert.equal(body.material.depthWrite, true);
@@ -1100,6 +1138,12 @@ for (const hand of ["left", "right"])
       h.stick(0, -1);
       h.point("tool:move");
       h.press(h.tool, 0, true);
+      assert.equal(h.model.page, "tool-wheel");
+      for (const id of ["options", "move-variants"]) {
+        h.press(h.tool, 0, false);
+        h.point(id);
+        h.press(h.tool, 0, true);
+      }
       assert.equal(h.model.content().title, "MOVE VARIANTS");
       h.press(h.tool, 0, false);
       h.point("move-variant:pinch");
@@ -1954,4 +1998,281 @@ test("World keeps the workspace controls and Build opens each modelling panel di
     precision.dispose();
     f.dispose();
   }
+});
+
+function tap(h, controller = h.tool, button = 4) {
+  h.press(controller, button, true);
+  h.press(controller, button, false);
+}
+function advance(h, frames = 22) {
+  for (let i = 0; i < frames; i++) h.update();
+}
+
+for (const hand of ["right", "left"]) {
+  test(`${hand} Tool button waits for a second tap, toggles settings at rest and never flashes on a mode change`, (t) => {
+    const h = bridgeFixture(hand, true);
+    t.after(h.dispose);
+    const settings = () => h.tools.port.settings();
+    const before = h.layers.active.volume.values.slice();
+    tap(h, h.support);
+    tap(h, h.tool, 5);
+    advance(h);
+    assert.equal(h.model.request, null);
+    tap(h);
+    advance(h, 15);
+    assert(!h.view.active);
+    advance(h, 5);
+    assert.equal(h.model.request, "tool-options");
+    advance(h);
+    assert(h.view.active);
+    tap(h);
+    advance(h);
+    assert(!h.view.active);
+    const paints = h.view.paintCount;
+    for (const [tool, after] of [
+      ["clay", "subtract"],
+      ["paint", "paint-erase"],
+      ["smooth", "smooth"],
+    ]) {
+      h.tools.select(tool);
+      h.update();
+      tap(h);
+      advance(h, 8);
+      tap(h);
+      advance(h);
+      assert.equal(h.view.paintCount, paints);
+      assert.equal(h.tools.active, tool);
+      assert.equal(settings().mode, after);
+      assert(!toolBadge(h.tools).alternate);
+    }
+    assert.deepEqual(h.layers.active.volume.values, before);
+    assert.equal(h.layers.undoCount, 0);
+    h.tools.select("clay");
+    h.grips[0].position.set(0.7, 0, 0.12);
+    h.update();
+    h.press(h.tool, 0, true);
+    assert(h.clay.active);
+    assert.equal(settings().mode, "subtract");
+    tap(h);
+    tap(h);
+    advance(h);
+    assert.equal(settings().mode, "subtract");
+    assert(h.clay.active);
+    assert(!h.view.active);
+    h.press(h.tool, 0, false);
+    advance(h);
+    assert(!h.view.active);
+  });
+
+  test(`${hand} tool badge stays low on the inside and follows the wrist away from the tip`, (t) => {
+    const h = bridgeFixture(hand);
+    t.after(h.dispose);
+    h.bridge.setGuideViewer({ x: 0, y: 1.6, z: 0 });
+    const grip = h.grips[0];
+    grip.position.set(0, 1.3, -0.45);
+    for (const pitch of [0, Math.PI / 4]) {
+      grip.rotation.set(pitch, 0, Math.PI / 3);
+      h.update();
+      const badge = h.bridge.badge.group;
+      const expected = new Vector3(
+        hand === "left" ? 0.059 : -0.059,
+        1.3 - 0.007 - 0.025 * Math.sin(pitch),
+        -0.45 + 0.025 * Math.cos(pitch),
+      );
+      assert(badge.visible);
+      assert(badge.position.distanceTo(expected) < 1e-6);
+    }
+  });
+
+  test(`${hand} wrist and lower shortcut assignment reserve both trigger edges and mark only an effective hold`, (t) => {
+    const h = bridgeFixture(hand, true);
+    t.after(h.dispose);
+    h.bridge.setGuideViewer({ x: 0, y: 1.6, z: 0 });
+    h.update();
+    const badge = h.bridge.badge.group;
+    assert(badge.visible);
+    assert.equal(Math.sign(badge.position.x), hand === "left" ? 1 : -1);
+    tap(h);
+    tap(h);
+    const primary = { icon: "clay", symbol: "−", alternate: false };
+    assert.deepEqual(toolBadge(h.tools), primary);
+    h.stick(0, -1);
+    h.point("tool:smooth");
+    assert.equal(h.tools.alternateTool, "opposite");
+    h.press(h.support, 0, true);
+    assert.equal(h.tools.alternateTool, "smooth");
+    assert.deepEqual(toolBadge(h.tools), primary);
+    h.point("tool:inflate");
+    assert.equal(h.tools.alternateTool, "smooth", "holding never assigns again");
+    h.stick(-1, 0);
+    advance(h);
+    assert(!h.view.active);
+    assert.deepEqual(toolBadge(h.tools), primary);
+    assert(!h.clay.active);
+    assert.equal(h.bridge.shortcuts.message, "");
+    h.press(h.support, 0, false);
+    h.stick();
+    h.press(h.support, 0, true);
+    assert.deepEqual(toolBadge(h.tools), { icon: "smooth", symbol: "", alternate: true });
+    h.grips[0].position.set(0.7, 0, 0.12);
+    h.press(h.tool, 0, true);
+    assert(h.clay.active);
+    h.press(h.support, 0, false);
+    assert(toolBadge(h.tools).alternate);
+    assert.equal(h.tools.active, "smooth");
+    h.press(h.tool, 0, false);
+    advance(h);
+    assert.deepEqual(toolBadge(h.tools), primary);
+    h.stick(0, -1);
+    for (const id of ["tool:paint", "tool:clay", "tool:flatten", "tool:inflate", "tool:move"]) {
+      h.point(id);
+      tap(h, h.support, 0);
+      assert(h.model.content().buttons.find((b) => b.id === id).alternate, id);
+      assert.equal(h.model.page, "tool-wheel");
+      assert.deepEqual(toolBadge(h.tools), primary);
+    }
+    const saved = h.tools.alternateTool;
+    for (const id of [
+      "tool:mask",
+      "tool:stamp",
+      "tool:transform",
+      "tool:cut",
+      "tool:tube",
+      "options",
+      "project",
+    ]) {
+      h.point(id);
+      tap(h, h.support, 0);
+      assert.equal(h.model.page, "tool-wheel");
+      assert.equal(h.tools.alternateTool, saved);
+    }
+    h.point("tool:smooth");
+    h.press(h.tool, 0, true);
+    assert.equal(h.tools.active, "smooth");
+    assert.equal(h.model.page, "tool-wheel");
+    h.stick();
+    advance(h);
+    assert(!h.clay.active);
+    h.press(h.tool, 0, false);
+    assert.equal(h.tools.alternateTool, saved);
+    h.bridge.setDominant(h.bridge.roles.support);
+    assert(!badge.visible);
+  });
+}
+
+test("Move picker assigns independently of the primary, including through face-button Options", (t) => {
+  const h = bridgeFixture("right");
+  t.after(h.dispose);
+  h.tools.selectMoveVariant("elastic");
+  h.update();
+  tap(h);
+  advance(h);
+  h.point("move-variants");
+  tap(h, h.tool, 0);
+  for (const id of [
+    "free",
+    "non-elastic",
+    "elastic",
+    "rotate-twist",
+    "crease",
+    "scrape",
+    "pinch",
+  ]) {
+    h.point("move-variant:" + id);
+    tap(h, h.support, 0);
+    assert.equal(h.tools.lastMoveVariant, "elastic");
+    assert(h.tools.isAlternate("move", id));
+    assert(h.model.content().buttons.find((b) => b.id === "move-variant:" + id).alternate);
+  }
+  tap(h);
+  advance(h);
+  assert(!h.view.active);
+  h.press(h.support, 0, true);
+  assert.equal(h.tools.active, "pinch");
+  h.press(h.support, 0, false);
+  assert.equal(h.tools.lastMoveVariant, "elastic");
+  assert.equal(h.layers.undoCount, 0);
+});
+
+test("a pending Tool tap cannot survive tracking loss, busy work, a grip, a hand change or a long hold", (t) => {
+  const h = bridgeFixture("right", true);
+  t.after(h.dispose);
+  tap(h);
+  h.layers.beginStroke();
+  advance(h);
+  h.layers.cancelStroke();
+  advance(h);
+  assert(!h.view.active);
+  tap(h);
+  h.grips[0].visible = false;
+  h.update();
+  h.grips[0].visible = true;
+  advance(h);
+  assert(!h.view.active);
+  tap(h);
+  tap(h, h.support, 1);
+  advance(h);
+  assert(!h.view.active);
+  h.press(h.tool, 4, true);
+  advance(h, 40);
+  h.press(h.tool, 4, false);
+  advance(h);
+  assert(!h.view.active);
+  tap(h);
+  h.press(h.support, 4, true);
+  h.bridge.setDominant("left");
+  advance(h);
+  h.press(h.support, 4, false);
+  advance(h);
+  assert(!h.view.active);
+  assert.equal(h.tools.port.settings().mode, "add");
+  assert.equal(h.layers.undoCount, 0);
+  tap(h, h.support);
+  advance(h);
+  assert.equal(h.model.request, "tool-options");
+});
+
+test("unmapped face buttons leave the Options shortcut usable, with an inert palette centre", (t) => {
+  const h = bridgeFixture("right", true);
+  t.after(h.dispose);
+  h.rays[0].dispatchEvent({ type: "disconnected" });
+  h.tool.profiles = ["unknown"];
+  h.rays[0].dispatchEvent({ type: "connected", data: h.tool });
+  h.update();
+  tap(h);
+  advance(h);
+  assert(!h.view.active);
+  h.stick(0, -1);
+  const ring = h.view.ring;
+  h.rays[0].position.copy(ring.localToWorld(new Vector3(0, 0, 0.2)));
+  ring.getWorldQuaternion(h.rays[0].quaternion);
+  tap(h, h.tool, 0);
+  assert.equal(h.model.page, "tool-wheel");
+  assert.equal(h.model.hover, null);
+  h.point("options");
+  tap(h, h.tool, 0);
+  assert.equal(h.model.page, "tool-options");
+  h.stick();
+  assert(!h.view.active);
+  assert.equal(h.layers.undoCount, 0);
+});
+
+test("standalone settings close from the ray without leaking a held trigger into clay", (t) => {
+  const h = bridgeFixture("right", true);
+  t.after(h.dispose);
+  tap(h);
+  advance(h);
+  assert.equal(h.model.request, "tool-options");
+  assert(!h.model.content().buttons.some((b) => b.id === "tools"));
+  h.point("close-options");
+  h.press(h.tool, 0, true);
+  assert(!h.view.active);
+  advance(h);
+  assert(!h.view.active);
+  assert(!h.clay.active);
+  h.press(h.tool, 0, false);
+  assert.equal(h.layers.undoCount, 0);
+  tap(h);
+  advance(h);
+  assert(h.view.active);
 });

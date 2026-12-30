@@ -45,9 +45,9 @@ After timing, repeat the following checks in Standard and Large against light an
 
 ## Observer notes
 
-On the first opening, record time to the first menu, hand and stick direction used, whether the participant kept holding, and which labels were visible before aiming. Watch whether they find centre Options and resume sculpting. Ask afterwards which controls they recognised without pointing. Count wrong-layer edits, accidental exits or unintended strokes as failures.
+On the first opening, record time to the first menu, hand and stick direction used, whether the participant kept holding, and which labels were visible before aiming. Watch whether they find Options in the middle of the lower row or tap A/X and resume sculpting. Ask afterwards which controls they recognised without pointing. Count wrong-layer edits, accidental exits or unintended strokes as failures.
 
-The [editor wheel](../src/xr-menu-model.ts) opens while the Support stick is held up. The Tool trigger selects and releasing the stick closes it. The [renderer](../src/xr-menu-view.ts) labels the nine tools, centre Options, Snap and Menu size. Check whether people can read Layers, World, Build, References, Mask, Paint and Project before pointing. After the timed tasks, ask where they would find saved shapes. Stop before selection and ask what they expect My Shapes to do.
+The [editor wheel](../src/xr-menu-model.ts) opens while the Support stick is held up. The Tool trigger selects and releasing the stick closes it. The [renderer](../src/xr-menu-view.ts) shows one name outside the ring as the artist points. Check whether people recognise the lower shortcuts and can read their names and states on hover. After the timed tasks, ask where they would find saved shapes. Stop before selection and ask what they expect My Shapes to do.
 
 Keep guided practice separate from first use. Record any earlier exposure to “Which hand do you sculpt with?” and “Try the tutorial”. After timing, use **World → Preferences → Start sculpting tutorial**. Complete the face, then choose **Learn more → Smooth**. Check that the [lesson](../src/xr-practice-lesson.ts) names the correct stick and trigger for choosing Smooth and that the [practice wheel](../src/xr-practice-wheel.ts) prompts release before sculpting. Check that the original project returns after **Finish → Leave without saving**.
 
@@ -65,7 +65,7 @@ Run these separately from timed trials so the instructions do not coach particip
 
 Run these after the timed tasks in a disposable project.
 
-- Hold the Support stick up and open each shortcut. Confirm all seven stay in VR and all nine tools still occupy their original sectors. Check the globe and cog beside Build at both menu sizes. Hold down for Layers, then switch directly between Layers, World, Build and References without letting go.
+- Hold the Support stick up and open each shortcut. Confirm the shortcuts stay in VR and all nine tools still occupy their original sectors. Check the globe and cog beside Build at both menu sizes. Hold down for Layers, then switch directly between Layers, World, Build and References without letting go.
 - Open each of the eight Build destinations. From a numeric keypad, cancel an edit and check the original value and panel. At the top of each destination, choose **‹ Build**. Check that navigation alone leaves the model unchanged.
 - Choose **Build → Enclosure**. Check the controls appear on the second selection. Test preview and cancellation before applying a draft, then verify Undo after applying. Check **Basic shapes** and **Array & repeat** with an editable shape selected.
 - Start a distance measurement. Release the stick while holding the trigger and verify the first point needs a fresh press. Repeat with **Assembly & fit → Check fit** and pick two different parts. In **Visual inspection**, keep holding the stick and probe beside the panel. Check that closing the menu with the trigger held leaves the brush idle until a new press.
@@ -75,7 +75,7 @@ Run these after the timed tasks in a disposable project.
 
 Start with no favourite for the six timed tasks. Afterwards, ask “How would you get back to Lighting more quickly next time?” Record whether the participant finds **Pin section** at the bottom right of the wheel or **Pin to wheel** inside Lighting. Record setup time separately from the next visit.
 
-- Open the wheel again. **Lighting** should take one selection and leave the lights unchanged. Return to the wheel, switch brushes and verify centre **Options** follows the current tool. Release the stick inside a favourite to check it closes normally.
+- Open the wheel again. **Lighting** should take one selection and leave the lights unchanged. Return to the wheel, switch brushes and verify **Options** in the lower row follows the current tool. Release the stick inside a favourite to check it closes normally.
 - In Lighting, choose **Change favourite → Layer options** with Base selected. Select Lid in Layers. Open the pin and check the name reads Lid. Repeat with a group while Lid is still the active layer. Verify lock and visibility restrictions, including those inherited from a parent.
 - Start a rename through the pin, then change the selection or switch projects before saving. Expect the layer list with no pending edit. Reopen the pin and check the new selection. Count any edit to the previous target as a failure.
 - Try **Build → Measure → Pin to wheel**. Check the shortcut stays in the same place and opens Measure without placing a point. Try an unavailable favourite and check the explanation and replacement route. Choose **Change favourite → Remove pin** and look for **Pin section** again.
@@ -99,7 +99,7 @@ The wheel, guided practice and Controller tips share [tool contours](../src/xr-t
 ### Icon review
 
 - Before showing the labels, ask what each tool will do. Record guesses for Move and Transform separately, then check whether the captions resolve any confusion. Compare the five sculpting symbols in Controller tips at 18 px with the wheel.
-- At both menu sizes, check the wheel and practice captions, the four footer shortcuts and the pin. Aim across them with Soft and Instant feedback and check that the artwork stays in place.
+- At both menu sizes, check the wheel and practice captions, all eleven lower controls including the pin. Aim across them with Soft and Instant feedback and check that the artwork stays in place.
 - In Project Library, open a saved project’s details. Check for one back arrow beside Library and a bin beside Delete. Choose Delete, cancel, then return to Library.
 - Lock a group, then a parent layer. Compare each inherited lock with a direct lock. Aim at the disabled lock and check that the hint identifies the parent to unlock first. With duplicate names, expect a general instruction.
 

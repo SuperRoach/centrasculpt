@@ -89,10 +89,13 @@ export class XRBrushSizing implements XRAnalogToolControl {
       this.reset();
       return false;
     }
-    if (this.owner !== tool.connectionId || this.mode !== mode) {
+    // Opposite and Move variants can change the operation without changing
+    // the tool id. Re-centre before applying a held axis to the other brush.
+    const sizingMode = alternateActive ? `alternate:${mode}` : mode;
+    if (this.owner !== tool.connectionId || this.mode !== sizingMode) {
       this.reset();
       this.owner = tool.connectionId;
-      this.mode = mode;
+      this.mode = sizingMode;
     }
     const dt =
       this.lastTime === null ? 0 : Math.max(0, Math.min(0.05, (time - this.lastTime) / 1000));

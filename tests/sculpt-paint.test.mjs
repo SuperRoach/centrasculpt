@@ -410,6 +410,8 @@ test("Paint menu has real swatches, one-action reset, nine radial tools and no a
     const source = l.active.volume.values.slice();
     menu.setRequest("tool-wheel");
     menu.activate("tool:paint");
+    assert.equal(menu.page, "tool-wheel");
+    menu.activate("options");
     assert.equal(tools.active, "paint");
     assert.equal(VR_WHEEL_TOOLS.length, 9);
     assert.equal(menu.content().buttons.filter((b) => b.id.startsWith("paint-swatch:")).length, 10);

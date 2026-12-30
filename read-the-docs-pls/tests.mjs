@@ -393,6 +393,39 @@ test("home highlights follow search with illustrated links to the guides", () =>
     assert.ok(cards.includes('href="' + link + '"'), link);
 });
 
+test("the Quest walkthrough separates brush assignment, persistent modes and Options that stay open", async () => {
+  const guide = await read("dist/tool-wheel.html");
+  const headings = ["primary-tool", "section-1", "section-2", "change-mode", "keep-options-open", "move-variant"];
+  let index = -1;
+  for (const id of headings) {
+    const position = guide.indexOf(`<h2 id="${id}">`);
+    assert.ok(position > index, id);
+    index = position;
+  }
+  const text = guide.replace(/<[^>]+>/g, "");
+  assert.match(text, /Tool trigger.*primary tool.*settings stay closed/);
+  assert.match(text, /Support trigger.*triangle.*tick still on Clay/);
+  assert.match(text, /hold the Support trigger.*segmented amber ring.*return to Clay/);
+  assert.match(text, /double-tap A on the right Tool hand or X on the left.*next stroke/);
+  assert.match(text, /Support stick centred.*stay open.*same button again.*Close/);
+  assert.match(text, /sliders in the middle of the lower row.*Release it to close/);
+  assert.doesNotMatch(text, /Options in the centre|in a grid for reading/);
+  const quest = await read("dist/quest.html");
+  for (const id of ["primary-tool", "change-mode", "keep-options-open"])
+    assert.ok(quest.includes(`href="tool-wheel.html#${id}"`), id);
+});
+
+test("the palette has nine sectors, eleven shortcuts in headset order and distinct badge artwork", async () => {
+  const html = await read("dist/tool-wheel.html");
+  assert.deepEqual([...html.matchAll(/data-wheel="\d+"[^>]*><span>([^<]+)<\/span>/g)].map(m => m[1]),
+    ["Clay", "Smooth", "Flatten", "Inflate", "Stamp", "Move", "Tube", "Transform", "Cut"]);
+  const ids = ["mask", "paint", "snap", "layers", "references", "options", "world", "build", "project", "resize", "pin"];
+  assert.deepEqual([...html.matchAll(/data-shortcut="([^"]+)"/g)].map(m => m[1]), ids);
+  const images = [...html.matchAll(/src="palette\/([\w-]+)\.png"/g)].map(m => m[1]);
+  assert.deepEqual(new Set(images), new Set(["ring", ...ids, "badge-add", "badge-subtract", "badge-smooth"]));
+  assert.deepEqual(new Set(await readdir(resolve(root, "palette"))), new Set(images.map(id => id + ".png")));
+});
+
 test("screenshots match the local capture record and have meaningful captions", async () => {
   const names = new Set(shots.map(s => s.name));
   assert.equal(shots.length, names.size);
@@ -419,6 +452,15 @@ test("screenshots match the local capture record and have meaningful captions", 
   assert.equal(hashes.size, shots.length, "duplicate screenshot");
   for (const p of pages) {
     for (const [tag] of p.body.matchAll(/<img [^>]+>/g)) {
+      const artwork = tag.match(/src="palette\/([\w-]+)\.png"/);
+      if (artwork) {
+        assert.equal(p.id, "tool-wheel");
+        const image = await readFile(resolve(root, "palette", artwork[1] + ".png"));
+        assert.equal(image.subarray(1, 4).toString(), "PNG");
+        assert.ok(tag.includes(`width="${image.readUInt32BE(16)}" height="${image.readUInt32BE(20)}"`));
+        assert.match(tag, /alt="[^"]+"/);
+        continue;
+      }
       const name = tag.match(/src="screenshots\/([\w-]+)\.png"/)?.[1];
       const shot = shots.find(s => s.name === name);
       assert.ok(shot, p.id + " " + tag);

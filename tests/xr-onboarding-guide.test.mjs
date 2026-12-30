@@ -78,7 +78,7 @@ for (const dominant of ["left", "right"])
         guide.mesh.position.equals(guide.offset.clone().applyMatrix4(bridge.slots[i].grip.matrix)),
       );
       const { body } = bridge.slots[i];
-      assert(body.renderOrder > onboarding.view.panel.mesh.renderOrder);
+      assert(body.parent.renderOrder < onboarding.view.group.renderOrder);
       assert(guide.mesh.renderOrder > body.renderOrder);
       assert.equal(guide.mesh.scale.x, VR_UI_SCALES.large);
       assert.equal(display.supportGuide, false);
@@ -137,8 +137,9 @@ for (const dominant of ["left", "right"])
     const { wheel } = onboarding.session;
     assert(wheel.active && wheel.mesh.visible);
     assert.equal(wheel.mesh.scale.x, VR_UI_SCALES.large);
-    assert(guide.mesh.renderOrder > wheel.mesh.renderOrder);
-    arrowsOn(support);
+    assert.equal(wheel.mesh.parent.renderOrder, onboarding.view.group.renderOrder);
+    assert(onboarding.session.paletteActive);
+    assert(!guide.mesh.visible, "practice palette replaces the shortcut guide");
     wrist.ray.dispatchEvent({ type: "disconnected" });
     frame();
     assert(!guide.mesh.visible);

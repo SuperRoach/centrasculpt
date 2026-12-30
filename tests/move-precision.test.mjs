@@ -179,7 +179,8 @@ test("palette precision is functional, captures per gesture and preserves Angula
     const menu = new XRMenuModel(f.tools);
     menu.setRequest("tool-wheel");
     menu.activate("tool:move");
-    menu.activate("variant-settings");
+    assert.equal(menu.page, "tool-wheel");
+    menu.activate("options");
     while (
       !menu.content().labels.some((l) => l.text.includes("Precision")) &&
       !menu.content().buttons.find((b) => b.id === "next").disabled

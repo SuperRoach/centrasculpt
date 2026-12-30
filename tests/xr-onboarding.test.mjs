@@ -10,7 +10,8 @@ import { ProjectBrowser } from "../work/test-build/project-browser.mjs";
 import { ProjectLibrary } from "../work/test-build/project-library.mjs";
 import { XRControllerRoles } from "../work/test-build/xr-controller-roles.mjs";
 import { XRControllers } from "../work/test-build/xr-controllers.mjs";
-import { MENU_SIZE, WHEEL } from "../work/test-build/xr-menu-model.mjs";
+import { WHEEL } from "../work/test-build/xr-menu-model.mjs";
+import { XR_PALETTE_METRES_PER_UNIT } from "../work/test-build/xr-menu-view.mjs";
 import { XROnboarding } from "../work/test-build/xr-onboarding.mjs";
 
 function controller(handedness) {
@@ -149,6 +150,7 @@ function headset(t, dominant) {
     const { practice, lesson } = onboarding.session;
     const count = practice.layers.undoCount;
     const before = lesson.step;
+    support.grip.rotation.set((127.2 * Math.PI) / 180, 0, 0.3);
     support.gamepad.axes[3] = -1;
     frames(3);
     const wheel = onboarding.session.wheel;
@@ -163,11 +165,15 @@ function headset(t, dominant) {
       const x = WHEEL.x + Math.cos(angle) * WHEEL.labelRadius;
       const y = WHEEL.y + Math.sin(angle) * WHEEL.labelRadius;
       tool.ray.position.copy(
-        wheel.mesh.localToWorld(
-          new Vector3((x / MENU_SIZE - 0.5) * 0.72, (0.5 - y / MENU_SIZE) * 0.72, 0.45),
+        wheel.ring.localToWorld(
+          new Vector3(
+            (x - WHEEL.x) * XR_PALETTE_METRES_PER_UNIT,
+            (WHEEL.y - y) * XR_PALETTE_METRES_PER_UNIT,
+            0.2,
+          ),
         ),
       );
-      tool.ray.quaternion.copy(wheel.mesh.quaternion);
+      wheel.ring.getWorldQuaternion(tool.ray.quaternion);
       frames(2);
       assert.equal(wheel.model.hover, `tool:${id}`);
       assert(wheel.cursor.visible);

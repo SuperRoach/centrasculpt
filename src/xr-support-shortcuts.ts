@@ -2,6 +2,7 @@ import type { XRInteractionState } from "./workspace-grab";
 import type { XRControllerState } from "./xr-input";
 import type { StickDirection, StickDirectionOptions } from "./xr-stick-directions";
 import { FourDirectionStick } from "./xr-stick-directions";
+import { XRToolButton } from "./xr-tool-button";
 export type XRMenuRequest = "tool-wheel" | "layers" | "tool-options" | "world";
 export type XRShortcutBinding =
   | { kind: "command"; action: string }
@@ -25,6 +26,15 @@ export const SUPPORT_STICK_BINDINGS: Readonly<Record<StickDirection, XRShortcutB
  * Command registry and menu requests are replaceable by future tools/palettes. */
 export class XRSupportShortcuts {
   readonly stick: FourDirectionStick;
+  readonly toolButton = new XRToolButton();
+  private latched = false;
+  toggleOptions(): void {
+    this.stick.reset();
+    this.latched = !this.latched;
+    this.setMenu(this.latched ? "tool-options" : null);
+    this.message = "";
+    this.until = 0;
+  }
   menu: XRMenuRequest | null = null;
   message = "";
   until = 0;
@@ -40,7 +50,9 @@ export class XRSupportShortcuts {
   }
   reset(): void {
     this.stick.reset();
+    this.toolButton.reset();
     this.owner = 0;
+    this.latched = false;
     this.setMenu(null);
     this.message = "";
     this.until = 0;
@@ -53,6 +65,7 @@ export class XRSupportShortcuts {
     time: number,
     active = true,
     menuBusy = false,
+    acceptsAlternate = false,
   ): void {
     const valid =
       active &&
@@ -61,11 +74,16 @@ export class XRSupportShortcuts {
       support.tracked &&
       support.gripTracked &&
       support.stick.available;
-    if (!valid) {
+    if (
+      !active ||
+      (support && (!support.tracked || !support.gripTracked)) ||
+      (this.latched &&
+        !states.some((s) => s.role === "tool" && s.connected && s.tracked && s.gripTracked))
+    ) {
       this.reset();
       return;
     }
-    if (this.owner !== support.connectionId) {
+    if (support && this.owner !== support.connectionId) {
       this.reset();
       this.owner = support.connectionId;
     }
@@ -78,16 +96,20 @@ export class XRSupportShortcuts {
           s.connected &&
           (s.buttons.grip.pressed ||
             s.buttons.grip.rawValue >= 0.45 ||
-            ((!this.menu || !this.options.interactiveMenus || s.role !== "tool") &&
+            ((!this.menu ||
+              !this.options.interactiveMenus ||
+              (s.role !== "tool" && !(s.role === "support" && acceptsAlternate))) &&
               (s.buttons.trigger.pressed || s.buttons.trigger.rawValue >= 0.45))),
       );
-    if (blocked) {
+    if (blocked || (!valid && !this.latched)) {
       this.stick.reset();
+      this.latched = false;
       this.setMenu(null);
       this.message = "";
       this.until = 0;
       return;
     }
+    if (this.latched || !valid) return;
     const direction = this.stick.update(support.stick.x, support.stick.y);
     if (this.menu && !this.stick.held) this.setMenu(null);
     if (!direction) return;

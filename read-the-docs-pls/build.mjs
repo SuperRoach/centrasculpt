@@ -81,3 +81,4 @@ await writeFile(
 console.log(`Built ${pages.length} static guide pages.`);
 
 await cp(new URL("./screenshots/", import.meta.url), new URL("screenshots/", out), { recursive: true });
+await cp(new URL("./palette/", import.meta.url), new URL("palette/", out), { recursive: true });

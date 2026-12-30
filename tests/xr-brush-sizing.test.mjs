@@ -649,11 +649,17 @@ test("alternate sizing exemption only bypasses tracked Support trigger; other re
     f.dispose();
   }
 });
-for (const dominant of ["left", "right"])
-  test(`alternate ${dominant} Tool stick sizes temporary brush and restores primary size without edits`, () => {
+for (const [dominant, assignment] of [
+  ["left", "smooth"],
+  ["right", "smooth"],
+  ["left", "opposite"],
+  ["right", "opposite"],
+])
+  test(`alternate ${dominant} Tool stick sizes temporary ${assignment} brush and restores primary size without edits`, () => {
     const f = fixture(),
       roles = new XRControllerRoles();
     roles.setDominant(dominant);
+    f.tools.alternateTool = assignment;
     f.tools.adjust("operation", 1);
     f.tools.path.steady = 75;
     f.tools.path.straightLine = true;

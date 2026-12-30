@@ -1,3 +1,4 @@
+import { paletteGuide } from "./palette.mjs";
 import { highlightCards } from "./highlights.mjs";
 import { readFile } from "node:fs/promises";
 
@@ -25,6 +26,7 @@ function figure(_, name, caption) {
 
 for (const page of pages) {
   if (page.tutorial) page.body = await read("tutorials/" + page.id + ".html");
+  if (page.id === "tool-wheel") page.body = page.body.replace("<div data-wheel-guide></div>", paletteGuide());
   if (page.id === "index") {
     page.body = page.body.replace('<div data-highlights></div>', highlightCards(byName));
     const cards = pages.filter(p => p.tutorial).map(p => {

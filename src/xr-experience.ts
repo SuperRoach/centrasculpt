@@ -334,10 +334,14 @@ export class XRExperience {
           <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-27-8 0-23 27-8 0 7ZM-27 3 0 18 27 3M-27 14 0 29 27 14"/></svg> Pick a layer</strong><p>Point at a layer and tap the Tool trigger. Mint bounds show your selection.</p></li>
           <li><strong>${vrToolTipIcon("transform")} Transform Layer</strong><p>Hold Tool grip to move or turn the selected layer. Release to keep the change.</p></li>
           <li><strong>Move around</strong><p>Use Support grip to move the workspace. Use both grips to turn or scale it.</p></li>
-          <li><strong>Quick shortcuts</strong><p>Tap the Support stick left to undo or right to redo. Hold up for the Tool Wheel or down for Layers.</p></li>
-          <li><strong>Tool Wheel</strong><p>Choose Build to make, measure or inspect a model. World changes the workspace. Project opens in VR. My Shapes inside Project exits to the browser.</p></li>
+          <li><strong>Quick shortcuts</strong><p>Tap the Support stick left to undo or right to redo. Hold up for the tool palette or down for Layers. Release the stick to close.</p></li>
+          <li><strong>Primary tool</strong><p>Hold the Support stick up for the tool palette. Point at a brush and tap the Tool trigger. The tick shows your primary tool. Release the stick to sculpt.</p></li>
+          <li><strong>Secondary brush</strong><p>In the palette, point at Smooth and tap the Support trigger. A triangle marks your alternate. Release the trigger and stick, then hold the Support trigger to use Smooth. The amber ring stays until you let go and finish your stroke.</p></li>
+          <li><strong>Change mode</strong><p>Double-tap A on the right Tool hand or X on the left to switch between Add and Subtract or Paint and Erase. The mode stays selected for the next stroke.</p></li>
+          <li><strong>Keep Options open</strong><p>With the stick centred, tap A or X once. Settings stay open until you tap again or choose Close. You can also hold the Support stick up and choose the sliders in the middle of the lower row.</p></li>
+          <li><strong>More controls</strong><p>Choose Build to make, measure or inspect a model. World changes the workspace. Project opens in VR. My Shapes inside Project exits to the browser.</p></li>
           <li><strong>${vrToolTipIcon("move")} Move</strong><p>Hold Tool trigger, pull or twist your wrist, then release. Flick the Tool stick up or down to resize your brush.</p></li>
-          <li><strong>${vrToolTipIcon("clay")} Clay and ${vrToolTipIcon("smooth")} Smooth</strong><p>Hold Tool trigger to sculpt at the controller tip. In Clay, hold Support trigger to switch between adding and subtracting.</p></li>
+          <li><strong>${vrToolTipIcon("clay")} Clay and ${vrToolTipIcon("smooth")} Smooth</strong><p>Hold Tool trigger to sculpt at the controller tip. The badge shows + for Add and − for Subtract. With Opposite assigned, hold the Support trigger to reverse the mode temporarily.</p></li>
           <li><strong>${vrToolTipIcon("stamp")} Stamp</strong><p>Tap Tool trigger for one stamp. In Continuous mode, hold it to lay down a trail.</p></li>
         </ul>
       </details>`;
@@ -380,13 +384,15 @@ export class XRExperience {
         this.statsSession?.addEventListener("visibilitychange", this.pauseFrames);
         this.applyUIScale();
         this.rig.enter(hooks.hidden, this.session.activeEnvironment ?? "studio");
+        this.supportGuide.mesh.material.depthTest =
+          this.session.activeEnvironment !== "passthrough";
         if (this.session.activeEnvironment === "passthrough" && this.statsSession)
           this.occlusion.start(this.statsSession, rig.trackingOrigin);
         this.sculpture = hooks.sculptureInfo?.() ?? this.sculpture;
-        rig.controllerTracking.add(this.performancePanel.mesh, this.shortcutView.mesh);
+        rig.overlays.add(this.performancePanel.mesh, this.shortcutView.mesh);
         this.shortcutView.start();
         if (this.menus) {
-          rig.controllerTracking.add(this.menus.mesh);
+          rig.overlays.add(this.menus.mesh);
           this.menus.start();
         }
         this.performancePanel.start();

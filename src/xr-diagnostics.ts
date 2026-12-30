@@ -1,7 +1,6 @@
 import {
   CanvasTexture,
   DoubleSide,
-  Group,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -13,6 +12,7 @@ import type { ControllerDisplayMode } from "./controller-models";
 import type { XRInteractionState } from "./workspace-grab";
 import { XRHints } from "./xr-hints";
 import type { XRControllerState } from "./xr-input";
+import { XR_OVERLAY_MATERIAL, xrOverlayGroup } from "./xr-overlay";
 import { drawVRText, paintVRPanel, roundedVRRect, VR_UI, vrControlStyle } from "./xr-ui-style";
 
 const up = new Vector3(0, 1, 0);
@@ -32,7 +32,7 @@ export function diagnosticAction(
   return uv.x < 0.5 ? "swap" : "toggle";
 }
 export class XRDiagnostics {
-  readonly group = new Group();
+  readonly group = xrOverlayGroup();
   readonly mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
   expanded = true;
   hover: string | null = null;
@@ -68,10 +68,9 @@ export class XRDiagnostics {
       new PlaneGeometry(0.62, 0.3875),
       new MeshBasicMaterial({
         map: this.texture,
-        transparent: true,
+        ...XR_OVERLAY_MATERIAL,
         alphaTest: 0.05,
         side: DoubleSide,
-        toneMapped: false,
       }),
     );
     this.mesh.name = "XR controller diagnostics only";

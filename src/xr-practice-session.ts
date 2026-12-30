@@ -7,6 +7,7 @@ import { XRClayStroke } from "./xr-clay-stroke";
 import type { XRControllerRoles } from "./xr-controller-roles";
 import type { XRControllers } from "./xr-controllers";
 import { XRMenuView } from "./xr-menu-view";
+import { xrOverlayGroup } from "./xr-overlay";
 import { XRPractice } from "./xr-practice";
 import { type LessonAction, XRPracticeLesson } from "./xr-practice-lesson";
 import { XRPracticeWheel } from "./xr-practice-wheel";
@@ -115,6 +116,10 @@ export class XRPracticeSession {
     this.practice.select("clay");
   }
 
+  get paletteActive(): boolean {
+    return !!this.wheel?.active;
+  }
+
   /** The wheel owns the ray until the stick is released, including the closing frame. */
   updateShortcuts(
     controllers: XRControllers,
@@ -144,15 +149,23 @@ export class XRPracticeSession {
     }
     if (!this.wheel) {
       this.wheel = new XRMenuView(new XRPracticeWheel(this.practice, this.lesson));
-      this.preview.add(this.wheel.mesh);
+      this.preview.add(xrOverlayGroup().add(this.wheel.mesh));
     }
     if (!this.wheel.active) {
       this.clay.cancel();
       this.practice.layers.display.vrUiScale = scale === VR_UI_SCALES.large ? "large" : "normal";
-      this.wheel.place(pose.position, pose.orientation);
     }
+    this.wheel.place(pose.position, pose.orientation);
     return (
-      this.wheel.update("tool-wheel", tool, slots[tool.slot].ray.matrixWorld, time, true) ?? 1.5
+      this.wheel.update(
+        "tool-wheel",
+        tool,
+        slots[tool.slot].ray.matrixWorld,
+        time,
+        true,
+        support,
+        support ? slots[support.slot].grip.matrixWorld : undefined,
+      ) ?? 1.5
     );
   }
 

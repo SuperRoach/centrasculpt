@@ -9,6 +9,29 @@ export const MOVE_VARIANTS = [
 ] as const;
 export type MoveVariant = (typeof MOVE_VARIANTS)[number];
 export type MoveInteraction = "free" | "translate" | "rotate" | "twist";
+// A saved assignment identifies an operation, independent of the last Move selection.
+// "clay" meant Opposite in older projects, so an explicit Clay brush has its own id.
+export const ALTERNATE_MOVES = [
+  "free",
+  "non-elastic",
+  "elastic",
+  "rotate",
+  "twist",
+  "pinch",
+  "crease",
+  "scrape",
+] as const;
+const ALTERNATE_TOOLS = [
+  "off",
+  "opposite",
+  "clay-brush",
+  "smooth",
+  "flatten",
+  "inflate",
+  "paint",
+  ...ALTERNATE_MOVES,
+] as const;
+export type AlternateTool = (typeof ALTERNATE_TOOLS)[number];
 export type ToolPreferences = {
   surfaceSnap?: {
     enabled: boolean;
@@ -44,7 +67,7 @@ export type ToolPreferences = {
     stiffness: number;
     mode: "non-elastic" | "elastic";
   };
-  alternateTool: "off" | "clay" | "smooth" | "opposite";
+  alternateTool: AlternateTool;
   stampAttachment?: {
     position: [number, number, number];
     rotation: [number, number, number, number];
@@ -177,9 +200,7 @@ export function validateToolPreferences(value: unknown): ToolPreferences {
       mode: m.mode === "preview" ? "non-elastic" : choice(m.mode, ["non-elastic", "elastic"]),
     },
     alternateTool:
-      d.alternateTool === "clay"
-        ? "opposite"
-        : choice(d.alternateTool, ["off", "smooth", "opposite"]),
+      d.alternateTool === "clay" ? "opposite" : choice(d.alternateTool, ALTERNATE_TOOLS),
     stampRotation: d.stampRotation.map((v) => num(v, -2 * Math.PI, 2 * Math.PI)) as [
       number,
       number,

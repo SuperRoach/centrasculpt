@@ -1,6 +1,6 @@
-# Phase 1.13i — Alternate brush, feedback and recovery
+# VR alternate brush, feedback and recovery
 
-Support trigger holds a temporary brush: **Smooth** by default when the primary is Clay. In Tool Options, **Support trigger alternate** cycles Off / Smooth / Clay. The override currently supports the two continuous brushes; Stamp and Transform remain explicit primary modes. Configuration is session state, with no native schema change.
+See the [current palette and shortcuts](VR_MENUS.md) for assignment, mode changes and Quest checks. The Support trigger uses the project's saved alternate. In a new project, Opposite temporarily reverses Clay or Paint and switches other eligible brushes to Smooth. Choosing the same brush and operation leaves the badge unchanged. The saved primary settings stay separate from temporary changes, including Move variants and adjustments made during a hold.
 
 Press/release Support trigger while Tool trigger is up to switch immediately. During a live stroke or Steady/Straight Line preview/replay, switching/restoration waits until that transaction finishes and Tool trigger is released. Releasing Support does not cancel, split, or prematurely commit the Tool stroke. Releasing it before a queued override begins withdraws the request. Restoration recovers the prior Add/Subtract/Smooth mode, radius, strength, hardness and placement/Steady/Line settings. Edits to temporary settings are discarded on restoration.
 
@@ -8,7 +8,7 @@ Menus, diagnostic pointer ownership and grips reserve input ahead of alternate u
 
 Support stick still has four directions: Left Undo, Right Redo, Up Tools, Down Layers. Tool stick sizes brushes/stamps while idle, including while Support trigger holds the alternate brush. Centre the Tool stick after switching tools to rearm sizing. Tool trigger, strokes/replay, menus, diagnostics and all grips still block sizing. The temporary radius readout appears in the HUD; releasing Support restores the original primary radius. Tool grip manipulates a layer only in Transform; Support grip and both grips navigate/scale the workspace. Realistic models, independent layer data, transformed placement and save/export paths are unchanged.
 
-The small headset card now shows the active tool plus contextual stroke/alternate/selection/size feedback independently of expanded diagnostics. Controller hint cards describe the Support trigger. The desktop VR diagnostics help explains precedence and queued restoration.
+The small headset card shows the active tool plus contextual stroke/alternate/selection/size feedback independently of expanded diagnostics. Controller hint cards describe the Support trigger. The desktop VR diagnostics help explains precedence and queued restoration.
 
 ## Optional haptics
 
@@ -16,7 +16,7 @@ The small headset card now shows the active tool plus contextual stroke/alternat
 
 API references: [WebXR Gamepads Module](https://www.w3.org/TR/webxr-gamepads-module-1/), [W3C haptics extension discussion](https://www.w3.org/2023/07/breakout_haptics_TPAC/haptics.pdf). Actual Quest Browser actuator support/feel must be verified on hardware. No vibration-effect fallback is required for unsupported devices; editing works silently.
 
-## Verification and limits
+## Historical verification and limits for Phase 1.13i
 
 433 automated tests pass, including new exact restoration/native-byte isolation, buffered and live stroke transitions, fresh-press guards, configurable alternates, physical-role bridge tests with reversed slots, interruption recovery and haptic failure/throttling checks. Existing source isolation, Boolean/Bake, transformed brushes/stamps/layers, exports, four-way shortcuts and dual-grip tests pass. Build and diff whitespace check pass. No physical-headset or new browser visual acceptance claim.
 
@@ -25,7 +25,7 @@ API references: [WebXR Gamepads Module](https://www.w3.org/TR/webxr-gamepads-mod
 ## Physical Quest 3 checklist (pending)
 
 1. Enter secure WebXR with Touch Plus controllers. Verify realistic models, gray background, active tool card, optional hints and correct physical Tool/Support roles in both handedness settings.
-2. Select Clay Add, then Subtract; set distinct radius/strength/hardness, Steady/Line and placement. Hold Support trigger: Smooth appears. Release: exact prior settings and Clay operation return.
+2. Assign Smooth. Select Clay Add, then Subtract; set distinct radius/strength/hardness, Steady/Line and placement. Hold Support trigger: Smooth appears. Release: exact prior settings and Clay operation return.
 3. Hold Tool trigger for Clay; press Support during the stroke. Verify the stroke continues without a gap/reset; release Tool and verify queued Smooth. Undo/Redo must replay one completed action.
 4. Start Smooth under the override. Release Support while Tool stays down; verify smoothing continues. Release Tool; verify restoration after completion, with no extra action.
 5. Repeat queued press/release with Steady and Straight Line, including the applying-preview phase. Withdraw a queued alternate before release and confirm Clay remains primary.

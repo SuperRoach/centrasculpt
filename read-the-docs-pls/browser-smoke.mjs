@@ -204,6 +204,15 @@ try {
   assert.equal(await page.locator('[data-wheel][aria-pressed="true"]').innerText(), 'Clay');
   await wheel.nth(5).click();
   assert.match(await page.locator('#wheel-detail').innerText(), /Elastic Move/);
+  for (const button of await page.locator('[data-wheel], [data-shortcut]').all()) {
+    await button.click();
+    const target = await button.evaluate(b => b.dataset.wheel ?? b.dataset.shortcut);
+    assert.equal(await page.locator('[data-wheel-panel]:visible').getAttribute('data-wheel-panel'), target);
+  }
+  await page.keyboard.press('Home');
+  assert.equal(await page.locator('[data-shortcut][aria-pressed="true"]').getAttribute("data-shortcut"), "mask");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator('[data-shortcut][aria-pressed="true"]').getAttribute("data-shortcut"), "pin");
   await page.goto(base + '/quick-start.html');
   const screenshot = page.locator('[data-zoom]').first();
   await screenshot.click();
@@ -226,6 +235,18 @@ try {
   const tp=await touch.newPage();await tp.goto(base+'/tool-wheel.html');
   await tp.locator('[data-wheel="8"]').tap();
   assert.equal(await tp.locator('[data-wheel-panel="8"]').isVisible(),true);
+  for (const width of [390, 320]) {
+    await tp.setViewportSize({width, height: 844});
+    const strip = tp.locator(".wheel-shortcuts");
+    const bounds = await strip.boundingBox();
+    const options = tp.locator('[data-shortcut="options"]');
+    const centre = await options.boundingBox();
+    assert.ok(Math.abs(centre.x + centre.width / 2 - bounds.x - bounds.width / 2) < 1);
+    assert.ok(centre.width >= 24 && centre.height >= 44);
+    await options.tap();
+    assert.equal(await tp.locator('[data-wheel-panel="options"]').isVisible(), true);
+  }
+  await tp.setViewportSize({width:390, height:844});
   await tp.goto(base+'/quick-start.html');await tp.locator('[data-zoom]').first().tap();
   assert.equal(await tp.locator('.image-dialog').evaluate(e=>e.open),true);
   await tp.getByRole('button',{name:'Close image · Esc',exact:true}).tap();
@@ -241,6 +262,9 @@ try {
     const header = await plain.locator("header").boundingBox();
     assert.ok(heading >= header.y + header.height, "Obscured heading at " + anchor);
   }
+  await plain.goto(base + "/tool-wheel.html");
+  assert.equal(await plain.locator("[data-wheel-panel]:visible").count(), 20);
+  assert.ok(await plain.locator("#keep-options-open").isVisible());
   await plain.goto(base + "/quick-start.html");
   assert.ok(await plain.locator("#sidebar").isVisible());
   assert.ok(await plain.locator(".brand .pliant-mark").isVisible());

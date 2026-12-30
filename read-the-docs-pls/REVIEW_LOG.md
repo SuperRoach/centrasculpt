@@ -2,6 +2,14 @@
 
 Use this record with [the ranked backlog](BACKLOG.md) and [the editorial guide](EDITORIAL_GUIDE.md). Add a dated entry after every pass. Keep observed results separate from proposed changes.
 
+<a id="quest-tool-palette"></a>
+
+## 30 December 2026 · G03 · Choose two brushes on Quest
+
+The Tool Wheel guide showed a grid and sent readers to the centre for Options. The 0.10.19 working build puts Options in the lower row. The new walkthrough pairs Clay with Smooth, then covers double-tapping for a persistent mode and tapping once for settings that stay open. Quest setup, the face tutorial, Paint and Move now point readers to the matching controls.
+
+The diagram uses the editor’s rendered icons and badge. The owner tried the palette on Quest 3 and confirmed the lower badge placement. The guide checks cover both triggers, the order of the tools and shortcuts, A/X and all 15 artwork files. Chromium checked all 31 routes, both themes, search, keyboard and touch access, and the guide without JavaScript. The backup transfer, both hand assignments and real-world occlusion still need a full headset walkthrough.
+
 <a id="glb-layer-colours"></a>
 
 ## 29 December 2026 · G02 · Keep Smiley’s colours in a GLB

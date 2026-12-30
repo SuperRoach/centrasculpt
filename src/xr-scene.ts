@@ -14,6 +14,7 @@ import {
 import { StudioSkybox } from "./studio-skybox";
 import { Turntable } from "./turntable";
 import { studioBackgroundColour, type WorldDisplayPreferences } from "./world-settings";
+import { xrOverlayGroup } from "./xr-overlay";
 
 type TransformSnapshot = {
   object: Object3D;
@@ -53,6 +54,7 @@ export function phoneViewCentre(target: Vector3, camera: PerspectiveCamera) {
 export class XRSceneRig {
   readonly trackingOrigin = new Group();
   readonly controllerTracking = new Group();
+  readonly overlays = xrOverlayGroup();
   readonly workspaceRoot = new Group();
   readonly sculptureRoot = new Group();
   readonly turntable = new Turntable();
@@ -86,6 +88,7 @@ export class XRSceneRig {
   ) {
     this.trackingOrigin.name = "XR Tracking Origin";
     this.controllerTracking.name = "Controller Tracking · foundation";
+    this.overlays.name = "XR menu overlays";
     this.workspaceRoot.name = "Workspace Root";
     this.sculptureRoot.name = "Sculpture Root";
     this.groundGrid.name = "Studio ground guide · workspace local";
@@ -97,6 +100,7 @@ export class XRSceneRig {
     this.groundGrid.material.toneMapped = false;
     this.workspaceRoot.add(this.groundGrid);
     this.trackingOrigin.add(camera, this.controllerTracking);
+    this.controllerTracking.add(this.overlays);
     this.workspaceRoot.add(this.turntable.group);
     this.turntable.group.add(this.sculptureRoot);
     scene.add(this.trackingOrigin, this.workspaceRoot, this.skybox.mesh);

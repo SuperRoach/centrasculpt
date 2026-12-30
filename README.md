@@ -158,6 +158,8 @@ See the [MCP setup and tool reference](docs/PHASE_7_3_LOCAL_MCP.md), [proposal w
 
 ## VR and access from another device
 
+See [VR tool palette and controller shortcuts](docs/VR_MENUS.md) for primary and secondary brushes, mode changes and settings. In the editor, open **Help → VR tool palette and shortcuts** to explore the icons.
+
 The normal development server listens on your network, so another device can open `http://<your-computer-ip>:5173` for desktop-style browser access, subject to hostname and firewall settings.
 
 WebXR requires a secure context. Same-machine localhost can qualify; an ordinary HTTP LAN address does not. For a headset, follow the [Quest setup guide](docs/QUEST_WEBXR.md) or [PCVR guide](docs/PCVR_WEBXR.md). Configured HTTPS development runs with:

@@ -8,6 +8,7 @@ import {
   Vector3,
 } from "three";
 import type { ToolHand } from "./xr-controller-roles";
+import { XR_OVERLAY_MATERIAL } from "./xr-overlay";
 import type { XRSupportShortcuts } from "./xr-support-shortcuts";
 import { drawVRText, paintVRPanel, VR_UI } from "./xr-ui-style";
 /** Temporary noninteractive menu card and short action toast, independent of diagnostics visibility. */
@@ -32,13 +33,7 @@ export class XRShortcutView {
     this.texture.colorSpace = SRGBColorSpace;
     this.mesh = new Mesh(
       new PlaneGeometry(0.52, 0.13),
-      new MeshBasicMaterial({
-        map: this.texture,
-        transparent: true,
-        toneMapped: false,
-        depthTest: false,
-        depthWrite: false,
-      }),
+      new MeshBasicMaterial({ map: this.texture, ...XR_OVERLAY_MATERIAL }),
     );
     this.mesh.name = "VR shortcut feedback / temporary menu request";
     this.mesh.renderOrder = 20;

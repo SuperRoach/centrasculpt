@@ -209,6 +209,45 @@ type ToolName = keyof typeof toolIcons;
 
 /** The caller supplies the transform, colour and round joins used by the other menu icons. */
 export function drawVRToolIcon(ctx: CanvasRenderingContext2D, id: string): boolean {
+  if (id === "paint" || id === "mask") {
+    const c = ctx;
+    c.beginPath();
+    if (id === "paint") {
+      c.moveTo(-6, 6);
+      c.lineTo(12, -22);
+      c.quadraticCurveTo(18, -28, 23, -22);
+      c.quadraticCurveTo(27, -18, 21, -12);
+      c.lineTo(0, 12);
+      c.closePath();
+      c.moveTo(-7, 8);
+      c.bezierCurveTo(-23, 7, -12, 23, -27, 25);
+      c.bezierCurveTo(-10, 31, 5, 23, 0, 13);
+      c.closePath();
+    } else {
+      // A half-shaded shield communicates painted protection at headset scale.
+      c.moveTo(0, -26);
+      c.lineTo(-21, -20);
+      c.lineTo(-21, -2);
+      c.bezierCurveTo(-21, 12, -9, 21, 0, 26);
+      c.closePath();
+      c.save();
+      c.globalAlpha = 0.32;
+      c.fill();
+      c.restore();
+      c.beginPath();
+      c.moveTo(0, -26);
+      c.lineTo(21, -20);
+      c.lineTo(21, -2);
+      c.bezierCurveTo(21, 12, 9, 21, 0, 26);
+      c.bezierCurveTo(-9, 21, -21, 12, -21, -2);
+      c.lineTo(-21, -20);
+      c.closePath();
+      c.moveTo(0, -23);
+      c.lineTo(0, 21);
+    }
+    c.stroke();
+    return true;
+  }
   if (!Object.hasOwn(toolIcons, id)) return false;
   const icon: ToolIcon = toolIcons[id as ToolName];
   ctx.beginPath();

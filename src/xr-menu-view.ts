@@ -21,11 +21,12 @@ import type { XRControllerState } from "./xr-input";
 import { type MenuFeedbackOptions, wheelIdle, XRMenuFeedback } from "./xr-menu-feedback";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 import { MENU_SIZE, WHEEL, type XRMenuModel } from "./xr-menu-model";
+import { XR_OVERLAY_MATERIAL } from "./xr-overlay";
+import { XRPaletteLayout } from "./xr-palette-layout";
 import type { XRMenuRequest } from "./xr-support-shortcuts";
 import { drawVRToolIcon } from "./xr-tool-icons";
 import {
   drawVRCardText,
-  drawVRIconLabel,
   drawVRInlineIconLabel,
   drawVRText,
   paintVRPanel,
@@ -34,21 +35,25 @@ import {
   VR_UI_SCALES,
   vrControlStyle,
 } from "./xr-ui-style";
+
+export { XR_PALETTE_METRES_PER_UNIT } from "./xr-palette-layout";
 export const MENU_TEXTURE_SIZE = 2048;
 const iconSize = 50;
-const wheelCard = { width: 156, height: 118 };
+const step = (Math.PI * 2) / VR_WHEEL_TOOLS.length;
 const actionIcons = new Map([
   ["hier:duplicate", "duplicate"],
   ["hier:delete-layer", "trash"],
   ["library:delete", "trash"],
   ["library:clear", "back"],
 ]);
-function sectorCard(sector: number) {
-  const angle = -Math.PI / 2 + (sector * Math.PI * 2) / VR_WHEEL_TOOLS.length;
+function sectorBounds(sector: number) {
+  const angle = -Math.PI / 2 + sector * step;
+  const half = 180;
   return {
-    ...wheelCard,
-    x: WHEEL.x + Math.cos(angle) * WHEEL.labelRadius - wheelCard.width / 2,
-    y: WHEEL.y + Math.sin(angle) * WHEEL.labelRadius - wheelCard.height / 2,
+    width: half * 2,
+    height: half * 2,
+    x: WHEEL.x + Math.cos(angle) * WHEEL.labelRadius - half,
+    y: WHEEL.y + Math.sin(angle) * WHEEL.labelRadius - half,
   };
 }
 function aimHint(button: MenuButton | undefined): string | undefined {
@@ -85,12 +90,17 @@ function aimHint(button: MenuButton | undefined): string | undefined {
 export interface XRMenuInteraction {
   readonly active: boolean;
   readonly layerSelectionActive?: boolean;
+  readonly model?: XRMenuModel;
+  invalidate?(): void;
   update(
     request: XRMenuRequest | null,
     tool: XRControllerState | undefined,
     pose: Matrix4 | undefined,
     time: number,
     active: boolean,
+    support?: XRControllerState,
+    supportPose?: Matrix4,
+    assignPressed?: boolean,
   ): number | null;
   close(): void;
 }
@@ -99,34 +109,30 @@ export class XRMenuView implements XRMenuInteraction {
     new CircleGeometry(0.006, 24),
     new MeshBasicMaterial({
       color: "#ffffff",
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
+      ...XR_OVERLAY_MATERIAL,
     }),
   );
   private readonly cursorGlow = new Mesh(
     new CircleGeometry(0.009, 24),
     new MeshBasicMaterial({
       color: "#9df7da",
-      transparent: true,
       opacity: 0.25,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
+      ...XR_OVERLAY_MATERIAL,
     }),
   );
   readonly dragRing = new Mesh(
     new RingGeometry(0.007, 0.0085, 24),
     new MeshBasicMaterial({
       color: "#ffffff",
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
+      ...XR_OVERLAY_MATERIAL,
     }),
   );
   readonly mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
   readonly canvas: HTMLCanvasElement;
+  private readonly layout: XRPaletteLayout;
+  get ring() {
+    return this.layout.ring;
+  }
   paintCount = 0;
   private readonly texture: CanvasTexture;
   private readonly ctx: CanvasRenderingContext2D;
@@ -174,22 +180,14 @@ export class XRMenuView implements XRMenuInteraction {
       new PlaneGeometry(0.72, 0.72),
       new MeshBasicMaterial({
         map: this.texture,
-        transparent: true,
-        toneMapped: false,
-        depthTest: false,
-        depthWrite: false,
+        ...XR_OVERLAY_MATERIAL,
       }),
     );
     this.mesh.name = "VR tools / layers / contextual options";
     this.feedback = new XRMenuFeedback(this.mesh.material, options);
     this.mesh.renderOrder = 1000;
     this.mesh.visible = false;
-    // Start the foreground depth layer after the menu, once per rendered XR eye.
-    // Controllers retain depth testing so their buttons/body correctly occlude each other.
-    this.mesh.onAfterRender = (renderer) => {
-      renderer.state.buffers.depth.setMask(true);
-      renderer.clearDepth();
-    };
+    this.layout = new XRPaletteLayout(this.mesh);
     this.cursor.name = "Menu ray hit cursor";
     this.cursor.renderOrder = 1002;
     this.cursor.visible = false;
@@ -269,6 +267,7 @@ export class XRMenuView implements XRMenuInteraction {
     this.cursor.visible = false;
     this.slider = null;
     this.model.setRequest(null);
+    this.layout.reset();
     this.mesh.visible = false;
     this.ready = false;
     this.owner = 0;
@@ -300,8 +299,9 @@ export class XRMenuView implements XRMenuInteraction {
       const ctx = this.ctx;
       ctx.save();
       if (button.sector !== undefined) {
-        const r = sectorCard(button.sector);
-        ctx.clearRect(r.x - 4, r.y - 4, r.width + 8, r.height + 8);
+        this.wedge(button.sector);
+        ctx.clip();
+        ctx.clearRect(0, 0, MENU_SIZE, MENU_SIZE);
       } else if (button.rect) {
         this.clipButton(button);
         const r = button.rect;
@@ -320,6 +320,9 @@ export class XRMenuView implements XRMenuInteraction {
     pose: Matrix4 | undefined,
     time: number,
     active: boolean,
+    support?: XRControllerState,
+    supportPose?: Matrix4,
+    assignPressed?: boolean,
   ): number | null {
     if (!active || !request) {
       this.close();
@@ -361,6 +364,9 @@ export class XRMenuView implements XRMenuInteraction {
         image.src = "";
         this.thumbnailImages.delete(key);
       }
+    const wrist = this.model.page === "tool-wheel" && support;
+    if (wrist) this.layout.place(wrist, supportPose);
+    else this.layout.reset();
     let distance: number | null = null;
     this.model.hover = null;
     this.cursor.visible = false;
@@ -403,7 +409,7 @@ export class XRMenuView implements XRMenuInteraction {
       this.direction.set(0, 0, -1).transformDirection(pose);
       this.raycaster.ray.direction.copy(this.direction);
       this.raycaster.far = 3;
-      const hit = this.raycaster.intersectObject(this.mesh, false)[0];
+      const hit = this.layout.hit(this.raycaster);
       if (hit?.uv) {
         distance = hit.distance;
         this.model.hover = this.model.hit(
@@ -421,7 +427,10 @@ export class XRMenuView implements XRMenuInteraction {
               : VR_UI.accent,
         );
         this.cursorGlow.material.color.copy(this.cursor.material.color);
-        this.cursor.position.set((hit.uv.x - 0.5) * 0.72, (hit.uv.y - 0.5) * 0.72, 0.002);
+        if (this.cursor.parent !== hit.object) hit.object.add(this.cursor);
+        if (hit.object === this.ring) this.cursor.scale.setScalar(0.52);
+        hit.object.worldToLocal(this.cursor.position.copy(hit.point));
+        this.cursor.position.z = 0.002;
       }
       if (!this.model.palette.dragged && this.model.hover === "hier:root") {
         this.model.hover = null;
@@ -459,7 +468,15 @@ export class XRMenuView implements XRMenuInteraction {
         this.ready = true;
         this.slider = null;
       }
-      if (!opened && this.ready && tool.buttons.trigger.justPressed) {
+      if (!opened && assignPressed) {
+        // A support press owns the frame even on empty or ineligible targets.
+        if (tool.buttons.trigger.justPressed) this.ready = false;
+        if (this.model.hover) {
+          this.model.assignAlternate(this.model.hover, this.content);
+          this.content = this.menuContent();
+          this.lastRefresh = time;
+        }
+      } else if (!opened && this.ready && tool.buttons.trigger.justPressed) {
         this.ready = false;
         if (this.model.hover) {
           if (
@@ -470,6 +487,10 @@ export class XRMenuView implements XRMenuInteraction {
           else if (this.model.hover.startsWith("hier:drag:"))
             this.model.palette.beginDrag(this.model.hover.slice(10));
           else this.model.activate(this.model.hover, this.content);
+          if (!this.model.request) {
+            this.close();
+            return distance;
+          }
           this.content = this.menuContent();
           this.lastRefresh = time;
         } else if (!hit && inspection?.active && !this.model.tools.busy) {
@@ -527,6 +548,21 @@ export class XRMenuView implements XRMenuInteraction {
     ) {
       this.openingHand ??= this.firstMenuHand?.();
     } else this.openingHand = undefined;
+    // Navigation can change the surface during a press. Retire its old
+    // pointer immediately, without a second hit on the newly displayed page.
+    const nextWrist = this.model.page === "tool-wheel" && support;
+    if (nextWrist !== wrist) {
+      if (nextWrist) this.layout.place(nextWrist, supportPose);
+      else this.layout.reset();
+      this.model.hover = null;
+      this.cursor.visible = false;
+    }
+    if (nextWrist)
+      this.layout.label(
+        this.content.buttons.find((button) => button.id === this.model.hover),
+        this.head,
+        !this.content.buttons.some((button) => button.rect),
+      );
     this.paint(this.content, time);
     return distance;
   }
@@ -549,25 +585,8 @@ export class XRMenuView implements XRMenuInteraction {
         this.model.page === "tool-wheel" && content.buttons.some((b) => b.sector !== undefined);
     if (wheel) ctx.clearRect(0, 0, MENU_SIZE, MENU_SIZE);
     else paintVRPanel(ctx, MENU_SIZE, MENU_SIZE);
-    // Keep the wheel header above the shortcuts without covering a radial hit target.
-    const headerOffset = wheel ? -16 : 0;
-    if (wheel) {
-      roundedVRRect(ctx, 24, 24 + headerOffset, 798, 106);
-      ctx.fillStyle = "rgba(16,26,32,0.88)";
-      ctx.fill();
-    }
-    // Keep the workflow status, warnings and hover details on their own line below.
-    const hand = this.openingHand;
-    drawVRText(
-      ctx,
-      content.title,
-      { x: 40, y: 32 + headerOffset, width: hand ? 332 : 776, height: 56 },
-      VR_UI.heading,
-      VR_UI.text,
-      true,
-    );
     const hovered = content.buttons.find((b) => b.id === this.model.hover);
-    const bounds = hovered?.sector !== undefined ? sectorCard(hovered.sector) : hovered?.rect;
+    const bounds = hovered?.sector !== undefined ? sectorBounds(hovered.sector) : hovered?.rect;
     if (hovered && bounds && !this.model.palette.dragged && !this.slider)
       this.feedback.aim(hovered, bounds, time);
     else this.feedback.clear();
@@ -577,34 +596,53 @@ export class XRMenuView implements XRMenuInteraction {
       : notice === "Unavailable"
         ? hovered?.disabledReason || notice
         : notice || aimHint(hovered);
-    let description = [content.title, content.subtitle, hint].filter(Boolean).join(" · ");
-    if (hand) {
-      const select = hand === "right" ? "Right trigger selects" : "Left trigger selects";
-      const close =
-        hand === "right" ? "Release left stick to close" : "Release right stick to close";
+    const hand = this.openingHand;
+    if (wheel && (!hand || hovered)) {
+      this.paletteLabel(content, hovered, notice);
+    } else {
+      if (wheel) {
+        roundedVRRect(ctx, 24, 8, 798, 122);
+        ctx.fillStyle = VR_UI.panel;
+        ctx.fill();
+      }
+      const headerOffset = wheel ? -16 : 0;
       drawVRText(
         ctx,
-        select,
-        { x: 388, y: 28 + headerOffset, width: 420, height: 32 },
-        VR_UI.detail,
-        VR_UI.accent,
+        content.title,
+        { x: 40, y: 32 + headerOffset, width: hand ? 332 : 776, height: 56 },
+        VR_UI.heading,
+        VR_UI.text,
+        true,
       );
+      let description = [content.title, content.subtitle, hint].filter(Boolean).join(" · ");
+      if (hand) {
+        const select = hand === "right" ? "Right trigger selects" : "Left trigger selects";
+        const close =
+          hand === "right" ? "Release left stick to close" : "Release right stick to close";
+        drawVRText(
+          ctx,
+          select,
+          { x: 388, y: 28 + headerOffset, width: 420, height: 32 },
+          VR_UI.detail,
+          VR_UI.accent,
+        );
+        drawVRText(
+          ctx,
+          close,
+          { x: 388, y: 59 + headerOffset, width: 420, height: 32 },
+          VR_UI.detail,
+        );
+        description += ` · ${select} · ${close}`;
+      }
+      this.canvas.setAttribute?.("aria-label", description);
       drawVRText(
         ctx,
-        close,
-        { x: 388, y: 59 + headerOffset, width: 420, height: 32 },
+        (wheel && hint) || content.subtitle,
+        { x: 40, y: 92 + headerOffset, width: 776, height: 38 },
         VR_UI.detail,
+        VR_UI.muted,
       );
-      description += ` · ${select} · ${close}`;
     }
-    this.canvas.setAttribute?.("aria-label", description);
-    drawVRText(
-      ctx,
-      (wheel && hint) || content.subtitle,
-      { x: 40, y: 92 + headerOffset, width: 776, height: 38 },
-      VR_UI.detail,
-      VR_UI.muted,
-    );
     for (const b of content.buttons) {
       ctx.save();
       this.clipButton(b);
@@ -685,6 +723,111 @@ export class XRMenuView implements XRMenuInteraction {
     }
     this.texture.needsUpdate = true;
   }
+  private paletteLabel(content: MenuContent, button: MenuButton | undefined, notice: string) {
+    const practice = !content.buttons.some((b) => b.rect);
+    const warning =
+      button?.disabledReason ?? (button?.muted && button.glyph === "pin" ? button.hint : undefined);
+    const name =
+      button?.id === "tool:move"
+        ? button.detail
+        : button?.id === "tool:transform"
+          ? "Transform"
+          : button?.label;
+    const alternate =
+      button?.alternateLabel && button.alternateLabel !== name
+        ? `Alt ${button.alternateLabel}`
+        : "Alt";
+    const title = button
+      ? [name, button.alternate && alternate].filter(Boolean).join(" · ")
+      : practice
+        ? content.title
+        : notice;
+    const state =
+      warning || (practice ? content.subtitle : button?.rect ? button.detail : undefined);
+    this.canvas.setAttribute?.(
+      "aria-label",
+      [content.title, content.subtitle, title, state].filter(Boolean).join(" · "),
+    );
+    if (!title) return;
+    const ctx = this.ctx;
+    const size = button?.sector !== undefined || practice ? VR_UI.heading : VR_UI.value;
+    const widthOf = (text: string, font: number, bold: boolean) => {
+      ctx.font = `${bold ? 600 : 500} ${font}px sans-serif`;
+      return ctx.measureText?.(text)?.width ?? text.length * font * 0.56;
+    };
+    const width = Math.min(
+      MENU_SIZE - 80,
+      Math.max(widthOf(title, size, true), state ? widthOf(state, VR_UI.detail, false) : 0) + 12,
+    );
+    const height = size + (state ? 80 : 38);
+    const x = (MENU_SIZE - width) / 2;
+    const y = 138 - height;
+    roundedVRRect(ctx, x - 26, y, width + 52, height, height / 2);
+    ctx.fillStyle = VR_UI.panel;
+    ctx.fill();
+    ctx.strokeStyle = warning || button?.disabled ? VR_UI.warning : VR_UI.border;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    drawVRText(
+      ctx,
+      title,
+      { x, y: y + 19, width, height: size * 1.05 },
+      size,
+      VR_UI.text,
+      true,
+      "center",
+    );
+    if (state)
+      drawVRText(
+        ctx,
+        state,
+        { x, y: y + 32 + size, width, height: 36 },
+        VR_UI.detail,
+        warning || button?.disabled ? VR_UI.warning : VR_UI.accent,
+        false,
+        "center",
+      );
+  }
+
+  private wedge(sector: number) {
+    const ctx = this.ctx;
+    const angle = sector * step - Math.PI / 2;
+    const half = step / 2 - 0.016;
+    ctx.beginPath();
+    ctx.arc(WHEEL.x, WHEEL.y, WHEEL.outer - 4, angle - half, angle + half);
+    ctx.arc(WHEEL.x, WHEEL.y, WHEEL.inner + 4, angle + half, angle - half, true);
+    ctx.closePath();
+  }
+
+  private alternateMarker(x: number, y: number, radius: number, angle = 0) {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    c.beginPath();
+    c.moveTo(-radius, -radius * 0.65);
+    c.lineTo(radius, -radius * 0.65);
+    c.lineTo(0, radius);
+    c.closePath();
+    c.fillStyle = VR_UI.warning;
+    c.fill();
+    c.restore();
+  }
+
+  private selectedMark(x: number, y: number, size: number) {
+    const c = this.ctx;
+    c.save();
+    c.strokeStyle = VR_UI.accent;
+    c.lineWidth = size * 0.42;
+    c.lineJoin = c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(x - size, y);
+    c.lineTo(x - size * 0.32, y + size * 0.65);
+    c.lineTo(x + size, y - size * 0.7);
+    c.stroke();
+    c.restore();
+  }
+
   private clipButton({ clip }: MenuButton): void {
     if (!clip) return;
     const ctx = this.ctx;
@@ -721,32 +864,33 @@ export class XRMenuView implements XRMenuInteraction {
       return;
     }
     if (b.sector !== undefined) {
-      const card = sectorCard(b.sector);
-      roundedVRRect(ctx, card.x, card.y, card.width, card.height, 20);
-      ctx.fillStyle = b.disabled
-        ? "rgba(25,34,40,.76)"
-        : hover || b.selected
-          ? this.feedback.fill(ctx, b, style.fill)
-          : wheelIdle;
+      const angle = b.sector * step;
+      const dx = Math.sin(angle);
+      const dy = -Math.cos(angle);
+      this.wedge(b.sector);
+      ctx.fillStyle =
+        hover || b.selected || b.disabled ? this.feedback.fill(ctx, b, style.fill) : wheelIdle;
       ctx.fill();
-      if (hover || b.selected) {
-        ctx.strokeStyle = style.stroke;
-        ctx.lineWidth = style.lineWidth;
-        ctx.stroke();
-      }
-      const label =
-        b.id === "tool:stamp"
-          ? "Stamp"
-          : b.id === "tool:transform"
-            ? "Transform"
-            : b.id === "tool:edit-spline"
-              ? "Edit Spline"
-              : b.id === "tool:move"
-                ? "Move"
-                : b.label;
-      drawVRIconLabel(ctx, card, label, VR_UI.radial, style.text, iconSize, (cx, cy, size) =>
-        this.icon(b.id.slice(5), cx, cy, style.text, size),
+      ctx.strokeStyle = style.stroke;
+      ctx.lineWidth = hover || b.selected ? 8 : 2;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      this.icon(
+        b.id.slice(5),
+        WHEEL.x + dx * WHEEL.labelRadius,
+        WHEEL.y + dy * WHEEL.labelRadius,
+        style.text,
+        118,
       );
+      if (b.selected)
+        this.selectedMark(WHEEL.x + dx * (WHEEL.inner + 39), WHEEL.y + dy * (WHEEL.inner + 39), 19);
+      if (b.alternate)
+        this.alternateMarker(
+          WHEEL.x + dx * (WHEEL.outer - 24),
+          WHEEL.y + dy * (WHEEL.outer - 24),
+          17,
+          angle,
+        );
       return;
     }
     const r = b.rect!;
@@ -770,6 +914,19 @@ export class XRMenuView implements XRMenuInteraction {
     ctx.stroke();
     if (image) return;
     const glyph = b.glyph;
+    if (glyph && this.model.page === "tool-wheel") {
+      this.icon(
+        glyph,
+        r.x + r.width / 2,
+        r.y + r.height / 2,
+        b.disabled ? VR_UI.disabled : (b.colour ?? style.text),
+        50,
+      );
+      if (b.selected) this.selectedMark(r.x + 18, r.y + r.height - 18, 9);
+      if (b.alternate) this.alternateMarker(r.x + r.width - 18, r.y + 17, 9);
+      return;
+    }
+    if (b.alternate) this.alternateMarker(r.x + r.width - 26, r.y + 24, 13);
     if (glyph) {
       drawVRInlineIconLabel(ctx, r, b.label, style.text, (x, y, size) =>
         this.icon(glyph, x, y, b.disabled ? VR_UI.disabled : (b.colour ?? style.text), size),
@@ -1190,7 +1347,30 @@ export class XRMenuView implements XRMenuInteraction {
       return;
     }
     c.beginPath();
-    if (id === "back") {
+    if (id === "snap") {
+      c.moveTo(25, 22);
+      c.lineTo(-25, 22);
+      c.lineTo(10, -24);
+      c.moveTo(0, 22);
+      c.arc(-25, 22, 25, 0, -0.92, true);
+    } else if (id === "options") {
+      for (const y of [-18, 0, 18]) {
+        const x = y === 0 ? 11 : -11;
+        c.moveTo(-26, y);
+        c.lineTo(x - 6, y);
+        c.moveTo(x + 6, y);
+        c.arc(x, y, 6, 0, Math.PI * 2);
+        c.lineTo(26, y);
+      }
+    } else if (id === "resize") {
+      c.moveTo(-22, 22);
+      c.lineTo(22, -22);
+      for (const d of [-1, 1]) {
+        c.moveTo(d * 5, d * -23);
+        c.lineTo(d * 23, d * -23);
+        c.lineTo(d * 23, d * -5);
+      }
+    } else if (id === "back") {
       c.lineWidth = 6;
       c.moveTo(8, -16);
       c.lineTo(-8, 0);
@@ -1310,38 +1490,6 @@ export class XRMenuView implements XRMenuInteraction {
         c.moveTo(x, -6);
         c.lineTo(x, 14);
       }
-    } else if (id === "paint") {
-      c.moveTo(-6, 6);
-      c.lineTo(12, -22);
-      c.quadraticCurveTo(18, -28, 23, -22);
-      c.quadraticCurveTo(27, -18, 21, -12);
-      c.lineTo(0, 12);
-      c.closePath();
-      c.moveTo(-7, 8);
-      c.bezierCurveTo(-23, 7, -12, 23, -27, 25);
-      c.bezierCurveTo(-10, 31, 5, 23, 0, 13);
-      c.closePath();
-    } else if (id === "mask") {
-      // A half-shaded shield communicates painted protection at headset scale.
-      c.moveTo(0, -26);
-      c.lineTo(-21, -20);
-      c.lineTo(-21, -2);
-      c.bezierCurveTo(-21, 12, -9, 21, 0, 26);
-      c.closePath();
-      c.save();
-      c.globalAlpha = 0.32;
-      c.fill();
-      c.restore();
-      c.beginPath();
-      c.moveTo(0, -26);
-      c.lineTo(21, -20);
-      c.lineTo(21, -2);
-      c.bezierCurveTo(21, 12, 9, 21, 0, 26);
-      c.bezierCurveTo(-9, 21, -21, 12, -21, -2);
-      c.lineTo(-21, -20);
-      c.closePath();
-      c.moveTo(0, -23);
-      c.lineTo(0, 21);
     } else if (id === "edit-spline") {
       c.moveTo(-24, 12);
       c.bezierCurveTo(-15, -24, 8, 24, 24, -12);
@@ -1386,6 +1534,7 @@ export class XRMenuView implements XRMenuInteraction {
     this.cursorGlow.material.dispose();
     this.dragRing.geometry.dispose();
     this.dragRing.material.dispose();
+    this.layout.dispose();
     this.texture.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

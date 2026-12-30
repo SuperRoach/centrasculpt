@@ -105,6 +105,10 @@ On macOS with Bambu Studio in Applications, run `node read-the-docs-pls/capture.
 
 The check seats temporary copies upright and isolates each slicer session so a window recovery prompt is less likely to block export. It checks the holder floor and pockets and the strokes around both letter openings in the local toolpaths. It expects Bambu Studio’s 0.4 mm nozzle, 0.2 mm layers and relative extrusion with straight moves. Review [the recorded settings](REVIEW_LOG.md#offline-slices) if the slicer defaults change. It discards the test files and never sends a job to a printer.
 
+## VR tool palette artwork
+
+The interactive guide at `tool-wheel.html` uses the editor’s own canvas artwork. Edit the walkthrough in `content.json` and the tool and shortcut explanations in `palette.mjs`. After a change to the icons or badge, run `node read-the-docs-pls/capture-palette.mjs` from the repository root to refresh `palette/` with Playwright. These diagrams show a practice project with Clay selected and Smooth assigned. Keep them separate from headset photos and the desktop screenshot manifest.
+
 ## Capture and review
 
 After building the app, run `node read-the-docs-pls/capture.mjs` from the repository root. Supply one or more of `face`, `holder`, `enclosure`, `label`, `install`, `plate`, `inspect` and `recovery` to limit the run. Use `install` to refresh the workspace, project menu and offline status together. The holder and label walkthroughs check the optional edits after measuring the original STL. The [editorial guide](EDITORIAL_GUIDE.md) describes the evidence, manual checks and follow-up process. [SOURCE_AUDIT.md](SOURCE_AUDIT.md) is a historical record. The current findings live in [REVIEW_LOG.md](REVIEW_LOG.md).

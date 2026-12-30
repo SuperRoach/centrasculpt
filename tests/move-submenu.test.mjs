@@ -99,6 +99,9 @@ for (const variant of MOVE_VARIANTS)
         geometry = f.l.active.surface.group.children.map((m) => m.geometry);
       f.model.setRequest("tool-wheel");
       f.model.activate("tool:move");
+      assert.equal(f.model.page, "tool-wheel");
+      f.model.activate("options");
+      f.model.activate("move-variants");
       assert.equal(f.tools.active, "move");
       assert.equal(f.tools.move.mode, "non-elastic");
       assert.deepEqual(
@@ -136,6 +139,9 @@ for (const variant of MOVE_VARIANTS)
       f.tools.select("clay");
       f.model.setRequest("tool-wheel");
       f.model.activate("tool:move");
+      assert.equal(f.model.page, "tool-wheel");
+      f.model.activate("options");
+      f.model.activate("move-variants");
       assert.equal(f.tools.active, engine(variant));
       assert.equal(f.tools.lastMoveVariant, variant);
       assert(f.model.content().buttons.find((b) => b.id === `move-variant:${variant}`).selected);
@@ -276,6 +282,8 @@ test("busy menus reject variant switches and XR Studio/Passthrough lifecycle pre
     f.tools.selectMoveVariant("crease");
     f.model.setRequest("tool-wheel");
     f.model.activate("tool:move");
+    f.model.activate("options");
+    f.model.activate("move-variants");
     f.setBusy(true);
     f.model.activate("move-variant:scrape");
     assert.equal(f.tools.active, "crease");

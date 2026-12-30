@@ -2,6 +2,7 @@ import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace }
 import type { XRInteractionState } from "./workspace-grab";
 import type { HintMode } from "./xr-actions";
 import { hintsVisible, hintText } from "./xr-actions";
+import { XR_OVERLAY_MATERIAL } from "./xr-overlay";
 import { drawVRText, paintVRPanel, VR_UI } from "./xr-ui-style";
 export class XRHints {
   readonly mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
@@ -19,7 +20,7 @@ export class XRHints {
     this.texture.colorSpace = SRGBColorSpace;
     this.mesh = new Mesh(
       new PlaneGeometry(0.62, 0.465),
-      new MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
+      new MeshBasicMaterial({ map: this.texture, ...XR_OVERLAY_MATERIAL }),
     );
     this.mesh.name = "Contextual VR help";
     this.mesh.visible = false;
@@ -50,7 +51,7 @@ export class XRHints {
     );
     const lines = [...hintText("support", state), ...hintText("tool", state)];
     lines.forEach((line, i) => {
-      drawVRText(ctx, line, { x: 28, y: 140 + i * 102, width: 968, height: 96 }, 30, VR_UI.text);
+      drawVRText(ctx, line, { x: 28, y: 134 + i * 88, width: 968, height: 84 }, 30, VR_UI.text);
     });
     this.texture.needsUpdate = true;
   }

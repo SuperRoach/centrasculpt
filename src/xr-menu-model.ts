@@ -24,7 +24,20 @@ export type MenuButton = {
   /** Borrowed from ReferenceView, which owns and releases the texture. */
   referenceImage?: { bitmap: ImageBitmap; textureId: number; flipX: boolean };
   icon?: string;
-  glyph?: "layers" | "world" | "build" | "references" | "mask" | "paint" | "project" | "pin";
+  glyph?:
+    | "layers"
+    | "world"
+    | "build"
+    | "references"
+    | "mask"
+    | "paint"
+    | "project"
+    | "pin"
+    | "snap"
+    | "options"
+    | "resize";
+  alternate?: boolean;
+  alternateLabel?: string;
   pinTarget?: string;
   muted?: boolean;
   swatch?: boolean;
@@ -65,16 +78,9 @@ export type MenuContent = {
 export const MENU_SIZE = 1152;
 export const OPTIONS_PER_PAGE = 5;
 export const WHEEL = Object.freeze({ x: 576, y: 590, inner: 185, outer: 430, labelRadius: 328 });
-// Leave the whole of the top sector clear, even at the outer edge of the wheel.
-const wheelShortcuts = [
-  { x: 24, width: 148 },
-  { x: 184, width: 204 },
-  { x: 764, width: 176 },
-  { x: 952, width: 176 },
-];
-// A single favourite always occupies the fourth slot.
-function wheelFooter(slot: number): MenuRect {
-  return { x: 40 + slot * 274, y: 1030, width: 250, height: 78 };
+// The row has its own stable plane in XR. Keep the same logical targets in the flat preview.
+function shortcut(slot: number): MenuRect {
+  return { x: 8 + slot * 104, y: 1038, width: 96, height: 96 };
 }
 function paintName(colour: string): string {
   return PAINT_SWATCH_NAMES[PAINT_SWATCHES.indexOf(colour.toLowerCase())] ?? colour;
@@ -163,6 +169,7 @@ export class XRMenuModel {
     this.fromPin = false;
     this.pinnedLayer = undefined;
     this.optionPage = 0;
+    this.moveVariants = false;
     this.page = page;
   }
   private openFavourite(): void {
@@ -260,7 +267,7 @@ export class XRMenuModel {
             ? { x: 40 + i * 274, y: 1050, width: 250, height: 76 }
             : worldNav
               ? { x: 224 + i * 225, y: 140, width: 213, height: 74 }
-              : { ...wheelShortcuts[i], y: 124, height: 74 },
+              : shortcut([3, 4, 6, 7][i]),
         });
       });
     }
@@ -270,7 +277,8 @@ export class XRMenuModel {
       label: "Menu size",
       detail: large ? "Large" : "Standard",
       hint: large ? "Switch to standard menus" : "Switch to large menus",
-      rect: { x: 848, y: this.page === "tool-wheel" ? 26 : 42, width: 264, height: 76 },
+      glyph: this.page === "tool-wheel" ? "resize" : undefined,
+      rect: this.page === "tool-wheel" ? shortcut(9) : { x: 848, y: 42, width: 264, height: 76 },
       disabled: this.tools.busy,
     });
     if (this.tools.busy) {
@@ -559,9 +567,14 @@ export class XRMenuModel {
         footer: this.feedback || "Hold Support stick · release cancels",
       };
     }
+    // A face-button visit has no held stick to release on another page.
+    const exitSettings =
+      this.request === "tool-options"
+        ? { id: "close-options", label: "Close" }
+        : { id: "tools", label: "‹ Tools" };
     if (this.page === "tool-options" && this.tools.moveFamily && this.moveVariants) {
       const buttons: MenuButton[] = [
-        { id: "tools", label: "‹ Tools", rect: { x: 40, y: 140, width: 240, height: 74 } },
+        { ...exitSettings, rect: { x: 40, y: 140, width: 240, height: 74 } },
         {
           id: "variant-settings",
           label: "Variant settings",
@@ -575,6 +588,7 @@ export class XRMenuModel {
           id: `move-variant:${variant}`,
           label: MOVE_VARIANT_LABELS[variant],
           selected: this.tools.lastMoveVariant === variant,
+          alternate: this.tools.isAlternate("move", variant),
           disabled: this.tools.busy,
           rect: {
             x: 40 + (i % 2) * 548,
@@ -589,7 +603,7 @@ export class XRMenuModel {
         subtitle: `Current · ${this.tools.contextLabel}`,
         buttons,
         labels: [],
-        footer: this.feedback || "Tool trigger selects · release Support stick to close",
+        footer: this.feedback || "Tool trigger selects · Support trigger assigns an alternate",
       };
     }
     const buttons: MenuButton[] = [],
@@ -623,7 +637,7 @@ export class XRMenuModel {
           detail: "Paint or erase protection",
           selected: this.tools.active === "mask",
           disabled: this.tools.busy,
-          rect: wheelFooter(0),
+          rect: shortcut(0),
         },
         {
           id: "tool:paint",
@@ -633,7 +647,8 @@ export class XRMenuModel {
           detail: "Paint or erase colour",
           selected: this.tools.active === "paint",
           disabled: this.tools.busy,
-          rect: wheelFooter(1),
+          alternate: this.tools.isAlternate("paint"),
+          rect: shortcut(1),
         },
         {
           id: "project",
@@ -642,34 +657,45 @@ export class XRMenuModel {
           colour: "#ffd287",
           detail: "Save, open or find My Shapes",
           disabled: this.tools.busy,
-          rect: wheelFooter(2),
+          rect: shortcut(8),
         },
-        this.favourites.wheelButton(wheelFooter(3), this.tools.busy),
-      );
-      add(
-        "snap-toggle",
-        this.tools.path.snap ? "Snap 15° · On" : "Snap 15° · Off",
-        24,
-        214,
-        224,
-        74,
-        !!this.tools.path.snap,
-        this.tools.busy,
+        this.favourites.wheelButton(shortcut(10), this.tools.busy),
+        {
+          id: "snap-toggle",
+          label: this.tools.path.snap ? "Snap 15° · On" : "Snap 15° · Off",
+          glyph: "snap",
+          colour: "#ffd287",
+          selected: !!this.tools.path.snap,
+          disabled: this.tools.busy,
+          rect: shortcut(2),
+        },
+        {
+          id: "options",
+          label: "Options",
+          glyph: "options",
+          colour: "#b2e5ce",
+          detail: this.tools.contextLabel,
+          disabled: this.tools.busy,
+          rect: shortcut(5),
+        },
       );
       VR_WHEEL_TOOLS.forEach((tool, i) => {
         buttons.push({
           id: `tool:${tool.id}`,
           label: tool.label,
-          detail:
-            tool.id === "move" ? MOVE_VARIANT_LABELS[this.tools.lastMoveVariant] : tool.detail,
+          detail: tool.id === "move" ? this.moveLabel : tool.detail,
+          alternateLabel:
+            tool.id === "move" && this.tools.isAlternate("move")
+              ? this.tools.alternateLabel
+              : undefined,
           sector: i,
+          alternate: this.tools.isAlternate(tool.id),
           selected: tool.id === "move" ? this.tools.moveFamily : this.tools.active === tool.id,
           disabled: !tool.enabled || this.tools.busy,
         });
       });
-      add("options", "Options", 436, 518, 280, 144, false, false, this.tools.contextLabel);
     } else {
-      add("tools", "‹ Tools", 40, 140, 206, 78);
+      add(exitSettings.id, exitSettings.label, 40, 140, 206, 78);
       add(
         "snap-toggle",
         this.tools.path.snap ? "Snap 15° · On" : "Snap 15° · Off",
@@ -781,7 +807,11 @@ export class XRMenuModel {
             : this.tools.workflowStatus,
       buttons,
       labels,
-      footer: this.feedback || "Hold Support stick · release to close",
+      footer:
+        this.feedback ||
+        (this.request === "tool-options"
+          ? "Tap A or X on the Tool hand to close"
+          : "Hold Support stick · release to close"),
     };
   }
   hit(x: number, y: number, content = this.content()): string | null {
@@ -819,6 +849,37 @@ export class XRMenuModel {
     }
     return null;
   }
+  private get moveLabel(): string {
+    if (this.tools.lastMoveVariant !== "rotate-twist")
+      return MOVE_VARIANT_LABELS[this.tools.lastMoveVariant];
+    return this.tools.move.interaction === "twist" ? "Twist" : "Rotate";
+  }
+  get acceptsToolButton(): boolean {
+    return (
+      !this.request ||
+      ((this.page === "tool-options" || this.page === "tool-wheel") && !this.resetTarget)
+    );
+  }
+  get acceptsAlternate(): boolean {
+    return (
+      !!this.request &&
+      (this.page === "tool-wheel" ||
+        (this.page === "tool-options" &&
+          this.moveVariants &&
+          this.tools.moveFamily &&
+          !this.resetTarget))
+    );
+  }
+  assignAlternate(id: string, rendered?: MenuContent): boolean {
+    if (!this.acceptsAlternate || this.tools.busy) return false;
+    const current = this.content().buttons.find((b) => b.id === id);
+    const aimed = rendered ? rendered.buttons.find((b) => b.id === id) : current;
+    if (!current || current.disabled || !aimed || aimed.disabled || aimed.detail !== current.detail)
+      return false;
+    if (id.startsWith("move-variant:"))
+      return this.tools.assignAlternate("move", id.slice("move-variant:".length) as MoveVariant);
+    return id.startsWith("tool:") && this.tools.assignAlternate(id.slice("tool:".length));
+  }
   setSlider(id: string, ratio: number): void {
     if (!this.request) return;
     const option = this.tools.options().find((o) => `slider:${o.id}` === id);
@@ -840,7 +901,12 @@ export class XRMenuModel {
       const aimed = rendered.buttons.find((b) => b.id === id);
       if (!aimed || aimed.disabled || aimed.pinTarget !== button?.pinTarget) return;
     }
-    if (!button || button.disabled || (button.glyph && (this.tools.busy || this.palette.dragged))) {
+    if (
+      !button ||
+      button.disabled ||
+      ((button.glyph || button.sector !== undefined || id.startsWith("move-variant:")) &&
+        (this.tools.busy || this.palette.dragged))
+    ) {
       this.feedback =
         button?.glyph && this.tools.busy
           ? "Finish or cancel the current edit"
@@ -961,11 +1027,11 @@ export class XRMenuModel {
         } else {
           if (value === "move") this.tools.selectMoveGroup();
           else this.tools.select(value as EditorTool);
-          this.moveVariants = value === "move";
-          this.page = "tool-options";
+          this.moveVariants = false;
           this.optionPage = 0;
         }
       } else if (id === "options") {
+        this.moveVariants = false;
         this.page = "tool-options";
         this.optionPage = 0;
       } else if (id === "cut-cancel") {
@@ -1043,6 +1109,8 @@ export class XRMenuModel {
             this.feedback = error instanceof Error ? error.message : "Cut cancelled; source kept";
             this.tools.port.changed();
           });
+      } else if (id === "close-options" && this.request === "tool-options") {
+        this.setRequest(null);
       } else if (id === "tools") {
         this.leavePanel("tool-wheel");
       } else if (id === "next") this.optionPage++;

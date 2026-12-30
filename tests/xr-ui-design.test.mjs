@@ -25,8 +25,9 @@ import {
   WHEEL,
   XRMenuModel,
 } from "../work/test-build/xr-menu-model.mjs";
-import { XRMenuView } from "../work/test-build/xr-menu-view.mjs";
+import { XR_PALETTE_METRES_PER_UNIT, XRMenuView } from "../work/test-build/xr-menu-view.mjs";
 import { XRPerformancePanel } from "../work/test-build/xr-performance.mjs";
+import { QUEST_3_SUPPORT_GUIDE_PROFILE } from "../work/test-build/xr-support-guide-profiles.mjs";
 import { drawVRToolIcon, vrToolTipIcon } from "../work/test-build/xr-tool-icons.mjs";
 import {
   drawVRCardText,
@@ -142,7 +143,7 @@ test("floating wheel preserves all nine visible radial sectors, boundaries, tran
     assert.equal(EDITOR_TOOLS.length, 14);
     assert.equal(VR_WHEEL_TOOLS.length, 9);
     for (const { id, rect: r } of f.model.content().buttons) {
-      if (!r || id === "options") continue;
+      if (!r) continue;
       const dx = Math.max(r.x - WHEEL.x, WHEEL.x - r.x - r.width, 0);
       const dy = Math.max(r.y - WHEEL.y, WHEEL.y - r.y - r.height, 0);
       assert(Math.hypot(dx, dy) > WHEEL.outer, `${id} covers a radial sector`);
@@ -162,25 +163,15 @@ test("floating wheel preserves all nine visible radial sectors, boundaries, tran
         null,
       );
     }
-    for (let i = 0; i < VR_WHEEL_TOOLS.length; i++)
-      for (let j = i + 1; j < VR_WHEEL_TOOLS.length; j++) {
-        const ai = -Math.PI / 2 + (i * Math.PI * 2) / VR_WHEEL_TOOLS.length,
-          aj = -Math.PI / 2 + (j * Math.PI * 2) / VR_WHEEL_TOOLS.length;
-        assert(
-          Math.abs(Math.cos(ai) - Math.cos(aj)) * WHEEL.labelRadius >= 156 - 1e-8 ||
-            Math.abs(Math.sin(ai) - Math.sin(aj)) * WHEEL.labelRadius >= 118 - 1e-8,
-          "floating cards overlap",
-        );
-      }
     for (const t of VR_WHEEL_TOOLS) {
       f.model.activate(`tool:${t.id}`);
       if (t.id === "cut") {
         assert.equal(f.model.page, "cut");
       } else {
         assert.equal(f.tools.active, t.id);
-        assert.equal(f.model.page, "tool-options");
+        assert.equal(f.model.page, "tool-wheel");
       }
-      f.model.activate("tools");
+      if (t.id === "cut") f.model.activate("cut-cancel");
     }
     assert.equal(f.layers.undoCount, 0);
   } finally {
@@ -249,7 +240,7 @@ test("wheel silhouettes are distinct, fit the icon box and match the Controller 
   }
   assert.equal(silhouettes.size, VR_WHEEL_TOOLS.length);
 });
-test("wheel captions and labelled navigation icons stay centred as a unit", () => {
+test("the palette uses large centred icons alone while other panels keep their navigation labels", () => {
   const c = canvas(),
     f = fixture(),
     view = new XRMenuView(f.model);
@@ -268,6 +259,12 @@ test("wheel captions and labelled navigation icons stay centred as a unit", () =
       for (const button of f.model.content().buttons.filter((b) => b.glyph)) {
         const icon = icons.get(button.glyph),
           [cx, cy] = center(button);
+        if (request === "tool-wheel") {
+          assert.equal(icon.x, cx);
+          assert.equal(icon.y, cy);
+          assert(icon.size >= 48);
+          continue;
+        }
         const label = c.calls.find(
           (call) => call.kind === "text" && call.text === button.label && call.y === cy,
         );
@@ -282,21 +279,18 @@ test("wheel captions and labelled navigation icons stay centred as a unit", () =
       }
       assert(icons.has("world"));
       if (request !== "tool-wheel") continue;
-      const captions = c.calls.filter(
-        (call) => call.kind === "text" && call.font === `600 ${VR_UI.radial}px sans-serif`,
-      );
-      assert.equal(captions.length, VR_WHEEL_TOOLS.length);
+      assert.equal(c.calls.filter((call) => call.kind === "text").length, 0);
       for (const [i, tool] of VR_WHEEL_TOOLS.entries()) {
-        const icon = icons.get(tool.id),
-          label = captions[i];
+        const icon = icons.get(tool.id);
         const angle = -Math.PI / 2 + (i * Math.PI * 2) / VR_WHEEL_TOOLS.length;
         const x = WHEEL.x + Math.cos(angle) * WHEEL.labelRadius;
         const y = WHEEL.y + Math.sin(angle) * WHEEL.labelRadius;
-        assert(Math.abs(icon.x - x) < 0.01 && icon.x === label.x, tool.id);
-        const top = icon.y - icon.size / 2;
-        const bottom = label.y + VR_UI.radial * 1.05;
-        assert(Math.abs((top + bottom) / 2 - y) < 0.01, tool.id);
-        assert(top > y - 59 && bottom < y + 59 && label.y > icon.y + icon.size / 2, tool.id);
+        assert(Math.abs(icon.x - x) < 0.01 && Math.abs(icon.y - y) < 0.01, tool.id);
+        assert(icon.size > 100);
+        // Each icon's corners must stay in its own wedge.
+        for (const dx of [-icon.size / 2, icon.size / 2])
+          for (const dy of [-icon.size / 2, icon.size / 2])
+            assert.equal(f.model.hit(x + dx, y + dy), `tool:${tool.id}`);
       }
     }
   } finally {
@@ -315,7 +309,7 @@ test("wheel drawing clears alpha and omits the full panel backing; rectangular p
     assert(c.calls.some((x) => x.kind === "clear"));
     assert(!c.calls.some((x) => x.kind === "rect" && x.args[2] === MENU_SIZE));
     assert(!c.calls.some((x) => x.kind === "move" && x.args[0] === 36 && x.args[1] === 4));
-    assert(c.calls.filter((x) => x.kind === "text").some((x) => x.text === "Tube"));
+    assert(!c.calls.some((x) => x.kind === "text"));
     c.calls.length = 0;
     view.update("layers", undefined, undefined, 200, true);
     assert(c.calls.some((x) => x.kind === "move" && x.args[0] === 36 && x.args[1] === 4));
@@ -458,6 +452,7 @@ test("Paint and Mask carry their current state across option pages", (t) => {
   t.after(f.dispose);
   f.model.setRequest("tool-wheel");
   f.model.activate("tool:paint");
+  f.model.activate("options");
   const blue = "paint-swatch:#3a9dd9";
   f.model.activate(blue);
   const paint = f.model.content();
@@ -471,6 +466,7 @@ test("Paint and Mask carry their current state across option pages", (t) => {
   assert(second.labels.some((l) => l.text.startsWith("Page 2 /")));
   f.model.activate("tools");
   f.model.activate("tool:mask");
+  f.model.activate("options");
   for (const page of [1, 2]) {
     const mask = f.model.content();
     assert.match(mask.subtitle, /Overlay (on|off)/);
@@ -725,7 +721,7 @@ test("a quick sweep keeps Clay selected until the first press on the new target"
   tool.buttons.trigger = { pressed: true, rawValue: 1, justPressed: true };
   frame(46, smooth);
   assert.equal(view.model.tools.active, "smooth");
-  assert.equal(view.model.page, "tool-options");
+  assert.equal(view.model.page, "tool-wheel");
   assert.equal(view.animating, false);
 });
 test("a disabled target explains the restriction immediately and closing cancels feedback", (t) => {
@@ -827,4 +823,203 @@ test("side diagnostics/performance panels retain separation at every scale, life
     p.dispose();
     c.restore();
   }
+});
+
+function trackedMenu(t, handedness, size) {
+  const c = canvas();
+  const f = fixture();
+  f.layers.display.vrUiScale = size;
+  const view = new XRMenuView(f.model);
+  const tool = state();
+  const support = {
+    ...state(),
+    role: "support",
+    connectionId: 9,
+    handedness,
+    source: { profiles: ["meta-quest-touch-plus"] },
+  };
+  const grip = new Matrix4();
+  const anchor = QUEST_3_SUPPORT_GUIDE_PROFILE.hands[handedness];
+  const centerOffset = new Vector3().fromArray(anchor.offset);
+  const face = new Matrix4().makeRotationAxis(
+    new Vector3().fromArray(anchor.rotationAxis),
+    anchor.rotationRadians,
+  );
+  const position = new Vector3(0, 1.6, 0);
+  const place = (x, y, pitch = 0, roll = 0) => {
+    grip
+      .makeRotationZ(roll)
+      .multiply(new Matrix4().makeRotationX(pitch))
+      .multiply(face.clone().invert());
+    grip.setPosition(new Vector3(x, y, -0.45).sub(centerOffset.clone().applyMatrix4(grip)));
+  };
+  t.after(() => {
+    view.dispose();
+    f.dispose();
+    c.restore();
+  });
+  let time = 0;
+  function frame(ray, assign = false) {
+    c.calls.length = 0;
+    time += 16;
+    return view.update("tool-wheel", tool, ray, time, true, support, grip, assign);
+  }
+  view.place(position, new Quaternion());
+  place(0.15, 1.4);
+  frame();
+  const aim = (index, offset = 0, radius = WHEEL.labelRadius) => {
+    const angle = ((index + offset) * 2 * Math.PI) / VR_WHEEL_TOOLS.length;
+    const r = radius * XR_PALETTE_METRES_PER_UNIT;
+    const p = view.ring.localToWorld(new Vector3(Math.sin(angle) * r, Math.cos(angle) * r, 0.18));
+    const q = view.ring.getWorldQuaternion(new Quaternion());
+    return new Matrix4().compose(p, q, new Vector3(1, 1, 1));
+  };
+  const labels = () => c.calls.filter((call) => call.kind === "text").map((call) => call.text);
+  return { ...f, view, tool, grip, place, aim, frame, labels };
+}
+
+for (const hand of ["left", "right"]) {
+  for (const [size, scale] of Object.entries(VR_UI_SCALES)) {
+    test(`wrist tilt keeps sectors, pointer and upright label aligned, with a fixed lower strip · ${hand} · ${size}`, (t) => {
+      const { view, frame, model, place, aim, labels, tools } = trackedMenu(t, hand, size);
+      const fixed = view.mesh.matrixWorld.clone();
+      const x = hand === "left" ? -0.18 : 0.18;
+      const tilt = 0.55;
+      const roll = -0.71;
+      place(x, 1.52, tilt, roll);
+      frame();
+      assert(view.mesh.matrixWorld.equals(fixed));
+      assert(
+        view.ring.getWorldPosition(new Vector3()).distanceTo(new Vector3(x, 1.52, -0.45)) < 1e-7,
+      );
+      const expected = new Matrix4()
+        .makeRotationZ(roll)
+        .multiply(new Matrix4().makeRotationX(tilt));
+      assert(
+        view.ring
+          .getWorldQuaternion(new Quaternion())
+          .angleTo(new Quaternion().setFromRotationMatrix(expected)) < 1e-7,
+      );
+      assert(Math.abs(view.ring.getWorldScale(new Vector3()).x - scale) < 1e-7);
+      for (const [i, { id }] of VR_WHEEL_TOOLS.entries()) {
+        for (const edge of [-0.49, 0.49]) {
+          for (const radius of [WHEEL.inner + 0.1, WHEEL.outer - 0.1]) {
+            const ray = aim(i, edge, radius);
+            assert(Math.abs(frame(ray) - 0.18 * scale) < 1e-6);
+            assert.equal(model.hover, `tool:${id}`);
+            assert(view.cursor.visible && view.cursor.parent === view.ring);
+            const point = new Vector3(0, 0, -(0.18 - 0.002) * scale).applyMatrix4(ray);
+            assert(view.cursor.getWorldPosition(new Vector3()).distanceTo(point) < 1e-6);
+          }
+        }
+        const label = view.layout.caption;
+        label.updateWorldMatrix(true, false);
+        const right = new Vector3(1, 0, 0).transformDirection(label.matrixWorld);
+        assert(Math.abs(right.y) < 1e-6);
+        assert(
+          label.getWorldPosition(new Vector3()).y >
+            1.52 + WHEEL.outer * scale * XR_PALETTE_METRES_PER_UNIT,
+        );
+      }
+      place(x, 1.55);
+      frame();
+      for (const radius of [0, WHEEL.inner - 1, WHEEL.outer + 1]) {
+        frame(aim(0, 0, radius));
+        assert.equal(model.hover, null);
+        assert(!view.cursor.visible);
+      }
+      const row = view.content.buttons.filter((b) => b.rect);
+      assert.equal(row.length, 11);
+      for (const b of row) {
+        frame(pose(view, ...center(b)));
+        assert.equal(model.hover, b.id);
+        assert.equal(labels()[0], b.label);
+        if (b.detail) assert.equal(labels()[1], b.detail);
+        assert(view.cursor.visible && view.cursor.parent === view.mesh);
+      }
+      assert(view.mesh.matrixWorld.equals(fixed));
+      assert.equal(tools.active, "clay");
+      view.close();
+      assert(!view.mesh.visible && !view.ring.visible && !view.layout.caption.visible);
+    });
+  }
+}
+test("palette shows a single hover name with an alternate marker and consumes a simultaneous press", (t) => {
+  const { view, tool, model, tools, frame, aim, labels } = trackedMenu(t, "left", "large");
+  frame(aim(1));
+  assert.deepEqual(labels(), ["Smooth"]);
+  const marks = [];
+  const marker = view.alternateMarker.bind(view);
+  view.alternateMarker = (...args) => {
+    marks.push(args);
+    marker(...args);
+  };
+  tool.buttons.trigger = { pressed: true, rawValue: 1, justPressed: true };
+  frame(aim(1), true);
+  assert.equal(tools.active, "clay");
+  assert.equal(tools.alternateTool, "smooth");
+  assert.equal(marks.length, 1);
+  assert.deepEqual(labels(), ["Smooth · Alt"]);
+  tool.buttons.trigger = { pressed: false, rawValue: 0, justPressed: false };
+  const paint = view.content.buttons.find((b) => b.id === "tool:paint");
+  marks.length = 0;
+  frame(pose(view, ...center(paint)), true);
+  assert.equal(tools.alternateTool, "paint");
+  assert.equal(marks.length, 1);
+  assert.equal(labels()[0], "Paint · Alt");
+  assert.equal(tools.active, "clay");
+  const options = view.content.buttons.find((b) => b.id === "options");
+  tool.buttons.trigger = { pressed: true, rawValue: 1, justPressed: true };
+  frame(pose(view, ...center(options)));
+  assert.equal(model.page, "tool-options");
+  assert(!view.ring.visible && !view.layout.caption.visible && !view.cursor.visible);
+});
+
+test("a visible wedge owns an overlapping row target, and the open centre passes through", (t) => {
+  const { view, tools, model, frame, tool, place } = trackedMenu(t, "right", "normal");
+  const options = view.content.buttons.find((b) => b.id === "options");
+  const [x, y] = center(options);
+  const point = view.mesh.localToWorld(
+    new Vector3((x / MENU_SIZE - 0.5) * 0.72, (0.5 - y / MENU_SIZE) * 0.72, 0),
+  );
+  const ray = new Matrix4().makeTranslation(point.x, point.y, 0);
+  place(point.x, point.y);
+  frame(ray);
+  assert.equal(model.hover, "options");
+  const angle = (Math.PI * 2) / 9;
+  const r = WHEEL.labelRadius * XR_PALETTE_METRES_PER_UNIT * VR_UI_SCALES.normal;
+  place(point.x - Math.sin(angle) * r, point.y - Math.cos(angle) * r);
+  frame(ray);
+  assert.equal(model.hover, "tool:smooth");
+  tool.buttons.trigger = { pressed: true, rawValue: 1, justPressed: true };
+  frame(ray);
+  assert.equal(model.page, "tool-wheel");
+  assert.equal(tools.active, "smooth");
+  tool.buttons.trigger.justPressed = false;
+  place(point.x, point.y);
+  frame(ray);
+  assert.equal(model.hover, "options");
+  assert.equal(model.page, "tool-wheel");
+});
+
+test("a different assigned Move variant stays named in the hover label and marked in the picker", (t) => {
+  const { view, model, tools, frame, aim, labels } = trackedMenu(t, "right", "normal");
+  tools.selectMoveVariant("elastic");
+  tools.assignAlternate("move", "pinch");
+  view.invalidate();
+  frame(aim(5));
+  assert.deepEqual(labels(), ["Elastic Move · Alt Pinch"]);
+  model.activate("options");
+  model.activate("move-variants");
+  view.invalidate();
+  const buttons = model.content().buttons;
+  const pinch = buttons.find((button) => button.id === "move-variant:pinch");
+  const elastic = buttons.find((button) => button.id === "move-variant:elastic");
+  assert(pinch.alternate && !pinch.selected);
+  assert(elastic.selected && !elastic.alternate);
+  const marks = [];
+  view.alternateMarker = (x, y) => marks.push({ x, y });
+  frame(pose(view, ...center(pinch)));
+  assert.equal(marks.length, 1);
+  assert.equal(model.hit(marks[0].x, marks[0].y), pinch.id);
 });

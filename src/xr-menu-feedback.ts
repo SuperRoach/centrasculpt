@@ -98,7 +98,7 @@ export class XRMenuFeedback {
       : rect.y + rect.height;
     const height = bottom - y;
     const radial = button.sector !== undefined;
-    const cy = height * (radial ? 0.32 : 0.5);
+    const cy = height / 2;
     this.extent = Math.hypot(width / 2, height - cy);
     this.bounds.set(x, y, x + width, bottom);
     this.wave.set(x + width / 2, y + cy, 0, this.extent * 0.32);

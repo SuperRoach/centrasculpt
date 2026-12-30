@@ -286,7 +286,8 @@ test("factory profile fetch has a bounded timeout and late profile results canno
   }
 });
 test("contextual descriptions distinguish working workspace grip from reserved controls and hint visibility modes", () => {
-  assert.equal(CONTROL_HINTS.filter((h) => h.working).length, 6);
+  assert.equal(CONTROL_HINTS.filter((h) => h.working).length, 7);
+  assert(hintText("tool", "idle").some((line) => line.includes("double tap")));
   assert.match(hintText("tool", "idle")[0], /Support grip/);
   assert.match(hintText("support", "workspace-grab")[0], /Release/);
   assert.equal(hintsVisible("hidden", true), false);

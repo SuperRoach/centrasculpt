@@ -27,24 +27,35 @@ theme.addEventListener("click", () => {
   }
 });
 // Native buttons preserve mouse/touch/keyboard semantics; all content stays visible without JS.
-const wheelButtons = [...document.querySelectorAll('[data-wheel]')];
+const wheelButtons = [...document.querySelectorAll('[data-wheel], [data-shortcut]')];
+const panels = document.querySelectorAll('[data-wheel-panel]');
 function chooseWheel(button) {
+  const selected = button.dataset.wheel ?? button.dataset.shortcut;
   for (const b of wheelButtons) b.setAttribute('aria-pressed', String(b === button));
-  for (const panel of document.querySelectorAll('[data-wheel-panel]'))
-    panel.hidden = panel.dataset.wheelPanel !== button.dataset.wheel;
+  for (const panel of panels) panel.hidden = panel.dataset.wheelPanel !== selected;
 }
-for (const [i, button] of wheelButtons.entries()) {
-  button.addEventListener('click', () => chooseWheel(button));
-  button.addEventListener('keydown', e => {
-    let next;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % wheelButtons.length;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i + wheelButtons.length - 1) % wheelButtons.length;
-    if (e.key === 'Home') next = 0;
-    if (e.key === 'End') next = wheelButtons.length - 1;
-    if (next !== undefined) { e.preventDefault(); wheelButtons[next].focus(); chooseWheel(wheelButtons[next]); }
-  });
+for (const group of document.querySelectorAll('.wheel-guide [role="group"]')) {
+  const buttons = [...group.querySelectorAll('button')];
+  for (const [i, button] of buttons.entries()) {
+    button.addEventListener('click', () => chooseWheel(button));
+    button.addEventListener('keydown', e => {
+      let next;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % buttons.length;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i + buttons.length - 1) % buttons.length;
+      if (e.key === 'Home') next = 0;
+      if (e.key === 'End') next = buttons.length - 1;
+      if (next !== undefined) {
+        e.preventDefault();
+        buttons[next].focus();
+        chooseWheel(buttons[next]);
+      }
+    });
+  }
 }
-if (wheelButtons.length) chooseWheel(wheelButtons[0]);
+if (wheelButtons.length) {
+  chooseWheel(wheelButtons[0]);
+  document.querySelector('.wheel-guide').classList.add('interactive');
+}
 
 // The plain link still opens the source PNG when scripting is unavailable.
 const zoom = document.createElement("dialog");

@@ -557,16 +557,107 @@ article,
   min-width: 0;
 }
 
-.wheel-guide { margin-block: 1.4rem; }
-.wheel-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
-.wheel-buttons button { min-height: 70px; overflow-wrap: anywhere; }
-.wheel-buttons [aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 700; }
+/* The app supplies the ring and button artwork. The clear centre stays inert. */
+.wheel-guide {
+  margin-block: 1.3rem;
+  padding: clamp(12px, 3vw, 24px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  container-type: inline-size;
+}
+.wheel-guide.interactive {
+  display: grid;
+  grid-template-areas: "ring detail" "strip strip";
+  grid-template-columns: minmax(0, 47%) minmax(0, 1fr);
+  align-items: center;
+  gap: 22px 5%;
+}
+.wheel-guide img { display: block; width: 100%; height: auto; }
+.wheel-buttons {
+  grid-area: ring;
+  width: min(100%, 330px);
+  margin-inline: auto;
+  position: relative;
+}
+.wheel-guide button {
+  padding: 0;
+  background: transparent;
+  border: none;
+  min-height: 0;
+}
+.wheel-buttons button {
+  position: absolute;
+  left: 33%;
+  top: 0;
+  width: 34%;
+  height: 30%;
+  transform-origin: 50% 166.667%;
+  transform: rotate(var(--angle));
+  clip-path: polygon(0 10%, 12% 5%, 25% 2%, 38% .5%, 50% 0, 62% .5%, 75% 2%, 88% 5%, 100% 10%,
+    71% 100%, 60% 96%, 50% 95%, 40% 96%, 29% 100%);
+}
+.wheel-buttons span { position: absolute; clip-path: inset(50%); }
+.wheel-buttons button:hover { background: #bbf1ff33; }
+.wheel-buttons button[aria-pressed="true"] { background: #9ee7ff38; }
+.wheel-buttons button:is(:focus-visible, [aria-pressed="true"])::after {
+  content: "";
+  position: absolute;
+  /* Outline the outer arc without covering the tick or secondary marker. */
+  inset: 5% -92% -228%;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #132d36;
+}
+.wheel-buttons button:focus-visible { background: #70c4ff78; }
+.wheel-shortcuts {
+  grid-area: strip;
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 4px;
+}
+.wheel-shortcuts button {
+  min-height: 44px;
+  border-radius: 25%;
+}
+.wheel-shortcuts button:is(:hover, [aria-pressed="true"]) {
+  outline: 2px solid var(--accent);
+}
+.wheel-shortcuts button:focus-visible { outline-offset: 2px; }
+#wheel-detail { grid-area: detail; }
+#wheel-detail h3 { margin: 0; font-size: 1.4rem; }
+#wheel-detail p { margin-block: .5rem; }
+.wheel-guide:not(.interactive) .wheel-buttons button { display: none; }
+.wheel-guide:not(.interactive) .wheel-shortcuts button { display: contents; }
+.wheel-guide:not(.interactive) h3 { margin-top: 1rem; }
 .wheel-hint { color: var(--muted); font-size: .9rem; }
-#wheel-detail { min-height: 15rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.inline-badge { float: right; width: 70px; height: auto; margin-left: 1rem; }
+.brush-sequence {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 4px;
+  margin: 1.25rem 0;
+  font-size: .94rem;
+  line-height: 1.35;
+  text-align: center;
+}
+.brush-sequence img { display: block; margin: 0 auto 6px; width: min(17vw, 76px); height: auto; }
+@container (width < 530px) {
+  .wheel-shortcuts { margin-inline: -8px; gap: 0; }
+  .wheel-shortcuts button:is(:hover, [aria-pressed="true"]) { outline-offset: -1px; }
+}
+@media (min-width: 761px) and (max-width: 900px), (max-width: 610px) {
+  .wheel-guide.interactive {
+    grid-template-areas: "ring" "strip" "detail";
+    grid-template-columns: 100%;
+    gap: 14px;
+  }
+  .wheel-guide.interactive #wheel-detail { min-height: 12rem; }
+}
 [hidden] { display: none !important; }
 dt { font-weight: 700; margin-top: 1rem; }
 dd { margin-left: 0; }
-@media (max-width: 420px) { .wheel-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
 
 html:not(.js) .top-actions { display: none; }

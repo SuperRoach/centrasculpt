@@ -3638,7 +3638,7 @@ const recoveryReady = () =>
   !xrExperience?.interaction?.active;
 function archiveSettings(source: IndependentLayers): ProjectSettings {
   return {
-    ...ui.archiveSettings,
+    ...(editorTools?.archiveSettings ?? ui.archiveSettings),
     camera: xrBlocked()
       ? source.project.settings.camera
       : cameraForProjectSave(
@@ -3651,7 +3651,7 @@ const recoveryKey = () =>
   JSON.stringify(
     [
       layers.recoveryKey(),
-      ui.archiveSettings,
+      editorTools?.archiveSettings ?? ui.archiveSettings,
       display.snapshot(layers.project.id, layers.project.layerStack.layers),
       editorTools?.snapshotPreferences(),
     ],

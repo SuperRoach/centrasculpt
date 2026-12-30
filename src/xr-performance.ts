@@ -10,6 +10,7 @@ import {
 } from "three";
 import type { IndependentLayers } from "./independent-layers";
 import type { TimingSummary } from "./sculpt-metrics";
+import { XR_OVERLAY_MATERIAL } from "./xr-overlay";
 import { drawVRText, paintVRPanel, VR_UI } from "./xr-ui-style";
 export type XRSculptureInfo = {
   activeResolution: string;
@@ -105,7 +106,7 @@ export class XRPerformancePanel {
     this.texture.colorSpace = SRGBColorSpace;
     this.mesh = new Mesh(
       new PlaneGeometry(0.62, 0.523),
-      new MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
+      new MeshBasicMaterial({ map: this.texture, ...XR_OVERLAY_MATERIAL }),
     );
     this.mesh.name = "Optional VR performance metrics";
     this.mesh.visible = false;

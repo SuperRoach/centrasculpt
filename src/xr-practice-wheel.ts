@@ -27,12 +27,17 @@ export class XRPracticeWheel extends XRMenuModel {
     }
     content.buttons = content.buttons.filter((button) => button.sector !== undefined);
     for (const button of content.buttons) {
+      button.alternate = false;
       button.disabled ||=
         !this.lesson.allowsSmooth ||
         (button.id !== "tool:smooth" && !(smoothing && button.id === "tool:clay"));
       button.selected = !button.disabled && button.selected;
     }
     return content;
+  }
+
+  override assignAlternate() {
+    return false;
   }
 
   override activate(id: string) {

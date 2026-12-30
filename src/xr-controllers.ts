@@ -1,4 +1,4 @@
-import type { Intersection, Material, Matrix4, Object3D, WebXRManager } from "three";
+import type { Intersection, Matrix4, Object3D, WebXRManager } from "three";
 import {
   BoxGeometry,
   Color,
@@ -14,7 +14,7 @@ import {
 } from "three";
 import type { ControllerDisplayMode, ControllerModels } from "./controller-models";
 import { CONTROLLER_DISPLAY_MODES, validateControllerDisplay } from "./controller-models";
-import type { EditorTool } from "./editor-tool-state";
+import type { EditorTool, EditorToolState } from "./editor-tool-state";
 import { toolAllowsLayerGrab } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
 import type { LightRig } from "./light-rig";
@@ -35,10 +35,12 @@ import { XRLayerGrab } from "./xr-layer-grab";
 import type { XRLayerSelection } from "./xr-layer-selection";
 import type { XRMenuInteraction } from "./xr-menu-view";
 import type { XROnboarding } from "./xr-onboarding";
+import { XR_OVERLAY_ORDER } from "./xr-overlay";
 import { XRSizeRuler } from "./xr-size-ruler";
 import type { XRSupportGuide } from "./xr-support-guide";
 import type { XRShortcutOptions } from "./xr-support-shortcuts";
 import { XRSupportShortcuts } from "./xr-support-shortcuts";
+import { XRToolBadge } from "./xr-tool-badge";
 import { VR_UI_SCALES, XR_HAND_COLOURS } from "./xr-ui-style";
 
 type RayGroup = ReturnType<WebXRManager["getController"]>;
@@ -67,6 +69,7 @@ export class XRControllers {
   readonly input: XRControllerInput;
   readonly shortcuts: XRSupportShortcuts;
   readonly supportGuide?: XRSupportGuide;
+  readonly badge?: XRToolBadge;
   readonly sizeRuler?: XRSizeRuler;
   private readonly processingSpinner: Mesh<RingGeometry, MeshBasicMaterial>;
   private readonly spinnerStart = new Color("#ffba63");
@@ -88,37 +91,6 @@ export class XRControllers {
   readonly slots: readonly Slot[];
   private session: XRSession | null = null;
   private readonly resources: { dispose: () => void }[] = [];
-  private readonly menuModels = new Map<Mesh, { material: Material | Material[]; order: number }>();
-  private restoreMenuModels(): void {
-    for (const [mesh, saved] of this.menuModels) {
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      materials.forEach((m) => {
-        m.dispose();
-      });
-      mesh.material = saved.material;
-      mesh.renderOrder = saved.order;
-    }
-    this.menuModels.clear();
-  }
-  private overlayMenuModel(root: Object3D): void {
-    root.traverse((o) => {
-      const mesh = o as Mesh;
-      if (!mesh.isMesh || this.menuModels.has(mesh)) return;
-      this.menuModels.set(mesh, { material: mesh.material, order: mesh.renderOrder });
-      const clone = (m: Material) => {
-        const c = m.clone();
-        c.transparent = true;
-        c.depthTest = m.depthTest;
-        c.depthWrite = m.depthWrite;
-        return c;
-      };
-      mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map(clone)
-        : clone(mesh.material);
-      mesh.renderOrder = 1003;
-    });
-  }
-
   private readonly raycaster = new Raycaster();
   private readonly direction = new Vector3();
   private readonly hits: Intersection<Object3D>[] = [];
@@ -149,7 +121,6 @@ export class XRControllers {
     this.options.onboarding?.suspend();
     this.suspendBoolean(true);
     this.options.lighting?.cancel();
-    this.restoreMenuModels();
     this.shortcuts.reset();
     this.options.menus?.close();
     this.options.stroke?.cancel();
@@ -161,6 +132,7 @@ export class XRControllers {
     this.layerGrab?.cancel();
     this.haptics.clearIssues();
     this.supportGuide?.hide();
+    if (this.badge) this.badge.group.visible = false;
     this.processingSpinner.visible = false;
     this.sizeRuler?.hide();
     this.root.visible = false;
@@ -202,6 +174,10 @@ export class XRControllers {
   ) {
     this.input = new XRControllerInput(roles);
     this.shortcuts = new XRSupportShortcuts(options.shortcuts);
+    if (options.menus?.model) {
+      this.badge = new XRToolBadge();
+      root.add(this.badge.group);
+    }
     this.supportGuide = options.supportGuide;
     if (this.supportGuide) root.add(this.supportGuide.mesh);
     if (options.layers)
@@ -281,7 +257,6 @@ export class XRControllers {
           this.options.onboarding?.suspend();
           this.suspendBoolean(true);
           this.options.lighting?.cancel();
-          this.restoreMenuModels();
           this.shortcuts.reset();
           this.options.menus?.close();
           this.options.stroke?.cancel();
@@ -297,6 +272,7 @@ export class XRControllers {
           this.options.models?.disconnect(index);
           this.input.disconnect(index);
           this.supportGuide?.hide();
+          if (this.badge) this.badge.group.visible = false;
           this.processingSpinner.visible = false;
           rayVisual.visible = gripVisual.visible = false;
           this.panel?.invalidate();
@@ -363,6 +339,7 @@ export class XRControllers {
       if (state.connected) state.role = this.roles.roleFor(state.handedness);
     this.options.onboarding?.rememberHand(this.roles.dominant);
     this.supportGuide?.hide();
+    if (this.badge) this.badge.group.visible = false;
     this.processingSpinner.visible = false;
     this.shortcuts.reset();
     this.options.menus?.close();
@@ -432,11 +409,25 @@ export class XRControllers {
   ): void {
     this.panel?.place(position, rotation);
   }
-  private paintController(
-    state: XRControllerState,
-    tracked: boolean,
-    overlay = !!this.shortcuts.menu,
+  private updateBadge(
+    tools: EditorToolState | undefined,
+    tool: XRControllerState | undefined,
+    active: boolean,
   ) {
+    if (!this.badge) return;
+    if (!tools || !tool || !active) {
+      this.badge.group.visible = false;
+      return;
+    }
+    this.badge.update(
+      tools,
+      tool,
+      this.slots[tool.slot].grip.matrix,
+      this.viewer,
+      VR_UI_SCALES[this.options.layers?.().display.vrUiScale ?? "normal"],
+    );
+  }
+  private paintController(state: XRControllerState, tracked: boolean) {
     const slot = this.slots[state.slot];
     slot.halo.visible = slot.feedback.halo;
     slot.halo.material.opacity = this.grab?.active ? 0.55 : 0.3;
@@ -463,11 +454,6 @@ export class XRControllers {
         state.handedness === "none" ? "#bbbbbb" : XR_HAND_COLOURS[state.handedness],
       );
     }
-    // Preserve the hand tint on the original material as well as the overlay.
-    if (overlay) {
-      this.overlayMenuModel(slot.gripVisual);
-      if (model) this.overlayMenuModel(model);
-    }
     slot.line.material.color.copy(
       state.buttons.trigger.pressed
         ? slot.indicator.material.color.set("#ffffff")
@@ -479,14 +465,18 @@ export class XRControllers {
       slot.feedback.halo ? "#9bc6ba" : state.buttons.grip.pressed ? "#c2d5c9" : "#ffffff",
     );
   }
+  private beamDepth(slot: Slot, overlay: boolean) {
+    slot.rayVisual.renderOrder = overlay ? XR_OVERLAY_ORDER : 0;
+    slot.line.renderOrder = overlay ? 1001 : 0;
+    slot.line.material.depthTest = slot.line.material.depthWrite = !overlay;
+  }
   private paintOnboardingBeam(state: XRControllerState) {
     const distance = this.options.onboarding?.beams[state.slot];
     if (!distance) return;
     const slot = this.slots[state.slot];
     slot.rayVisual.visible = state.tracked;
     slot.line.scale.set(0.52, 0.52, distance / 1.5);
-    slot.line.renderOrder = 1001;
-    slot.line.material.depthTest = slot.line.material.depthWrite = false;
+    this.beamDepth(slot, true);
     slot.line.material.opacity = 0.85;
     slot.line.material.color.set("#9bc6ba");
   }
@@ -527,12 +517,19 @@ export class XRControllers {
         supportState ? this.slots[supportState.slot].grip.matrix : undefined,
         this.viewer,
         time,
-        !!active && (owned || (display?.supportGuide ?? true)),
+        !!active &&
+          !this.options.onboarding?.session?.paletteActive &&
+          (owned || (display?.supportGuide ?? true)),
         VR_UI_SCALES[display?.vrUiScale ?? "normal"],
       );
     }
     if (owned) {
-      if (!active) this.restoreMenuModels();
+      this.shortcuts.toolButton.reset();
+      this.updateBadge(
+        this.options.onboarding?.session?.practice?.tools,
+        this.input.byHand(this.roles.dominant),
+        !!active,
+      );
       if (this.panel?.group.visible) {
         this.hidPanel = true;
         this.panel.group.visible = false;
@@ -540,7 +537,7 @@ export class XRControllers {
       for (const state of this.input.states) {
         const slot = this.slots[state.slot];
         slot.feedback.reset();
-        this.paintController(state, state.tracked || state.gripTracked, !!active);
+        this.paintController(state, state.tracked || state.gripTracked);
         slot.rayVisual.visible = false;
         this.paintOnboardingBeam(state);
       }
@@ -689,8 +686,10 @@ export class XRControllers {
       !!supportState &&
       this.grab.owns(supportState.connectionId);
     const menuWasOpen = !!this.shortcuts.menu;
+    const menuTool = this.input.byHand(this.roles.dominant);
+    const model = this.options.menus?.model;
     this.shortcuts.step(
-      this.input.byHand(this.roles.support),
+      supportState,
       this.input.states,
       this.options.stroke?.active
         ? "sculpting"
@@ -699,11 +698,55 @@ export class XRControllers {
           : (this.grab?.state ?? "idle"),
       time,
       !!active,
+      false,
+      model?.acceptsAlternate,
     );
-    const menuTool = this.input.byHand(this.roles.dominant);
+    if (model) {
+      const { tools } = model;
+      const idle =
+        !!active &&
+        !anyGrip &&
+        !this.menuGripBlocked &&
+        !this.grab?.active &&
+        !this.layerGrab?.active &&
+        !this.options.stroke?.active &&
+        !this.options.alternate?.active &&
+        !this.options.lighting?.active &&
+        !this.options.precision?.active &&
+        !this.options.precision?.primitives?.placing &&
+        !this.options.precision?.primitives?.assembly?.ownsPointer &&
+        !tools.busy &&
+        !tools.overlayPick &&
+        model.request === this.shortcuts.menu &&
+        (model.acceptsToolButton || model.request === "tool-options") &&
+        !this.input.states.some(
+          (s) =>
+            s.connected &&
+            (!s.tracked ||
+              !s.gripTracked ||
+              s.buttons.trigger.pressed ||
+              s.buttons.trigger.justPressed ||
+              s.buttons.trigger.rawValue >= 0.45),
+        );
+      const tap = this.shortcuts.toolButton.step(
+        menuTool,
+        time,
+        idle,
+        tools.port.layers().project,
+        `${tools.active}/${model.request}/${model.page}`,
+      );
+      if (tap === "settings") {
+        if (model.request === "tool-wheel")
+          model.activate(model.page === "tool-options" ? "tools" : "options");
+        else this.shortcuts.toggleOptions();
+      } else if (tap === "mode" && model.acceptsToolButton) tools.toggleBrushMode();
+      if (tap) this.options.menus?.invalidate?.();
+    }
     if (menuTool && this.shortcuts.menu)
       this.slots[menuTool.slot].ray.updateWorldMatrix(true, false);
+    const supportGrip = supportState ? this.slots[supportState.slot].grip : undefined;
     if (this.shortcuts.menu) {
+      supportGrip?.updateWorldMatrix(true, false);
       this.options.stroke?.cancel();
       this.options.alternate?.cancel();
     }
@@ -714,8 +757,15 @@ export class XRControllers {
         menuTool ? this.slots[menuTool.slot].ray.matrixWorld : undefined,
         time,
         !!active,
+        supportState,
+        supportGrip?.matrixWorld,
+        menuWasOpen &&
+          !!model?.acceptsAlternate &&
+          !!supportState?.buttons.trigger.justPressed &&
+          (!menuTool?.buttons.trigger.pressed || menuTool.buttons.trigger.justPressed),
       ) ?? null;
-    if (!this.shortcuts.menu) this.restoreMenuModels();
+    if (this.shortcuts.menu === "tool-options" && model && !model.request) this.shortcuts.reset();
+    if (model?.request && model.page === "tool-wheel") this.supportGuide?.hide();
     let diagnosticOwned = false;
     if (this.panel) this.panel.hover = null;
     let demand = !!this.grab?.active || !!this.layerGrab?.active || !!this.options.stroke?.active,
@@ -752,9 +802,7 @@ export class XRControllers {
         slot.rayVisual.visible = !!tracked && state.tracked;
       const beamWidth = this.shortcuts.menu ? 1 : 0.3;
       slot.line.scale.set(beamWidth, beamWidth, 1);
-      slot.line.renderOrder = this.shortcuts.menu ? 1001 : 0;
-      slot.line.material.depthTest = !this.shortcuts.menu;
-      slot.line.material.depthWrite = !this.shortcuts.menu;
+      this.beamDepth(slot, !!this.shortcuts.menu);
       if (this.shortcuts.menu) {
         slot.rayVisual.visible = state.role === "tool" && !!tracked && state.tracked;
         slot.line.scale.z = (menuDistance ?? 1.5) / 1.5;
@@ -785,6 +833,7 @@ export class XRControllers {
         demand ||= !!hit;
         if (hit && state.role === "tool") diagnosticOwned = true;
         if (action) {
+          this.beamDepth(slot, true);
           slot.rayVisual.visible = !!tracked && state.tracked;
           slot.line.scale.z = hit.distance / 1.5;
           slot.line.material.color.set("#9bc6ba");
@@ -860,16 +909,22 @@ export class XRControllers {
           !this.grab?.active &&
           !this.layerGrab?.active,
       ) ?? false;
+    // A neutral closing sample can rearm the next press. A held trigger
+    // (including a press on this very frame) must still be released first.
+    const released = (state: XRControllerState | undefined) =>
+      !state?.buttons.trigger.pressed &&
+      !state?.buttons.trigger.justPressed &&
+      (state?.buttons.trigger.rawValue ?? 0) < 0.45;
     const priorMode = this.options.toolMode?.() ?? "clay",
       wasDrawing = !!this.options.stroke?.active;
     this.options.alternate?.update(
-      this.input.byHand(this.roles.support),
+      supportState,
       strokeTool,
       !!active &&
         !measurementOwned &&
         !lightOwned &&
         !referenceOwned &&
-        !menuWasOpen &&
+        (!menuWasOpen || released(supportState)) &&
         !this.shortcuts.menu &&
         !diagnosticOwned &&
         (!anyGrip ||
@@ -924,7 +979,7 @@ export class XRControllers {
         !measurementOwned &&
         !lightOwned &&
         !referenceOwned &&
-        !menuWasOpen &&
+        (!menuWasOpen || released(strokeTool)) &&
         !this.shortcuts.menu &&
         !diagnosticOwned &&
         (!this.grab?.active || (this.lastTool === "clay" && supportWorkspaceGrab)) &&
@@ -934,6 +989,7 @@ export class XRControllers {
       strokeTool ? this.slots[strokeTool.slot].grip.matrixWorld : undefined,
       supportWorkspaceGrab,
     );
+    this.updateBadge(model?.tools, strokeTool, !!active);
     const spinner = this.processingSpinner;
     const toolGrip = strokeTool ? this.slots[strokeTool.slot].grip : undefined;
     spinner.visible = !!(
@@ -1052,7 +1108,6 @@ export class XRControllers {
     this.suspendBoolean(false);
     this.options.lighting?.stop();
     this.options.references?.cancel();
-    this.restoreMenuModels();
     this.shortcuts.reset();
     this.options.menus?.close();
     this.options.stroke?.cancel();
@@ -1071,6 +1126,7 @@ export class XRControllers {
     this.options.models?.stop();
     this.input.reset();
     this.supportGuide?.hide();
+    if (this.badge) this.badge.group.visible = false;
     this.processingSpinner.visible = false;
     this.sizeRuler?.hide();
     this.root.visible = false;
@@ -1107,6 +1163,7 @@ export class XRControllers {
     this.panel?.dispose();
     this.options.models?.dispose();
     this.supportGuide?.dispose();
+    this.badge?.dispose();
     this.sizeRuler?.dispose();
   }
 }

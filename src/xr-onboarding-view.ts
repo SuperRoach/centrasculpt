@@ -1,7 +1,6 @@
 import {
   CanvasTexture,
   CircleGeometry,
-  Group,
   type Intersection,
   Matrix4,
   Mesh,
@@ -20,6 +19,7 @@ import {
   paintPointer,
   type Target,
 } from "./xr-onboarding-art";
+import { XR_OVERLAY_MATERIAL, xrOverlayGroup } from "./xr-overlay";
 import type { LessonAction, LessonStep } from "./xr-practice-lesson";
 import { supportGuideCanvas } from "./xr-support-guide";
 import { VR_UI } from "./xr-ui-style";
@@ -43,7 +43,6 @@ export type OnboardingFrame = {
   fading: number;
 };
 
-const overlay = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
 function surface(name: string, width: number, height: number, geometry: PlaneGeometry) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -53,7 +52,7 @@ function surface(name: string, width: number, height: number, geometry: PlaneGeo
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
-  const mesh = new Mesh(geometry, new MeshBasicMaterial({ ...overlay, map: texture }));
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ ...XR_OVERLAY_MATERIAL, map: texture }));
   mesh.name = name;
   mesh.visible = false;
   mesh.renderOrder = 1000;
@@ -93,7 +92,7 @@ const supportCues: Partial<Record<LessonStep, ActionCue>> = {
 };
 
 export class XROnboardingView {
-  readonly group = new Group();
+  readonly group = xrOverlayGroup();
   hitDistance = 0;
   private readonly panel = surface("VR onboarding", 1280, 640, new PlaneGeometry(0.66, 0.33));
   private readonly guide = guideSurface();
@@ -117,11 +116,11 @@ export class XROnboardingView {
   private readonly basis = new Matrix4();
   private readonly cursor = new Mesh(
     new CircleGeometry(0.005, 24),
-    new MeshBasicMaterial({ ...overlay, color: "#ffffff" }),
+    new MeshBasicMaterial({ ...XR_OVERLAY_MATERIAL, color: "#ffffff" }),
   );
   private readonly pulse = new Mesh(
     new RingGeometry(0.049, 0.052, 48),
-    new MeshBasicMaterial({ ...overlay, color: VR_UI.accent }),
+    new MeshBasicMaterial({ ...XR_OVERLAY_MATERIAL, color: VR_UI.accent }),
   );
   private readonly raycaster = new Raycaster();
   private readonly intersections: Intersection[] = [];

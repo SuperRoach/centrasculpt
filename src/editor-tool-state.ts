@@ -11,6 +11,8 @@ import { shapeDimensionsForKind } from "./shape-preview";
 import type { ShapeKind } from "./shapes";
 import { SHAPE_KINDS, SHAPE_METADATA } from "./shapes";
 import {
+  ALTERNATE_MOVES,
+  type AlternateTool,
   defaultToolPreferences,
   type MoveInteraction,
   type MoveVariant,
@@ -215,7 +217,15 @@ export type EditorToolPort = {
 };
 export class EditorToolState {
   private rememberedMoveVariant: MoveVariant = "free";
-  alternateTool: "off" | "clay" | "smooth" | "opposite" = "opposite";
+  alternateTool: AlternateTool = "opposite";
+  // Keep live values at full precision. The archive format clamps detail-size radii.
+  private primary?: {
+    settings: SculptSettings;
+    path: ClayPathControls;
+    move: ToolPreferences["move"];
+    variant: MoveVariant;
+    moveSelected: boolean;
+  };
   splinePointId: string | null = null;
   private selectedTubeLayer: string | null = null;
   private selectedTubeProject: object | null = null;
@@ -310,18 +320,22 @@ export class EditorToolState {
     hysteresis: 0.003,
   };
   constructor(readonly port: EditorToolPort) {}
+  get archiveSettings(): SculptSettings {
+    const settings = this.primary?.settings ?? this.port.settings();
+    return { ...settings, radius: Math.max(BRUSH_RADIUS_LIMITS.min, settings.radius) };
+  }
   snapshotPreferences(): ToolPreferences {
+    const variant = this.primary?.variant ?? this.lastMoveVariant,
+      move = this.primary?.move ?? this.move;
     return validateToolPreferences({
-      ...(["pinch", "crease", "scrape"].includes(this.lastMoveVariant)
-        ? { moveVariant: this.lastMoveVariant }
-        : {}),
+      ...(["pinch", "crease", "scrape"].includes(variant) ? { moveVariant: variant } : {}),
       symmetry: this.port.layers().symmetry,
-      path: this.path,
+      path: this.primary?.path ?? this.path,
       // As for Clay, sub-0.12 radii are session settings. Keep the native range.
       move:
-        this.move.radius < BRUSH_RADIUS_LIMITS.min && this.move.radius >= 0.005
-          ? { ...this.move, radius: BRUSH_RADIUS_LIMITS.min }
-          : this.move,
+        move.radius < BRUSH_RADIUS_LIMITS.min && move.radius >= 0.005
+          ? { ...move, radius: BRUSH_RADIUS_LIMITS.min }
+          : move,
       alternateTool: this.alternateTool,
       stampAttachment: this.stampAttachment,
       stampRotation: this.stampRotation,
@@ -516,6 +530,106 @@ export class EditorToolState {
   }
   get moveFamily(): boolean {
     return ["move", "pinch", "crease", "scrape"].includes(this.active);
+  }
+  private alternateFor(tool: string, variant?: MoveVariant): AlternateTool | null {
+    switch (tool) {
+      case "clay":
+        return "clay-brush";
+      case "smooth":
+      case "paint":
+      case "flatten":
+      case "inflate":
+        return tool;
+      case "move": {
+        const choice = variant ?? this.lastMoveVariant;
+        if (!Object.hasOwn(MOVE_VARIANT_LABELS, choice)) return null;
+        if (choice === "rotate-twist")
+          return this.move.interaction === "twist" ? "twist" : "rotate";
+        return choice;
+      }
+      default:
+        return null;
+    }
+  }
+  assignAlternate(tool: string, variant?: MoveVariant): boolean {
+    const target = this.alternateFor(tool, variant);
+    if (!target || this.busy || this.primary) return false;
+    this.alternateTool = target;
+    this.port.changed();
+    return true;
+  }
+  isAlternate(tool: string, variant?: MoveVariant): boolean {
+    const assigned = this.alternateTool;
+    if (tool === "move") {
+      if (!variant) return ALTERNATE_MOVES.some((id) => id === assigned);
+      if (variant === "rotate-twist") return assigned === "rotate" || assigned === "twist";
+    }
+    return this.alternateFor(tool, variant) === assigned;
+  }
+  get alternateLabel(): string {
+    const id = this.alternateTool;
+    if (id === "off") return "Off";
+    if (id === "opposite")
+      return this.active === "paint"
+        ? "Opposite Paint · Paint / Erase"
+        : "Opposite Clay · Add / Subtract";
+    if (id === "rotate" || id === "twist") return id === "rotate" ? "Rotate" : "Twist";
+    if (id === "clay-brush") return "Clay";
+    if (id === "free" || id === "elastic" || id === "non-elastic") return MOVE_VARIANT_LABELS[id];
+    return EDITOR_TOOLS.find((tool) => tool.id === id)?.label ?? id;
+  }
+  toggleBrushMode(): boolean {
+    if (this.busy || this.primary || this.overlayPick) return false;
+    if (this.active === "clay") this.adjust("operation", 1);
+    else if (this.active === "paint") this.adjust("paint-mode", 1);
+    else return false;
+    return true;
+  }
+  get alternateActive(): boolean {
+    return !!this.primary;
+  }
+  get alternateTarget(): Exclude<AlternateTool, "off"> | null {
+    if (this.primary || this.overlayPick || this.alternateTool === "off") return null;
+    const active = this.active,
+      current = this.alternateFor(this.moveFamily ? "move" : active);
+    if (!current) return null;
+    const target =
+      this.alternateTool === "opposite" && active !== "clay" && active !== "paint"
+        ? "smooth"
+        : this.alternateTool;
+    return current === target ? null : target;
+  }
+  beginAlternate(): boolean {
+    const target = this.alternateTarget;
+    if (!target || this.busy) return false;
+    this.primary = {
+      settings: { ...this.port.settings() },
+      path: { ...this.path },
+      move: { ...this.move },
+      variant: this.lastMoveVariant,
+      moveSelected: this.moveSelected,
+    };
+    if (target === "opposite") this.adjust(this.active === "clay" ? "operation" : "paint-mode", 1);
+    else if (target === "rotate" || target === "twist") {
+      this.move.interaction = target;
+      this.selectMoveVariant("rotate-twist");
+    } else if (target === "free" || target === "non-elastic" || target === "elastic")
+      this.selectMoveVariant(target);
+    else this.select(target === "clay-brush" ? "clay" : target);
+    return true;
+  }
+  endAlternate(): void {
+    const saved = this.primary;
+    if (!saved) return;
+    // All eligible operations share sculpt mode. Restore directly so a cancelled
+    // Move job can finish unwinding without selecting (and cancelling) another tool.
+    this.moveSelected = saved.moveSelected;
+    this.rememberedMoveVariant = saved.variant;
+    Object.assign(this.move, saved.move);
+    Object.assign(this.path, saved.path);
+    this.port.setSettings(saved.settings);
+    this.primary = undefined;
+    this.port.changed();
   }
   get lastMoveVariant(): MoveVariant {
     return this.active === "move" ||
@@ -1508,17 +1622,15 @@ export class EditorToolState {
       names: ["Off", "15°"],
     });
     options.push(...mirrorOptions);
+    const alternates = ["opposite", "smooth", "off"];
+    if (!alternates.includes(this.alternateTool)) alternates.push(this.alternateTool);
     options.push({
       id: "alternate-tool",
       label: "Support trigger alternate",
       read: () => this.alternateTool,
       write: (v) => (this.alternateTool = v as typeof this.alternateTool),
-      choices: ["opposite", "smooth", "off"],
-      names: [
-        active === "paint" ? "Opposite Paint · Paint / Erase" : "Opposite Clay · Add / Subtract",
-        "Smooth",
-        "Off",
-      ],
+      choices: alternates,
+      format: () => this.alternateLabel,
     });
     return options.filter(
       (o) =>
