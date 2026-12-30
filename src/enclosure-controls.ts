@@ -21,7 +21,8 @@ import {
 } from "./parametric-primitive";
 import { transformMatrix } from "./transform";
 import type { XRControllerState } from "./xr-input";
-import type { MenuContent } from "./xr-menu-model";
+import type { MenuButton, MenuContent } from "./xr-menu-model";
+import { xrNumberPad } from "./xr-number-pad";
 
 type ComponentPreview = { owner: symbol; envelope?: OpeningEnvelope; plunger?: Plunger };
 
@@ -428,15 +429,21 @@ export class EnclosureControls {
     }, 300);
   }
   cancel() {
+    if (this.hasPreview || this.pending)
+      this.feedback = "Preview cancelled. Applied changes can be undone.";
     this.abort?.abort();
     this.clearStage();
     this.field = "";
-    this.feedback = "Preview cancelled. Applied changes can be undone.";
   }
   newRecipe() {
     this.cancel();
     this.pair = undefined;
     this.parameters = structuredClone(DEFAULT_ENCLOSURE);
+  }
+  openRoot(): void {
+    this.open = true;
+    this.field = this.entry = "";
+    this.openSelected();
   }
   openSelected(followSelection = false) {
     this.sync();
@@ -755,11 +762,9 @@ export class EnclosureControls {
     if (this.pending) return true;
     try {
       if (a === "open") {
-        this.open = true;
-        this.openSelected();
+        this.openRoot();
       } else if (a === "home") {
         this.open = false;
-        this.clearStage();
       } else if (a === "new") this.newRecipe();
       else if (a === "edit") this.editSelected();
       else if (a === "lid-style")
@@ -769,6 +774,7 @@ export class EnclosureControls {
       else if (a === "confirm") void this.confirm();
       else if (a.startsWith("field:")) {
         this.field = a.slice(6) as EnclosureField;
+        this.feedback = "";
         this.entry = "";
       } else if (a.startsWith("key:"))
         this.entry =
@@ -787,7 +793,8 @@ export class EnclosureControls {
     return true;
   }
   observeController(tool: XRControllerState | undefined): void {
-    if (!this.open) return;
+    // A staged review can outlive its panel when navigating between Build tools.
+    if (!this.open && !this.hasPreview && !this.pending) return;
     const current =
       tool?.connected && tool.tracked && tool.role === "tool"
         ? `${tool.connectionId}:${tool.handedness}`
@@ -801,54 +808,63 @@ export class EnclosureControls {
     }
     this.controllerOwner = current;
   }
-  content(): MenuContent {
+  content(back?: MenuButton): MenuContent {
     this.sync();
     const buttons: MenuContent["buttons"] = [];
-    const add = (id: string, label: string, i: number, disabled = false): void => {
+    const add = (id: string, label: string, i: number, disabled = false, detail?: string): void => {
       buttons.push({
         id: `enclosure:${id}`,
         label,
+        detail,
         disabled,
-        rect: { x: 40 + (i % 2) * 548, y: 180 + Math.floor(i / 2) * 112, width: 524, height: 100 },
+        disabledReason: !disabled
+          ? undefined
+          : this.pending
+            ? "Wait for the preview to finish"
+            : id === "cancel"
+              ? "No preview to cancel"
+              : "Preview changes first",
+        rect: { x: 40 + (i % 2) * 548, y: 244 + Math.floor(i / 2) * 98, width: 524, height: 88 },
       });
     };
     if (this.field) {
-      ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0", ".", "back"].forEach((k, i) => {
-        add(`key:${k}`, k, i);
-      });
-      add("apply", `Apply ${this.entry || "…"} mm`, 12);
-      add("cancel-field", "Cancel entry", 13);
-    } else {
-      add("home", "‹ Primitives", 0);
-      add("new", "New enclosure", 1, this.pending);
-      const sliding = this.parameters.lid.type === "slide-on";
-      Object.entries(ENCLOSURE_FIELDS).forEach(([k, label], i) => {
-        if (sliding && (k === "cornerRadiusMm" || k === "lipDepthMm")) return;
-        add(`field:${k}`, `${label} · ${this.value(k as EnclosureField)} mm`, i + 2, this.pending);
-      });
-      add("edit", "Edit selected enclosure", 11, this.pending);
-      add("stage", "Preview changes", 12, this.pending);
-      add(
-        "confirm",
-        this.pair ? "Apply changes" : "Create enclosure",
-        13,
-        this.pending || !this.ready,
+      return xrNumberPad(
+        "enclosure",
+        "ENCLOSURE",
+        `${ENCLOSURE_FIELDS[this.field]} · mm`,
+        this.entry,
+        this.feedback,
+        this.pending,
       );
-      add("cancel", "Cancel", 14);
-      add("lid-style", sliding ? "Lid · Slide-on" : "Lid · Lift-off", 15, this.pending);
-      if (sliding)
-        add(
-          "retention-bumps",
-          this.parameters.lid.retentionBumps ? "Retention bumps · On" : "Retention bumps · Off",
-          9,
-          this.pending,
-        );
     }
+    if (back) buttons.push(back);
+    else add("home", "‹ Primitives", 0);
+    add("new", "New enclosure", 1, this.pending);
+    const sliding = this.parameters.lid.type === "slide-on";
+    Object.entries(ENCLOSURE_FIELDS).forEach(([k, label], i) => {
+      if (sliding && (k === "cornerRadiusMm" || k === "lipDepthMm")) return;
+      add(`field:${k}`, label, i + 2, this.pending, `${this.value(k as EnclosureField)} mm`);
+    });
+    add("edit", "Edit selected enclosure", back ? 0 : 11, this.pending);
+    add("stage", "Preview changes", 12, this.pending);
+    add(
+      "confirm",
+      this.pair ? "Apply changes" : "Create enclosure",
+      13,
+      this.pending || !this.ready,
+    );
+    add("cancel", "Cancel preview", 14, !this.hasPreview && !this.pending);
+    add("lid-style", sliding ? "Lid · Slide-on" : "Lid · Lift-off", back ? 11 : 15, this.pending);
+    if (sliding)
+      add(
+        "retention-bumps",
+        this.parameters.lid.retentionBumps ? "Retention bumps · On" : "Retention bumps · Off",
+        9,
+        this.pending,
+      );
     return {
       title: "ENCLOSURE",
-      subtitle: this.field
-        ? `${ENCLOSURE_FIELDS[this.field]} · millimetres`
-        : "Separate Base / Lid · attachments follow resize · edit attachments on desktop",
+      subtitle: "Separate base and lid · dimensions in mm",
       buttons,
       labels: [],
       footer: this.feedback,

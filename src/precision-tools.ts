@@ -24,11 +24,14 @@ import {
   toDisplay,
   validatePrecision,
 } from "./physical-units";
-import { PrimitiveTools } from "./primitive-tools";
+import { type PrimitiveDestination, PrimitiveTools } from "./primitive-tools";
 import type { ReferenceView } from "./reference-view";
 import { copyTransform, type Vec3 } from "./transform";
 import type { XRControllerState } from "./xr-input";
-import type { MenuContent } from "./xr-menu-model";
+import type { MenuButton, MenuContent } from "./xr-menu-model";
+import { xrNumberPad } from "./xr-number-pad";
+
+export type BuildDestination = "measure" | "transform" | "settings" | PrimitiveDestination;
 
 /** Raycast committed source meshes and STL references; presentation-only objects never intercept. */
 export function measurementHit(
@@ -78,6 +81,20 @@ export type PrecisionField =
   | "depth"
   | "calibration"
   | "angle";
+const fieldLabels: Record<PrecisionField, string> = {
+  px: "Position X",
+  py: "Position Y",
+  pz: "Position Z",
+  rx: "Rotation X°",
+  ry: "Rotation Y°",
+  rz: "Rotation Z°",
+  scale: "Uniform scale",
+  width: "Target width",
+  height: "Target height",
+  depth: "Target depth",
+  calibration: "Calibration",
+  angle: "Angle snap",
+};
 export class PrecisionTools {
   readonly group = new Group();
   active: 0 | 2 | 3 = 0;
@@ -94,6 +111,7 @@ export class PrecisionTools {
   private field: PrecisionField | null = null;
   private entry = "";
   private page: "home" | "transform" | "annotations" | "primitives" = "home";
+  private build?: BuildDestination;
   readonly primitives: PrimitiveTools;
   constructor(
     readonly layers: () => IndependentLayers,
@@ -104,6 +122,22 @@ export class PrecisionTools {
   }
   get settings() {
     return this.layers().display.precision;
+  }
+  get buildDestination(): BuildDestination | undefined {
+    return this.build;
+  }
+  /** Navigation resets the menu path, never the tool or its preview. */
+  openBuild(destination: BuildDestination): void {
+    if (destination !== this.build && !this.active) this.feedback = "";
+    this.build = destination;
+    this.field = null;
+    this.entry = "";
+    if (destination === "transform") this.page = "transform";
+    else if (destination === "measure" || destination === "settings") this.page = "home";
+    else {
+      this.page = "primitives";
+      this.primitives.openBuild(destination);
+    }
   }
   sync(): void {
     this.primitives.assembly.sync();
@@ -206,7 +240,8 @@ export class PrecisionTools {
         this.redraw();
       }
     }
-    if (!tool.buttons.trigger.pressed) this.armed = true;
+    if (!tool.buttons.trigger.pressed && (tool.buttons.trigger.rawValue ?? 0) < 0.45)
+      this.armed = true;
     if (this.armed && tool.buttons.trigger.justPressed) {
       this.ray.ray.origin.setFromMatrixPosition(pose);
       this.ray.ray.direction.copy(this.direction.set(0, 0, -1).transformDirection(pose));
@@ -322,55 +357,48 @@ export class PrecisionTools {
     this.group.removeFromParent();
   }
   content(): MenuContent {
-    if (this.page === "primitives") return this.primitives.content();
-    const buttons: MenuContent["buttons"] = [
-      {
-        id: "world:home",
-        label: "‹ World Settings",
-        rect: { x: 40, y: 140, width: 450, height: 74 },
-      },
-    ];
+    const back: MenuButton = {
+      id: this.build ? "build:back" : "world:home",
+      label: this.build ? "‹ Build" : "‹ World Settings",
+      rect: { x: 40, y: 140, width: 490, height: 78 },
+    };
+    if (this.page === "primitives") return this.primitives.content(this.build ? back : undefined);
+    const buttons: MenuContent["buttons"] = [back];
     const add = (id: string, label: string, i: number, detail?: string): void => {
       buttons.push({
         id: `precision:${id}`,
         label,
         detail,
+        selected: (id === "distance" && this.active === 2) || (id === "angle" && this.active === 3),
         disabled: !this.layers().recoveryReady,
         rect: { x: 40 + (i % 2) * 548, y: 244 + Math.floor(i / 2) * 125, width: 524, height: 112 },
       });
     };
     const s = this.settings;
+    let title = "MEASURE & PRECISION";
+    let subtitle = `${this.layers().transformNode.name} · Model coordinates · ${s.unit} · XYZ degrees · uniform dimensions`;
+    let footer = "Annotations stay at model-space points · measurements do not edit geometry";
     if (this.field) {
-      add("value", `${this.field}: ${this.entry || "…"}`, 0);
-      for (const [i, key] of ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0", ".", "-"].entries())
-        buttons.push({
-          id: `precision:key:${key}`,
-          label: key,
-          rect: {
-            x: 40 + (i % 3) * 240,
-            y: 380 + Math.floor(i / 3) * 130,
-            width: 220,
-            height: 112,
-          },
-        });
-      buttons.push(
-        {
-          id: "precision:backspace",
-          label: "⌫",
-          rect: { x: 780, y: 380, width: 330, height: 112 },
-        },
-        {
-          id: "precision:apply",
-          label: "Apply",
-          rect: { x: 780, y: 510, width: 330, height: 112 },
-        },
-        {
-          id: "precision:cancel",
-          label: "Cancel",
-          rect: { x: 780, y: 640, width: 330, height: 112 },
-        },
+      const unit =
+        this.field === "calibration"
+          ? "mm per model unit"
+          : this.field === "angle"
+            ? "degrees"
+            : this.field === "scale" || this.field.startsWith("r")
+              ? ""
+              : s.unit;
+      return xrNumberPad(
+        "precision",
+        "ENTER VALUE",
+        [fieldLabels[this.field], unit, this.layers().transformNode.name]
+          .filter(Boolean)
+          .join(" · "),
+        this.entry,
+        this.feedback,
+        !this.layers().recoveryReady,
       );
-    } else if (this.page === "transform") {
+    }
+    if (this.page === "transform") {
       (
         [
           "px",
@@ -385,14 +413,20 @@ export class PrecisionTools {
           "depth",
         ] as PrecisionField[]
       ).forEach((f, i) => {
-        add(
-          `field:${f}`,
-          `${{ px: "Position X", py: "Position Y", pz: "Position Z", rx: "Rotation X°", ry: "Rotation Y°", rz: "Rotation Z°", scale: "Uniform scale", width: "Target width", height: "Target height", depth: "Target depth", calibration: "Calibration", angle: "Angle snap" }[f]} · ${this.value(f)}`,
-          i,
-        );
+        add(`field:${f}`, fieldLabels[f], i, this.value(f));
       });
-      add("home", "‹ Measure", 10);
-      add("field:angle", `Angle snap · ${s.angleSnapDegrees}°`, 11);
+      if (this.build) {
+        title = "EXACT TRANSFORMS";
+        subtitle = `${this.layers().transformNode.name} · ${s.unit} · degrees`;
+        footer = "Target dimensions scale the selection uniformly";
+        if (this.build === "shapes") {
+          back.id = "precision:primitives";
+          back.label = "‹ Basic shapes";
+        }
+      } else {
+        add("home", "‹ Measure", 10);
+        add("field:angle", `Angle snap · ${s.angleSnapDegrees}°`, 11);
+      }
     } else if (this.page === "annotations") {
       const m = s.measurements[this.annotationIndex % Math.max(1, s.measurements.length)];
       if (m) {
@@ -402,7 +436,37 @@ export class PrecisionTools {
           add(`replace:${i}`, `Reposition point ${i + 1}`, i + 1);
         });
       }
-      add("home", "‹ Measure", 6);
+      if (this.build) {
+        title = "ANNOTATIONS";
+        subtitle = m ? measurementValue(m.points, s) : "No measurements yet";
+        back.id = "precision:home";
+        back.label = "‹ Measure";
+      } else add("home", "‹ Measure", 6);
+    } else if (this.build === "measure") {
+      title = "MEASURE";
+      subtitle = `${this.layers().transformNode.name} · ${s.unit}`;
+      footer = "Release the stick, then use the trigger to pick each point";
+      add("distance", "Distance", 0, "Pick two points");
+      add("angle", "Angle", 1, "Pick three points");
+      add("dimensions", "Selected dimensions", 2, "Width × height × depth");
+      add("annotations", `Annotations · ${s.measurements.length}`, 3);
+      if (this.active) add("off", "Stop measuring", 4);
+    } else if (this.build === "settings") {
+      title = "PRECISION SETTINGS";
+      subtitle = "Units, snapping and calibration";
+      footer = "Set an angle of 0° to turn off angle snapping";
+      add("unit", `Units · ${s.unit}`, 0);
+      add("field:calibration", "Calibration", 1, `${s.millimetresPerUnit} mm per model unit`);
+      add(
+        "snap",
+        `Position snap · ${s.translationSnapMM ? `${s.translationSnapMM} mm` : "Off"}`,
+        2,
+      );
+      add(
+        "field:angle",
+        `Angle snap · ${s.angleSnapDegrees ? `${s.angleSnapDegrees}°` : "Off"}`,
+        3,
+      );
     } else {
       add("distance", "Measure distance", 0);
       add("angle", "Measure three-point angle", 1);
@@ -421,13 +485,11 @@ export class PrecisionTools {
       add("primitives", "Primitives…", 10, "Editable Box · Cylinder · Sphere");
     }
     return {
-      title: "MEASURE & PRECISION",
-      subtitle: `${this.layers().transformNode.name} · Model coordinates · ${s.unit} · XYZ degrees · uniform dimensions`,
+      title,
+      subtitle,
       buttons,
       labels: [],
-      footer:
-        this.feedback ||
-        "Annotations stay at model-space points · measurements do not edit geometry",
+      footer: this.feedback || footer,
     };
   }
   value(field: PrecisionField): string {
@@ -452,8 +514,13 @@ export class PrecisionTools {
     }
     if (this.primitives.activate(id)) return true;
     if (!id.startsWith("precision:")) return false;
-    if (!this.layers().recoveryReady) return true;
     const action = id.slice(10);
+    if (action === "cancel") {
+      this.field = null;
+      this.entry = "";
+      return true;
+    }
+    if (!this.layers().recoveryReady) return true;
     try {
       if (action.startsWith("field:")) {
         this.field = action.slice(6) as PrecisionField;
@@ -461,12 +528,14 @@ export class PrecisionTools {
       } else if (action.startsWith("key:"))
         this.entry = (this.entry + action.slice(4)).slice(0, 24);
       else if (action === "backspace") this.entry = this.entry.slice(0, -1);
-      else if (action === "cancel") this.field = null;
       else if (action === "apply" && this.field) {
         if (!this.entry.trim()) throw new Error("Enter a value first.");
         this.apply(this.field, Number(this.entry));
         this.field = null;
-        this.feedback = "Applied · Undo available for transforms";
+        this.feedback =
+          this.build === "settings"
+            ? "Precision settings updated"
+            : "Applied · Undo available for transforms";
       } else if (action === "distance") this.start(2);
       else if (action === "angle") this.start(3);
       else if (action === "off") this.start(0);

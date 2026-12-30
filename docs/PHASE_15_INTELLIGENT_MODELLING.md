@@ -604,7 +604,7 @@ Choose a visible layer, part or group. Click the model to
 probe a surface. Right drag and zoom still control the view. Escape,
 **Close inspection** or switching tools releases the canvas. Choose
 **Sculpt** to resume with the same brush. In WebXR
-hold the Support stick down, open **World → Visual inspection** and
+hold the Support stick up, open **Build → Visual inspection** and
 use the Tool trigger to cycle controls or point away from the panel at
 the model. Release the Support stick to return to the brush. A held
 trigger must be released before a new stroke starts.

@@ -539,6 +539,15 @@ test("shortcut card is cached, independent of diagnostic hints, and removed on s
     view.place({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0, w: 1 });
     const anchor = view.mesh.position.clone();
     const { r, step } = router();
+    view.paint(r, 1, true, false, "", "", "left");
+    assert.deepEqual(draws, ["Hold the left stick", "↑ Tools", "↓ Layers"]);
+    const hintCount = view.paintCount;
+    view.paint(r, 2, true, false, "", "", "left");
+    assert.equal(view.paintCount, hintCount);
+    view.paint(r, 3, true, false, "Layer locked", "Unlock it", "left");
+    assert.deepEqual(draws.slice(-2), ["Layer locked", "Unlock it"]);
+    view.paint(r, 4, true, false, "", "", "right");
+    assert.deepEqual(draws.slice(-3), ["Hold the right stick", "↑ Tools", "↓ Layers"]);
     step(0, -1);
     view.paint(r, 10);
     assert(view.mesh.visible);

@@ -25,7 +25,7 @@ export const CONTROL_HINTS = Object.freeze([
   {
     role: "support",
     input: "Thumbstick",
-    label: "← Undo / Redo → · ↑ Tools / Layers ↓",
+    label: "← Undo / Redo → · Hold ↑ Tools / ↓ Layers",
     working: true,
   },
 ] as const);
@@ -38,7 +38,7 @@ export function hintText(role: ControllerRole, state: XRInteractionState): strin
       return "Trigger: Move hold/release commits · Transform selects · Clay/Smooth hold · Stamp tap";
     if (h.input === "Thumbstick" && role === "tool")
       return "Thumbstick: Up/Down: brush/Move radius / stamp size · idle";
-    if (h.input === "Thumbstick") return `Thumbstick: ${h.label} · idle only; centre to rearm`;
+    if (h.input === "Thumbstick") return `Thumbstick: ${h.label} · idle only · centre to rearm`;
     return `Grip: ${state === "two-hand-grab" ? "Move / rotate / scale; release either grip" : state === "workspace-grab" ? "Release to leave workspace" : role === "support" ? "Grab Workspace" : "Stamp: adjust offset · Transform: layer · hold with Support grip for workspace"}`;
   });
 }

@@ -775,6 +775,97 @@ test("XR palette hierarchy pages, expansion, actions, parent choices and rename 
     l.dispose();
   }
 });
+test("VR row Options names a layer or group and keeps Rename in the same first-row target", () => {
+  const { l, menu } = setup();
+  try {
+    const { a, g } = grouped(l);
+    l.renameNode(a.id, "A".repeat(128));
+    const undo = l.undoCount;
+    let renameRect;
+    for (const scale of ["normal", "large"]) {
+      l.display.vrUiScale = scale;
+      menu.setRequest("layers");
+      const button = (id) => menu.content().buttons.find((b) => b.id === id);
+      for (const [id, kind, hint] of [
+        [a.id, "LAYER", /Duplicate/],
+        [g, "GROUP", /Ungroup/],
+      ]) {
+        const name = l.project.layerStack.hierarchy.get(id).name;
+        const options = button(`hier:node:${id}`);
+        assert.equal(options.label, "Options");
+        assert.match(options.hint, /Rename/);
+        assert.match(options.hint, hint);
+        menu.activate(options.id);
+        const panel = menu.content();
+        assert.equal(panel.title, `${kind} OPTIONS`);
+        assert(panel.subtitle.includes(name));
+        const rename = button("hier:rename");
+        renameRect ??= rename.rect;
+        assert.deepEqual(rename.rect, renameRect);
+        assert.equal(rename.rect.y, button("hier:transform").rect.y);
+        for (const { id, rect } of panel.buttons) {
+          assert(rect.y + rect.height < 1048, id);
+          assert.equal(menu.hit(rect.x + rect.width / 2, rect.y + rect.height / 2), id);
+        }
+        menu.activate(rename.id);
+        assert.equal(menu.palette.name, name);
+        menu.activate("hier:key-clear");
+        assert.equal(button("hier:rename-done").disabledReason, "Enter a name");
+        menu.activate("hier:node-back");
+        menu.activate("hier:list");
+      }
+    }
+    assert.equal(l.undoCount, undo);
+  } finally {
+    l.dispose();
+  }
+});
+
+test("VR flags and Options explain effective restrictions without changing local flags", () => {
+  const { l, menu } = setup();
+  try {
+    const { a, g } = grouped(l);
+    menu.setRequest("layers");
+    const button = (id) => menu.content().buttons.find((b) => b.id === id);
+    const eye = () => button(`visible:${a.id}`);
+    const lock = () => button(`locked:${a.id}`);
+    l.setNodeFlag(g, "locked", true);
+    assert.equal(lock().detail, "Locked by parent");
+    for (const flag of [eye(), lock()]) {
+      assert(flag.disabled);
+      assert.match(flag.disabledReason, /Unlock the parent/);
+      menu.activate(flag.id);
+    }
+    assert(!a.localLocked && a.localVisible);
+    menu.activate(`hier:node:${a.id}`);
+    assert.match(menu.content().subtitle, /Locked by parent/);
+    for (const id of ["hier:rename", "hier:transform", "hier:duplicate"]) {
+      assert(button(id).disabled);
+      assert.match(button(id).disabledReason, /Unlock the parent/);
+    }
+    l.setNodeFlag(g, "locked", false);
+    l.setNodeFlag(g, "visible", false);
+    assert.match(menu.content().subtitle, /Hidden by parent/);
+    assert.match(button("hier:transform").disabledReason, /Show the parent/);
+    assert(!button("hier:rename").disabled, "Hidden layers can still be renamed");
+    menu.activate("hier:list");
+    assert.equal(eye().detail, "Hidden by parent");
+    assert(!eye().disabled);
+    assert.equal(lock().detail, "Unlocked");
+    l.setNodeFlag(g, "visible", true);
+    menu.activate(lock().id);
+    assert.equal(lock().detail, "Locked");
+    assert(!lock().disabled);
+    menu.activate(`hier:node:${a.id}`);
+    assert.match(button("hier:rename").disabledReason, /Unlock this layer/);
+    menu.activate("hier:list");
+    menu.activate(lock().id);
+    assert(a.editable);
+  } finally {
+    l.dispose();
+  }
+});
+
 test("VR Layer Options deletes the chosen layer with Undo and protects the last layer", () => {
   const { l, menu } = setup();
   try {

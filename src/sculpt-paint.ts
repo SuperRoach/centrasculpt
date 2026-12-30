@@ -16,6 +16,18 @@ export const PAINT_SWATCHES = [
   "#242832",
   "#afbd94",
 ];
+export const PAINT_SWATCH_NAMES = [
+  "Red",
+  "Orange",
+  "Yellow",
+  "Green",
+  "Blue",
+  "Purple",
+  "Pink",
+  "White",
+  "Black",
+  "Sage",
+];
 /** Premultiplied linear RGB + coverage. Unpainted samples inherit the layer colour.
  * Lazy COW pages share immutable history; never share writable sample arrays. */
 export class SculptPaint {

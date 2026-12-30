@@ -95,6 +95,14 @@ test("critical topics, commands, format units and limitations are documented", (
       "Paint",
       "Mask",
       "World Settings",
+      "Build → Enclosure",
+      "Build → Visual inspection",
+      "Project → My Shapes",
+      "Pin section",
+      "Pin to wheel",
+      "Layer options",
+      "Change favourite",
+      "Remove pin",
       "Live Boolean Shapes",
     ],
     install: ["PWA", "Open with", "Ready offline", "Working offline", "Download copy", "Add to Dock"],
@@ -140,7 +148,7 @@ test("critical topics, commands, format units and limitations are documented", (
       "wall/corner",
       "lid fit",
     ],
-    inspection: ["Visual inspection", "Case Lid", "Run inspection", "Evidence and limits",
+    inspection: ["Build → Visual inspection", "Case Lid", "Run inspection", "Evidence and limits",
       "Manufacturing profiles", "Inspect model", "Download profiles", "Dismiss preview", "Undo correction"],
     layers: ["Layer role and purpose", "Set intent", "Sculpt overlay", "Pick on surface", "Create and sculpt", "Carve recess"],
     references: ["Preview constraints", "Release constraints", "Preview with STL", "Clay resolution", "Convert to Clay", "Convert and add overlay"],
@@ -331,6 +339,7 @@ test("documentation source facts still match app bindings and limits", async () 
   assert.match(await read("../src/triangle-limits.ts"), /MAX_PROJECT_TRIANGLES = 3_500_000;/);
   assert.match(pages.find((p) => p.id === "brushes").body, /Refine a copy.*253³.*3,500,000/);
   assert.doesNotMatch(JSON.stringify(pages), /20-layer capacity|20-layer and sampling/);
+  assert.doesNotMatch(JSON.stringify(pages), /World → Visual inspection|World Settings → (?:Measure|Project)/);
   assert.match(await read("../src/export-mesh.ts"), /EXPORT_MEMORY_BUDGETS_MIB = \[256, 384, 768\]/);
   assert.ok((await read("../src/export-dialog.ts")).includes("Actual size (1:1)"));
 });

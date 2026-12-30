@@ -3,21 +3,27 @@ import { land } from "./clay-audio";
 import type { EditorTool, EditorToolState } from "./editor-tool-state";
 import { MOVE_VARIANT_LABELS, VR_WHEEL_TOOLS } from "./editor-tool-state";
 import { LayerPaletteModel } from "./layer-palette";
-import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
-import { PAINT_SWATCHES } from "./sculpt-paint";
+import { PAINT_SWATCH_NAMES, PAINT_SWATCHES } from "./sculpt-paint";
 import { MOVE_VARIANTS, type MoveVariant } from "./tool-preferences";
-import { volumeLabel } from "./volume-store";
+import { XRFavourites } from "./xr-favourites";
 import type { XRMenuRequest } from "./xr-support-shortcuts";
+import { addVRPagination } from "./xr-ui-style";
 import { XRWorldMenu, type XRWorldMenuPort } from "./xr-world-menu";
 export type MenuRect = { x: number; y: number; width: number; height: number };
 export type MenuButton = {
   id: string;
   label: string;
   detail?: string;
+  /** Extra help shown in the hint area while aiming, never over the control. */
+  hint?: string;
+  disabledReason?: string;
   colour?: string;
   thumbnail?: string;
+  /** Borrowed from ReferenceView, which owns and releases the texture. */
+  referenceImage?: { bitmap: ImageBitmap; textureId: number; flipX: boolean };
   icon?: string;
-  glyph?: "layers" | "world" | "references" | "personal-library" | "mask" | "paint" | "project";
+  glyph?: "layers" | "world" | "build" | "references" | "mask" | "paint" | "project" | "pin";
+  pinTarget?: string;
   muted?: boolean;
   swatch?: boolean;
   selected?: boolean;
@@ -36,6 +42,8 @@ export type MenuButton = {
   slider?: { value: number; min: number; max: number };
 };
 export type MenuContent = {
+  /** Reject presses from a previous visit to a pinned layer, even after a project swap. */
+  layerVisit?: symbol;
   title: string;
   subtitle: string;
   buttons: MenuButton[];
@@ -47,6 +55,7 @@ export type MenuContent = {
     width?: number;
     height?: number;
     value?: boolean;
+    centered?: boolean;
   }[];
   footer: string;
   scroll?: { offset: number; max: number };
@@ -54,10 +63,38 @@ export type MenuContent = {
 export const MENU_SIZE = 1152;
 export const OPTIONS_PER_PAGE = 5;
 export const WHEEL = Object.freeze({ x: 576, y: 590, inner: 185, outer: 430, labelRadius: 328 });
+// Leave the whole of the top sector clear, even at the outer edge of the wheel.
+const wheelShortcuts = [
+  { x: 24, width: 148 },
+  { x: 184, width: 204 },
+  { x: 764, width: 176 },
+  { x: 952, width: 176 },
+];
+// A single favourite always occupies the fourth slot.
+function wheelFooter(slot: number): MenuRect {
+  return { x: 40 + slot * 274, y: 1030, width: 250, height: 78 };
+}
+function paintName(colour: string): string {
+  return PAINT_SWATCH_NAMES[PAINT_SWATCHES.indexOf(colour.toLowerCase())] ?? colour;
+}
+const optionHints: Record<string, string> = {
+  "mask-invert": "Swap protected and unprotected areas",
+  "mask-clear": "Remove protection from the whole layer",
+  "mask-all": "Protect the whole layer from sculpting",
+  "paint-clear": "Remove all paint on this layer · Undo restores it",
+  "mask-overlay": "Show protection without changing the mask",
+  "mask-mode": "Choose whether strokes add or remove protection",
+  "paint-mode": "Paint a colour or erase to the layer colour",
+  placement: "Choose the surface or free space",
+  steady: "Higher values smooth out hand movements",
+  "line-axis": "Constrain straight strokes to a layer axis",
+  "global-snap": "Snap straight strokes and Move rotations to 15°",
+  "alternate-tool": "Hold the Support trigger to switch temporarily",
+};
 /** Screen-independent menu state, hit targets and application command dispatch. */
 export class XRMenuModel {
   request: XRMenuRequest | null = null;
-  page: XRMenuRequest | "cut" | "cut-confirm" = "tool-wheel";
+  page: XRMenuRequest | "cut" | "cut-confirm" | "favourites" = "tool-wheel";
   optionPage = 0;
   hover: string | null = null;
   feedback = "";
@@ -72,17 +109,21 @@ export class XRMenuModel {
   private cutScope: "active" | "all-editable" = "active";
   readonly world: XRWorldMenu;
   readonly palette: LayerPaletteModel;
+  private readonly favourites: XRFavourites;
+  private fromPin = false;
+  private pinnedLayer?: { project: unknown; target: unknown; visit: symbol };
   constructor(
     readonly tools: EditorToolState,
     worldPort?: XRWorldMenuPort,
+    favouriteStorageKey?: string,
   ) {
     this.world = new XRWorldMenu(tools, worldPort);
     this.palette = new LayerPaletteModel(tools);
+    this.favourites = new XRFavourites(this.world, favouriteStorageKey);
   }
   setRequest(request: XRMenuRequest | null): void {
     if (request === this.request) return;
-    this.world.closeInspection();
-    this.palette.close();
+    this.leavePanel(request ?? "tool-wheel");
     this.mergeAbort?.abort();
     this.mergeAbort = null;
     this.cutAbort?.abort();
@@ -90,8 +131,6 @@ export class XRMenuModel {
     this.merge = null;
     this.resetTarget = null;
     this.request = request;
-    this.page = request ?? "tool-wheel";
-    this.optionPage = 0;
     this.moveVariants = false;
     this.world.section = "home";
     this.world.clearProjectActionError();
@@ -101,14 +140,67 @@ export class XRMenuModel {
   get layerSelectionActive(): boolean {
     return this.request !== null && this.page === "layers" && !this.merge && !this.resetTarget;
   }
-  content(): MenuContent {
-    const content = this.buildContent();
+  private checkPinnedLayer(): boolean {
+    const pin = this.pinnedLayer;
+    if (!pin) return true;
+    if (this.palette.view === "list") {
+      this.pinnedLayer = undefined;
+      this.fromPin = false;
+      return true;
+    }
+    const layers = this.tools.port.layers();
+    if (layers.project === pin.project && layers.transformNode === pin.target) return true;
+    this.leavePanel("layers");
+    this.hover = null;
+    this.feedback = "Selection changed · Choose a layer or group";
+    return false;
+  }
+  private leavePanel(page: XRMenuRequest | "favourites"): void {
+    this.world.closeInspection();
+    this.palette.close();
+    this.fromPin = false;
+    this.pinnedLayer = undefined;
+    this.optionPage = 0;
+    this.page = page;
+  }
+  private openFavourite(): void {
+    const pin = this.favourites.pinned;
+    if (!pin) return;
+    if (pin.kind === "layers") {
+      const layers = this.tools.port.layers();
+      const target = layers.transformNode;
+      this.palette.close();
+      this.palette.activate(`hier:node:${target.id}`);
+      this.pinnedLayer = { project: layers.project, target, visit: Symbol() };
+      this.page = "layers";
+    } else {
+      if (pin.kind === "world") this.world.section = pin.key;
+      else {
+        this.world.openBuild(pin.key);
+        if (this.world.buildDestination !== pin.key) {
+          this.leavePanel("favourites");
+          this.feedback = "Unavailable in this session · Choose another shortcut";
+          return;
+        }
+      }
+      this.page = "world";
+    }
+    this.fromPin = true;
+  }
+  content(list: "pages" | "scroll" = "pages"): MenuContent {
+    this.checkPinnedLayer();
+    const content = this.buildContent(list);
+    if (this.pinnedLayer) content.layerVisit = this.pinnedLayer.visit;
+    const layerOptions =
+      this.page === "layers" &&
+      this.palette.view === "node" &&
+      content.buttons.some((b) => b.id === "hier:list");
+    if (this.page === "world" || layerOptions)
+      this.favourites.panel(content, layerOptions, this.fromPin, this.tools.busy);
     for (const button of content.buttons)
-      if (button.id === "snap-toggle") {
+      if (button.id === "snap-toggle" && this.page !== "world") {
         button.muted = !this.tools.snapApplicable;
-        button.detail = this.tools.snapApplicable
-          ? "15° direction snapping"
-          : "Applies to Straight Line strokes and Move rotation";
+        button.hint = optionHints["global-snap"];
       }
     const notice = this.feedback || this.world.projectActionError;
     if (notice) {
@@ -116,20 +208,13 @@ export class XRMenuModel {
       if (this.page === "tool-wheel") content.subtitle = notice;
     } else if (this.tools.busy) content.footer = "Working… · Finish or cancel the current edit";
     const layerNav = this.page === "layers" && !this.merge && this.palette.view === "list",
-      worldNav = this.page === "world" && ["home", "references"].includes(this.world.section);
+      worldNav =
+        this.page === "world" && ["home", "build", "references"].includes(this.world.section);
     if (layerNav || worldNav || this.page === "tool-wheel") {
       const busy = this.tools.busy || !!this.palette.dragged;
+
       const entries = [
         ["nav:layers", "Layers", "layers", "#8acaff", "Show the layer palette", layerNav, busy],
-        [
-          "world",
-          "World",
-          "world",
-          "#79e4bc",
-          "Open World settings",
-          worldNav && this.world.section === "home",
-          busy,
-        ],
         [
           "nav:references",
           "References",
@@ -142,15 +227,22 @@ export class XRMenuModel {
           busy || !this.world.referencesAvailable,
         ],
         [
-          "nav:personal-library",
-          "Personal Library",
-          "personal-library",
+          "world",
+          "World",
+          "world",
+          "#79e4bc",
+          "Open World settings",
+          worldNav && this.world.section === "home",
+          busy,
+        ],
+        [
+          "build",
+          "Build",
+          "build",
           "#d7b3ff",
-          this.world.personalLibraryAvailable
-            ? "Exit VR to open Personal Shapes in the browser"
-            : "Personal Shapes is available in the browser",
-          false,
-          busy || !this.world.personalLibraryAvailable,
+          "Make, measure and inspect",
+          worldNav && this.world.section === "build",
+          busy,
         ],
       ] as const;
       entries.forEach(([id, label, glyph, colour, detail, selected, disabled], i) => {
@@ -165,24 +257,51 @@ export class XRMenuModel {
           rect: layerNav
             ? { x: 40 + i * 274, y: 1050, width: 250, height: 76 }
             : worldNav
-              ? { x: 540 + i * 144, y: 140, width: 140, height: 74 }
-              : { x: 654 + i * 116, y: 140, width: 110, height: 74 },
+              ? { x: 224 + i * 225, y: 140, width: 213, height: 74 }
+              : { ...wheelShortcuts[i], y: 124, height: 74 },
         });
       });
     }
+    const large = this.tools.port.layers().display.vrUiScale === "large";
     content.buttons.push({
       id: "ui-scale",
       label: "Menu size",
-      detail:
-        this.tools.port.layers().display.vrUiScale === "large"
-          ? "Large → Standard"
-          : "Standard → Large",
-      rect: { x: 848, y: 42, width: 264, height: 76 },
+      detail: large ? "Large" : "Standard",
+      hint: large ? "Switch to standard menus" : "Switch to large menus",
+      rect: { x: 848, y: this.page === "tool-wheel" ? 26 : 42, width: 264, height: 76 },
       disabled: this.tools.busy,
     });
+    if (this.tools.busy) {
+      for (const b of content.buttons)
+        if (b.disabled) b.disabledReason = "Finish or cancel the current edit";
+    }
     return content;
   }
-  private buildContent(): MenuContent {
+  private optionStatus(): string {
+    const { tools } = this;
+    const layers = tools.port.layers();
+    const status = tools.workflowDetail;
+    if (tools.active === "paint") return `${status} · ${paintName(layers.paintColour)}`;
+    if (tools.active === "mask")
+      return `${status} · Overlay ${layers.maskOverlayVisible ? "on" : "off"}`;
+    return status || layers.transformNode.name;
+  }
+  private optionBlocker(id: string): string {
+    const layer = this.tools.port.layers().transformNode;
+    if (id === "line-axis") return "Turn on Straight Line to choose an axis";
+    if (id === "steady" && this.tools.path.straightLine)
+      return "Turn off Straight Line to use Steady";
+    if (layer.locked) return "Unlock the layer or its parent in Layers";
+    if (!layer.visible) return "Show the layer and its parents in Layers";
+    if (id.startsWith("mask-") || id === "paint-clear")
+      return "Bake the shape to a sculpt layer first";
+    if (id.startsWith("dimension-")) return "This dimension follows the first dimension";
+    if (id.startsWith("surface-snap-")) return "Check surface snapping and the selected target";
+    if (id.startsWith("tube-")) return "Select an editable tube in Layers";
+    return "Unavailable for the current selection";
+  }
+  private buildContent(list: "pages" | "scroll"): MenuContent {
+    if (this.page === "favourites") return this.favourites.picker(this.tools.busy);
     if (this.page === "cut-confirm") {
       const layer = this.tools.port.layers().active.layer,
         normal = new Vector3(
@@ -340,7 +459,7 @@ export class XRMenuModel {
       };
     }
     if (this.page === "world") return this.world.content();
-    if (this.page === "layers" && !this.merge) return this.palette.content();
+    if (this.page === "layers" && !this.merge) return this.palette.content(list);
     if (
       this.resetTarget &&
       (this.tools.active !== "transform" ||
@@ -382,7 +501,7 @@ export class XRMenuModel {
       ) {
         this.merge = null;
         this.feedback = "Merge cancelled: selected layer changed";
-        return this.content();
+        return this.buildContent(list);
       }
       const running = !!this.mergeAbort,
         buttons: MenuButton[] = [
@@ -400,6 +519,8 @@ export class XRMenuModel {
               id: `merge-target:${layer.id}`,
               label: layer.name,
               rect: { x: 40, y: 240 + i * 100, width: 1072, height: 82 },
+              clip: { x: 32, y: 232, width: 1088, height: 802 },
+              hint: layer.name,
               disabled: this.tools.busy,
             });
           });
@@ -421,6 +542,9 @@ export class XRMenuModel {
       }
       return {
         title: running ? "MERGING…" : state.other ? "MERGE TWO LAYERS?" : "CHOOSE LAYER TO MERGE",
+        scroll: !state.other
+          ? { offset: 0, max: Math.max(0, buttons.length - 1 - 8) * 100 }
+          : undefined,
         subtitle: l.project.layerStack.get(state.id).name,
         buttons,
         labels: state.other
@@ -497,7 +621,7 @@ export class XRMenuModel {
           detail: "Paint or erase protection",
           selected: this.tools.active === "mask",
           disabled: this.tools.busy,
-          rect: { x: 40, y: 1030, width: 320, height: 78 },
+          rect: wheelFooter(0),
         },
         {
           id: "tool:paint",
@@ -507,24 +631,25 @@ export class XRMenuModel {
           detail: "Paint or erase colour",
           selected: this.tools.active === "paint",
           disabled: this.tools.busy,
-          rect: { x: 392, y: 1030, width: 320, height: 78 },
+          rect: wheelFooter(1),
         },
         {
           id: "project",
           label: "Project",
           glyph: "project",
           colour: "#ffd287",
-          detail: "Open the project menu",
+          detail: "Save, open or find My Shapes",
           disabled: this.tools.busy,
-          rect: { x: 744, y: 1030, width: 368, height: 78 },
+          rect: wheelFooter(2),
         },
+        this.favourites.wheelButton(wheelFooter(3), this.tools.busy),
       );
       add(
         "snap-toggle",
         this.tools.path.snap ? "Snap 15° · On" : "Snap 15° · Off",
-        40,
-        140,
-        300,
+        24,
+        214,
+        224,
         74,
         !!this.tools.path.snap,
         this.tools.busy,
@@ -541,86 +666,15 @@ export class XRMenuModel {
         });
       });
       add("options", "Options", 436, 518, 280, 144, false, false, this.tools.contextLabel);
-    } else if (this.page === "layers") {
-      const layers = this.tools.port.layers();
-      const full = layerCapacity(layers.project.layerStack.layers).layers >= MAX_PROJECT_LAYERS;
-      add(
-        "new-layer",
-        "＋ Add New Layer",
-        40,
-        960,
-        524,
-        78,
-        false,
-        this.tools.busy || full,
-        full
-          ? `Maximum of ${MAX_PROJECT_LAYERS} layers reached`
-          : "Empty clay volume · 64³ · selects new layer",
-      );
-      add(
-        "merge-layers",
-        "Merge with…",
-        588,
-        960,
-        524,
-        78,
-        false,
-        this.tools.busy || full || layers.project.layerStack.layers.length < 2,
-      );
-      labels.push(
-        { text: "Select layer", x: 48, y: 174, width: 650, height: 38 },
-        { text: "Visibility", x: 728, y: 174, width: 176, height: 38 },
-        { text: "Lock", x: 944, y: 174, width: 168, height: 38 },
-      );
-      layers.project.layerStack.layers.forEach((layer, i) => {
-        const y = 216 + i * 94,
-          active = layer.id === layers.project.activeLayerId;
-        add(
-          `select:${layer.id}`,
-          layer.name,
-          40,
-          y,
-          664,
-          82,
-          active,
-          this.tools.busy,
-          `${active ? "✓ Active · " : ""}${volumeLabel(layer.volume)} · ${layer.operation === "union" ? "Union" : layer.operation === "difference" ? "Difference" : "Intersect"}`,
-        );
-        buttons[buttons.length - 1].colour = layers.display.colour(
-          layers.project.id,
-          layer.id,
-          layer.order,
-        );
-        add(
-          `visible:${layer.id}`,
-          layer.visible ? "Visible" : "Hidden",
-          720,
-          y,
-          176,
-          82,
-          layer.visible,
-          this.tools.busy,
-        );
-        add(
-          `locked:${layer.id}`,
-          layer.locked ? "Locked" : "Unlocked",
-          912,
-          y,
-          200,
-          82,
-          layer.locked,
-          this.tools.busy,
-        );
-      });
     } else {
-      add("tools", "‹ Tools", 40, 140, 240, 74);
+      add("tools", "‹ Tools", 40, 140, 206, 78);
       add(
         "snap-toggle",
         this.tools.path.snap ? "Snap 15° · On" : "Snap 15° · Off",
-        300,
+        264,
         140,
-        440,
-        74,
+        312,
+        78,
         !!this.tools.path.snap,
         this.tools.busy,
       );
@@ -628,8 +682,7 @@ export class XRMenuModel {
         pages = Math.max(1, Math.ceil(all.length / OPTIONS_PER_PAGE));
       this.optionPage = Math.min(this.optionPage, pages - 1);
 
-      add("prev", "‹", 788, 140, 144, 74, false, this.optionPage === 0);
-      add("next", "›", 948, 140, 164, 74, false, this.optionPage === pages - 1);
+      addVRPagination(buttons, labels, this.optionPage, pages, "prev", "next");
       all
         .slice(
           this.optionPage * OPTIONS_PER_PAGE,
@@ -639,25 +692,29 @@ export class XRMenuModel {
           const y = 244 + i * 150;
           if (option.id === "paint-colour") {
             labels.push({
-              text: `Paint colour · ${option.value}`,
+              text: "Colour",
               x: 56,
-              y: y - 16,
+              y,
               small: true,
               width: 1000,
-              height: 52,
+              height: 40,
             });
             PAINT_SWATCHES.forEach((colour, j) => {
               buttons.push({
                 id: `paint-swatch:${colour}`,
-                label: "",
+                label: PAINT_SWATCH_NAMES[j],
+                hint: `${PAINT_SWATCH_NAMES[j]} · ${colour}`,
                 colour,
                 disabled: option.disabled,
-                selected: this.tools.port.layers().paintColour === colour,
+                selected: option.value.toLowerCase() === colour,
                 rect: { x: 40 + j * 108, y: y + 42, width: 96, height: 88 },
               });
             });
             return;
           }
+          const hint = optionHints[option.id];
+          const blocked =
+            option.disabled && !option.readOnly ? this.optionBlocker(option.id) : undefined;
           if (option.action) {
             add(
               option.action,
@@ -668,56 +725,55 @@ export class XRMenuModel {
               136,
               false,
               option.disabled,
-              option.value,
+              option.value === "One Undo action" ? undefined : option.value,
             );
+            const button = buttons[buttons.length - 1];
+            button.hint = hint;
+            button.disabledReason = blocked;
             return;
           }
+          const rowWidth = option.readOnly ? 1040 : 724;
           labels.push(
-            { text: option.label, x: 56, y: y + 2, small: true, width: 724, height: 68 },
+            { text: option.label, x: 56, y: y + 16, small: true, width: rowWidth, height: 40 },
             {
               text: option.value,
               x: 56,
-              y: y + 72,
-              width: option.slider ? 280 : 724,
+              y: y + 60,
+              width: option.slider ? 280 : rowWidth,
               height: 76,
               value: true,
             },
           );
+          if (option.readOnly) return;
           if (option.slider)
             buttons.push({
               id: `slider:${option.id}`,
               label: "",
-              rect: { x: 380, y: y + 78, width: 380, height: 54 },
+              hint: hint ?? `Hold the trigger and drag to adjust ${option.label.toLowerCase()}`,
+              disabledReason: blocked,
+              rect: { x: 380, y: y + 44, width: 380, height: 84 },
               disabled: option.disabled,
               slider: option.slider,
             });
-          add(
-            option.stepActions?.decrease ?? `dec:${option.id}`,
-            "-",
-            812,
-            y + 22,
-            140,
-            92,
-            false,
-            !option.decrease,
-          );
-          add(
-            option.stepActions?.increase ?? `inc:${option.id}`,
-            "+",
-            972,
-            y + 22,
-            140,
-            92,
-            false,
-            !option.increase,
-          );
+          for (const step of ["decrease", "increase"] as const) {
+            const more = step === "increase";
+            buttons.push({
+              id: option.stepActions?.[step] ?? `${more ? "inc" : "dec"}:${option.id}`,
+              label: more ? "+" : "-",
+              hint: hint ?? `${option.label} · ${option.value}`,
+              disabledReason:
+                blocked ?? `${option.label} · ${more ? "Maximum" : "Minimum"} reached`,
+              rect: { x: more ? 972 : 812, y: y + 22, width: 140, height: 92 },
+              disabled: !option[step],
+            });
+          }
         });
     }
     return {
       title,
       subtitle:
         this.page === "tool-options"
-          ? `Page ${this.optionPage + 1} / ${Math.max(1, Math.ceil(this.tools.options().length / OPTIONS_PER_PAGE))} · Tool trigger selects`
+          ? this.optionStatus()
           : this.page === "layers"
             ? "Point with Tool Hand · trigger to select / toggle"
             : this.tools.workflowStatus,
@@ -771,8 +827,17 @@ export class XRMenuModel {
     );
   }
   activate(id: string, rendered?: MenuContent): void {
-    if (!this.request) return;
-    const button = (rendered ?? this.content()).buttons.find((b) => b.id === id);
+    if (!this.request || !this.checkPinnedLayer()) return;
+    if (rendered && rendered.layerVisit !== this.pinnedLayer?.visit) return;
+    // The ray can refer to an older frame. Recheck availability, selection and locks.
+    const favouriteAction = id.startsWith("favourite:");
+    const current =
+      favouriteAction || this.pinnedLayer ? this.content() : (rendered ?? this.content());
+    const button = current.buttons.find((b) => b.id === id);
+    if ((favouriteAction || this.pinnedLayer) && rendered) {
+      const aimed = rendered.buttons.find((b) => b.id === id);
+      if (!aimed || aimed.disabled || aimed.pinTarget !== button?.pinTarget) return;
+    }
     if (!button || button.disabled || (button.glyph && (this.tools.busy || this.palette.dragged))) {
       this.feedback =
         button?.glyph && this.tools.busy
@@ -783,22 +848,32 @@ export class XRMenuModel {
       return;
     }
     try {
+      if (favouriteAction) {
+        this.feedback = "";
+        this.hover = null;
+        if (id === "favourite:open") this.openFavourite();
+        else if (id === "favourite:edit") this.leavePanel("favourites");
+        else if (id === "favourite:pin" && button.pinTarget) this.favourites.save(button.pinTarget);
+        else if (id === "favourite:remove" || id.startsWith("favourite:pick:")) {
+          this.favourites.save(
+            id === "favourite:remove" ? null : id.slice("favourite:pick:".length),
+          );
+          this.leavePanel("tool-wheel");
+        }
+        return;
+      }
       const separator = id.indexOf(":"),
         action = separator < 0 ? id : id.slice(0, separator),
         value = id.slice(separator + 1);
       if (this.palette.activate(id)) {
-      } else if (id === "project") {
-        this.page = "world";
-        this.world.section = "project";
       } else if (id === "nav:layers") {
-        this.world.stopPrecision();
+        this.fromPin = false;
         this.page = "layers";
         this.palette.close();
-      } else if (id === "world" || id === "nav:references") {
+      } else if (id === "world" || id === "build" || id === "project" || id === "nav:references") {
+        this.fromPin = false;
         this.page = "world";
-        this.world.section = id === "world" ? "home" : "references";
-      } else if (id === "nav:personal-library") {
-        this.world.activate("project:shapes");
+        this.world.section = id === "world" ? "home" : id === "nav:references" ? "references" : id;
       } else if (this.page === "world" && this.world.activate(id)) {
       } else if (id === "ui-scale" || id === "world-ui-scale") {
         const l = this.tools.port.layers();
@@ -967,8 +1042,7 @@ export class XRMenuModel {
             this.tools.port.changed();
           });
       } else if (id === "tools") {
-        this.page = "tool-wheel";
-        this.optionPage = 0;
+        this.leavePanel("tool-wheel");
       } else if (id === "next") this.optionPage++;
       else if (id === "prev") this.optionPage--;
       else if (id === "new-layer") this.tools.createLayer();

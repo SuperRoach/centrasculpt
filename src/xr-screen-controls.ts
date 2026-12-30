@@ -1,7 +1,7 @@
 import { BRUSH_RADIUS_LIMITS } from "./brush-settings";
 import type { EditorToolState } from "./editor-tool-state";
 import { setFluidCaption } from "./fluid-interface";
-import { PAINT_SWATCHES } from "./sculpt-paint";
+import { PAINT_SWATCHES, PAINT_SWATCH_NAMES as swatches } from "./sculpt-paint";
 import { viewIcon } from "./view-controls";
 import { toolIcon } from "./viewport-tools";
 import type { ScreenMoveMode } from "./xr-screen-move";
@@ -29,18 +29,6 @@ export function touchRadius(radius: number, spacing: number) {
   return 2 * spacing + fraction * (Math.max(max, 6 * spacing) - 2 * spacing);
 }
 
-const swatches = [
-  "Red",
-  "Orange",
-  "Yellow",
-  "Green",
-  "Blue",
-  "Purple",
-  "Pink",
-  "White",
-  "Black",
-  "Sage",
-];
 const slider = (name: string, label: string) =>
   `<label class="xr-slider"><span>${label}</span><input type="range" data-field="${name}" aria-label="${label}" min="0.01" max="1" step="0.01"><span></span></label>`;
 

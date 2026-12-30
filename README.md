@@ -16,7 +16,7 @@ its hole, PCB and base. Open `work/phase-15/semantics/USB-housing.form`
 in Layers or inspect the accompanying `model.json`.
 
 For [visual inspection](docs/PHASE_15_INTELLIGENT_MODELLING.md#1512--desktop-and-webxr-visual-inspection),
-open **Build → Assembly → Visual inspection** on desktop or **World → Visual inspection**
+open **Build → Assembly → Visual inspection** on desktop or **Build → Visual inspection**
 in WebXR. Point at a wall to measure it. Choose a thickness map, clearance
 check, section or design review and run it on demand. Choose **Sculpt**
 or release the Support stick in VR to return to the same brush.

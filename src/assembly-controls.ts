@@ -33,7 +33,8 @@ import type { IndependentLayers } from "./independent-layers";
 import { pickVisibleLayer } from "./layer-picking";
 import { ModellingAPI, type ModellingCommand, type PartMetadata } from "./modelling-api";
 import type { XRControllerState } from "./xr-input";
-import type { MenuContent } from "./xr-menu-model";
+import type { MenuButton, MenuContent } from "./xr-menu-model";
+import { xrNumberPad } from "./xr-number-pad";
 export const CONNECTOR_LABELS = {
   pegDiameterMM: "Peg diameter",
   pegLengthMM: "Peg length",
@@ -711,104 +712,126 @@ export class AssemblyControls {
       }
     }
   }
-  content(): MenuContent {
+  openRoot(): void {
+    this.open = true;
+    this.field = this.entry = "";
+    this.alignmentPage = this.morePage = this.connectorPage = this.connectorAdvanced = false;
+  }
+  content(back?: MenuButton): MenuContent {
     if (this.picking || this.checking || this.generatingConnector)
       return {
         title: this.interactionTitle.toUpperCase(),
-        subtitle: this.partA ? this.pairLabel : "Tap two layers in the scene",
+        subtitle: this.partA ? this.pairLabel : "Release the stick, then pick two layers",
         buttons: [
+          ...(back ? [back] : []),
           {
             id: "assembly:cancel",
-            label: "Cancel",
+            label: "Cancel selection",
             rect: { x: 40, y: 244, width: 1072, height: 104 },
           },
         ],
         labels: [],
-        footer: this.status,
+        footer: this.status.replace(" Escape cancels.", ""),
       };
     const buttons: MenuContent["buttons"] = [];
-    const add = (action: string, label: string, i: number) =>
+    const add = (action: string, label: string, i: number, detail?: string) => {
+      if (back) {
+        if (i === 0) {
+          buttons.push(action === "home" ? back : { ...back, id: `assembly:${action}`, label });
+          return;
+        }
+        i--;
+      }
       buttons.push({
         id: `assembly:${action}`,
         label,
+        detail,
         disabled: action !== "cancel" && (this.pending || !this.layers().recoveryReady),
-        rect: { x: 40 + (i % 2) * 548, y: 244 + Math.floor(i / 2) * 116, width: 524, height: 104 },
+        rect: { x: 40 + (i % 2) * 548, y: 244 + Math.floor(i / 2) * 112, width: 524, height: 100 },
       });
+    };
     if (this.field) {
-      ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0", ".", "-", "back", "apply"].forEach(
-        (key, i) => {
-          add(`key:${key}`, key, i);
-        },
+      const field = this.field;
+      const label =
+        field === "clearanceMM"
+          ? "Desired gap · mm"
+          : /^[pr][xyz]$/.test(field)
+            ? `${field[0] === "r" ? "Rotation" : "Position"} ${field[1].toUpperCase()} · ${field[0] === "r" ? "degrees" : "mm"}`
+            : `${field
+                .replace(/MM$/, "")
+                .replace(/([A-Z])/g, " $1")
+                .replace(/^./, (c) => c.toUpperCase())} · mm`;
+      return xrNumberPad(
+        "assembly",
+        "ASSEMBLY & FIT",
+        label,
+        this.entry,
+        this.feedback,
+        this.pending || !this.layers().recoveryReady,
       );
-    } else {
-      add("home", "‹ Primitives", 0);
-      add("pick-fit", "Check fit · tap two layers", 1);
-      add("field:clearanceMM", `Desired gap · ${this.clearanceMM} mm`, 2);
-      add("pick-pair", "Choose layers for connector / alignment", 3);
-      add("connectors", "Peg & socket…", 4);
-      add("alignment", "Alignment…", 5);
-      add("more", "Parts & export…", 6);
-      if (this.picking || this.checking) add("cancel", "Cancel selection / check", 7);
-      if (this.alignmentPage) {
+    }
+    add("home", "‹ Primitives", 0);
+    add("pick-fit", "Check fit", 1, "Pick two layers");
+    add("field:clearanceMM", `Desired gap · ${this.clearanceMM} mm`, 2);
+    add("pick-pair", "Choose layers", 3, "For a connector or alignment");
+    add("connectors", "Peg & socket…", 4);
+    add("alignment", "Alignment…", 5);
+    add("more", "Parts & export…", 6);
+    if (this.alignmentPage) {
+      buttons.splice(0);
+      add("alignment", "‹ Assembly", 0);
+      add("pick-pair", "Tap two layers", 1);
+      add("axis", `Axis · ${this.axis.toUpperCase()}`, 2);
+      add("offset", `Offset · ${this.offsetMM} mm`, 3);
+      add("centres", "Align centres", 4);
+      add("faces", "Align bounding faces", 5);
+      add("axes", "Align axes", 6);
+      add("normal", `Oppose normals · ${this.matchNormal ? "on" : "off"}`, 7);
+    }
+    if (this.morePage) {
+      buttons.splice(0);
+      add("more", "‹ Assembly", 0);
+      add("define", "Make selected a printable part", 13);
+      add("connectors", "Connector dimensions…", 1);
+      add("select", "Select A · rename in Layers", 2);
+      add("visible", "Show / hide A", 3);
+      add("locked", "Lock / unlock A", 4);
+      add("export", "Export A STL + print report", 5);
+      add("export-all", "Export visible parts separately", 6);
+      add("preview", "Preview assembly", 7);
+      add("detach", "Detach selected", 8);
+      add("remove", "Remove A boundary", 9);
+      add("cancel", "Cancel work", 10);
+      add("quality", `STL quality · ${this.exportQuality}`, 11);
+      add("end-preview", "Exit assembly preview", 12);
+    }
+    if (this.connectorPage) {
+      buttons.splice(0);
+      add("connectors", "‹ Assembly", 0);
+      add("place-connector", "Place peg & socket", 1, "Pick layers, then the joint");
+      add("field:pegDiameterMM", `Peg diameter · ${this.connector.pegDiameterMM} mm`, 2);
+      add("field:pegLengthMM", `Peg length · ${this.connector.pegLengthMM} mm`, 3);
+      add("field:radialClearanceMM", `Clearance · ${this.connector.radialClearanceMM} mm`, 4);
+      add("connector-advanced", "Advanced…", 5, "Sizes and numeric placement");
+      if (this.connectorAdvanced) {
         buttons.splice(0);
-        add("alignment", "‹ Assembly", 0);
-        add("pick-pair", "Tap two layers", 1);
-        add("axis", `Axis · ${this.axis.toUpperCase()}`, 2);
-        add("offset", `Offset · ${this.offsetMM} mm`, 3);
-        add("centres", "Align centres", 4);
-        add("faces", "Align bounding faces", 5);
-        add("axes", "Align axes", 6);
-        add("normal", `Oppose normals · ${this.matchNormal ? "on" : "off"}`, 7);
-      }
-      if (this.morePage) {
-        buttons.splice(0);
-        add("more", "‹ Assembly", 0);
-        add("define", "Make selected a printable part", 13);
-        add("connectors", "Connector dimensions…", 1);
-        add("select", "Select A · rename in Layers", 2);
-        add("visible", "Show / hide A", 3);
-        add("locked", "Lock / unlock A", 4);
-        add("export", "Export A STL + print report", 5);
-        add("export-all", "Export visible parts separately", 6);
-        add("preview", "Preview assembly", 7);
-        add("detach", "Detach selected", 8);
-        add("remove", "Remove A boundary", 9);
-        add("cancel", "Cancel work", 10);
-        add("quality", `STL quality · ${this.exportQuality}`, 11);
-        add("end-preview", "Exit assembly preview", 12);
-      }
-      if (this.connectorPage) {
-        buttons.splice(0);
-        add("connectors", "‹ Assembly", 0);
-        add("place-connector", "Place peg & socket · tap layers, then joint", 1);
-        add("field:pegDiameterMM", `Peg diameter · ${this.connector.pegDiameterMM} mm`, 2);
-        add("field:pegLengthMM", `Peg length · ${this.connector.pegLengthMM} mm`, 3);
-        add("field:radialClearanceMM", `Clearance · ${this.connector.radialClearanceMM} mm`, 4);
-        add("connector-advanced", "Advanced sizes / numeric placement…", 5);
-        if (this.connectorAdvanced) {
-          buttons.splice(0);
-          add("connector-advanced", "‹ Peg & socket", 0);
-          for (const [i, key] of ["px", "py", "pz", "rx", "ry", "rz"].entries())
-            add(
-              `field:${key}`,
-              `${key[0] === "p" ? "Position mm" : "Rotation degrees"} ${key[1].toUpperCase()}`,
-              i + 1,
-            );
+        add("connector-advanced", "‹ Peg & socket", 0);
+        for (const [i, key] of ["px", "py", "pz", "rx", "ry", "rz"].entries())
           add(
-            "field:socketDiameterMM",
-            `Socket diameter · ${this.connector.socketDiameterMM} mm`,
-            7,
+            `field:${key}`,
+            `${key[0] === "p" ? "Position mm" : "Rotation degrees"} ${key[1].toUpperCase()}`,
+            i + 1,
           );
-          add("field:socketDepthMM", `Socket depth · ${this.connector.socketDepthMM} mm`, 8);
-          add("pick-pair", "Pick layers only", 9);
-          add("connector", "Create at numeric position", 10);
-          add("match-socket", "Use matching socket sizes", 11);
-        }
+        add("field:socketDiameterMM", `Socket diameter · ${this.connector.socketDiameterMM} mm`, 7);
+        add("field:socketDepthMM", `Socket depth · ${this.connector.socketDepthMM} mm`, 8);
+        add("pick-pair", "Pick layers only", 9);
+        add("connector", "Create at numeric position", 10);
+        add("match-socket", "Use matching socket sizes", 11);
       }
     }
     return {
-      title: "ASSEMBLY / FIT",
-      subtitle: "Independent printable parts · physical millimetres · approximate inspection",
+      title: back ? "ASSEMBLY & FIT" : "ASSEMBLY / FIT",
+      subtitle: "Printable parts · approximate fit in mm",
       buttons,
       labels: [],
       footer: this.status,
@@ -822,6 +845,7 @@ export class AssemblyControls {
     if (!id.startsWith("assembly:")) return false;
     const action = id.slice(9);
     if (action === "home") this.open = false;
+    else if (action === "cancel-field") this.field = this.entry = "";
     else if (action === "a" || action === "b") {
       const key = action === "a" ? "partA" : "partB",
         parts = this.parts;

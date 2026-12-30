@@ -5,6 +5,7 @@ import { EditorToolState, VR_WHEEL_TOOLS } from "../work/test-build/editor-tool-
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { InputOwnership } from "../work/test-build/interaction.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
+import { PrecisionTools } from "../work/test-build/precision-tools.mjs";
 import {
   MAX_PROJECT_LAYERS,
   openSculptProject,
@@ -163,7 +164,8 @@ test("radial and rectangular hit tests align with every visible target, includin
       const id = `tool:${definition.id}`;
       assert.equal(m.hit(...buttonPoint(m, id)), id);
     }
-    assert.equal(m.hit(1100, 1050), "project");
+    assert.equal(m.hit(...buttonPoint(m, "project")), "project");
+    assert.equal(m.hit(1100, 1050), "favourite:edit", "pin a section in the last slot");
     assert.equal(m.hit(576, 554), "options");
     assert.equal(m.hit(576, 626), "options");
     for (const point of [
@@ -364,6 +366,7 @@ test("Layers panel selects visible, hidden or locked rows and toggles flags usin
       m = f.model;
     m.setRequest("layers");
     assert.equal(m.content().buttons.length, 20);
+    assert.equal(m.hit(...buttonPoint(m, "tools")), "tools");
     m.activate(`select:${first.id}`);
     assert.equal(f.layers.project.activeLayerId, first.id);
     assert(m.content().buttons.find((b) => b.id === `select:${first.id}`).selected);
@@ -842,7 +845,9 @@ test("eight layer rows, paginated options and radial targets stay within the usa
   try {
     for (let i = 1; i < 8; i++) f.layers.create(64);
     f.model.setRequest("layers");
-    assert.equal(f.model.content().buttons.length, 30);
+    const entries = f.model.content().buttons.filter((b) => b.layerInfo);
+    assert.equal(entries.length, 8);
+    assert(entries.every((b) => b.rect.width >= 600));
     for (const button of f.model.content().buttons) {
       const r = button.rect;
       assert(r.x >= 0 && r.x + r.width <= MENU_SIZE);
@@ -1452,7 +1457,7 @@ test("tool stick scrolls continuously within bounds and ignores horizontal input
     f = fixture();
   let view;
   try {
-    for (let i = 1; i < 5; i++) f.layers.create(64);
+    for (let i = 1; i < 9; i++) f.layers.create(64);
     view = new XRMenuView(f.model);
     new Group().add(view.mesh);
     view.place({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0, w: 1 });
@@ -1496,7 +1501,7 @@ test("scroll viewport hides paging controls and clips hit targets; no overflow h
     assert(content.scroll.max > 0);
     const last = f.layers.project.layerStack.layers.at(-1),
       offscreen = content.buttons.find((b) => b.id === `select:${last.id}`);
-    assert(offscreen.rect.y > 896);
+    assert(offscreen.rect.y > offscreen.clip.y + offscreen.clip.height);
     assert.equal(f.model.hit(offscreen.rect.x + 10, offscreen.rect.y + 10, content), null);
     view.scrollOffset = content.scroll.max;
     content = view.menuContent();
@@ -1612,10 +1617,15 @@ test("VR library scrolls all thumbnail rows, clips ray targets and resets on det
   }
 });
 
-test("icon navigation uses the palette, immersive reference tools and guarded Personal Shapes handoff", async () => {
+test("all wheel shortcuts stay in VR and only Project offers a guarded My Shapes handoff", async () => {
   const calls = [];
   let finish;
+  const browser = new ProjectBrowser(
+    { list: async () => [] },
+    { key: () => "initial", ready: () => true, changed() {} },
+  );
   const f = fixture({
+      projectBrowser: browser,
       references: { selected: null },
       importReferences: () => calls.push("import"),
       projectAction: (action) => {
@@ -1634,10 +1644,11 @@ test("icon navigation uses the palette, immersive reference tools and guarded Pe
       ["tool:mask", "Mask", "mask"],
       ["tool:paint", "Paint", "paint"],
       ["project", "Project", "project"],
+      ["favourite:edit", "Pin section", "pin"],
       ["nav:layers", "Layers", "layers"],
       ["world", "World", "world"],
+      ["build", "Build", "build"],
       ["nav:references", "References", "references"],
-      ["nav:personal-library", "Personal Library", "personal-library"],
     ]) {
       const button = wheel.buttons.find((b) => b.id === id);
       assert.equal(button.label, label);
@@ -1645,35 +1656,302 @@ test("icon navigation uses the palette, immersive reference tools and guarded Pe
       assert(button.colour && button.detail);
       assert.equal(model.hit(...buttonPoint(model, id)), id);
     }
-    model.activate("nav:layers");
-    assert(model.layerSelectionActive);
-    assert(model.content().buttons.find((b) => b.id === "nav:layers").selected);
-    model.activate("world");
-    assert.equal(model.page, "world");
-    assert.equal(model.world.section, "home");
-    model.activate("nav:references");
-    assert.equal(model.world.section, "references");
-    assert(model.content().buttons.find((b) => b.id === "nav:references").selected);
+    const shortcuts = ["nav:layers", "nav:references", "world", "build"];
+    for (const id of ["nav:layers", "world", "build", "nav:references"]) {
+      const menu = model.content();
+      assert.deepEqual(
+        menu.buttons.filter((b) => shortcuts.includes(b.id)).map((b) => b.id),
+        shortcuts,
+      );
+      assert(!menu.buttons.some((b) => /My Shapes|personal-library/.test(b.label + b.id)));
+      model.activate(id);
+      assert(model.content().buttons.find((b) => b.id === id).selected, id);
+    }
+    assert.deepEqual(calls, []);
     model.activate("reference-import");
     assert.deepEqual(calls, ["import"]);
+    model.activate("tools");
+    model.activate("project");
+    assert.equal(model.world.section, "project");
+    const project = model.content();
+    const shapes = project.buttons.find((b) => b.id === "project:shapes");
+    assert.equal(shapes.label, "My Shapes");
+    assert.match(shapes.detail, /Exits VR/);
+    assert.equal(model.hit(...buttonPoint(model, shapes.id)), shapes.id);
     f.busy = true;
-    model.activate("nav:personal-library");
-    assert.deepEqual(calls, ["import"]);
+    model.activate(shapes.id, project);
     f.busy = false;
-    model.activate("nav:personal-library");
-    model.activate("nav:personal-library");
+    browser.form = "new";
+    model.activate(shapes.id, project);
+    browser.form = null;
+    model.activate("tools");
+    model.activate("build");
+    model.activate(shapes.id, project);
+    assert.deepEqual(calls, ["import"]);
+    model.activate("tools");
+    model.activate("project");
+    model.activate(shapes.id, project);
+    model.activate(shapes.id, project);
+    assert(model.content().buttons.find((b) => b.id === shapes.id).disabled);
     assert.deepEqual(calls, ["import", "shapes"]);
     finish();
     await Promise.resolve();
     preview.setRequest("layers");
-    for (const id of ["nav:references", "nav:personal-library"]) {
-      const button = preview.content().buttons.find((b) => b.id === id);
-      assert(button.disabled);
-      preview.activate(id);
-      assert.equal(preview.page, "layers");
-    }
+    assert(preview.content().buttons.find((b) => b.id === "nav:references").disabled);
+    preview.activate("build");
+    assert(
+      preview
+        .content()
+        .buttons.filter((b) => b.id.startsWith("build:"))
+        .every((b) => b.disabled),
+    );
     assert.equal(f.layers.undoCount, 0);
   } finally {
+    f.dispose();
+  }
+});
+
+test("The fixed favourite opens only section roots, with one press back to Tools", (t) => {
+  const port = {
+    projectAction: () => assert.fail("No browser handoff"),
+    diagnostics: () => false,
+    performance: () => false,
+    inspection: {
+      active: false,
+      open() {
+        this.active = true;
+      },
+      close() {
+        this.active = false;
+      },
+      controls: () => ({
+        status: "Ready",
+        actions: Array.from({ length: 12 }, (_, i) => ({ id: String(i), label: String(i) })),
+      }),
+    },
+  };
+  const f = fixture(port);
+  const precision = new PrecisionTools(() => f.layers);
+  port.precision = precision;
+  t.after(() => {
+    precision.dispose();
+    f.dispose();
+  });
+  const { model } = f;
+  const choose = (id) => {
+    const panel = model.content();
+    const button = panel.buttons.find((b) => b.id === id);
+    assert(button && !button.disabled, `${panel.title} → ${id}`);
+    assert.equal(model.hit(...buttonPoint(model, id)), id);
+    const before = f.changed;
+    model.activate(id, panel);
+    if (id.startsWith("favourite:")) assert.equal(f.changed, before, id);
+  };
+  const checkLayout = () => {
+    const buttons = model.content().buttons.filter((b) => b.rect);
+    for (const [i, b] of buttons.entries()) {
+      const r = b.rect;
+      assert(r.x >= 0 && r.x + r.width <= MENU_SIZE && r.y + r.height <= 1040, b.id);
+      for (const other of buttons.slice(i + 1)) {
+        const s = other.rect;
+        assert(
+          r.x + r.width <= s.x ||
+            s.x + s.width <= r.x ||
+            r.y + r.height <= s.y ||
+            s.y + s.height <= r.y,
+          `${b.id} overlaps ${other.id}`,
+        );
+      }
+    }
+  };
+  precision.sync();
+  model.setRequest("tool-wheel");
+  const slot = buttonPoint(model, "favourite:edit");
+  choose("favourite:edit");
+  checkLayout();
+  const picks = model.content().buttons.filter((b) => b.id.startsWith("favourite:pick:"));
+  assert.equal(picks.length, 15);
+  assert(picks.every((b) => /^favourite:pick:(layers$|world:|build:)/.test(b.id)));
+  for (const pick of picks) {
+    choose(pick.id);
+    assert.equal(model.page, "tool-wheel");
+    assert.equal(model.hit(...slot), "favourite:open");
+    assert.equal(model.content().buttons.find((b) => b.id === "favourite:open").label, pick.label);
+    choose("favourite:open");
+    assert.equal(model.content().title, pick.label.toUpperCase());
+    checkLayout();
+    if (pick.id.endsWith(":measure")) {
+      choose("precision:annotations");
+      assert(!model.content().buttons.some((b) => b.id.startsWith("favourite:")));
+      choose("precision:home");
+    }
+    choose("tools");
+    assert.equal(model.page, "tool-wheel");
+    assert(!port.inspection.active);
+    choose("favourite:open");
+    choose("favourite:edit");
+    assert(!port.inspection.active);
+    assert(model.content().buttons.find((b) => b.id === pick.id).selected);
+  }
+  choose("favourite:remove");
+  assert.equal(model.hit(...slot), "favourite:edit");
+  assert.equal(precision.active, 0);
+  assert.equal(f.layers.undoCount, 0);
+});
+
+test("Pin to wheel remembers one section in this profile and ignores stale or busy actions", (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const saved = new Map();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, value),
+      removeItem: (key) => saved.delete(key),
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const f = fixture();
+  t.after(f.dispose);
+  const m = f.model;
+  m.setRequest("tool-wheel");
+  m.activate("world");
+  m.activate("world:lighting");
+  const lighting = m.content();
+  f.busy = true;
+  m.activate("favourite:pin", lighting);
+  assert.equal(saved.size, 0);
+  f.busy = false;
+  m.activate("favourite:pin", lighting);
+  assert.deepEqual([...saved], [["pliant.xr.favourite", "world:lighting"]]);
+  assert(m.content().buttons.find((b) => b.id === "favourite:edit").selected);
+  const restored = new XRMenuModel(f.tools);
+  restored.setRequest("tool-wheel");
+  const wheel = restored.content();
+  f.busy = true;
+  restored.activate("favourite:open", wheel);
+  assert.equal(restored.page, "tool-wheel");
+  f.busy = false;
+  restored.activate("favourite:open");
+  assert.equal(restored.content().title, "LIGHTING");
+  restored.activate("favourite:edit");
+  restored.activate("favourite:pick:layers");
+  assert.deepEqual([...saved.values()], ["layers"]);
+  restored.activate("favourite:open", wheel);
+  assert.equal(restored.page, "tool-wheel");
+  restored.activate("favourite:open");
+  restored.activate("favourite:edit");
+  restored.activate("favourite:remove");
+  assert.equal(saved.size, 0);
+  for (const id of ["project:shapes", "world:gone", "build:measure"]) {
+    saved.set("pliant.xr.favourite", id);
+    const unavailable = new XRMenuModel(f.tools);
+    unavailable.setRequest("tool-wheel");
+    assert.match(
+      unavailable.content().buttons.find((b) => b.id === "favourite:edit").hint,
+      /available/i,
+    );
+    unavailable.activate("favourite:edit");
+    unavailable.activate("favourite:pick:build:measure");
+    assert.equal(unavailable.page, "favourites");
+    unavailable.activate("favourite:pick:world:lighting");
+    assert.equal(saved.get("pliant.xr.favourite"), "world:lighting");
+  }
+  assert.equal(f.changed, 0);
+});
+
+test("A pin stays usable with blocked browser storage and can be removed in memory", (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new Error("Blocked");
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const f = fixture();
+  t.after(f.dispose);
+  const { model } = f;
+  model.setRequest("layers");
+  model.activate(`hier:node:${f.layers.project.activeLayerId}`);
+  model.activate("favourite:pin");
+  model.setRequest(null);
+  model.setRequest("tool-wheel");
+  model.activate("favourite:open");
+  assert.equal(model.content().title, "LAYER OPTIONS");
+  model.activate("favourite:edit");
+  model.activate("favourite:remove");
+  assert.equal(model.hit(1100, 1050), "favourite:edit");
+});
+
+test("World keeps the workspace controls and Build opens each modelling panel directly", () => {
+  const port = {},
+    f = fixture(port);
+  const { model } = f;
+  const precision = new PrecisionTools(() => f.layers);
+  port.precision = precision;
+  const tap = (id) => {
+    assert.equal(model.hit(...buttonPoint(model, id)), id);
+    model.activate(id);
+  };
+  try {
+    precision.sync();
+    model.setRequest("tool-wheel");
+    tap("world");
+    assert.deepEqual(
+      model
+        .content()
+        .buttons.filter((b) => b.id.startsWith("world:"))
+        .map((b) => b.label),
+      ["Environment", "Background & grid", "Lighting", "Mirror & snap", "Turntable", "Preferences"],
+    );
+    tap("world:lighting");
+    assert(model.content().buttons.some((b) => b.id === "world:inspection"));
+    tap("world:home");
+    tap("build");
+    const build = model.content();
+    assert.equal(build.buttons.filter((b) => b.id.startsWith("build:")).length, 8);
+    f.busy = true;
+    model.activate("build:enclosure", build);
+    assert.equal(model.world.section, "build");
+    f.busy = false;
+    for (const id of [
+      "measure",
+      "transform",
+      "shapes",
+      "array",
+      "assembly",
+      "settings",
+      "enclosure",
+    ]) {
+      const card = build.buttons.find((b) => b.id === `build:${id}`);
+      tap(card.id);
+      assert.equal(model.content().title, card.label.toUpperCase());
+      tap("build:back");
+      assert.equal(model.content().title, "BUILD");
+    }
+    tap("build:transform");
+    tap("precision:field:px");
+    tap("precision:key:5");
+    model.setRequest(null);
+    model.setRequest("tool-wheel");
+    tap("build");
+    tap("build:enclosure");
+    assert.equal(model.content().title, "ENCLOSURE");
+    tap("enclosure:field:clearanceMm");
+    tap("enclosure:cancel-field");
+    assert.equal(model.content().title, "ENCLOSURE");
+    tap("build:back");
+    assert.equal(model.content().title, "BUILD");
+    assert.equal(f.layers.undoCount, 0);
+  } finally {
+    precision.dispose();
     f.dispose();
   }
 });

@@ -28,6 +28,9 @@ import {
 import { XRMenuView } from "../work/test-build/xr-menu-view.mjs";
 import { XRPerformancePanel } from "../work/test-build/xr-performance.mjs";
 import {
+  drawVRCardText,
+  drawVRIconLabel,
+  drawVRInlineIconLabel,
   layoutVRText,
   VR_UI,
   VR_UI_SCALES,
@@ -137,6 +140,12 @@ test("floating wheel preserves all nine visible radial sectors, boundaries, tran
     f.model.setRequest("tool-wheel");
     assert.equal(EDITOR_TOOLS.length, 14);
     assert.equal(VR_WHEEL_TOOLS.length, 9);
+    for (const { id, rect: r } of f.model.content().buttons) {
+      if (!r || id === "options") continue;
+      const dx = Math.max(r.x - WHEEL.x, WHEEL.x - r.x - r.width, 0);
+      const dy = Math.max(r.y - WHEEL.y, WHEEL.y - r.y - r.height, 0);
+      assert(Math.hypot(dx, dy) > WHEEL.outer, `${id} covers a radial sector`);
+    }
     for (let i = 0; i < VR_WHEEL_TOOLS.length; i++) {
       const angle = -Math.PI / 2 + (i * Math.PI * 2) / VR_WHEEL_TOOLS.length;
       for (const r of [WHEEL.inner + 0.01, 250, WHEEL.outer - 0.01])
@@ -177,6 +186,80 @@ test("floating wheel preserves all nine visible radial sectors, boundaries, tran
     f.dispose();
   }
 });
+test("icon and caption stay centred as a unit when a label wraps", () => {
+  const box = { x: 95, y: 41, width: 156, height: 118 };
+  for (const label of ["Brush", "Edit Spline"]) {
+    const rows = [];
+    const ctx = canvasContext({ fillText: (text, x, y) => rows.push({ text, x, y }) });
+    let icon;
+    drawVRIconLabel(ctx, box, label, VR_UI.radial, VR_UI.text, 50, (x, y, size) => {
+      icon = { x, y, size };
+    });
+    assert.equal(rows.map((row) => row.text).join(" "), label);
+    assert.equal(icon.x, box.x + box.width / 2);
+    assert(rows.every((row) => row.x === icon.x));
+    const above = icon.y - icon.size / 2 - box.y;
+    const below = box.y + box.height - (rows.at(-1).y + VR_UI.radial * 1.05);
+    assert(above >= 6 && Math.abs(above - below) < 0.01);
+    assert(icon.size > 0 && icon.y + icon.size / 2 < rows[0].y);
+  }
+});
+test("wheel captions and labelled navigation icons stay centred as a unit", () => {
+  const c = canvas(),
+    f = fixture(),
+    view = new XRMenuView(f.model);
+  const icons = new Map();
+  const draw = view.icon.bind(view);
+  view.icon = (id, x, y, colour, size) => {
+    icons.set(id, { x, y, size });
+    draw(id, x, y, colour, size);
+  };
+  try {
+    view.place(new Vector3(), new Quaternion());
+    for (const request of ["tool-wheel", "layers", "world"]) {
+      icons.clear();
+      c.calls.length = 0;
+      view.update(request, undefined, undefined, 0, true);
+      for (const button of f.model.content().buttons.filter((b) => b.glyph)) {
+        const icon = icons.get(button.glyph),
+          [cx, cy] = center(button);
+        const label = c.calls.find(
+          (call) => call.kind === "text" && call.text === button.label && call.y === cy,
+        );
+        assert(label, button.label);
+        const width = button.label.length * VR_UI.detail * 0.52;
+        const left = icon.x - icon.size / 2,
+          right = label.x + width;
+        assert.equal(icon.y, cy);
+        assert(Math.abs((left + right) / 2 - cx) < 0.01, button.glyph);
+        assert(left > button.rect.x && right < button.rect.x + button.rect.width);
+        assert(label.x > icon.x + icon.size / 2);
+      }
+      assert(icons.has("world"));
+      if (request !== "tool-wheel") continue;
+      const captions = c.calls.filter(
+        (call) => call.kind === "text" && call.font === `600 ${VR_UI.radial}px sans-serif`,
+      );
+      assert.equal(captions.length, VR_WHEEL_TOOLS.length);
+      for (const [i, tool] of VR_WHEEL_TOOLS.entries()) {
+        const icon = icons.get(tool.id),
+          label = captions[i];
+        const angle = -Math.PI / 2 + (i * Math.PI * 2) / VR_WHEEL_TOOLS.length;
+        const x = WHEEL.x + Math.cos(angle) * WHEEL.labelRadius;
+        const y = WHEEL.y + Math.sin(angle) * WHEEL.labelRadius;
+        assert(Math.abs(icon.x - x) < 0.01 && icon.x === label.x, tool.id);
+        const top = icon.y - icon.size / 2;
+        const bottom = label.y + VR_UI.radial * 1.05;
+        assert(Math.abs((top + bottom) / 2 - y) < 0.01, tool.id);
+        assert(top > y - 59 && bottom < y + 59 && label.y > icon.y + icon.size / 2, tool.id);
+      }
+    }
+  } finally {
+    view.dispose();
+    f.dispose();
+    c.restore();
+  }
+});
 test("wheel drawing clears alpha and omits the full panel backing; rectangular palettes keep rounded backing", () => {
   const c = canvas(),
     f = fixture(),
@@ -197,6 +280,158 @@ test("wheel drawing clears alpha and omits the full panel backing; rectangular p
     view.dispose();
     f.dispose();
     c.restore();
+  }
+});
+test("two-line shortcuts stay centred and long names leave room for warnings", () => {
+  const rows = [];
+  const ctx = canvasContext({
+    fillText(text, x, y) {
+      rows.push({ text, x, y });
+    },
+  });
+  const box = { x: 40, y: 140, width: 250, height: 78 };
+  for (const name of ["Precision settings", "Visual inspection", "Exact transforms"]) {
+    rows.length = 0;
+    drawVRInlineIconLabel(ctx, box, name, VR_UI.text, (x, y, size) => {
+      assert(x - size / 2 >= box.x);
+      assert.equal(y, box.y + box.height / 2);
+    });
+    assert.equal(rows.map((r) => r.text).join(" "), name);
+    for (const row of rows) {
+      assert(row.x + ctx.measureText(row.text).width <= box.x + box.width);
+      assert(row.y - VR_UI.detail / 2 >= box.y && row.y + VR_UI.detail / 2 <= box.y + box.height);
+    }
+  }
+  rows.length = 0;
+  drawVRCardText(
+    ctx,
+    { ...box, width: 566, height: 82 },
+    "x".repeat(128),
+    undefined,
+    VR_UI.label,
+    VR_UI.text,
+    VR_UI.muted,
+    "left",
+  );
+  assert.equal(rows.length, 2);
+  assert(rows.every((r) => r.x === box.x && r.y >= box.y && r.y + VR_UI.label <= box.y + 82));
+  rows.length = 0;
+  drawVRCardText(ctx, box, "x".repeat(128), "Exits VR", VR_UI.label, VR_UI.text, VR_UI.warning);
+  assert.equal(rows.at(-1).text, "Exits VR");
+  assert(rows.at(-1).y + VR_UI.detail <= box.y + box.height);
+});
+test("Layers fits eight full rows with icon-only locks and eyes and returns to the same row after Options", (t) => {
+  const c = canvas(),
+    f = fixture(),
+    view = new XRMenuView(f.model);
+  t.after(() => {
+    view.dispose();
+    f.dispose();
+    c.restore();
+  });
+  for (let i = 1; i < 10; i++) f.layers.create(64);
+  f.model.setRequest("layers");
+  const visibleRows = (content) =>
+    content.buttons.filter(
+      (b) =>
+        b.layerInfo && b.rect.y >= b.clip.y && b.rect.y + b.rect.height <= b.clip.y + b.clip.height,
+    );
+  const start = view.menuContent();
+  assert.equal(visibleRows(start).length, 8);
+  assert(visibleRows(start).every((row) => row.rect.width >= 600));
+  view.scrollOffset = start.scroll.max;
+  const end = view.menuContent();
+  assert.equal(visibleRows(end).length, 8);
+  const last = visibleRows(end).at(-1);
+  assert.notEqual(last.id, visibleRows(start).at(-1).id);
+  const id = last.id.slice("select:".length);
+  for (const target of ["visible", "locked"]) {
+    const b = end.buttons.find((b) => b.id === target + ":" + id);
+    assert.equal(f.model.hit(...center(b), end), b.id);
+    assert(b.hint && b.label);
+    view.button(b);
+  }
+  assert(!c.calls.some((call) => call.kind === "text"));
+  f.model.activate("hier:node:" + id, end);
+  const options = view.menuContent();
+  assert(!options.scroll);
+  f.model.activate("hier:list", options);
+  assert.equal(visibleRows(view.menuContent()).at(-1).id, last.id);
+  view.close();
+  f.model.setRequest("layers");
+  assert.equal(view.menuContent().scroll.offset, 0);
+});
+test("Reference tiles clip the upright image, align state labels and keep the filename if the bitmap closes", (t) => {
+  const c = canvas(),
+    f = fixture(),
+    view = new XRMenuView(f.model);
+  t.after(() => {
+    view.dispose();
+    f.dispose();
+    c.restore();
+  });
+  const bitmap = { width: 1200, height: 900 },
+    button = {
+      id: "reference-select:front",
+      label: "Front.png",
+      detail: "Locked · Visible",
+      rect: { x: 40, y: 398, width: 524, height: 480 },
+      referenceImage: { bitmap, textureId: 3, flipX: false },
+    };
+  const ops = [];
+  c.ctx.clip = () => ops.push(["clip"]);
+  c.ctx.scale = (...args) => ops.push(["scale", ...args]);
+  c.ctx.drawImage = (...args) => ops.push(["image", ...args]);
+  c.ctx.createLinearGradient = () => ({ addColorStop() {} });
+  const render = () => {
+    c.calls.length = ops.length = 0;
+    view.button(button);
+    return c.calls.find((call) => call.text === button.detail).y;
+  };
+  const base = render();
+  assert.deepEqual(ops, [["clip"], ["scale", 1, -1], ["image", bitmap, 0, 0, 524, 393]]);
+  button.label = "Side view with vents and screw positions.png";
+  button.referenceImage.flipX = true;
+  assert.equal(render(), base);
+  assert.deepEqual(ops[1], ["scale", -1, -1]);
+  button.rect.height = 146;
+  render();
+  const [, , , , width, height] = ops[2];
+  assert.equal(width / height, bitmap.width / bitmap.height);
+  assert(height <= button.rect.height);
+  assert(
+    c.calls.filter((v) => v.kind === "text").every((v) => v.y >= 398 && v.y + VR_UI.detail <= 544),
+  );
+  bitmap.width = bitmap.height = 0;
+  button.label = "Front.png";
+  render();
+  assert(!ops.length);
+  assert(c.calls.some((call) => call.text === button.label));
+});
+test("Paint and Mask carry their current state across option pages", (t) => {
+  const f = fixture();
+  t.after(f.dispose);
+  f.model.setRequest("tool-wheel");
+  f.model.activate("tool:paint");
+  const blue = "paint-swatch:#3a9dd9";
+  f.model.activate(blue);
+  const paint = f.model.content();
+  const swatch = paint.buttons.find((b) => b.id === blue);
+  assert(swatch.selected);
+  assert.equal(swatch.label, "Blue");
+  assert.match(paint.subtitle, /Blue/);
+  f.model.activate("next");
+  const second = f.model.content();
+  assert.match(second.subtitle, /Blue/);
+  assert(second.labels.some((l) => l.text.startsWith("Page 2 /")));
+  f.model.activate("tools");
+  f.model.activate("tool:mask");
+  for (const page of [1, 2]) {
+    const mask = f.model.content();
+    assert.match(mask.subtitle, /Overlay (on|off)/);
+    assert(mask.labels.some((l) => l.text.startsWith("Page " + page + " /")));
+    assert(!mask.buttons.some((b) => b.detail === "One Undo action"));
+    if (page === 1) f.model.activate("next");
   }
 });
 test("every option row, slider, layer row, page navigation and scale control remains bounded and disjoint", () => {
@@ -359,7 +594,8 @@ test("disabled, hover, selected and active slider states have distinct non-colou
   assert.notEqual(idle.fill, hover.fill);
   assert.notEqual(idle.stroke, selected.stroke);
   assert(hover.lineWidth > idle.lineWidth);
-  assert(selected.lineWidth > idle.lineWidth);
+  assert(selected.lineWidth > hover.lineWidth);
+  assert.equal(vrControlStyle(false, true, true).lineWidth, selected.lineWidth);
   assert.notEqual(active.fill, hover.fill);
   assert.notEqual(disabled.text, idle.text);
   const c = canvas(),
@@ -383,6 +619,142 @@ test("disabled, hover, selected and active slider states have distinct non-colou
     f.dispose();
     c.restore();
   }
+});
+function feedbackMenu(t, request, instant = () => false, canvasFeedback = true) {
+  const c = canvas(),
+    f = fixture(),
+    tool = state(),
+    view = new XRMenuView(f.model, undefined, { canvasFeedback, instant });
+  t.after(() => {
+    view.dispose();
+    f.dispose();
+    c.restore();
+  });
+  view.place(new Vector3(), new Quaternion());
+  const frame = (time, ray) => view.update(request, tool, ray, time, true);
+  frame(0);
+  const rayFor = (id) => {
+    const b = view.content.buttons.find((button) => button.id === id);
+    if (b.rect) return pose(view, ...center(b));
+    const angle = -Math.PI / 2 + (b.sector * Math.PI * 2) / VR_WHEEL_TOOLS.length;
+    return pose(
+      view,
+      WHEEL.x + Math.cos(angle) * WHEEL.labelRadius,
+      WHEEL.y + Math.sin(angle) * WHEEL.labelRadius,
+    );
+  };
+  return { view, tool, frame, rayFor, calls: c.calls };
+}
+for (const [request, id] of [
+  ["tool-wheel", "tool:smooth"],
+  ["world", "world:lighting"],
+])
+  test(`${id} stays fixed while the fill spreads and stops repainting at rest`, (t) => {
+    const { view, frame, rayFor } = feedbackMenu(t, request);
+    const ray = rayFor(id);
+    const targets = () =>
+      view.content.buttons.map(({ id, rect, sector }) => ({ id, rect, sector }));
+    const original = structuredClone(targets());
+    const anchor = view.mesh.matrixWorld.clone();
+    for (const time of [10, 50, 110, 160]) {
+      frame(time, ray);
+      assert.equal(view.model.hover, id);
+      assert.equal(view.animating, time < 155);
+      assert.deepEqual(targets(), original);
+      assert.deepEqual(view.mesh.matrixWorld, anchor);
+    }
+    const settled = view.paintCount;
+    for (let i = 1; i <= 90; i++) frame(160 + i * 12, ray);
+    assert.equal(view.paintCount, settled);
+  });
+test("a quick sweep keeps Clay selected until the first press on the new target", (t) => {
+  const { view, tool, frame, rayFor } = feedbackMenu(t, "tool-wheel");
+  const smooth = rayFor("tool:smooth");
+  for (const [i, id] of ["tool:smooth", "tool:flatten", "tool:inflate"].entries()) {
+    frame(10 + i * 12, rayFor(id));
+    assert.equal(view.model.hover, id);
+    assert.equal(view.animating, true);
+    assert(view.content.buttons.find((b) => b.id === "tool:clay").selected);
+  }
+  // Move back and press on the same frame, before any fill has settled.
+  tool.buttons.trigger = { pressed: true, rawValue: 1, justPressed: true };
+  frame(46, smooth);
+  assert.equal(view.model.tools.active, "smooth");
+  assert.equal(view.model.page, "tool-options");
+  assert.equal(view.animating, false);
+});
+test("a disabled target explains the restriction immediately and closing cancels feedback", (t) => {
+  const { view, frame, rayFor, calls } = feedbackMenu(t, "tool-options");
+  const next = rayFor("next");
+  frame(10, next);
+  assert(view.animating);
+  calls.length = 0;
+  frame(20, rayFor("prev"));
+  assert.equal(view.animating, false);
+  assert(calls.some((call) => call.text === "First page" && call.colour === VR_UI.warning));
+  frame(30, next);
+  assert(view.animating);
+  view.close();
+  const count = view.paintCount;
+  assert.equal(view.animating, false);
+  assert.equal(view.advanceFeedback(60), false);
+  assert.equal(view.paintCount, count);
+});
+test("instant feedback settles an in-flight highlight and never schedules more paints", (t) => {
+  let instant = false;
+  const { view, frame, rayFor } = feedbackMenu(t, "tool-wheel", () => instant);
+  frame(10, rayFor("world"));
+  assert(view.animating);
+  instant = true;
+  assert.equal(view.advanceFeedback(24), false);
+  assert.equal(view.animating, false);
+  const build = rayFor("build");
+  frame(40, build);
+  assert.equal(view.model.hover, "build");
+  assert.equal(view.animating, false);
+  const count = view.paintCount;
+  frame(60, build);
+  frame(200, build);
+  assert.equal(view.paintCount, count);
+});
+test("headset feedback shares the cached texture and respects live system motion changes", (t) => {
+  const motion = { matches: false };
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = (query) =>
+    query === "(prefers-reduced-motion: reduce)" ? motion : { matches: false };
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  const { view, frame, rayFor } = feedbackMenu(t, "tool-wheel", undefined, false);
+  const smooth = rayFor("tool:smooth");
+  frame(1, smooth);
+  const texture = view.mesh.material.map,
+    version = texture.version,
+    count = view.paintCount;
+  for (let i = 1; i <= 360; i++) {
+    frame(1 + i * 11, smooth);
+    assert.equal(view.animating, i * 11 < 145);
+  }
+  assert.equal(view.paintCount, count);
+  assert.equal(view.mesh.material.map, texture);
+  assert.equal(texture.version, version);
+  const favourite = rayFor("favourite:edit");
+  frame(4100, favourite);
+  assert(view.animating);
+  motion.matches = true;
+  frame(4110, favourite);
+  assert(!view.animating);
+  frame(4120, smooth);
+  assert(!view.animating);
+  motion.matches = false;
+  frame(4130, smooth);
+  assert(!view.animating, "restoring motion should wait for a new aim");
+  frame(4140, favourite);
+  assert(view.animating);
+  frame(4150, undefined);
+  assert.equal(view.model.hover, null);
+  assert(!view.animating);
 });
 test("side diagnostics/performance panels retain separation at every scale, lifecycle and depth semantics", () => {
   const c = canvas(),

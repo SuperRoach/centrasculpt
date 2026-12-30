@@ -176,6 +176,7 @@ export type ToolOption = {
   id: string;
   label: string;
   value: string;
+  readOnly: boolean;
   decrease: boolean;
   increase: boolean;
   disabled: boolean;
@@ -538,6 +539,9 @@ export class EditorToolState {
   }
   /** Compact menu status; derived from authoritative settings, never a second tool state. */
   get workflowStatus(): string {
+    return [this.contextLabel, this.workflowDetail].filter(Boolean).join(" · ");
+  }
+  get workflowDetail(): string {
     const l = this.port.layers(),
       mode = this.port.settings().mode;
     const operation =
@@ -556,8 +560,17 @@ export class EditorToolState {
       rotate: "Rotate",
       twist: "Twist",
     };
-    const detail = names[operation];
-    return `${this.contextLabel}${detail ? " · " + detail : ""}${this.busy ? " · Working…" : l.selectedGroupId && this.active !== "transform" ? " · Select a source layer" : !l.active.layer.editable ? " · Layer hidden or locked" : (l.active.layer.procedural || l.active.layer.primitive) && !["transform", "tube", "edit-spline"].includes(this.active) ? " · Bake source first" : ""}`;
+    const warning = this.busy
+      ? "Working…"
+      : l.selectedGroupId && this.active !== "transform"
+        ? "Select a source layer"
+        : !l.active.layer.editable
+          ? "Layer hidden or locked"
+          : (l.active.layer.procedural || l.active.layer.primitive) &&
+              !["transform", "tube", "edit-spline"].includes(this.active)
+            ? "Bake source first"
+            : "";
+    return [names[operation], warning].filter(Boolean).join(" · ");
   }
   /** Wheel recall preserves the exact deformation settings, when reselecting Move. */
   selectMoveGroup(): void {
@@ -1535,6 +1548,7 @@ export class EditorToolState {
         index = d.choices?.indexOf(String(value)) ?? 0;
       return {
         action: d.action,
+        readOnly: !d.write && !d.action && !d.stepActions,
         stepActions: d.stepActions,
         slider: d.slider ? { min: d.min!, max: d.max!, value: Number(value) } : undefined,
         id: d.id,

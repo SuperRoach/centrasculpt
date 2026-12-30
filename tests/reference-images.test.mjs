@@ -364,7 +364,73 @@ test("references never enter native source history or GLB result", async () => {
     l.dispose();
   }
 });
-test("World Settings references use bounded readable hit areas and explicit deletion confirmation", () => {
+test("Reference tiles reuse the decoded image, follow flips and reject stale images when a project changes", async () => {
+  const d = decoder(),
+    l = fixture(),
+    view = new ReferenceView(() => l.display.references, new Group(), new Group());
+  const tools = new EditorToolState({
+    layers: () => l,
+    shape: new ShapePreviewModel(l.project.activeLayerId),
+    settings: () => settings,
+    setSettings() {},
+    mode: () => "sculpt",
+    selectTool() {},
+    selectTransform() {},
+    busy: () => false,
+    changed() {},
+  });
+  const model = new XRMenuModel(tools, { references: view });
+  const tiles = () => model.content().buttons.filter((b) => b.id.startsWith("reference-select:"));
+  try {
+    const records = Array.from({ length: 6 }, (_, i) => ref(String(i)));
+    model.setRequest("world");
+    model.world.section = "references";
+    view.selected = "0";
+    const bounds = model.content().buttons.map((b) => b.rect);
+    for (let count = 1; count <= 6; count++) {
+      l.display.references = records.slice(0, count);
+      view.sync();
+      assert(!tiles().at(-1).referenceImage);
+      await settle();
+      const cards = tiles();
+      assert.equal(cards.length, count);
+      assert.deepEqual(
+        model
+          .content()
+          .buttons.filter((b) => !b.id.startsWith("reference-select:"))
+          .map((b) => b.rect),
+        bounds,
+      );
+      for (const [i, card] of cards.entries()) {
+        const r = card.rect;
+        assert.equal(card.referenceImage.bitmap, view.panels.get(String(i)).bitmap);
+        assert.equal(card.selected, i === 0);
+        assert(r.y > 380 && r.y + r.height < 900);
+        assert.equal(model.hit(r.x + 3, r.y + 3), card.id);
+        assert.equal(model.hit(r.x + r.width - 3, r.y + r.height - 3), card.id);
+        if (i >= 2) assert(cards[i - 2].rect.y + cards[i - 2].rect.height < r.y);
+      }
+    }
+    const first = tiles()[0].referenceImage;
+    records[0].flipX = true;
+    records[0].visible = false;
+    assert.equal(tiles()[0].referenceImage.bitmap, first.bitmap);
+    assert.equal(tiles()[0].referenceImage.flipX, true);
+    assert.match(tiles()[0].detail, /Hidden/);
+    assert(!JSON.stringify(tiles()).includes("bytes"));
+    l.display.references = [ref("0")];
+    assert(!tiles()[0].referenceImage);
+    view.sync();
+    await settle();
+    assert.notEqual(tiles()[0].referenceImage.textureId, first.textureId);
+    assert.equal(d.closed.length, 6);
+  } finally {
+    view.dispose();
+    l.dispose();
+    d.restore();
+  }
+});
+test("References use bounded hit areas, warn about browser import and confirm deletion", () => {
   const l = fixture(),
     view = new ReferenceView(() => l.display.references, new Group(), new Group());
   const tools = new EditorToolState({
@@ -378,24 +444,35 @@ test("World Settings references use bounded readable hit areas and explicit dele
       busy: () => false,
       changed() {},
     }),
-    model = new XRMenuModel(tools, { references: view });
+    model = new XRMenuModel(tools, { references: view, importReferences() {} });
   try {
     l.display.references = [ref("a"), ref("b")];
     model.setRequest("tool-wheel");
     model.activate("world");
     for (const section of [
-      "home",
-      "references",
-      "reference",
-      "reference-pose",
-      "reference-delete",
+      "nav:references",
+      "reference-select:a",
+      "world:reference-more",
+      "world:reference-pose",
+      "world:references",
+      "reference-select:a",
+      "world:reference-more",
+      "world:reference-delete",
     ]) {
-      view.selected = "a";
-      model.activate("world:" + section);
+      assert(
+        model.content().buttons.some((b) => b.id === section),
+        section,
+      );
+      model.activate(section);
+      if (section === "nav:references") {
+        const browser = model.content().buttons.find((b) => b.id === "reference-import");
+        assert.equal(browser.detail, "Exits VR");
+        assert.equal(browser.disabled, false);
+      }
       for (const b of model.content().buttons) {
         if (!b.rect) continue;
         assert(b.rect.x + b.rect.width <= MENU_SIZE);
-        assert(b.rect.y + b.rect.height <= MENU_SIZE);
+        assert(b.rect.y + b.rect.height < 1040);
         assert(b.rect.height >= 74);
       }
     }
@@ -676,16 +753,39 @@ test("clean image menu exposes Flip X and grouped size; secondary display/delete
     }),
     model = new XRMenuModel(tools, { references: view });
   try {
-    l.display.references = [ref()];
+    const name = "front view of the assembly ".repeat(4) + ".png";
+    l.display.references = [{ ...ref(), name }];
     view.selected = "r";
     model.setRequest("world");
     model.world.section = "reference";
     let c = model.content();
     assert.equal(c.title, "REFERENCE IMAGE");
+    assert.equal(c.subtitle, `Locked · ${name}`);
     assert(c.buttons.some((b) => b.id === "reference-flip-x"));
     assert(!c.buttons.some((b) => b.id === "world:reference-delete"));
     assert(c.labels.some((l) => l.text.startsWith("Size")));
     assert(c.buttons.find((b) => b.id === "reference-edit").disabled);
+    assert.match(c.buttons.find((b) => b.id === "reference-edit").detail, /Unlock/);
+    assert.equal(c.buttons.find((b) => b.id === "reference-lock").label, "Unlock");
+    model.activate("reference-lock");
+    const unlocked = model.content();
+    assert.equal(unlocked.subtitle, `Unlocked · ${name}`);
+    assert.equal(unlocked.buttons.find((b) => b.id === "reference-edit").disabled, false);
+    assert.deepEqual(
+      unlocked.buttons.map((b) => b.rect),
+      c.buttons.map((b) => b.rect),
+    );
+    model.activate("reference-visible");
+    assert.match(
+      model.content().buttons.find((b) => b.id === "reference-edit").disabledReason,
+      /Show/,
+    );
+    model.activate("reference-edit", unlocked);
+    assert.equal(view.editing, false);
+    model.activate("reference-visible");
+    model.activate("reference-lock");
+    model.activate("reference-edit", unlocked);
+    assert.equal(view.editing, false);
     model.activate("reference-flip-x");
     assert(l.display.references[0].flipX);
     assert(model.content().buttons.find((b) => b.id === "reference-flip-x").selected);

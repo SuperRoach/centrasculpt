@@ -1,14 +1,17 @@
+import type { MenuContent } from "./xr-menu-model";
+
 /** Canvas-space design tokens. Physical UI scaling is applied to UI roots only. */
 export const VR_UI = Object.freeze({
   panel: "#17242c",
   card: "#233640",
-  hover: "#31594f",
+  hover: "#365e6c",
   selected: "#294d44",
   border: "#718b94",
   text: "#f0f5f2",
   muted: "#bbccc9",
-  disabled: "#829197",
+  disabled: "#9caeb4",
   accent: "#b2e5ce",
+  warning: "#ffd287",
   radius: 24,
   heading: 46,
   label: 32,
@@ -22,6 +25,42 @@ export const VR_UI = Object.freeze({
 export const XR_HAND_COLOURS = Object.freeze({ left: "#63c8ee", right: "#efb665" });
 
 export const VR_UI_SCALES = Object.freeze({ normal: 1.25, large: 1.35 });
+/** A shared page counter with large, fixed aim targets on either side. */
+export function addVRPagination(
+  buttons: MenuContent["buttons"],
+  labels: MenuContent["labels"],
+  current: number,
+  pages: number,
+  previousId: string,
+  nextId: string,
+): void {
+  buttons.push(
+    {
+      id: previousId,
+      label: "‹",
+      hint: "Previous page",
+      disabledReason: "First page",
+      rect: { x: 616, y: 140, width: 148, height: 78 },
+      disabled: current === 0,
+    },
+    {
+      id: nextId,
+      label: "›",
+      hint: "Next page",
+      disabledReason: "Last page",
+      rect: { x: 964, y: 140, width: 148, height: 78 },
+      disabled: current === pages - 1,
+    },
+  );
+  labels.push({
+    text: `Page ${current + 1} / ${pages}`,
+    x: 764,
+    y: 162,
+    width: 200,
+    height: 40,
+    centered: true,
+  });
+}
 export type VRUIScale = keyof typeof VR_UI_SCALES;
 export function validateVRUIScale(value: unknown): VRUIScale {
   if (value === "small") return "normal"; // Migrate saved projects from the retired Small setting.
@@ -69,7 +108,7 @@ export function layoutVRText(
     line = fragment;
   }
   if (line) rows.push(line);
-  const count = Math.max(0, Math.floor(box.height / lineHeight)),
+  const count = Math.max(0, Math.floor((box.height + 1e-6) / lineHeight)),
     visible = rows.slice(0, count);
   if (rows.length > count && count) {
     let last = visible[count - 1];
@@ -102,6 +141,139 @@ export function drawVRText(
     ctx.fillText(line.text, align === "center" ? box.x + box.width / 2 : line.x, line.y);
   return lines;
 }
+
+/** Centre the visible stack. A second line only takes space when the caption wraps. */
+export function drawVRIconLabel(
+  ctx: CanvasRenderingContext2D,
+  box: TextBox,
+  label: string,
+  fontSize: number,
+  colour: string,
+  iconSize: number,
+  drawIcon: (x: number, y: number, size: number) => void,
+): void {
+  const padding = 6,
+    gap = label ? Math.round(fontSize / 4) : 0,
+    lineHeight = fontSize * 1.05,
+    available = box.height - 2 * padding - gap,
+    x = box.x + box.width / 2;
+  ctx.font = `600 ${fontSize}px sans-serif`;
+  const lines = layoutVRText(
+    ctx,
+    label,
+    { x: 0, y: 0, width: box.width - 8, height: Math.min(2 * lineHeight, available - fontSize) },
+    fontSize,
+    lineHeight,
+  );
+  const captionHeight = lines.length * lineHeight,
+    size = Math.max(0, Math.min(iconSize, box.width - 2 * padding, available - captionHeight)),
+    top = box.y + (box.height - size - gap - captionHeight) / 2;
+  ctx.save();
+  drawIcon(x, top + size / 2, size);
+  ctx.restore();
+  ctx.fillStyle = colour;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (const line of lines) ctx.fillText(line.text, x, top + size + gap + line.y);
+}
+
+/** Centre a shortcut as a single unit, including two-line names in narrow slots. */
+export function drawVRInlineIconLabel(
+  ctx: CanvasRenderingContext2D,
+  box: TextBox,
+  label: string,
+  colour: string,
+  drawIcon: (x: number, y: number, size: number) => void,
+  fontSize: number = VR_UI.detail,
+  size = 36,
+): void {
+  const gap = 8,
+    cy = box.y + box.height / 2;
+  ctx.font = `600 ${fontSize}px sans-serif`;
+  const lineHeight = fontSize * 1.05;
+  const rows = layoutVRText(
+    ctx,
+    label,
+    {
+      x: 0,
+      y: 0,
+      width: box.width - size - gap - 8,
+      height: Math.min(2 * lineHeight, box.height),
+    },
+    fontSize,
+    lineHeight,
+  );
+  const width = Math.max(0, ...rows.map((row) => row.width));
+  const x = box.x + (box.width - size - gap - width) / 2;
+  ctx.save();
+  drawIcon(x + size / 2, cy, size);
+  ctx.restore();
+  ctx.fillStyle = colour;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const row of rows)
+    ctx.fillText(row.text, x + size + gap, cy + row.y - ((rows.length - 1) * lineHeight) / 2);
+}
+
+/** Reserve room for the value before wrapping a long name. The hit box never changes. */
+export function drawVRCardText(
+  ctx: CanvasRenderingContext2D,
+  box: TextBox,
+  label: string,
+  detail: string | undefined,
+  size: number,
+  colour: string,
+  detailColour: string,
+  align: "left" | "center" = "center",
+  vertical: "middle" | "bottom" = "middle",
+): void {
+  const step = size * 1.05,
+    subStep = VR_UI.detail * 1.05;
+  const gap = detail ? Math.max(4, Math.min(14, (box.height - step - subStep) / 3)) : 0;
+  const space = box.height - 8;
+  ctx.font = `600 ${size}px sans-serif`;
+  const lines = layoutVRText(
+    ctx,
+    label,
+    {
+      ...box,
+      height: Math.max(step, space - (detail ? gap + subStep : 0)),
+    },
+    size,
+    step,
+  );
+  ctx.font = `500 ${VR_UI.detail}px sans-serif`;
+  const secondary = detail
+    ? layoutVRText(
+        ctx,
+        detail,
+        {
+          ...box,
+          height: Math.max(subStep, space - lines.length * step - gap),
+        },
+        VR_UI.detail,
+        subStep,
+      )
+    : [];
+  const blockHeight = lines.length * step + gap + secondary.length * subStep;
+  let top = box.y + (box.height - blockHeight) * (vertical === "bottom" ? 1 : 0.5);
+  const x = align === "center" ? box.x + box.width / 2 : box.x;
+  ctx.textAlign = align;
+  ctx.textBaseline = "top";
+  ctx.font = `600 ${size}px sans-serif`;
+  ctx.fillStyle = colour;
+  for (const line of lines) {
+    ctx.fillText(line.text, x, top);
+    top += step;
+  }
+  ctx.font = `500 ${VR_UI.detail}px sans-serif`;
+  ctx.fillStyle = detailColour;
+  for (const line of secondary) {
+    ctx.fillText(line.text, x, top + gap);
+    top += subStep;
+  }
+}
+
 export function roundedVRRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -151,6 +323,6 @@ export function vrControlStyle(disabled = false, hover = false, selected = false
           ? VR_UI.accent
           : VR_UI.border,
     text: disabled ? VR_UI.disabled : VR_UI.text,
-    lineWidth: !disabled && (active || hover || selected) ? 4 : 2,
+    lineWidth: selected ? 6 : !disabled && (active || hover) ? 4 : 2,
   };
 }

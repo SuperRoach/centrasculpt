@@ -174,8 +174,8 @@ function headset(t, hand = "right", makePort) {
   }
   function open() {
     stick(0, -1);
-    tap("world");
-    tap("world:visual");
+    tap("build");
+    tap("build:visual");
     assert(inspection.active);
   }
   grips[0].position.set(0.82, 0, 0.12);
@@ -331,16 +331,18 @@ for (const hand of ["left", "right"]) {
   });
 }
 
-test("XR World actions share the inspection port, recheck approval and paginate without losing state", (t) => {
+test("XR Build actions share the inspection port, recheck approval and paginate without losing state", (t) => {
   const h = headset(t);
   h.stick(0, -1);
   assert(!h.model.content().buttons.some((button) => button.id === "world:visual"));
   h.tap("world");
+  assert(!h.model.content().buttons.some((button) => button.id === "world:visual"));
+  h.tap("build");
   const centred = h.view.mesh.position.clone();
-  h.tap("world:visual");
+  h.tap("build:visual");
   assert.deepEqual(
     h.model.content().labels.map(({ text }) => text),
-    ["PCB to case", "Clearance 0.3 mm"],
+    ["PCB to case", "Clearance 0.3 mm", "Page 1 / 2"],
   );
   const ids = ["mode", "target", "compare", "run", "issue", "section", "preview"];
   for (const id of ids) h.tap(`visual-action:${id}`);
@@ -351,12 +353,13 @@ test("XR World actions share the inspection port, recheck approval and paginate 
   h.tap("visual-action:preview");
   h.tap("visual-action:approve");
   h.tap("visual-page:1");
+  assert.equal(h.model.content().labels.at(-1).text, "Page 2 / 2");
   h.tap("visual-action:undo");
-  h.tap("world:home");
+  h.tap("build:back");
   assert.deepEqual(h.inspection.calls, ["open", ...ids, "preview", "approve", "undo", "close"]);
   assert.deepEqual(h.view.mesh.position, centred);
   assert.equal(h.inspection.rays.length, 0);
-  assert.equal(h.model.world.section, "home");
+  assert.equal(h.model.world.section, "build");
 });
 
 test("A revision invalidation before a trigger press discards the preview and cached targets", (t) => {
@@ -365,7 +368,7 @@ test("A revision invalidation before a trigger press discards the preview and ca
   h.tap("visual-action:preview");
   h.inspection.sync = () => h.inspection.close();
   h.trigger(true);
-  assert.equal(h.model.world.section, "home");
+  assert.equal(h.model.world.section, "build");
   assert.equal(h.inspection.rays.length, 0);
   assert.deepEqual(h.inspection.calls, ["open", "preview", "close"]);
   assert(!h.stroke.active);

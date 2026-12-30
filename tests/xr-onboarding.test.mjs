@@ -153,6 +153,8 @@ function headset(t, dominant) {
     frames(3);
     const wheel = onboarding.session.wheel;
     assert(wheel.active && wheel.mesh.visible);
+    assert(!records.has("pliant.xr.menuOpened"));
+    assert.equal(onboarding.menuHint(bridge, (tick * 1000) / 90, true), undefined);
     assert(!view.group.visible);
     assert.equal(bridge.shortcuts.menu, null);
     function aim(id) {

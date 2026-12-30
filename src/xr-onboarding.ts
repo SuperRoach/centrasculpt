@@ -1,4 +1,5 @@
 import type { Matrix4 } from "three";
+import type { EditorToolState } from "./editor-tool-state";
 import type { LightRig } from "./light-rig";
 import type { ProjectBrowser } from "./project-browser";
 import type { ToolHand, XRControllerRoles } from "./xr-controller-roles";
@@ -8,6 +9,9 @@ import { type HeadsetPose, type HeadsetRig, XRPracticeSession } from "./xr-pract
 
 const presentedKey = "pliant.xr.handSetup";
 const toolKey = "pliant.xr.toolHand";
+const menuKey = "pliant.xr.menuOpened";
+const menuIdleDelay = 650;
+const menuHintDuration = 6000;
 const noActions = [] as const;
 
 function read(key: string) {
@@ -29,6 +33,9 @@ function remember(key: string, value: string) {
 /** Headset-only prompts. The profile records presentation, not lesson progress. */
 export class XROnboarding {
   private presented = read(presentedKey) === "shown";
+  private menuSeen = read(menuKey) === "yes";
+  private idleSince?: number;
+  private hintUntil?: number;
   private prompt?: "choose" | "invite";
   private fadingSince?: number;
   private view?: XROnboardingView;
@@ -44,10 +51,11 @@ export class XROnboarding {
 
   constructor(
     private readonly rig: HeadsetRig,
-    roles: XRControllerRoles,
+    private readonly roles: XRControllerRoles,
     private readonly options: {
       browser?: ProjectBrowser;
       lighting?: LightRig;
+      tools?: EditorToolState;
       createView?: () => XROnboardingView;
     } = {},
   ) {
@@ -57,7 +65,41 @@ export class XROnboarding {
 
   rememberHand(hand: ToolHand) {
     remember(toolKey, hand);
+    this.idleSince = this.hintUntil = undefined;
     this.session?.suspend();
+  }
+
+  /** One brief invitation per session, only while the workspace can accept a hold. */
+  menuHint(controllers: XRControllers, time: number, idle: boolean): ToolHand | undefined {
+    if (this.menuSeen || (this.hintUntil !== undefined && time >= this.hintUntil)) return;
+    const { shortcuts } = controllers;
+    if (
+      !idle ||
+      !this.pose ||
+      this.exclusive ||
+      this.replay ||
+      this.release ||
+      this.beams.some(Boolean) ||
+      // The existing router disarms on missing tracking, held input and edits.
+      !shortcuts.stick.ready ||
+      time < shortcuts.until ||
+      this.options.tools?.busy
+    ) {
+      this.idleSince = undefined;
+      return;
+    }
+    this.idleSince ??= time;
+    if (time - this.idleSince < menuIdleDelay) return;
+    this.hintUntil ??= time + menuHintDuration;
+    return this.roles.support;
+  }
+
+  /** Called by the visible workspace menu only. Practice has its own wheel. */
+  firstMenuHand(hintsEnabled: boolean): ToolHand | undefined {
+    if (this.menuSeen || !this.pose || this.exclusive || this.replay || this.release) return;
+    this.menuSeen = true;
+    remember(menuKey, "yes");
+    return hintsEnabled ? this.roles.dominant : undefined;
   }
 
   setPose(pose: HeadsetPose | null, scale: number) {
@@ -82,6 +124,7 @@ export class XROnboarding {
   }
 
   suspend() {
+    this.idleSince = undefined;
     this.session?.suspend();
     if (this.view) this.view.group.visible = false;
   }
@@ -99,6 +142,7 @@ export class XROnboarding {
 
   stop() {
     this.close();
+    this.idleSince = this.hintUntil = undefined;
     this.pose = undefined;
     this.replay = this.release = this.saved = false;
     this.messageUntil = 0;

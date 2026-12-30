@@ -25,9 +25,9 @@ Zero and very small end radii use the existing exact capped-frustum distance wit
 dividing by the radius. A positive tip remains editable through the same end fields.
 
 Desktop: **Primitives → Create new**, choose a shape, enter dimensions, then Create.
-**Edit selected** changes complete source parameters. Quest: **Tool Wheel → World
-Settings → Measure & Precision → Primitives → New primitive…**; choose a shape,
-enter exact fields with the existing keypad, then Place preview. Capsule displays
+**Edit selected** changes complete source parameters. On Quest, hold the Support stick
+up and select **Build → Basic shapes**. Choose a shape, enter dimensions with the
+keypad, then select **Position with Tool hand**. Capsule displays
 **Overall height**; torus displays **Ring radius** (centreline, explained in its tooltip) and **Tube diameter**.
 The existing placement/trigger release and logical-hand rules remain authoritative.
 

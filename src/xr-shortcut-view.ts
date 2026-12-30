@@ -7,6 +7,7 @@ import {
   SRGBColorSpace,
   Vector3,
 } from "three";
+import type { ToolHand } from "./xr-controller-roles";
 import type { XRSupportShortcuts } from "./xr-support-shortcuts";
 import { drawVRText, paintVRPanel, VR_UI } from "./xr-ui-style";
 /** Temporary noninteractive menu card and short action toast, independent of diagnostics visibility. */
@@ -79,6 +80,7 @@ export class XRShortcutView {
     showMenuPreview = true,
     notice = "",
     noticeHelp = "Tool stick · Up grows / Down shrinks",
+    hintHand?: ToolHand,
   ): void {
     const menu = showMenuPreview ? shortcuts.menu : null;
     const title =
@@ -91,7 +93,8 @@ export class XRShortcutView {
             : !shortcuts.menu && time < shortcuts.until
               ? shortcuts.message
               : "") || (!shortcuts.menu ? notice : "");
-    this.mesh.visible = active && this.placed && !!title;
+    const hint = !title && !shortcuts.menu && hintHand;
+    this.mesh.visible = active && this.placed && !!(title || hint);
     if (!this.mesh.visible) return;
     const subtitle =
       notice && title === notice
@@ -99,14 +102,47 @@ export class XRShortcutView {
         : shortcuts.menu
           ? "Menu preview · return stick to centre to close"
           : "Support stick · ← Undo  /  Redo →";
-    const content = `${title}:${subtitle}:${shortcuts.successful}`;
+    const content = hint ? `menu-hint:${hint}` : `${title}:${subtitle}:${shortcuts.successful}`;
     if (content === this.content) return;
     this.content = content;
     this.paintCount++;
     const ctx = this.ctx;
     paintVRPanel(ctx, 1024, 256);
-    drawVRText(ctx, title, { x: 32, y: 26, width: 960, height: 108 }, 42, VR_UI.text, true);
-    drawVRText(ctx, subtitle, { x: 32, y: 146, width: 960, height: 84 }, 30, VR_UI.muted);
+    if (hint) {
+      const hold = `Hold the ${hint} stick`;
+      this.canvas.setAttribute?.("aria-label", `${hold} up for Tools or down for Layers`);
+      drawVRText(
+        ctx,
+        hold,
+        { x: 32, y: 41, width: 960, height: 54 },
+        44,
+        VR_UI.text,
+        true,
+        "center",
+      );
+      drawVRText(
+        ctx,
+        "↑ Tools",
+        { x: 84, y: 133, width: 408, height: 66 },
+        52,
+        VR_UI.accent,
+        true,
+        "center",
+      );
+      drawVRText(
+        ctx,
+        "↓ Layers",
+        { x: 532, y: 133, width: 408, height: 66 },
+        52,
+        VR_UI.accent,
+        true,
+        "center",
+      );
+    } else {
+      this.canvas.setAttribute?.("aria-label", `${title} · ${subtitle}`);
+      drawVRText(ctx, title, { x: 32, y: 26, width: 960, height: 108 }, 42, VR_UI.text, true);
+      drawVRText(ctx, subtitle, { x: 32, y: 146, width: 960, height: 84 }, 30, VR_UI.muted);
+    }
     this.texture.needsUpdate = true;
   }
   dispose(): void {

@@ -24,6 +24,7 @@ import { ShapePreviewModel } from "../work/test-build/shape-preview.mjs";
 import { SparseSDFVolume } from "../work/test-build/sparse-sdf.mjs";
 import { transformMatrix } from "../work/test-build/transform.mjs";
 import { XRClayStroke } from "../work/test-build/xr-clay-stroke.mjs";
+import { XRMenuModel } from "../work/test-build/xr-menu-model.mjs";
 
 import { XRWorldMenu } from "../work/test-build/xr-world-menu.mjs";
 
@@ -254,6 +255,30 @@ test("XR reference options convert at the chosen resolution and cancel cleanly",
   assert.equal(stack.active.volume.resolution, 64);
   assert(stack.active.volume instanceof SparseSDFVolume);
   assert.equal(l.undoCount, 1);
+});
+
+test("Cancel placement from pinned detail options keeps actions on the detail, not its host", async (t) => {
+  const { l, pick, add } = fixture(t);
+  const host = await l.regeneratePrimitive({ kind: "sphere", diameter: 0.6 });
+  const detail = add(host.id, pick(host.id, [0, 0, 1], [0, 0, -1]));
+  const tools = new EditorToolState({
+    layers: () => l,
+    shape: new ShapePreviewModel(detail),
+    settings: () => l.project.settings,
+    mode: () => "sculpt",
+    busy: () => false,
+    changed() {},
+  });
+  const menu = new XRMenuModel(tools);
+  menu.setRequest("tool-wheel");
+  for (const id of ["favourite:edit", "favourite:pick:layers", "favourite:open", "hier:overlay"])
+    menu.activate(id);
+  assert.equal(menu.content().title, "SCULPT OVERLAY");
+  assert.equal(menu.content().subtitle, host.name);
+  menu.activate("hier:cancel-overlay");
+  assert.equal(menu.content().title, "LAYER OPTIONS");
+  assert.equal(menu.palette.context, detail);
+  assert.equal(l.project.activeLayerId, detail);
 });
 
 test("controller overlay placement on a primitive consumes the first press, Surface follow carves on the next", async (t) => {

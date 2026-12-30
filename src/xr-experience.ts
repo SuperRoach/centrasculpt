@@ -132,6 +132,7 @@ export class XRExperience {
     this.onboarding = new XROnboarding(rig, this.roles, {
       browser: hooks.projectBrowser,
       lighting: hooks.lighting,
+      tools: hooks.tools,
     });
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType("local");
@@ -169,6 +170,7 @@ export class XRExperience {
             this.syncDebugControls();
           },
         }),
+        () => this.onboarding.firstMenuHand(this.diagnostics.hints.mode !== "hidden"),
       );
     const issue = (event: "cancel" | "error") => this.controllers?.reportToolIssue(event);
     if (hooks.tools && hooks.layers)
@@ -332,6 +334,7 @@ export class XRExperience {
           <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-6-6H6V6H-6ZM0-9V-24m-6 7 6-7 6 7M9 0h15m-7-6 7 6-7 6M0 9v15m-6-7 6 7 6-7M-9 0h-15m7-6-7 6 7 6"/></svg> Transform Layer</strong><p>Hold Tool grip to move or turn the selected layer. Release to keep the change.</p></li>
           <li><strong>Move around</strong><p>Use Support grip to move the workspace. Use both grips to turn or scale it.</p></li>
           <li><strong>Quick shortcuts</strong><p>Tap the Support stick left to undo or right to redo. Hold up for the Tool Wheel or down for Layers.</p></li>
+          <li><strong>Tool Wheel</strong><p>Choose Build to make, measure or inspect a model. World changes the workspace. Project opens in VR. My Shapes inside Project exits to the browser.</p></li>
           <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-26 17C-12 17-12-3 0-3S12 17 26 17M-25 23C-8 23-7 7 0 7S8 23 25 23M0-8v-17m-7 7 7-7 7 7"/></svg> Move</strong><p>Hold Tool trigger, pull or twist your wrist, then release. Flick the Tool stick up or down to resize your brush.</p></li>
           <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><circle r="14"/><path d="M-7 0H7M0-7V7"/></svg> Clay and <svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-24 5C-12-22 5 22 24-5"/></svg> Smooth</strong><p>Hold Tool trigger to sculpt at the controller tip. In Clay, hold Support trigger to switch between adding and subtracting.</p></li>
           <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-15-12h30v26h-30ZM-22 21h44M0-12v-10"/></svg> Stamp</strong><p>Tap Tool trigger for one stamp. In Continuous mode, hold it to lay down a trail.</p></li>
@@ -668,12 +671,25 @@ export class XRExperience {
       !!this.workingAreaWarning &&
       ["clay", "smooth"].includes(this.hooks.tools?.active ?? "");
     const confirmation = this.onboarding.confirmation(time);
+    const showFeedback =
+      this.session.session?.visibilityState === "visible" &&
+      !this.interaction?.active &&
+      !this.onboarding.exclusive;
+    const support = this.onboarding.menuHint(
+      this.controllers,
+      time,
+      showFeedback &&
+        idle &&
+        !!this.menus &&
+        this.diagnostics.hints.mode !== "hidden" &&
+        !showWorkingArea &&
+        !confirmation &&
+        !this.controllers.layerGrab?.active,
+    );
     this.shortcutView.paint(
       this.controllers.shortcuts,
       time,
-      this.session.session?.visibilityState === "visible" &&
-        !this.interaction?.active &&
-        !this.onboarding.exclusive,
+      showFeedback,
       !this.menus,
       feedback
         ? `Tool: ${this.hooks.tools?.active === "clay" ? `Clay ${this.hooks.tools.port.settings().mode === "subtract" ? "SUBTRACT" : "ADD"}${this.alternate?.active ? " (alternate)" : ""}` : (this.hooks.tools?.active ?? "clay")} · ${feedback}`
@@ -693,6 +709,7 @@ export class XRExperience {
             : this.move?.liveSizing === "move-falloff"
               ? "Tool stick · Up softer / Down firmer"
               : "Tool stick · Up grows / Down shrinks",
+      support,
     );
     if (this.session.session?.visibilityState === "visible") this.stats.frame(time);
     else this.stats.pause();

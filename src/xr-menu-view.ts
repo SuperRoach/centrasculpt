@@ -15,11 +15,17 @@ import {
   Vector3,
 } from "three";
 import { VR_WHEEL_TOOLS } from "./editor-tool-state";
+import { LAYER_LIST_BOTTOM } from "./layer-palette";
+import type { ToolHand } from "./xr-controller-roles";
 import type { XRControllerState } from "./xr-input";
+import { type MenuFeedbackOptions, wheelIdle, XRMenuFeedback } from "./xr-menu-feedback";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 import { MENU_SIZE, WHEEL, type XRMenuModel } from "./xr-menu-model";
 import type { XRMenuRequest } from "./xr-support-shortcuts";
 import {
+  drawVRCardText,
+  drawVRIconLabel,
+  drawVRInlineIconLabel,
   drawVRText,
   paintVRPanel,
   roundedVRRect,
@@ -28,6 +34,46 @@ import {
   vrControlStyle,
 } from "./xr-ui-style";
 export const MENU_TEXTURE_SIZE = 2048;
+const iconSize = 50;
+const wheelCard = { width: 156, height: 118 };
+function sectorCard(sector: number) {
+  const angle = -Math.PI / 2 + (sector * Math.PI * 2) / VR_WHEEL_TOOLS.length;
+  return {
+    ...wheelCard,
+    x: WHEEL.x + Math.cos(angle) * WHEEL.labelRadius - wheelCard.width / 2,
+    y: WHEEL.y + Math.sin(angle) * WHEEL.labelRadius - wheelCard.height / 2,
+  };
+}
+function aimHint(button: MenuButton | undefined): string | undefined {
+  if (!button) return;
+  if (button.disabled && button.disabledReason) return button.disabledReason;
+  if (button.hint) return button.hint;
+  if (button.glyph || button.sector !== undefined)
+    return [button.label, button.detail].filter(Boolean).join(" · ");
+  if (button.id.startsWith("hier:drag:"))
+    return "Hold the Tool trigger to drag · drop in empty space to detach";
+  const info = button.layerInfo;
+  if (info) {
+    const operation =
+      info.operation === "difference"
+        ? "Subtracts from earlier layers"
+        : info.operation === "intersect"
+          ? "Keeps overlapping volume"
+          : info.operation === "union"
+            ? "Adds to the combined volume"
+            : "Layer group";
+    return [
+      button.label,
+      info.resolution && `${info.resolution}³`,
+      info.tube ? "Tube" : info.primitive,
+      operation,
+      info.children && `${info.children} nested items`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (button.id.startsWith("library:select:")) return button.label;
+}
 /** The polling bridge supplies poses/actions; the menu owns ray hits, trigger capture and drawing. */
 export interface XRMenuInteraction {
   readonly active: boolean;
@@ -87,6 +133,7 @@ export class XRMenuView implements XRMenuInteraction {
   private dragPageHover: string | null = null;
   private dragPageSince = 0;
   private scrollScope = "";
+  private layerScrollOffset = 0;
   scrollOffset = 0;
   private scrollTime: number | null = null;
   private ready = false;
@@ -95,10 +142,16 @@ export class XRMenuView implements XRMenuInteraction {
   private lastContent = "";
   private lastRefresh = -Infinity;
   private content: MenuContent | null = null;
+  private readonly feedback: XRMenuFeedback;
   get layerSelectionActive(): boolean {
     return this.model.layerSelectionActive;
   }
-  constructor(readonly model: XRMenuModel) {
+  private openingHand?: ToolHand;
+  constructor(
+    readonly model: XRMenuModel,
+    private readonly firstMenuHand?: () => ToolHand | undefined,
+    private readonly options: MenuFeedbackOptions = {},
+  ) {
     this.canvas = document.createElement("canvas");
     this.canvas.width = this.canvas.height = MENU_TEXTURE_SIZE;
     this.ctx = this.canvas.getContext("2d")!;
@@ -121,6 +174,7 @@ export class XRMenuView implements XRMenuInteraction {
       }),
     );
     this.mesh.name = "VR tools / layers / contextual options";
+    this.feedback = new XRMenuFeedback(this.mesh.material, options);
     this.mesh.renderOrder = 1000;
     this.mesh.visible = false;
     // Start the foreground depth layer after the menu, once per rendered XR eye.
@@ -144,19 +198,24 @@ export class XRMenuView implements XRMenuInteraction {
     this.cursor.add(this.dragRing);
   }
   private menuContent(): MenuContent {
-    const raw = this.model.content();
-    const scope = raw.scroll
-      ? "library"
-      : this.model.page === "layers" && this.model.palette.view === "list"
-        ? "layers"
-        : "";
+    const raw = this.model.content("scroll");
+    const scope = !raw.scroll
+      ? ""
+      : this.model.page !== "layers"
+        ? "library"
+        : this.model.layerSelectionActive
+          ? "layers"
+          : "merge";
+    // Options and Rename temporarily replace the list while the stick is held.
+    if (this.model.page !== "layers") this.layerScrollOffset = 0;
     if (scope !== this.scrollScope) {
-      this.scrollOffset = 0;
+      this.scrollOffset = scope === "layers" ? this.layerScrollOffset : 0;
       this.scrollTime = null;
       this.scrollScope = scope;
     }
     if (raw.scroll) {
       this.scrollOffset = Math.max(0, Math.min(raw.scroll.max, this.scrollOffset));
+      if (scope === "layers") this.layerScrollOffset = this.scrollOffset;
       return {
         ...raw,
         scroll: { ...raw.scroll, offset: this.scrollOffset },
@@ -165,49 +224,7 @@ export class XRMenuView implements XRMenuInteraction {
         ),
       };
     }
-    if (this.model.page !== "layers" || this.model.palette.view !== "list") return raw;
-    const palette = this.model.palette,
-      page = palette.page,
-      count = this.model.tools.port.layers().hierarchyRows().length,
-      max = Math.max(0, count * 140 - 28 - 652);
-    this.scrollOffset = Math.max(0, Math.min(max, this.scrollOffset));
-    let base: MenuContent | undefined;
-    const rows: MenuButton[] = [];
-    for (let i = 0; i < Math.max(1, Math.ceil(count / 4)); i++) {
-      palette.page = i;
-      const content = this.model.content();
-      base ??= content;
-      for (const b of content.buttons)
-        if (b.rect && b.rect.y >= 244 && b.rect.y < 900)
-          rows.push({
-            ...b,
-            rect: { ...b.rect, y: b.rect.y + i * 560 - this.scrollOffset },
-            clip: { x: 32, y: 244, width: 1088, height: 652 },
-          });
-    }
-    palette.page = page;
-    return {
-      ...base!,
-      subtitle: "Layers · indented rows are children",
-      buttons: [
-        ...base!.buttons.filter(
-          (b) =>
-            b.rect &&
-            (b.rect.y < 244 || b.rect.y >= 900) &&
-            b.id !== "hier:prev" &&
-            b.id !== "hier:next",
-        ),
-        ...rows,
-      ],
-      scroll: { offset: this.scrollOffset, max },
-      footer:
-        this.model.feedback ||
-        this.model.world.projectActionError ||
-        palette.feedback ||
-        (max
-          ? "Tool stick ↑ / ↓ scrolls · hold trigger on a grip to drag"
-          : "Hold trigger on a grip to drag"),
-    };
+    return raw;
   }
   get active(): boolean {
     return !!this.model.request;
@@ -238,7 +255,9 @@ export class XRMenuView implements XRMenuInteraction {
     this.mesh.updateWorldMatrix(true, false);
   }
   close(): void {
-    this.scrollOffset = 0;
+    this.feedback.clear();
+    this.openingHand = undefined;
+    this.scrollOffset = this.layerScrollOffset = 0;
     this.scrollTime = null;
     this.cursor.visible = false;
     this.slider = null;
@@ -260,6 +279,34 @@ export class XRMenuView implements XRMenuInteraction {
     this.start();
     this.mesh.removeFromParent();
   }
+  invalidate(): void {
+    this.lastRefresh = -Infinity;
+  }
+  get animating(): boolean {
+    return this.feedback.animating;
+  }
+  // XR already ticks update(). The canvas-only preview can finish an aim without
+  // inventing pointer events, repolling the controller or advancing a slider.
+  advanceFeedback(time: number): boolean {
+    if (this.feedback.advance(time) && this.options.canvasFeedback && this.feedback.target) {
+      const button = this.feedback.target;
+      const ctx = this.ctx;
+      ctx.save();
+      if (button.sector !== undefined) {
+        const r = sectorCard(button.sector);
+        ctx.clearRect(r.x - 4, r.y - 4, r.width + 8, r.height + 8);
+      } else if (button.rect) {
+        this.clipButton(button);
+        const r = button.rect;
+        roundedVRRect(ctx, r.x, r.y, r.width, r.height, button.slider ? 18 : VR_UI.radius);
+        ctx.clip();
+      }
+      this.button(button);
+      ctx.restore();
+      this.paintCount++;
+    }
+    return this.animating;
+  }
   update(
     request: XRMenuRequest | null,
     tool: XRControllerState | undefined,
@@ -277,6 +324,7 @@ export class XRMenuView implements XRMenuInteraction {
     this.dragRing.visible = false;
     const opened = request !== this.model.request;
     if (opened) {
+      this.feedback.clear();
       this.slider = null;
       this.model.setRequest(request);
       this.ready = false;
@@ -320,7 +368,7 @@ export class XRMenuView implements XRMenuInteraction {
     ) {
       if (tool.connectionId !== this.owner) {
         if (this.owner) this.model.world.closeInspection();
-        this.scrollOffset = 0;
+        this.scrollOffset = this.layerScrollOffset = 0;
         this.scrollTime = null;
         this.model.palette.dragged = null;
         this.slider = null;
@@ -377,7 +425,7 @@ export class XRMenuView implements XRMenuInteraction {
         hit?.uv &&
         !this.model.hover &&
         (1 - hit.uv.y) * MENU_SIZE >= 140 &&
-        (1 - hit.uv.y) * MENU_SIZE < 948
+        (1 - hit.uv.y) * MENU_SIZE <= LAYER_LIST_BOTTOM
       )
         this.model.hover = "hier:root";
       if (this.model.palette.dragged && tool.buttons.trigger.pressed) {
@@ -442,7 +490,7 @@ export class XRMenuView implements XRMenuInteraction {
       }
     } else {
       this.model.world.closeInspection();
-      this.scrollOffset = 0;
+      this.scrollOffset = this.layerScrollOffset = 0;
       this.scrollTime = null;
       this.model.palette.dragged = null;
       this.slider = null;
@@ -465,17 +513,28 @@ export class XRMenuView implements XRMenuInteraction {
       this.dragRing.material.color.set(drop.valid ? "#ffffff" : "#ef9c8c");
       this.dragRing.visible = true;
     }
-    this.paint(this.content);
+    // A request can precede the first headset pose. Only teach the visible entry panel.
+    if (
+      this.model.page === request &&
+      (request === "tool-wheel" || (request === "layers" && this.model.palette.view === "list"))
+    ) {
+      this.openingHand ??= this.firstMenuHand?.();
+    } else this.openingHand = undefined;
+    this.paint(this.content, time);
     return distance;
   }
-  private paint(content: MenuContent): void {
+  private paint(content: MenuContent, time = 0): void {
     const key = JSON.stringify([
       content,
+      this.openingHand,
       this.model.hover,
       this.slider,
       this.model.palette.dragged,
     ]);
-    if (key === this.lastContent) return;
+    if (key === this.lastContent) {
+      this.advanceFeedback(time);
+      return;
+    }
     this.lastContent = key;
     this.paintCount++;
     const ctx = this.ctx,
@@ -483,55 +542,80 @@ export class XRMenuView implements XRMenuInteraction {
         this.model.page === "tool-wheel" && content.buttons.some((b) => b.sector !== undefined);
     if (wheel) ctx.clearRect(0, 0, MENU_SIZE, MENU_SIZE);
     else paintVRPanel(ctx, MENU_SIZE, MENU_SIZE);
-    // Independent small title/footer plaques keep the floating wheel readable in AR.
+    // Keep the wheel header above the shortcuts without covering a radial hit target.
+    const headerOffset = wheel ? -16 : 0;
     if (wheel) {
-      for (const r of [{ x: 24, y: 24, width: 798, height: 106 }]) {
-        roundedVRRect(ctx, r.x, r.y, r.width, r.height);
-        ctx.fillStyle = "rgba(16,26,32,0.88)";
-        ctx.fill();
-      }
+      roundedVRRect(ctx, 24, 24 + headerOffset, 798, 106);
+      ctx.fillStyle = "rgba(16,26,32,0.88)";
+      ctx.fill();
     }
+    // Keep the workflow status, warnings and hover details on their own line below.
+    const hand = this.openingHand;
     drawVRText(
       ctx,
       content.title,
-      { x: 40, y: 32, width: 776, height: 56 },
+      { x: 40, y: 32 + headerOffset, width: hand ? 332 : 776, height: 56 },
       VR_UI.heading,
       VR_UI.text,
       true,
     );
-    const hovered = content.buttons.find((b) => b.id === this.model.hover),
-      glyphHint = hovered?.glyph ? `${hovered.label} · ${hovered.detail}` : null;
-    this.canvas.setAttribute?.("aria-label", glyphHint ?? `${content.title} · ${content.subtitle}`);
+    const hovered = content.buttons.find((b) => b.id === this.model.hover);
+    const bounds = hovered?.sector !== undefined ? sectorCard(hovered.sector) : hovered?.rect;
+    if (hovered && bounds && !this.model.palette.dragged && !this.slider)
+      this.feedback.aim(hovered, bounds, time);
+    else this.feedback.clear();
+    const notice = this.model.feedback || this.model.world.projectActionError;
+    const hint = this.model.palette.dragged
+      ? content.footer
+      : notice === "Unavailable"
+        ? hovered?.disabledReason || notice
+        : notice || aimHint(hovered);
+    let description = [content.title, content.subtitle, hint].filter(Boolean).join(" · ");
+    if (hand) {
+      const select = hand === "right" ? "Right trigger selects" : "Left trigger selects";
+      const close =
+        hand === "right" ? "Release left stick to close" : "Release right stick to close";
+      drawVRText(
+        ctx,
+        select,
+        { x: 388, y: 28 + headerOffset, width: 420, height: 32 },
+        VR_UI.detail,
+        VR_UI.accent,
+      );
+      drawVRText(
+        ctx,
+        close,
+        { x: 388, y: 59 + headerOffset, width: 420, height: 32 },
+        VR_UI.detail,
+      );
+      description += ` · ${select} · ${close}`;
+    }
+    this.canvas.setAttribute?.("aria-label", description);
     drawVRText(
       ctx,
-      (wheel && glyphHint) || content.subtitle,
-      { x: 40, y: 92, width: 776, height: 38 },
+      (wheel && hint) || content.subtitle,
+      { x: 40, y: 92 + headerOffset, width: 776, height: 38 },
       VR_UI.detail,
       VR_UI.muted,
     );
     for (const b of content.buttons) {
       ctx.save();
-      if (b.clip) {
-        ctx.beginPath();
-        ctx.rect(b.clip.x, b.clip.y, b.clip.width, b.clip.height);
-        ctx.clip();
-      }
-      if (b.muted) ctx.globalAlpha *= 0.55;
+      this.clipButton(b);
+      if (b.muted && !b.id.startsWith("visible:")) ctx.globalAlpha *= 0.8;
       this.button(b);
       ctx.restore();
     }
-    if (content.scroll && content.scroll.offset < content.scroll.max - 0.5) {
+    const track = content.scroll?.max && content.buttons.find((b) => b.clip)?.clip;
+    if (track && content.scroll) {
+      const { offset, max } = content.scroll;
+      const thumb = Math.max(40, track.height ** 2 / (track.height + max));
+      const top = track.y + ((track.height - thumb) * offset) / max;
       ctx.save();
-      ctx.globalAlpha = 0.4;
-      ctx.strokeStyle = VR_UI.text;
-      ctx.lineWidth = 4;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      const x = this.model.page === "layers" ? 1090 : 576;
-      ctx.moveTo(x - 14, 918);
-      ctx.lineTo(x, 930);
-      ctx.lineTo(x + 14, 918);
-      ctx.stroke();
+      ctx.fillStyle = VR_UI.text;
+      ctx.globalAlpha = 0.18;
+      ctx.fillRect(1126, track.y, 6, track.height);
+      ctx.globalAlpha = 0.8;
+      ctx.fillRect(1126, top, 6, thumb);
       ctx.restore();
     }
     if (this.model.palette.dragged) {
@@ -539,7 +623,9 @@ export class XRMenuView implements XRMenuInteraction {
         target = content.buttons.find((b) => b.id === this.model.hover);
       if (drop.parent !== undefined && (target?.rect || drop.parent === null)) {
         const root = drop.parent === null,
-          r = root ? { x: 32, y: 140, width: 1088, height: 804 } : target!.rect!;
+          r = root
+            ? { x: 32, y: 140, width: 1088, height: LAYER_LIST_BOTTOM - 140 }
+            : target!.rect!;
         ctx.save();
         if (target?.clip) {
           ctx.beginPath();
@@ -561,17 +647,7 @@ export class XRMenuView implements XRMenuInteraction {
       }
     }
 
-    if (this.model.palette.dragged && !content.scroll?.max) {
-      drawVRText(
-        ctx,
-        "Drop in empty space to detach",
-        { x: 40, y: 912, width: 1072, height: 38 },
-        VR_UI.detail,
-        VR_UI.muted,
-        false,
-        "center",
-      );
-    }
+    // The drag preview and aim help share one reserved area below the list.
     for (const label of content.labels)
       drawVRText(
         ctx,
@@ -584,29 +660,30 @@ export class XRMenuView implements XRMenuInteraction {
         },
         label.small ? VR_UI.label : label.value ? VR_UI.value : VR_UI.label,
         label.small ? VR_UI.muted : VR_UI.text,
+        !!label.centered,
+        label.centered ? "center" : "left",
       );
-    const info = hovered?.layerInfo,
-      layerNav = content.buttons.some((b) => b.id === "nav:layers" && b.selected);
-    const hint =
-      glyphHint ??
-      (this.model.hover === "ui-scale"
-        ? "Switch the size of VR menus"
-        : this.model.hover?.startsWith("hier:drag:")
-          ? "Hold Tool trigger, then drag onto a layer or empty space"
-          : info
-            ? `${info.resolution ? `${info.resolution}³ · ` : ""}${info.operation === "difference" ? "Subtracts from earlier layers" : info.operation === "intersect" ? "Keeps overlapping volume" : info.operation === "union" ? "Adds to the combined volume" : "Layer group"}${info.tube ? " · Procedural Tube" : info.primitive ? ` · Parametric ${info.primitive}` : ""}${info.children ? ` · ${info.children} nested items` : ""}`
-            : content.footer);
-    if (!wheel)
+    const layerNav = content.buttons.some((b) => b.id === "nav:layers" && b.selected);
+    if (!wheel) {
+      const warning = notice || (hovered?.disabled && hovered.disabledReason);
       drawVRText(
         ctx,
-        this.model.palette.dragged ? content.footer : hint,
+        hint || content.footer,
         layerNav
-          ? { x: 40, y: 899, width: 1010, height: 58 }
-          : { x: 40, y: 1048, width: 1072, height: 72 },
+          ? { x: 40, y: LAYER_LIST_BOTTOM + 8, width: 1072, height: 60 }
+          : { x: 40, y: 1054, width: 1072, height: 72 },
         VR_UI.footer,
-        VR_UI.muted,
+        warning ? VR_UI.warning : hint ? VR_UI.accent : VR_UI.muted,
       );
+    }
     this.texture.needsUpdate = true;
+  }
+  private clipButton({ clip }: MenuButton): void {
+    if (!clip) return;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.rect(clip.x, clip.y, clip.width, clip.height);
+    ctx.clip();
   }
   private button(b: MenuButton): void {
     const ctx = this.ctx,
@@ -619,7 +696,7 @@ export class XRMenuView implements XRMenuInteraction {
           Math.min(1, (b.slider.value - b.slider.min) / (b.slider.max - b.slider.min)),
         );
       roundedVRRect(ctx, r.x, r.y, r.width, r.height, 18);
-      ctx.fillStyle = style.fill;
+      ctx.fillStyle = this.feedback.fill(ctx, b, style.fill);
       ctx.fill();
       ctx.strokeStyle = style.stroke;
       ctx.lineWidth = style.lineWidth;
@@ -637,24 +714,19 @@ export class XRMenuView implements XRMenuInteraction {
       return;
     }
     if (b.sector !== undefined) {
-      const angle = -Math.PI / 2 + (b.sector * Math.PI * 2) / VR_WHEEL_TOOLS.length,
-        x = WHEEL.x + Math.cos(angle) * WHEEL.labelRadius,
-        y = WHEEL.y + Math.sin(angle) * WHEEL.labelRadius;
-      roundedVRRect(ctx, x - 78, y - 59, 156, 118, 20);
+      const card = sectorCard(b.sector);
+      roundedVRRect(ctx, card.x, card.y, card.width, card.height, 20);
       ctx.fillStyle = b.disabled
         ? "rgba(25,34,40,.76)"
-        : hover
-          ? style.fill
-          : b.selected
-            ? style.fill
-            : "rgba(17,28,35,.86)";
+        : hover || b.selected
+          ? this.feedback.fill(ctx, b, style.fill)
+          : wheelIdle;
       ctx.fill();
       if (hover || b.selected) {
         ctx.strokeStyle = style.stroke;
         ctx.lineWidth = style.lineWidth;
         ctx.stroke();
       }
-      this.icon(b.id.slice(5), x, y - 34, style.text);
       const label =
         b.id === "tool:stamp"
           ? "Stamp"
@@ -665,53 +737,68 @@ export class XRMenuView implements XRMenuInteraction {
               : b.id === "tool:move"
                 ? "Move"
                 : b.label;
-      drawVRText(
-        ctx,
-        label,
-        { x: x - 74, y: y - 10, width: 148, height: 70 },
-        VR_UI.radial,
-        style.text,
-        true,
-        "center",
+      drawVRIconLabel(ctx, card, label, VR_UI.radial, style.text, iconSize, (cx, cy, size) =>
+        this.icon(b.id.slice(5), cx, cy, style.text, size),
       );
       return;
     }
-    if (b.id === "hier:root") return;
     const r = b.rect!;
     roundedVRRect(ctx, r.x, r.y, r.width, r.height);
-    ctx.fillStyle = style.fill;
+    ctx.fillStyle = this.feedback.fill(ctx, b, style.fill);
     ctx.fill();
+    // A menu snapshot can outlive a just-released reference bitmap.
+    const image =
+      b.referenceImage?.bitmap.width && b.referenceImage.bitmap.height
+        ? b.referenceImage
+        : undefined;
+    if (image) {
+      ctx.save();
+      ctx.clip();
+      this.referenceTile(b, image, style.text, hover);
+      ctx.restore();
+      roundedVRRect(ctx, r.x, r.y, r.width, r.height);
+    }
     ctx.strokeStyle = style.stroke;
     ctx.lineWidth = style.lineWidth;
     ctx.stroke();
-    if (b.glyph) {
-      this.icon(
-        b.glyph,
-        r.x + r.width / 2,
-        r.y + r.height / 2,
-        b.disabled ? VR_UI.disabled : (b.colour ?? style.text),
+    if (image) return;
+    const glyph = b.glyph;
+    if (glyph) {
+      drawVRInlineIconLabel(ctx, r, b.label, style.text, (x, y, size) =>
+        this.icon(glyph, x, y, b.disabled ? VR_UI.disabled : (b.colour ?? style.text), size),
       );
       return;
     }
-    if (b.icon) {
-      drawVRText(
+    if (b.id === "project:shapes") {
+      const cy = r.y + r.height / 2,
+        height = VR_UI.detail * 1.05;
+      drawVRInlineIconLabel(
         ctx,
-        b.icon,
-        { x: r.x, y: r.y + 4, width: r.width, height: r.height * 0.55 },
-        36,
-        style.text,
-        true,
-        "center",
-      );
-      drawVRText(
-        ctx,
+        { ...r, y: cy - 19 - height / 2, height },
         b.label,
-        { x: r.x + 4, y: r.y + r.height * 0.56, width: r.width - 8, height: r.height * 0.4 },
-        18,
         style.text,
-        true,
+        (x, y, size) => this.icon("my-shapes", x, y, b.disabled ? VR_UI.disabled : "#d7b3ff", size),
+      );
+      drawVRText(
+        ctx,
+        b.detail ?? "",
+        { ...r, y: cy + 19 - height / 2, height },
+        VR_UI.detail,
+        VR_UI.warning,
+        false,
         "center",
       );
+      return;
+    }
+    if (b.icon && !b.detail) {
+      const icon = b.icon;
+      drawVRInlineIconLabel(ctx, r, b.label, style.text, (x, y, size) => {
+        ctx.font = `600 ${Math.floor(size / 1.05)}px sans-serif`;
+        ctx.fillStyle = style.text;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(icon, x, y);
+      });
       return;
     }
     if (b.thumbnail) {
@@ -732,33 +819,16 @@ export class XRMenuView implements XRMenuInteraction {
         ctx.clip();
         ctx.drawImage(image, r.x + 12, r.y + (r.height - size) / 2, size, size);
         ctx.restore();
-        drawVRText(
+        drawVRCardText(
           ctx,
+          { ...r, x: r.x + size + 26, width: r.width - size - 40 },
           b.label,
-          {
-            x: r.x + size + 26,
-            y: r.y + 12,
-            width: r.width - size - 40,
-            height: b.detail ? r.height * 0.56 : r.height - 24,
-          },
-          VR_UI.value,
+          b.detail,
+          VR_UI.label,
           style.text,
-          true,
+          VR_UI.muted,
+          "left",
         );
-        if (b.detail)
-          drawVRText(
-            ctx,
-            b.detail,
-            {
-              x: r.x + size + 26,
-              y: r.y + r.height * 0.62,
-              width: r.width - size - 40,
-              height: r.height * 0.32,
-            },
-            22,
-            style.text,
-            false,
-          );
         return;
       }
     }
@@ -770,40 +840,32 @@ export class XRMenuView implements XRMenuInteraction {
         ctx.fillStyle = b.colour;
         ctx.fill();
       }
-      if (info.children)
+      const group = !info.resolution;
+      let start = r.x + pad;
+      if (group) {
+        this.icon("project", start + 20, r.y + r.height / 2, style.text, 38);
+        start += 50;
+      }
+      if (info.children) {
         drawVRText(
           ctx,
           info.collapsed ? "▸" : "▾",
-          { x: r.x + pad, y: r.y + 12, width: 30, height: 34 },
-          24,
+          { x: start, y: r.y + (r.height - 32) / 2, width: 32, height: 32 },
+          VR_UI.detail,
           style.text,
           true,
         );
-      const badges = [
-        info.resolution ? `${info.resolution}³` : "Group",
-        info.operation === "difference" ? "−" : info.operation === "intersect" ? "∩" : "+",
-        ...(info.tube ? ["Tube"] : info.primitive ? [info.primitive] : []),
-        ...(info.children && info.collapsed ? [`${info.children} children`] : []),
-      ];
-      const badgeText = badges.join("  ·  "),
-        badgeWidth = Math.min(r.width - pad - 44, badgeText.length * 11);
-      drawVRText(
+        start += 34;
+      }
+      drawVRCardText(
         ctx,
-        badgeText,
-        { x: r.x + r.width - 16 - badgeWidth, y: r.y + 12, width: badgeWidth, height: 28 },
-        20,
-        VR_UI.muted,
-        false,
-        "center",
-      );
-      drawVRText(
-        ctx,
+        { ...r, x: start, width: r.x + r.width - start - 12 },
         b.label,
-        { x: r.x + pad, y: r.y + 43, width: r.width - pad - 16, height: r.height - 48 },
-        VR_UI.radial,
+        undefined,
+        VR_UI.label,
         style.text,
-        true,
-        "center",
+        VR_UI.muted,
+        "left",
       );
       return;
     }
@@ -824,13 +886,31 @@ export class XRMenuView implements XRMenuInteraction {
       return;
     }
     if (b.id.startsWith("visible:") || b.id.startsWith("locked:")) {
-      const x = r.x + r.width / 2,
-        y = r.y + r.height / 2;
+      const status = b.detail ?? b.label;
+      const inherited = status.endsWith("by parent");
+      const restricted = status.startsWith("Hidden") || status.startsWith("Locked");
+      const colour = restricted ? VR_UI.warning : style.text;
+      const x = 0,
+        y = 0;
       ctx.save();
-      ctx.strokeStyle = style.text;
+      ctx.translate(r.x + r.width / 2, r.y + r.height / 2);
+      const scale = 0.78;
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = colour;
       ctx.lineWidth = 4;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
+      if (inherited) {
+        // An upward hook points to the parent that controls this state.
+        ctx.beginPath();
+        ctx.moveTo(-27, -26);
+        ctx.lineTo(-38, -26);
+        ctx.lineTo(-38, -42);
+        ctx.moveTo(-45, -35);
+        ctx.lineTo(-38, -42);
+        ctx.lineTo(-31, -35);
+        ctx.stroke();
+      }
       ctx.beginPath();
       if (b.id.startsWith("visible:")) {
         ctx.moveTo(x - 27, y);
@@ -839,7 +919,7 @@ export class XRMenuView implements XRMenuInteraction {
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(x, y, 8, 0, Math.PI * 2);
-        if (b.label === "Hidden") {
+        if (restricted) {
           ctx.moveTo(x - 26, y - 24);
           ctx.lineTo(x + 26, y + 24);
         }
@@ -849,7 +929,7 @@ export class XRMenuView implements XRMenuInteraction {
         ctx.beginPath();
         ctx.moveTo(x - 13, y - 4);
         ctx.lineTo(x - 13, y - 18);
-        if (b.detail === "Locked" || b.label === "Unlock" || b.label === "Locked") {
+        if (restricted) {
           ctx.quadraticCurveTo(x - 13, y - 34, x, y - 34);
           ctx.quadraticCurveTo(x + 13, y - 34, x + 13, y - 18);
           ctx.lineTo(x + 13, y - 4);
@@ -864,62 +944,18 @@ export class XRMenuView implements XRMenuInteraction {
       ctx.restore();
       return;
     }
-    if (b.id === "hier:transform" && r.height >= 200) {
-      const x = r.x + r.width / 2;
-      this.icon("transform", x, r.y + 58, style.text);
-      drawVRText(
-        ctx,
-        b.label,
-        { x: r.x + 16, y: r.y + 112, width: r.width - 32, height: 54 },
-        VR_UI.value,
-        style.text,
-        true,
-        "center",
-      );
-      drawVRText(
-        ctx,
-        b.detail ?? "",
-        { x: r.x + 16, y: r.y + 180, width: r.width - 32, height: 40 },
-        VR_UI.detail,
-        VR_UI.muted,
-        false,
-        "center",
-      );
-      return;
-    }
+
     if (b.id.startsWith("paint-swatch:")) {
-      roundedVRRect(ctx, r.x + 6, r.y + 6, r.width - 12, r.height - 12, 16);
+      const inset = b.selected ? 12 : 6;
+      roundedVRRect(ctx, r.x + inset, r.y + inset, r.width - 2 * inset, r.height - 2 * inset, 16);
       ctx.fillStyle = b.colour!;
       ctx.fill();
-      if (b.selected) {
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 5;
-        ctx.stroke();
-      }
       return;
     }
-    if (b.id === "tool:mask" || b.id === "tool:paint") {
-      this.icon(b.id.slice(5), r.x + 48, r.y + r.height / 2, style.text);
-      drawVRText(
-        ctx,
-        b.label,
-        {
-          x: r.x + 88,
-          y: r.y + (r.height - VR_UI.value * 1.15) / 2,
-          width: r.width - 108,
-          height: VR_UI.value * 1.15,
-        },
-        VR_UI.value,
-        style.text,
-        true,
-        "center",
-      );
-      return;
-    }
+
     if (b.swatch && b.colour) {
       const cy = r.y + r.height / 2,
-        labelHeight = VR_UI.label * 1.05,
-        checkHeight = VR_UI.control * 1.05;
+        labelHeight = VR_UI.label * 1.05;
       roundedVRRect(ctx, r.x + 20, cy - 44, 88, 88, 18);
       ctx.fillStyle = b.colour;
       ctx.fill();
@@ -935,23 +971,26 @@ export class XRMenuView implements XRMenuInteraction {
         true,
         "center",
       );
-      if (b.selected) {
-        drawVRText(
-          ctx,
-          "✓",
-          { x: r.x + 22, y: cy - checkHeight / 2, width: 84, height: checkHeight },
-          VR_UI.control,
-          parseInt(b.colour.slice(1, 3), 16) > 130 ? "#101a20" : "#ffffff",
-          true,
-          "center",
-        );
-      }
       return;
     }
     if (b.colour) {
       roundedVRRect(ctx, r.x + 12, r.y + 12, 12, r.height - 24, 6);
       ctx.fillStyle = b.colour;
       ctx.fill();
+    }
+    if (b.label === "‹" || b.label === "›") {
+      const cx = r.x + r.width / 2,
+        cy = r.y + r.height / 2;
+      const d = b.label === "‹" ? 1 : -1;
+      ctx.strokeStyle = style.text;
+      ctx.lineWidth = 5;
+      ctx.lineCap = ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx + 7 * d, cy - 14);
+      ctx.lineTo(cx - 7 * d, cy);
+      ctx.lineTo(cx + 7 * d, cy + 14);
+      ctx.stroke();
+      return;
     }
     // Navigation chevrons get their own aligned column instead of font-glyph spacing.
     if (b.label.startsWith("‹ ")) {
@@ -984,51 +1023,98 @@ export class XRMenuView implements XRMenuInteraction {
     }
     const layerActionIcon =
       b.id === "hier:duplicate" ? "duplicate" : b.id === "hier:delete-layer" ? "trash" : null;
-    if (layerActionIcon) this.icon(layerActionIcon, r.x + 52, r.y + r.height / 2, style.text);
-    const pad = layerActionIcon ? 88 : b.colour ? 36 : 16,
-      size = ["+", "-", "‹", "›"].includes(b.label)
-        ? VR_UI.control
-        : r.width < 210
+    if (layerActionIcon && !b.detail) {
+      drawVRInlineIconLabel(
+        ctx,
+        r,
+        b.label,
+        style.text,
+        (x, y, size) => this.icon(layerActionIcon, x, y, style.text, size),
+        VR_UI.value,
+        48,
+      );
+      return;
+    }
+    const pad = b.colour ? 36 : 12;
+    const size = ["+", "-"].includes(b.label)
+      ? VR_UI.control
+      : b.id.startsWith("project:") ||
+          b.id === "snap-toggle" ||
+          b.id === "ui-scale" ||
+          r.width < 180
+        ? VR_UI.detail
+        : r.width < 300
           ? VR_UI.label
-          : r.width < 300
-            ? VR_UI.label
-            : VR_UI.value;
-    const labelHeight = b.detail ? r.height * 0.52 : r.height - 16;
-    drawVRText(
+          : VR_UI.value;
+    const warning = b.detail?.includes("Exits VR");
+    drawVRCardText(
       ctx,
+      { ...r, x: r.x + pad, width: r.width - pad - 12 },
       b.label,
-      {
-        x: r.x + pad,
-        y: r.y + (b.detail ? 8 : Math.max(8, (r.height - size * 1.15) / 2)),
-        width: r.width - pad - 16,
-        height: labelHeight,
-      },
+      b.detail,
       size,
       style.text,
-      true,
-      "center",
+      warning ? VR_UI.warning : b.disabled ? VR_UI.disabled : VR_UI.muted,
     );
-    if (b.detail)
-      drawVRText(
-        ctx,
-        b.detail,
-        {
-          x: r.x + pad,
-          y: r.y + r.height * 0.55,
-          width: r.width - pad - 16,
-          height: r.height * 0.43,
-        },
-        VR_UI.detail,
-        b.disabled ? VR_UI.disabled : VR_UI.muted,
-        false,
-        "center",
-      );
   }
-  private icon(id: string, x: number, y: number, colour: string): void {
+  private referenceTile(
+    button: MenuButton,
+    { bitmap, flipX }: NonNullable<MenuButton["referenceImage"]>,
+    text: string,
+    hover: boolean,
+  ): void {
+    const ctx = this.ctx;
+    if (!button.rect) return;
+    const { x, y, width, height } = button.rect;
+    // In shorter rows the image and caption share the width. In the large
+    // tiles keep the subject above the caption, with room for two name lines.
+    const wide = height < 300;
+    const imageWidth = wide ? width * 0.6 : width;
+    const scale = Math.min(imageWidth / bitmap.width, height / bitmap.height);
+    const w = scale * bitmap.width,
+      h = scale * bitmap.height;
+    const left = x + (wide ? width - w : (width - w) / 2);
+    const top = y + (wide ? (height - h) / 2 : Math.max(0, (height - h - 104) / 2));
+    ctx.fillStyle = VR_UI.panel;
+    ctx.fillRect(x, y, width, height);
+    ctx.save();
+    // Workspace images are decoded upside down for the WebGL texture.
+    ctx.translate(left + (flipX ? w : 0), top + h);
+    ctx.scale(flipX ? -1 : 1, -1);
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    ctx.restore();
+    const tint = button.selected ? "24,62,56" : hover ? "34,60,69" : "16,29,37";
+    const fade = wide
+      ? ctx.createLinearGradient(x, y, x + width, y)
+      : ctx.createLinearGradient(x, y + height, x, y + height - 202);
+    // Start inside the image so its edge cannot cut through the caption.
+    const start = wide ? Math.max(0.54, 1 - w / width) : 0.47;
+    fade.addColorStop(start, `rgba(${tint},1)`);
+    if (!wide) fade.addColorStop(0.6, `rgba(${tint},.92)`);
+    fade.addColorStop(wide ? start + (1 - start) * 0.32 : 1, `rgba(${tint},0)`);
+    ctx.fillStyle = fade;
+    ctx.fillRect(x, y, width, height);
+    const caption = wide
+      ? { x: x + 22, y: y + (height - 124) / 2, width: 264, height: 124 }
+      : { x: x + 24, y: y + height - 142, width: width - 48, height: 120 };
+    drawVRCardText(
+      ctx,
+      caption,
+      button.label,
+      button.detail,
+      VR_UI.label,
+      text,
+      VR_UI.muted,
+      "left",
+      wide ? "middle" : "bottom",
+    );
+  }
+  /** All paths share a 60 × 60 view box centred at the origin, including the stroke. */
+  private icon(id: string, x: number, y: number, colour: string, size = iconSize): void {
     const c = this.ctx;
     c.save();
     c.translate(x, y);
-    c.scale(0.85, 0.85);
+    c.scale(size / 60, size / 60);
     c.strokeStyle = colour;
     c.fillStyle = colour;
     c.lineWidth = 4;
@@ -1043,28 +1129,58 @@ export class XRMenuView implements XRMenuInteraction {
       c.lineTo(7, -7);
       c.moveTo(-22, 7);
       c.lineTo(-7, 7);
-    } else if (id === "layers") {
-      c.moveTo(-27, -8);
-      c.lineTo(0, -23);
-      c.lineTo(27, -8);
-      c.lineTo(0, 7);
+    } else if (id === "pin") {
+      c.moveTo(-23, 23);
+      c.lineTo(-8, 8);
+      c.moveTo(-22, -6);
+      c.lineTo(-12, -10);
+      c.lineTo(-5, -10);
+      c.lineTo(5, -20);
+      c.lineTo(3, -25);
+      c.lineTo(25, -3);
+      c.lineTo(20, -5);
+      c.lineTo(10, 5);
+      c.lineTo(10, 12);
+      c.lineTo(6, 22);
       c.closePath();
-      for (const y of [3, 14]) {
+    } else if (id === "layers") {
+      c.moveTo(-27, -11);
+      c.lineTo(0, -26);
+      c.lineTo(27, -11);
+      c.lineTo(0, 4);
+      c.closePath();
+      for (const y of [0, 11]) {
         c.moveTo(-27, y);
         c.lineTo(0, y + 15);
         c.lineTo(27, y);
       }
     } else if (id === "world") {
-      c.arc(0, 0, 25, 0, Math.PI * 2);
-      c.moveTo(0, -25);
-      c.bezierCurveTo(15, -15, 15, 15, 0, 25);
-      c.bezierCurveTo(-15, 15, -15, -15, 0, -25);
-      c.moveTo(-24, 0);
-      c.lineTo(24, 0);
-      for (const y of [-13, 13]) {
-        c.moveTo(-20, y);
-        c.lineTo(20, y);
+      // Cut a clear margin around the cog without painting over the button state.
+      c.save();
+      c.rect(-30, -30, 60, 60);
+      c.moveTo(32, 12);
+      c.arc(12, 12, 20, 0, Math.PI * 2);
+      c.clip("evenodd");
+      c.beginPath();
+      c.arc(-6, -6, 21.5, 0, Math.PI * 2);
+      c.moveTo(-6, -27.5);
+      c.bezierCurveTo(6, -17, 6, 5, -6, 15.5);
+      c.bezierCurveTo(-18, 5, -18, -17, -6, -27.5);
+      c.moveTo(-27.5, -6);
+      c.lineTo(15.5, -6);
+      c.stroke();
+      c.restore();
+      c.beginPath();
+      for (let tooth = 0; tooth < 8; tooth++) {
+        const angle = (tooth * Math.PI) / 4;
+        c.arc(12, 12, 16, angle - 0.16, angle + 0.16);
+        c.arc(12, 12, 11.5, angle + 0.24, angle + Math.PI / 4 - 0.24);
       }
+      c.closePath();
+      c.moveTo(17, 12);
+      c.arc(12, 12, 5, 0, Math.PI * 2);
+      c.fill("evenodd");
+      c.beginPath();
     } else if (id === "references") {
       c.rect(-26, -20, 52, 40);
       c.moveTo(-21, 13);
@@ -1074,28 +1190,36 @@ export class XRMenuView implements XRMenuInteraction {
       c.lineTo(22, 5);
       c.moveTo(-7, -9);
       c.arc(-12, -9, 5, 0, Math.PI * 2);
-    } else if (id === "personal-library") {
-      c.moveTo(-26, -10);
-      c.lineTo(0, -24);
-      c.lineTo(26, -10);
-      c.lineTo(0, 4);
+    } else if (id === "build") {
+      // A hammer, with its striking face to the right.
+      c.moveTo(-26, 18);
+      c.lineTo(1, -9);
+      c.lineTo(9, -1);
+      c.lineTo(-18, 26);
       c.closePath();
-      c.moveTo(-26, -10);
-      c.lineTo(-26, 15);
-      c.lineTo(0, 29);
-      c.lineTo(26, 15);
-      c.lineTo(26, -10);
-      c.moveTo(0, 4);
-      c.lineTo(0, 29);
-      c.moveTo(-13, -17);
-      c.lineTo(13, -3);
+      c.moveTo(-13, -24);
+      c.lineTo(0, -26);
+      c.lineTo(10, -21);
+      c.lineTo(26, -5);
+      c.lineTo(15, 6);
+      c.lineTo(-5, -14);
+      c.lineTo(-13, -24);
+    } else if (id === "my-shapes") {
+      // Three separate silhouettes distinguish saved shapes from a single primitive.
+      c.moveTo(0, -26);
+      c.lineTo(13, -5);
+      c.lineTo(-13, -5);
+      c.closePath();
+      c.rect(-26, 5, 21, 21);
+      c.moveTo(26, 15.5);
+      c.arc(15.5, 15.5, 10.5, 0, Math.PI * 2);
     } else if (id === "project") {
-      c.moveTo(-28, 19);
-      c.lineTo(-28, -17);
-      c.lineTo(-8, -17);
-      c.lineTo(-2, -9);
-      c.lineTo(27, -9);
-      c.lineTo(27, 19);
+      c.moveTo(-27, 18);
+      c.lineTo(-27, -18);
+      c.lineTo(-8, -18);
+      c.lineTo(-2, -10);
+      c.lineTo(27, -10);
+      c.lineTo(27, 18);
       c.closePath();
     } else if (id === "trash") {
       c.moveTo(-24, -15);
@@ -1138,25 +1262,25 @@ export class XRMenuView implements XRMenuInteraction {
       c.closePath();
     } else if (id === "mask") {
       // A half-shaded shield communicates painted protection at headset scale.
-      c.moveTo(0, -23);
-      c.lineTo(-21, -17);
-      c.lineTo(-21, 1);
-      c.bezierCurveTo(-21, 15, -9, 24, 0, 29);
+      c.moveTo(0, -26);
+      c.lineTo(-21, -20);
+      c.lineTo(-21, -2);
+      c.bezierCurveTo(-21, 12, -9, 21, 0, 26);
       c.closePath();
       c.save();
       c.globalAlpha = 0.32;
       c.fill();
       c.restore();
       c.beginPath();
-      c.moveTo(0, -23);
-      c.lineTo(21, -17);
-      c.lineTo(21, 1);
-      c.bezierCurveTo(21, 15, 9, 24, 0, 29);
-      c.bezierCurveTo(-9, 24, -21, 15, -21, 1);
-      c.lineTo(-21, -17);
+      c.moveTo(0, -26);
+      c.lineTo(21, -20);
+      c.lineTo(21, -2);
+      c.bezierCurveTo(21, 12, 9, 21, 0, 26);
+      c.bezierCurveTo(-9, 21, -21, 12, -21, -2);
+      c.lineTo(-21, -20);
       c.closePath();
-      c.moveTo(0, -20);
-      c.lineTo(0, 24);
+      c.moveTo(0, -23);
+      c.lineTo(0, 21);
     } else if (id === "cut") {
       c.moveTo(-24, -16);
       c.lineTo(-6, -16);
@@ -1173,28 +1297,28 @@ export class XRMenuView implements XRMenuInteraction {
     } else if (id === "smooth") {
       c.moveTo(-24, 5);
       c.bezierCurveTo(-12, -22, 5, 22, 24, -5);
-    } else if (id === "tube" || id === "edit-spline") {
+    } else if (id === "tube") {
+      for (const y of [-5, 5]) {
+        c.moveTo(-24, y + 12);
+        c.bezierCurveTo(-15, y - 24, 15, y + 24, 24, y - 12);
+      }
+    } else if (id === "edit-spline") {
       c.moveTo(-24, 12);
       c.bezierCurveTo(-15, -24, 8, 24, 24, -12);
-      if (id === "tube") {
-        c.moveTo(-24, 3);
-        c.bezierCurveTo(-15, -33, 8, 15, 24, -21);
-      } else {
-        for (const p of [
-          [-24, 12],
-          [0, 0],
-          [24, -12],
-        ]) {
-          c.moveTo(p[0] + 5, p[1]);
-          c.arc(p[0], p[1], 5, 0, Math.PI * 2);
-        }
+      for (const p of [
+        [-24, 12],
+        [0, 0],
+        [24, -12],
+      ]) {
+        c.moveTo(p[0] + 5, p[1]);
+        c.arc(p[0], p[1], 5, 0, Math.PI * 2);
       }
     } else if (id === "stamp") {
       c.rect(-15, -12, 30, 26);
       c.moveTo(-22, 21);
       c.lineTo(22, 21);
       c.moveTo(0, -12);
-      c.lineTo(0, -22);
+      c.lineTo(0, -21);
     } else if (id === "move") {
       // A local patch pulled upward: deformation, distinct from whole-layer arrows.
       c.moveTo(-26, 17);
@@ -1204,10 +1328,10 @@ export class XRMenuView implements XRMenuInteraction {
       c.bezierCurveTo(-8, 23, -7, 7, 0, 7);
       c.bezierCurveTo(7, 7, 8, 23, 25, 23);
       c.moveTo(0, -8);
-      c.lineTo(0, -25);
-      c.moveTo(-7, -18);
-      c.lineTo(0, -25);
-      c.lineTo(7, -18);
+      c.lineTo(0, -23);
+      c.moveTo(-7, -16);
+      c.lineTo(0, -23);
+      c.lineTo(7, -16);
     } else if (id === "transform") {
       c.rect(-6, -6, 12, 12);
       for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
@@ -1236,8 +1360,8 @@ export class XRMenuView implements XRMenuInteraction {
     } else {
       c.moveTo(-24, 14);
       c.lineTo(24, 14);
-      c.moveTo(-16, -12);
-      c.lineTo(16, id === "scrape" ? -2 : -12);
+      c.moveTo(-16, -14);
+      c.lineTo(16, id === "scrape" ? -2 : -14);
       c.moveTo(0, -8);
       c.lineTo(0, 7);
     }

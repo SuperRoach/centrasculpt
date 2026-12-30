@@ -27,7 +27,11 @@ import {
 import { fromDisplay, toDisplay } from "./physical-units";
 import { identityTransform, type Vec3, type VolumeTransform } from "./transform";
 import type { XRControllerState } from "./xr-input";
-import type { MenuContent } from "./xr-menu-model";
+import type { MenuButton, MenuContent } from "./xr-menu-model";
+import { xrNumberPad } from "./xr-number-pad";
+
+export type PrimitiveDestination = "shapes" | "array" | "enclosure" | "assembly";
+
 /** Source editing and temporary placement. Preview is never an export/compositor source. */
 export class PrimitiveTools {
   readonly assembly: AssemblyControls;
@@ -85,6 +89,16 @@ export class PrimitiveTools {
   }
   get settings() {
     return this.layers().display.precision;
+  }
+  openBuild(destination: PrimitiveDestination): void {
+    this.field = this.entry = "";
+    this.typesMenu = false;
+    if (this.arrayMenu !== (destination === "array") && !this.placing) this.feedback = "";
+    this.arrayMenu = destination === "array";
+    if (destination === "assembly") this.assembly.openRoot();
+    else this.assembly.open = false;
+    if (destination === "enclosure") this.enclosure.openRoot();
+    else this.enclosure.open = false;
   }
   select(kind: PrimitiveChoice): void {
     if (!PRIMITIVE_CHOICES.includes(kind)) throw new Error("Unknown primitive type.");
@@ -313,61 +327,70 @@ export class PrimitiveTools {
     this.previewRoot.matrixWorldNeedsUpdate = true;
     this.preview.position.copy(p);
     this.preview.visible = true;
-    if (!tool.buttons.trigger.pressed) this.armed = true;
+    if (!tool.buttons.trigger.pressed && (tool.buttons.trigger.rawValue ?? 0) < 0.45)
+      this.armed = true;
     if (this.armed && tool.buttons.trigger.justPressed) {
       this.armed = false;
       void this.create(this.position);
     }
     return true;
   }
-  content(): MenuContent {
-    if (this.enclosure.open) return this.enclosure.content();
-    if (this.assembly.open) return this.assembly.content();
+  content(back?: MenuButton): MenuContent {
+    if (this.enclosure.open) return this.enclosure.content(back);
+    if (this.assembly.open) return this.assembly.content(back);
+    const layer = this.layers().active.layer;
+    const busy = this.pending || !this.layers().recoveryReady;
+    const blocked = (id: string): string => {
+      if (busy) return "Finish the current edit first";
+      if (id === "edit")
+        return this.source ? "Already editing this shape" : "Select a basic shape in Layers";
+      if ((id === "restore" || id === "bake") && !this.source)
+        return "Choose Edit selected shape first";
+      if (layer.locked) return "Unlock the layer or its parent in Layers";
+      if (!layer.visible) return "Show the layer and its parents in Layers";
+      return layer.array ? "Enable the array first" : "Create an array preview first";
+    };
+    const dimension = (v: number) => Number(toDisplay(v, this.settings).toFixed(3));
     const buttons: MenuContent["buttons"] = [
-      {
+      back ?? {
         id: "precision:home",
         label: "‹ Measure & Precision",
         rect: { x: 40, y: 140, width: 700, height: 74 },
       },
     ];
-    const add = (id: string, label: string, i: number, disabled = false): void => {
+    const add = (id: string, label: string, i: number, disabled = false, detail?: string): void => {
+      const stride = this.arrayMenu ? 112 : 125;
       buttons.push({
         id: `primitive:${id}`,
         label,
-        disabled:
-          id === "cancel" ? false : disabled || this.pending || !this.layers().recoveryReady,
-        rect: { x: 40 + (i % 2) * 548, y: 244 + Math.floor(i / 2) * 125, width: 524, height: 112 },
+        detail,
+        disabled: id !== "cancel" && (disabled || busy),
+        disabledReason: disabled || busy ? blocked(id) : undefined,
+        hint:
+          id === "place" ? "Release the Support stick, aim and press the Tool trigger" : undefined,
+        rect: {
+          x: 40 + (i % 2) * 548,
+          y: 244 + Math.floor(i / 2) * stride,
+          width: 524,
+          height: stride - 13,
+        },
       });
     };
     if (this.field) {
-      for (const [i, key] of [
-        "7",
-        "8",
-        "9",
-        "4",
-        "5",
-        "6",
-        "1",
-        "2",
-        "3",
-        "0",
-        ".",
-        "back",
-      ].entries()) {
-        add(`key:${key}`, key === "back" ? "⌫" : key, i);
-        buttons[buttons.length - 1].rect = {
-          x: 40 + (i % 3) * 365,
-          y: 244 + Math.floor(i / 3) * 125,
-          width: 342,
-          height: 112,
-        };
-      }
-      add("apply", `Apply ${this.entry || "…"}`, 8, !this.entry);
-      add("cancel-field", "Cancel", 9);
-    } else if (this.typesMenu) {
-      add("types-home", "‹ Primitives", 0);
+      return xrNumberPad(
+        "primitive",
+        "ENTER DIMENSION",
+        `${primitiveFieldLabel(this.field, this.source ?? this.draft)} · ${this.field === "tyre" ? "%" : this.settings.unit}`,
+        this.entry,
+        this.feedback,
+        busy,
+      );
+    }
+    if (this.typesMenu) {
+      if (back) buttons[0] = { ...back, id: "primitive:types-home", label: "‹ Basic shapes" };
+      else add("types-home", "‹ Primitives", 0);
       PRIMITIVE_CHOICES.forEach((kind, i) => {
-        add(`type:${kind}`, `New ${kind[0].toUpperCase() + kind.slice(1)}`, i + 1);
+        add(`type:${kind}`, `New ${kind[0].toUpperCase() + kind.slice(1)}`, back ? i : i + 1);
       });
     } else if (this.arrayMenu) {
       const active = this.layers().active.layer,
@@ -375,12 +398,17 @@ export class PrimitiveTools {
       add(
         "array-scale",
         `Scale per item · ${(array?.scalePerItem ?? this.arrayScale / 100) * 100}%`,
-        13,
+        back ? 2 : 13,
         !active.editable,
       );
-      add("array-home", "‹ Primitives", 0);
+      if (!back) add("array-home", "‹ Primitives", 0);
       add("array-count", `Repeat count · ${array?.count ?? this.arrayCount}`, 1, !active.editable);
-      add("array-kind", `Pattern · ${array?.kind ?? this.arrayKind}`, 2, !active.editable);
+      add(
+        "array-kind",
+        `Pattern · ${array?.kind ?? this.arrayKind}`,
+        back ? 0 : 2,
+        !active.editable,
+      );
       add("array-axis", `Axis · ${"XYZ"[this.arrayAxis]}`, 3, !active.editable);
       add(
         "array-angle",
@@ -400,7 +428,7 @@ export class PrimitiveTools {
         6,
         !active.editable,
       );
-      add("array-pivot", "Pivot = selected object centre", 7, !active.editable);
+      add("array-pivot", "Centre pivot", 7, !active.editable, "Use selected object centre");
       add(
         "array-apply",
         array ? "Update array preview" : "Create array preview",
@@ -422,7 +450,7 @@ export class PrimitiveTools {
         !active.editable,
       );
     } else {
-      add("types", this.source ? "New primitive…" : "Choose shape…", 0);
+      add("types", this.source ? "New shape…" : "Choose shape…", 0);
       if (this.placing || !this.source)
         add(
           this.placing ? "cancel" : "place",
@@ -431,59 +459,73 @@ export class PrimitiveTools {
         );
       add(
         "edit",
-        "Edit selected primitive",
-        4,
+        "Edit selected shape",
+        back ? 2 : 4,
         !this.layers().active.layer.primitive || !!this.source,
       );
 
-      add("unit", `Units · ${this.settings.unit}`, 5);
+      add("unit", `Units · ${this.settings.unit}`, back ? 3 : 5);
       const s = this.source ?? this.draft;
       Object.entries(primitiveFields(s))
         .filter(([k]) => k !== "kind" && k !== "cornerRadius")
         .forEach(([k, v], i) => {
+          const value =
+            k === "tyre"
+              ? `${Number(v).toFixed(0)}%`
+              : `${dimension(Number(v))} ${this.settings.unit}`;
           add(
             `field:${k}`,
-            `${this.source ? "Selected" : "New"} ${primitiveFieldLabel(k, s)} · ${k === "tyre" ? Number(v).toFixed(0) : toDisplay(Number(v), this.settings).toFixed(3)} ${k === "tyre" ? "%" : this.settings.unit}`,
-            k === "tyre" ? 2 : 6 + i,
+            back
+              ? primitiveFieldLabel(k, s)
+              : `${this.source ? "Selected" : "New"} ${primitiveFieldLabel(k, s)} · ${value}`,
+            back ? 4 + i : k === "tyre" ? 2 : 6 + i,
             !!this.source && !this.layers().active.layer.editable,
+            back ? value : undefined,
           );
         });
       add(
         "restore",
         "Restore initial dimensions",
-        3,
+        back ? 9 : 3,
         !this.source || !this.layers().active.layer.editable,
       );
-      add("bake", "Bake to Sculpt Layer", 9, !this.source || !this.layers().active.layer.editable);
-      add("transform", "Exact position / rotation / scale…", 10);
-      add("assembly-open", "Assembly / Fit…", 12);
-      add("enclosure-open", "Enclosure…", 11);
-      add("array-open", "Array / Repeat…", 13, !this.layers().active.layer.editable);
+      add(
+        "bake",
+        "Bake to Sculpt Layer",
+        back ? 11 : 9,
+        !this.source || !this.layers().active.layer.editable,
+      );
+      add("transform", "Exact transforms…", 10);
+      if (!back) {
+        add("assembly-open", "Assembly / Fit…", 12);
+        add("enclosure-open", "Enclosure…", 11);
+        add("array-open", "Array / Repeat…", 13, !this.layers().active.layer.editable);
+      }
     }
     return {
       title: this.arrayMenu
-        ? "ARRAY / REPEAT"
-        : this.field
-          ? "ENTER DIMENSION"
-          : this.typesMenu
-            ? "CHOOSE SHAPE"
+        ? back
+          ? "ARRAY & REPEAT"
+          : "ARRAY / REPEAT"
+        : this.typesMenu
+          ? "CHOOSE SHAPE"
+          : back
+            ? "BASIC SHAPES"
             : this.source
               ? "EDIT PRIMITIVE"
               : "CREATE PRIMITIVE",
       subtitle: this.arrayMenu
-        ? "Editable evaluated instances · count · axis · spacing or arc · pivot · explicit Bake"
-        : this.field
-          ? `${primitiveFieldLabel(this.field, this.source ?? this.draft)} · ${this.field === "tyre" ? "%" : this.settings.unit}`
-          : this.typesMenu
-            ? "Choose the shape to place"
-            : this.source
-              ? `Physical bounds · ${primitiveWorldDimensions(
-                  this.source,
-                  this.layers().active.layer.transform,
-                )
-                  .map((v) => toDisplay(v, this.settings).toFixed(3))
-                  .join(" × ")} ${this.settings.unit} · fields are local`
-              : `New ${this.draft.kind === "cylinder" && this.draft.topDiameter === 0 ? "cone" : this.draft.kind} · set dimensions or position with the Tool hand`,
+        ? `${this.layers().active.layer.name} · Repeat the selected object`
+        : this.typesMenu
+          ? "Choose the shape to place"
+          : this.source
+            ? `Physical bounds · ${primitiveWorldDimensions(
+                this.source,
+                this.layers().active.layer.transform,
+              )
+                .map(dimension)
+                .join(" × ")} ${this.settings.unit} · fields are local`
+            : `New ${this.draft.kind === "cylinder" && this.draft.topDiameter === 0 ? "cone" : this.draft.kind}`,
       buttons,
       labels: [],
       footer: this.feedback || "Tool trigger selects · release Support stick to close",
@@ -543,6 +585,10 @@ export class PrimitiveTools {
       this.cancel();
       return true;
     }
+    if (id === "primitive:cancel-field") {
+      this.field = this.entry = "";
+      return true;
+    }
     if (this.pending || !this.layers().recoveryReady) return true;
     const a = id.slice(10);
     try {
@@ -561,7 +607,6 @@ export class PrimitiveTools {
       } else if (a.startsWith("key:"))
         this.entry =
           a === "key:back" ? this.entry.slice(0, -1) : (this.entry + a.slice(4)).slice(0, 24);
-      else if (a === "cancel-field") this.field = "";
       else if (a === "apply") {
         if (!this.entry.trim()) throw new Error("Enter a dimension.");
         void this.dimension(this.field, Number(this.entry), !!this.source).catch((e) => {
@@ -573,10 +618,8 @@ export class PrimitiveTools {
       else if (a === "unit") {
         const units = ["mm", "cm", "in"] as const;
         this.settings.unit = units[(units.indexOf(this.settings.unit) + 1) % 3];
-      } else if (a === "enclosure-open") {
-        this.enclosure.open = true;
-        this.enclosure.openSelected();
-      } else if (a === "assembly-open") this.assembly.open = true;
+      } else if (a === "enclosure-open") this.enclosure.openRoot();
+      else if (a === "assembly-open") this.assembly.openRoot();
       else if (a === "array-open") this.arrayMenu = true;
       else if (a === "array-home") this.arrayMenu = false;
       else if (a === "array-scale") {

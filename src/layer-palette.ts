@@ -2,7 +2,7 @@ import { booleanUI } from "./boolean-ui";
 import { land } from "./clay-audio";
 import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
-import { LayerGroup, validateHierarchy } from "./layer-hierarchy";
+import { LayerGroup, type LayerHierarchy, validateHierarchy } from "./layer-hierarchy";
 import { newId, type SdfLayer } from "./layers";
 import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import { semanticUI } from "./semantic-ui";
@@ -10,6 +10,28 @@ import { isLegacyCubicGrid, volumeLabel } from "./volume-store";
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 
 const PAGE = 4;
+// Eight full targets between the header actions and the reserved hint line.
+export const LAYER_LIST = Object.freeze({ top: 234, row: 82, stride: 94, count: 8 });
+export const LAYER_LIST_BOTTOM =
+  LAYER_LIST.top + (LAYER_LIST.count - 1) * LAYER_LIST.stride + LAYER_LIST.row;
+
+// The row and its Options panel describe the same effective permissions. The
+// toggle still edits only the local flag, even when a parent hides the result.
+function layerAccess(h: LayerHierarchy, n: SdfLayer | LayerGroup) {
+  const parentLocked = h.parentsLocked(n.id),
+    parentHidden = n.localVisible && !n.visible,
+    kind = n instanceof LayerGroup ? "group" : "layer",
+    lock = parentLocked ? "Locked by parent" : n.localLocked ? "Locked" : "",
+    hidden = parentHidden ? "Hidden by parent" : !n.localVisible ? "Hidden" : "",
+    unlock = parentLocked
+      ? "Unlock the parent in Layers"
+      : n.localLocked
+        ? `Unlock this ${kind} in Layers`
+        : "",
+    show = parentHidden ? "Show the parent in Layers" : hidden ? `Show this ${kind} in Layers` : "";
+  return { kind, parentLocked, parentHidden, lock, hidden, unlock, edit: unlock || show };
+}
+
 function resampleChoices(layer: SdfLayer) {
   if (
     layer.detail ||
@@ -187,7 +209,13 @@ export class LayerPaletteModel {
       this.feedback = e instanceof Error ? e.message : String(e);
     }
   }
-  content(): MenuContent {
+  // Placement uses the host surface. Keep the original Options target for Cancel.
+  private overlayHost(id: string): SdfLayer {
+    const stack = this.tools.port.layers().project.layerStack;
+    const layer = stack.get(id);
+    return layer.detail ? stack.get(layer.detail.hostId) : layer;
+  }
+  content(list: "scroll" | "pages" = "pages"): MenuContent {
     const l = this.tools.port.layers(),
       h = l.project.layerStack.hierarchy,
       busy = this.tools.busy,
@@ -201,10 +229,27 @@ export class LayerPaletteModel {
       y: number,
       width: number,
       height = 110,
-      disabled = busy,
+      disabled: boolean | string = busy,
       detail?: string,
       selected = false,
-    ) => buttons.push({ id, label, detail, rect: { x, y, width, height }, disabled, selected });
+    ) => {
+      const button: MenuButton = {
+        id,
+        label,
+        detail,
+        rect: { x, y, width, height },
+        disabled: !!disabled,
+        selected,
+        disabledReason:
+          disabled && busy
+            ? "Finish the current edit"
+            : typeof disabled === "string" && disabled
+              ? disabled
+              : undefined,
+      };
+      buttons.push(button);
+      return button;
+    };
     const nav = () => add("hier:list", "‹ Layers", 40, 140, 340, 74, false);
     if (this.copy) {
       const refining = this.view === "resolution";
@@ -272,24 +317,31 @@ export class LayerPaletteModel {
         undefined,
         this.symbols,
       );
-      add("hier:key-clear", "Clear name", 40, 872, 300, 64, false);
-      add("hier:node-back", "Cancel", 40, 960, 524, 88, false);
-      add("hier:rename-done", "Save name", 588, 960, 524, 88, busy || !this.name.trim());
+      add("hier:key-clear", "Clear name", 40, 868, 300, 74, false);
+      add("hier:node-back", "Cancel", 40, 956, 524, 80, false);
+      const target = h.get(this.context);
+      add(
+        "hier:rename-done",
+        "Save name",
+        588,
+        956,
+        524,
+        80,
+        busy || layerAccess(h, target).unlock || (!this.name.trim() && "Enter a name"),
+      );
       return {
         title: "RENAME",
-        subtitle: "QWERTY · Tool ray + trigger · 128 characters maximum",
+        subtitle: target.name,
         buttons,
         labels,
-        footer:
-          this.feedback ||
-          "Shift for capitals · 123 for numbers and symbols · Cancel keeps original",
+        footer: this.feedback || `${this.name.length} / 128 characters`,
       };
     }
     if (this.view === "parents" && this.context) {
       nav();
       const excluded = new Set([this.context, ...h.descendants(this.context)]),
         choices = [
-          { id: "root", name: "Outside · sculpture root" },
+          { id: "root", name: "Outside all groups" },
           ...h.groups
             .filter((g) => !excluded.has(g.id) && g.editable)
             .map((g) => ({ id: g.id, name: g.name })),
@@ -310,11 +362,11 @@ export class LayerPaletteModel {
         );
       });
       return {
-        title: "ATTACH TO LAYER",
+        title: "MOVE TO GROUP",
         subtitle: h.get(this.context).name,
         buttons,
         labels,
-        footer: this.feedback || "No voxel resampling · parent transform stays separate",
+        footer: this.feedback || "The object stays in place",
       };
     }
     if (this.view === "delete" && this.context) {
@@ -485,7 +537,7 @@ export class LayerPaletteModel {
       };
     }
     if (this.view === "overlay" && this.context) {
-      const n = h.get(this.context);
+      const n = this.overlayHost(this.context);
       nav();
       add(
         "hier:overlay-size",
@@ -539,42 +591,69 @@ export class LayerPaletteModel {
     if (this.view === "node" && this.context) {
       const n = h.get(this.context),
         group = n instanceof LayerGroup,
+        access = layerAccess(h, n),
         siblings = h.children(h.parent(n.id)),
         index = siblings.indexOf(n.id);
       nav();
-      add(
-        "hier:transform",
-        "Transform",
-        40,
-        244,
-        524,
-        group ? 240 : 110,
-        busy || !n.editable,
-        "Move · Rotate · Scale",
+      // Keep Rename in the first row for both layers and groups. Explanations
+      // go on aim, so adding a reason never moves the next control.
+      const action = (
+        id: string,
+        label: string,
+        slot: number,
+        reason?: string | false,
+        detail?: string,
+      ) =>
+        add(
+          `hier:${id}`,
+          label,
+          40 + (slot % 2) * 548,
+          244 + Math.floor(slot / 2) * 130,
+          524,
+          110,
+          busy || reason || false,
+          detail,
+        );
+      action("transform", "Transform", 0, access.edit).hint = "Move, rotate or scale";
+      action("rename", "Rename", 1, access.unlock);
+      if (group) {
+        action("ungroup", "Ungroup", 2, access.edit, "Keep the children");
+        action("delete", "Delete group…", 3, access.edit);
+      } else {
+        action("duplicate", "Duplicate", 2, access.edit || (full && "Layer limit reached"));
+        action(
+          "overlay",
+          "Sculpt overlay",
+          3,
+          access.edit || (!!n.adaptive && "Local detail prevents an overlay"),
+          n.detail ? "Add another on parent" : "Raise or carve a surface",
+        );
+      }
+      action("parents", "Move to group", 4, access.edit).hint = "Choose a group or move outside";
+      action(
+        `fold:${n.id}`,
+        l.collapsedGroups.has(n.id) ? "Expand children" : "Collapse children",
+        5,
+        !h.children(n.id).length && "No children to show",
+      );
+      action("up", "Move up", 6, access.edit || (index === 0 && "Already first"));
+      action(
+        "down",
+        "Move down",
+        7,
+        access.edit || (index === siblings.length - 1 && "Already last"),
       );
       if (!group) {
-        add(
-          "hier:overlay",
-          "Sculpt overlay",
-          40,
-          374,
-          524,
-          110,
-          busy || !n.editable || !!n.adaptive,
-          n.detail ? "Add another on parent" : "Raise or carve at a surface point",
-        );
         const { up, down } = resampleChoices(n),
           refine = l.canRefineLayer(n),
-          blocked = busy || !n.editable,
-          grid = volumeLabel(n.volume);
-        add(
-          "hier:upres",
-          !up && refine ? "Refine a copy" : "Increase Res",
-          588,
-          244,
-          524,
-          110,
-          blocked || (!up && (!refine || full)),
+          grid = volumeLabel(n.volume),
+          lastLayer = l.project.layerStack.layers.length === 1;
+        action(
+          "upres",
+          !up && refine ? "Refine a copy" : "Increase resolution",
+          8,
+          access.edit ||
+            (!up && (!refine ? "No higher resolution available" : full && "Layer limit reached")),
           up
             ? refine && !full
               ? "Refine a copy or resample"
@@ -583,93 +662,102 @@ export class LayerPaletteModel {
               ? full
                 ? "Layer limit reached"
                 : "Half the voxel spacing"
-              : `Unavailable · ${grid}`,
-        );
-        add(
-          "hier:downres",
-          "Decrease Res",
-          588,
-          374,
-          524,
-          110,
-          blocked || !down,
-          down ? `${grid} → ${down}³` : `Unavailable · ${grid}`,
-        );
-      }
-      add("hier:duplicate", "Duplicate", 40, 524, 524, 110, busy || group || !n.editable);
-      add("hier:rename", "Rename", 588, group ? 524 : 914, 524, 110, busy || n.locked);
-      add("hier:parents", "Attach to layer", 40, 654, 524, 110, busy || !n.editable);
-      add(
-        `hier:fold:${n.id}`,
-        l.collapsedGroups.has(n.id) ? "Expand children" : "Collapse children",
-        588,
-        654,
-        524,
-        110,
-        !h.children(n.id).length,
-      );
-      add("hier:up", "Move up", 40, 784, 524, 110, busy || index === 0 || !n.editable);
-      add(
-        "hier:down",
-        "Move down",
-        588,
-        784,
-        524,
-        110,
-        busy || index === siblings.length - 1 || !n.editable,
-      );
-      if (!group) {
-        const lastLayer = l.project.layerStack.layers.length === 1;
-        add("hier:boolean", "Boolean order…", 40, 914, 524, 110, busy || n.locked);
-        add(
-          "hier:delete-layer",
+              : undefined,
+        ).hint = "Review the change before applying it";
+        action(
+          "downres",
+          "Decrease resolution",
+          9,
+          access.edit || (!down && "No lower resolution available"),
+          down ? `${grid} → ${down}³` : undefined,
+        ).hint = "Review the change before applying it";
+        action("boolean", "Boolean order…", 10, access.unlock).hint = "Change how layers combine";
+        action(
+          "delete-layer",
           "Delete layer",
-          588,
-          524,
-          524,
-          110,
-          busy || !n.editable || lastLayer,
+          11,
+          access.edit || (lastLayer && "Keep at least one sculpt layer"),
           lastLayer ? "Keep at least one sculpt layer" : undefined,
         );
-      } else {
-        add("hier:ungroup", "Ungroup", 588, 244, 524, 110, busy || !n.editable);
-        add("hier:delete", "Delete group…", 588, 374, 524, 110, busy || !n.editable);
       }
       return {
         title: group ? "GROUP OPTIONS" : "LAYER OPTIONS",
-        subtitle: group ? n.name : `${n.name} · ${volumeLabel(n.volume)}`,
+        subtitle: [access.lock, access.hidden, n.name, !group && volumeLabel(n.volume)]
+          .filter(Boolean)
+          .join(" · "),
         buttons,
         labels,
-        footer: this.feedback || "Resolution changes require confirmation",
+        footer: this.feedback || access.edit || "Release the Support stick to close",
       };
     }
     const rows = l.hierarchyRows(),
-      pages = Math.max(1, Math.ceil(rows.length / PAGE));
+      { top, row: height, stride, count } = LAYER_LIST,
+      scroll = list === "scroll",
+      pages = Math.max(1, Math.ceil(rows.length / count));
     this.page = Math.min(this.page, pages - 1);
-    add("hier:root", "Outside", 400, 140, 360, 74, busy, "Drop here to detach");
-    add("hier:prev", "‹", 788, 140, 144, 74, this.page === 0);
-    add("hier:next", "›", 948, 140, 164, 74, this.page === pages - 1);
-    rows.slice(this.page * PAGE, this.page * PAGE + PAGE).forEach((row, i) => {
+    if (this.dragged) {
+      add("hier:root", "Drop here to detach", 40, 140, 1072, 78, false);
+    } else {
+      add("tools", "‹ Tools", 40, 140, 206, 78, false);
+      const width = scroll ? 421 : 249;
+      add(
+        "new-layer",
+        "＋ New layer",
+        258,
+        140,
+        width,
+        78,
+        busy || (full && "Layer limit reached"),
+        full ? `Maximum of ${MAX_PROJECT_LAYERS} layers reached` : undefined,
+      ).hint = "Start with an empty 64³ layer";
+      add(
+        "merge-layers",
+        "Merge with…",
+        270 + width,
+        140,
+        width,
+        78,
+        busy ||
+          (full && "Layer limit reached") ||
+          (l.project.layerStack.layers.length < 2 && "Add a second layer to merge"),
+      );
+      if (!scroll) {
+        add("hier:prev", "‹", 780, 140, 160, 78, this.page === 0);
+        add("hier:next", "›", 952, 140, 160, 78, this.page === pages - 1);
+      }
+    }
+    const items = scroll ? rows : rows.slice(this.page * count, (this.page + 1) * count);
+    const clip = { x: 32, y: top, width: 1088, height: LAYER_LIST_BOTTOM - top };
+    const firstRow = buttons.length;
+    items.forEach((row, i) => {
       const n = h.get(row.id),
-        y = 244 + i * 140,
-        indent = Math.min(row.depth, 3) * 48,
+        access = layerAccess(h, n),
+        y = top + i * stride,
+        indent = Math.min(row.depth, 3) * 32,
         selected = row.group
           ? l.selectedGroupId === n.id
           : !l.selectedGroupId && l.project.activeLayerId === n.id;
-      add(`hier:drag:${n.id}`, "Drag layer", 40 + indent, y, 104, 112, busy || !n.editable);
       add(
+        `hier:drag:${n.id}`,
+        `Drag ${access.kind}`,
+        40 + indent,
+        y,
+        80,
+        height,
+        busy || access.edit,
+      );
+      const entry = add(
         `${row.group ? "hier:group:" : "select:"}${n.id}`,
         n.name,
-        164 + indent,
+        132 + indent,
         y,
-        396 - indent,
-        112,
+        614 - indent,
+        height,
         busy,
         undefined,
         selected,
       );
-      const entry = buttons[buttons.length - 1],
-        children = h.descendants(n.id).length;
+      const children = h.descendants(n.id).length;
       entry.layerInfo = {
         resolution: row.group ? undefined : l.project.layerStack.get(n.id).volume.resolution,
         operation: row.group ? undefined : l.project.layerStack.get(n.id).operation,
@@ -680,54 +768,47 @@ export class LayerPaletteModel {
       };
       if (!row.group)
         entry.colour = l.display.colour(l.project.id, n.id, l.project.layerStack.get(n.id).order);
-      add(
+      const visibility = add(
         `visible:${n.id}`,
         n.localVisible ? "Visible" : "Hidden",
-        576,
+        758,
         y,
-        160,
-        112,
-        busy || h.parentsLocked(n.id),
-        n.localVisible && !n.visible ? "Hidden by parent" : n.visible ? "Visible" : "Hidden",
+        86,
+        height,
+        busy || (access.parentLocked && access.unlock),
+        access.hidden || "Visible",
       );
-      buttons[buttons.length - 1].muted = n.localVisible && !n.visible;
+      visibility.muted = access.parentHidden;
+      visibility.hint = access.parentHidden
+        ? "Hidden by parent · show the parent in Layers"
+        : `${n.localVisible ? "Hide" : "Show"} this ${access.kind}`;
       add(
         `locked:${n.id}`,
         n.localLocked ? "Unlock" : "Lock",
-        752,
+        856,
         y,
-        176,
-        112,
-        busy || h.parentsLocked(n.id),
-        n.locked ? "Locked" : "Unlocked",
-      );
-      add(`hier:node:${n.id}`, "More", 944, y, 168, 112, busy);
+        86,
+        height,
+        busy || (access.parentLocked && access.unlock),
+        access.lock || "Unlocked",
+      ).hint = `${n.localLocked ? "Unlock" : "Lock"} this ${access.kind}`;
+      add(`hier:node:${n.id}`, "Options", 954, y, 158, height, busy).hint = row.group
+        ? "Rename · Transform · Ungroup"
+        : "Rename · Duplicate · Transform";
     });
-    add(
-      "new-layer",
-      "＋ Add New Layer",
-      40,
-      960,
-      524,
-      78,
-      busy || full,
-      full ? `Maximum of ${MAX_PROJECT_LAYERS} layers reached` : "Empty clay volume · 64³",
-    );
-    add(
-      "merge-layers",
-      "Merge with…",
-      588,
-      960,
-      524,
-      78,
-      busy || full || l.project.layerStack.layers.length < 2,
-    );
+    if (scroll) for (let i = firstRow; i < buttons.length; i++) buttons[i].clip = clip;
+    const max = Math.max(0, rows.length - count) * stride;
     return {
       title: "LAYERS",
-      subtitle: `Page ${this.page + 1} / ${pages} · indented rows are children`,
+      subtitle: scroll ? `Active · ${l.transformNode.name}` : `Page ${this.page + 1} / ${pages}`,
       buttons,
       labels,
-      footer: this.feedback || "Tool stick ↑ / ↓ changes page · hold grip icon to drag",
+      scroll: scroll ? { offset: 0, max } : undefined,
+      footer:
+        this.feedback ||
+        (max
+          ? "Scroll with the Tool stick · Options for Rename"
+          : "Options for Rename · drag a handle to attach a layer"),
     };
   }
   activate(id: string): boolean {
@@ -766,6 +847,8 @@ export class LayerPaletteModel {
     } else if (action === "node") {
       this.context = value;
       this.view = "node";
+      this.feedback = "";
+      return true;
     } else if (action === "node-back") this.view = "node";
     else if (action === "create") {
       l.createGroup();
@@ -781,7 +864,6 @@ export class LayerPaletteModel {
     else if (this.context) {
       const n = h.get(this.context);
       if (action === "overlay" && !(n instanceof LayerGroup)) {
-        this.context = n.detail?.hostId ?? n.id;
         this.view = "overlay";
         this.feedback = "";
       } else if (action === "overlay-size")
@@ -793,7 +875,7 @@ export class LayerPaletteModel {
         this.view = "node";
         this.feedback = "";
       } else if (action === "place" && (value === "union" || value === "difference")) {
-        this.tools.armOverlay(n.id, {
+        this.tools.armOverlay(this.overlayHost(n.id).id, {
           operation: value,
           sizeMm: this.overlaySize,
           resolution: this.overlayGrid,

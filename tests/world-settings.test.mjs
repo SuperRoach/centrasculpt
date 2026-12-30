@@ -13,7 +13,9 @@ import { EDITOR_TOOLS, EditorToolState } from "../work/test-build/editor-tool-st
 import { encodeExport } from "../work/test-build/glb-export.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
 import { createBaseProject } from "../work/test-build/layers.mjs";
+import { defaultLighting } from "../work/test-build/lighting.mjs";
 import { openSculptProject, saveSculptProject } from "../work/test-build/project.mjs";
+import { ProjectBrowser } from "../work/test-build/project-browser.mjs";
 import { encodeRecovery } from "../work/test-build/recovery-client.mjs";
 import { SDFVolume } from "../work/test-build/sdf.mjs";
 import { ShapePreviewModel } from "../work/test-build/shape-preview.mjs";
@@ -330,12 +332,115 @@ test("GLB/STL geometry and mesh inventory stay identical with visible skybox and
     f.dispose();
   }
 });
+test("World shows live workspace state and Build reserves clues for less familiar tools", () => {
+  const table = { enabled: false, paused: false },
+    lighting = { inspection: { enabled: false } };
+  const f = fixture({
+    turntable: () => table,
+    lighting,
+    session: () => ({ environment: "studio" }),
+    inspection: {},
+    precision: {},
+  });
+  try {
+    const button = (id) => f.model.content().buttons.find((b) => b.id === id);
+    const rects = () => f.model.content().buttons.map((b) => b.rect);
+    const before = rects();
+    assert.equal(button("world:environment").detail, "Studio");
+    assert.match(button("world:preferences").hint, /tutorial/);
+    assert.equal(button("world:turntable").detail, "Off");
+    table.enabled = true;
+    assert.match(button("world:turntable").detail, /2 RPM/);
+    table.paused = true;
+    assert.equal(button("world:turntable").detail, "Paused");
+    f.layers.display.world.studioBackground = "soft-sage";
+    f.layers.display.world.groundGrid = true;
+    assert.equal(button("world:background").detail, "Soft Sage · Grid on");
+    f.layers.symmetry.enabled = true;
+    f.tools.path.snap = 15;
+    assert.equal(button("world:guides").detail, "Mirror X · Snap 15°");
+    assert.equal(button("world:lighting").detail, "Studio");
+    f.layers.display.lighting = { ...defaultLighting(), enabled: true };
+    assert.equal(button("world:lighting").detail, "Three-point");
+    lighting.inspection.enabled = true;
+    assert.equal(button("world:lighting").detail, "Inspection light");
+    assert.deepEqual(rects(), before);
+    f.model.activate("build");
+    assert.equal(button("build:measure").detail, undefined);
+    assert.match(button("build:measure").hint, /distance or angle/);
+    assert.equal(button("build:assembly").detail, "Check two layers");
+    assert.equal(button("build:visual").detail, "Walls & gaps");
+    const buildRects = rects();
+    f.setBusy(true);
+    assert.equal(button("build:assembly").disabled, true);
+    assert.match(button("build:assembly").disabledReason, /current edit/);
+    assert.deepEqual(rects(), buildRects);
+    assert.equal(f.layers.undoCount, 0);
+  } finally {
+    f.dispose();
+  }
+});
+test("Project marks every browser handoff, leaving the saved rows and footer clear", () => {
+  const browser = new ProjectBrowser({}, { key: () => "same", ready: () => true, changed() {} });
+  browser.records = Array.from({ length: 10 }, (_, i) => ({
+    id: `id${i}`,
+    name: `project ${i} ${"long ".repeat(12)}`,
+    layers: 2,
+    modified: Date.now(),
+  }));
+  const f = fixture({ projectBrowser: browser, projectAction: async () => {} });
+  try {
+    f.model.activate("tools");
+    f.model.activate("project");
+    const menu = f.model.content();
+    const warnings = (menu) =>
+      menu.buttons
+        .filter((b) => b.detail === "Exits VR")
+        .map((b) => b.id)
+        .sort();
+    const actions = ["project:export", "project:print", "project:recover", "project:shapes"];
+    assert.deepEqual(warnings(menu), ["library:download-current", "library:import", ...actions]);
+    const rows = menu.buttons.filter((b) => b.clip);
+    assert.equal(rows.length, 10);
+    const last = rows.at(-1);
+    assert.equal(last.rect.y + last.rect.height - menu.scroll.max, last.clip.y + last.clip.height);
+    for (const button of menu.buttons.filter((b) => b.id.startsWith("project:"))) {
+      assert(button.rect.y > last.clip.y + last.clip.height);
+      assert(button.rect.y + button.rect.height < 1040);
+      assert.equal(f.model.hit(...centre(button)), button.id);
+    }
+    browser.selected = "id0";
+    assert.deepEqual(warnings(f.model.content()), [
+      "library:download",
+      "library:download-current",
+      ...actions,
+    ]);
+  } finally {
+    f.dispose();
+  }
+});
 test("world sections and all hit targets have bounded, disjoint large controls for every active tool", () => {
   const f = fixture();
   try {
     for (const tool of EDITOR_TOOLS) {
       f.tools.select(tool.id);
-      for (const section of ["home", "environment", "background", "guides", "preferences"]) {
+      for (const section of [
+        "home",
+        "build",
+        "project",
+        "environment",
+        "background",
+        "guides",
+        "preferences",
+        "lighting",
+        "light",
+        "ambient",
+        "light-position",
+        "inspection",
+        "pivot",
+        "turntable",
+        "mirror-guide",
+      ]) {
         f.model.page = "world";
         f.model.world.section = section;
         const content = f.model.content(),
@@ -462,6 +567,12 @@ test("environment menu uses existing exit path and requires fresh Enter; selecte
     await h.controller.enter();
     f.model.activate("world:environment");
     assert(f.model.content().buttons.find((b) => b.id === "environment:studio").selected);
+    assert.match(f.model.content().subtitle, /ends this VR session/);
+    assert.equal(
+      f.model.content().buttons.find((b) => b.id === "environment:passthrough").detail,
+      "Exits VR",
+    );
+    assert(f.model.content().labels.some((l) => /Enter .*return to VR/.test(l.text)));
     f.model.activate("environment:passthrough");
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(h.controller.state, "ready");

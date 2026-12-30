@@ -9,6 +9,10 @@ export type StickDirectionOptions = {
  * Values use Gamepad convention: negative X left, negative Y up. No hardware parsing here. */
 export class FourDirectionStick {
   private armed = false;
+  /** A valid neutral sample since the last reset or excursion. */
+  get ready(): boolean {
+    return this.armed;
+  }
   private latched: StickDirection | null = null;
   held: StickDirection | null = null;
   readonly neutral: number;
