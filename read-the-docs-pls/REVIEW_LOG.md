@@ -36,6 +36,14 @@ The brush and layer guides now cover two rounds of **Refine a copy**, the 40 mod
 
 All 18 guide checks passed. Chromium opened the 40-layer portrait and the six-layer starter. The host XR menu test reached layer 40 and restored the original after Undo. Physical headset testing remains open.
 
+<a id="connector-app"></a>
+
+## 29 December 2026 · G12 · Connect a desktop assistant
+
+The local agents guide previously started with the development server. The [desktop instructions](https://pliantsculpt.com/connect/) now walk through one project and one assistant, a read-only measurement, file handling, review and switching. The developer setup keeps its own heading and describes its shared permissions.
+
+The 0.10.3 working build passed all 17 guide checks. Chromium checked 31 guide routes, accessibility, search, both colour themes and narrow screens. The separate connector page passed the keyboard example, Undo, responsive layout and a check for unwanted network requests. The installer layout used simulated release data. These checks leave native installation and real assistant setup for the pilot.
+
 <a id="ar-room-effects"></a>
 
 ## 27 December 2026 · G09 · Follow the light across the table

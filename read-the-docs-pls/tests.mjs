@@ -179,6 +179,19 @@ test("critical topics, commands, format units and limitations are documented", (
     ],
     projects: ["Restore selected checkpoint", "Discard and continue", "Open folder", "View versions", "Request persistent storage", "Install Pliant", "Ready offline", "Save As…", "Open .form", "Save to File", ".form", "recovery", "browser profile", "personal-shapes", "Save selected as Shape", "lossless gzip", "Base centre"],
     agents: [
+      'href="https://pliantsculpt.com/connect/"',
+      "Set up Codex",
+      "all current and future tools",
+      "Manual settings",
+      "edit directly",
+      "Claude Desktop",
+      "Other MCP",
+      "Connect assistant…",
+      "six-digit code",
+      "separate libraries",
+      "AI provider",
+      "Review before applying",
+      "Each session starts read-only",
       "config.toml",
       "mcp.json",
       "dev:agent",
@@ -186,10 +199,21 @@ test("critical topics, commands, format units and limitations are documented", (
       "Allow editing",
       "get_capabilities",
     ],
+    "agent-troubleshooting": [
+      "[mcp_servers.pliant]",
+      'default_tools_approval_mode = "approve"',
+      "managed policies",
+    ],
     faq: ["Personal Shapes", "Use as Stamp", "My Shapes", "sparse clay", "40 modelling slots", "Quest"],
   };
   for (const [id, words] of Object.entries(topics))
     for (const word of words) assert.ok(by(id).includes(word), `${id} missing ${word}`);
+});
+test("the Codex checkout example leaves the installed connector settings alone", () => {
+  const example = pages.find(p => p.id === "agents").body.split("<h2>Configure Codex</h2>")[1];
+  assert.match(example, /codex mcp add pliant_dev --/);
+  assert.match(example, /\[mcp_servers\.pliant_dev\]/);
+  assert.doesNotMatch(example, /codex mcp add pliant --|\[mcp_servers\.pliant\]|default_tools_approval_mode/);
 });
 test("holder proposal and documented tool arguments validate against CURRENT executable MCP schemas", () => {
   const body = pages.find((p) => p.id === "holder").body;
