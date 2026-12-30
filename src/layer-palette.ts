@@ -2,8 +2,8 @@ import { booleanUI } from "./boolean-ui";
 import { land } from "./clay-audio";
 import type { EditorToolState } from "./editor-tool-state";
 import type { IndependentLayers } from "./independent-layers";
-import { LayerGroup, type LayerHierarchy, validateHierarchy } from "./layer-hierarchy";
-import { newId, type SdfLayer } from "./layers";
+import { LayerGroup, validateHierarchy } from "./layer-hierarchy";
+import { type LayerStack, newId, type SdfLayer } from "./layers";
 import { layerCapacity, MAX_PROJECT_LAYERS } from "./project";
 import { semanticUI } from "./semantic-ui";
 import { isLegacyCubicGrid, volumeLabel } from "./volume-store";
@@ -15,21 +15,38 @@ export const LAYER_LIST = Object.freeze({ top: 234, row: 82, stride: 94, count: 
 export const LAYER_LIST_BOTTOM =
   LAYER_LIST.top + (LAYER_LIST.count - 1) * LAYER_LIST.stride + LAYER_LIST.row;
 
+function unlockParentHint(stack: LayerStack, parent: SdfLayer | LayerGroup) {
+  // Leave room for the action on one line. A clipped or repeated name can
+  // point to the wrong row, including a layer and group with the same name.
+  const name = parent.name.trim();
+  const duplicate = (node: SdfLayer | LayerGroup) =>
+    node.id !== parent.id && node.name.trim() === name;
+  if (
+    !name ||
+    name.length > 24 ||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+    stack.layers.some(duplicate) ||
+    stack.hierarchy.groups.some(duplicate)
+  )
+    return "Unlock the parent in Layers";
+  return `Unlock ‘${name}’ first`;
+}
+
 // The row and its Options panel describe the same effective permissions. The
 // toggle still edits only the local flag, even when a parent hides the result.
-function layerAccess(h: LayerHierarchy, n: SdfLayer | LayerGroup) {
-  const parentLocked = h.parentsLocked(n.id),
+function layerAccess(stack: LayerStack, n: SdfLayer | LayerGroup) {
+  const lockedBy = stack.hierarchy.outermostLockedParent(n.id),
     parentHidden = n.localVisible && !n.visible,
     kind = n instanceof LayerGroup ? "group" : "layer",
-    lock = parentLocked ? "Locked by parent" : n.localLocked ? "Locked" : "",
+    lock = lockedBy ? "Locked by parent" : n.localLocked ? "Locked" : "",
     hidden = parentHidden ? "Hidden by parent" : !n.localVisible ? "Hidden" : "",
-    unlock = parentLocked
-      ? "Unlock the parent in Layers"
+    unlock = lockedBy
+      ? unlockParentHint(stack, lockedBy)
       : n.localLocked
         ? `Unlock this ${kind} in Layers`
         : "",
     show = parentHidden ? "Show the parent in Layers" : hidden ? `Show this ${kind} in Layers` : "";
-  return { kind, parentLocked, parentHidden, lock, hidden, unlock, edit: unlock || show };
+  return { kind, lockedBy, parentHidden, lock, hidden, unlock, edit: unlock || show };
 }
 
 function resampleChoices(layer: SdfLayer) {
@@ -327,7 +344,9 @@ export class LayerPaletteModel {
         956,
         524,
         80,
-        busy || layerAccess(h, target).unlock || (!this.name.trim() && "Enter a name"),
+        busy ||
+          layerAccess(l.project.layerStack, target).unlock ||
+          (!this.name.trim() && "Enter a name"),
       );
       return {
         title: "RENAME",
@@ -591,7 +610,7 @@ export class LayerPaletteModel {
     if (this.view === "node" && this.context) {
       const n = h.get(this.context),
         group = n instanceof LayerGroup,
-        access = layerAccess(h, n),
+        access = layerAccess(l.project.layerStack, n),
         siblings = h.children(h.parent(n.id)),
         index = siblings.indexOf(n.id);
       nav();
@@ -731,7 +750,7 @@ export class LayerPaletteModel {
     const firstRow = buttons.length;
     items.forEach((row, i) => {
       const n = h.get(row.id),
-        access = layerAccess(h, n),
+        access = layerAccess(l.project.layerStack, n),
         y = top + i * stride,
         indent = Math.min(row.depth, 3) * 32,
         selected = row.group
@@ -768,6 +787,7 @@ export class LayerPaletteModel {
       };
       if (!row.group)
         entry.colour = l.display.colour(l.project.id, n.id, l.project.layerStack.get(n.id).order);
+      const flagRestriction = busy || (access.lockedBy ? access.unlock : false);
       const visibility = add(
         `visible:${n.id}`,
         n.localVisible ? "Visible" : "Hidden",
@@ -775,23 +795,26 @@ export class LayerPaletteModel {
         y,
         86,
         height,
-        busy || (access.parentLocked && access.unlock),
+        flagRestriction,
         access.hidden || "Visible",
       );
       visibility.muted = access.parentHidden;
       visibility.hint = access.parentHidden
         ? "Hidden by parent · show the parent in Layers"
         : `${n.localVisible ? "Hide" : "Show"} this ${access.kind}`;
-      add(
+      const lock = add(
         `locked:${n.id}`,
         n.localLocked ? "Unlock" : "Lock",
         856,
         y,
         86,
         height,
-        busy || (access.parentLocked && access.unlock),
+        flagRestriction,
         access.lock || "Unlocked",
-      ).hint = `${n.localLocked ? "Unlock" : "Lock"} this ${access.kind}`;
+      );
+      if (access.lockedBy)
+        lock.inheritedLock = access.lockedBy instanceof LayerGroup ? "group" : "layer";
+      lock.hint = `${n.localLocked ? "Unlock" : "Lock"} this ${access.kind}`;
       add(`hier:node:${n.id}`, "Options", 954, y, 158, height, busy).hint = row.group
         ? "Rename · Transform · Ungroup"
         : "Rename · Duplicate · Transform";

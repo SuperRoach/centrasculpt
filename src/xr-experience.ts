@@ -38,6 +38,7 @@ import { releaseXRResources, XRFrameStats, XRSessionController } from "./xr-sess
 import { XRShapeStamp, XRToolInteraction } from "./xr-shape-stamp";
 import { XRShortcutView } from "./xr-shortcut-view";
 import { XRSupportGuide } from "./xr-support-guide";
+import { vrToolTipIcon } from "./xr-tool-icons";
 import { XRTubeTool } from "./xr-tube-tool";
 import { VR_UI_SCALES, validateVRUIScale } from "./xr-ui-style";
 import type { XRInspectionPort } from "./xr-visual-inspection";
@@ -331,13 +332,13 @@ export class XRExperience {
         <p><a href="${import.meta.env.BASE_URL}read-the-docs/" target="_blank" rel="noopener" aria-label="Help — opens in a new tab">Help ↗</a> has walkthroughs and the full VR controls.</p>
         <ul>
           <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-27-8 0-23 27-8 0 7ZM-27 3 0 18 27 3M-27 14 0 29 27 14"/></svg> Pick a layer</strong><p>Point at a layer and tap the Tool trigger. Mint bounds show your selection.</p></li>
-          <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-6-6H6V6H-6ZM0-9V-24m-6 7 6-7 6 7M9 0h15m-7-6 7 6-7 6M0 9v15m-6-7 6 7 6-7M-9 0h-15m7-6-7 6 7 6"/></svg> Transform Layer</strong><p>Hold Tool grip to move or turn the selected layer. Release to keep the change.</p></li>
+          <li><strong>${vrToolTipIcon("transform")} Transform Layer</strong><p>Hold Tool grip to move or turn the selected layer. Release to keep the change.</p></li>
           <li><strong>Move around</strong><p>Use Support grip to move the workspace. Use both grips to turn or scale it.</p></li>
           <li><strong>Quick shortcuts</strong><p>Tap the Support stick left to undo or right to redo. Hold up for the Tool Wheel or down for Layers.</p></li>
           <li><strong>Tool Wheel</strong><p>Choose Build to make, measure or inspect a model. World changes the workspace. Project opens in VR. My Shapes inside Project exits to the browser.</p></li>
-          <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-26 17C-12 17-12-3 0-3S12 17 26 17M-25 23C-8 23-7 7 0 7S8 23 25 23M0-8v-17m-7 7 7-7 7 7"/></svg> Move</strong><p>Hold Tool trigger, pull or twist your wrist, then release. Flick the Tool stick up or down to resize your brush.</p></li>
-          <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><circle r="14"/><path d="M-7 0H7M0-7V7"/></svg> Clay and <svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-24 5C-12-22 5 22 24-5"/></svg> Smooth</strong><p>Hold Tool trigger to sculpt at the controller tip. In Clay, hold Support trigger to switch between adding and subtracting.</p></li>
-          <li><strong><svg aria-hidden="true" viewBox="-32 -32 64 64"><path d="M-15-12h30v26h-30ZM-22 21h44M0-12v-10"/></svg> Stamp</strong><p>Tap Tool trigger for one stamp. In Continuous mode, hold it to lay down a trail.</p></li>
+          <li><strong>${vrToolTipIcon("move")} Move</strong><p>Hold Tool trigger, pull or twist your wrist, then release. Flick the Tool stick up or down to resize your brush.</p></li>
+          <li><strong>${vrToolTipIcon("clay")} Clay and ${vrToolTipIcon("smooth")} Smooth</strong><p>Hold Tool trigger to sculpt at the controller tip. In Clay, hold Support trigger to switch between adding and subtracting.</p></li>
+          <li><strong>${vrToolTipIcon("stamp")} Stamp</strong><p>Tap Tool trigger for one stamp. In Continuous mode, hold it to lay down a trail.</p></li>
         </ul>
       </details>`;
     document.querySelector("#xr-dismiss-entry")!.addEventListener("click", () => {

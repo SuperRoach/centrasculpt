@@ -94,7 +94,14 @@ In the web preview, compare **Soft** and **Instant** with the pointer. Check tha
 
 Use [drawVRIconLabel](../src/xr-ui-style.ts) for an icon above a caption. It centres both together and reserves a second line only when the caption wraps. Keep icon-only shortcuts centred on their hit rectangles. Draw new [menu symbols](../src/xr-menu-view.ts) around the origin in a 60 × 60 box, including the stroke. Keep the shared anchor fixed when adjusting an individual drawing.
 
-Run `npm test -- xr-ui-design` to check caption wrapping, equal padding, wheel alignment and shortcut centres. Inspect the artwork at both menu sizes, since a shape can look off-centre even when its anchor is correct.
+The wheel, guided practice and Controller tips share [tool contours](../src/xr-tool-icons.ts). Keep the silhouettes fixed under both Soft and Instant feedback. Run `npm test -- xr-ui-design` to check the matching canvas and SVG paths, caption wrapping, equal padding and shortcut centres.
+
+### Icon review
+
+- Before showing the labels, ask what each tool will do. Record guesses for Move and Transform separately, then check whether the captions resolve any confusion. Compare the five sculpting symbols in Controller tips at 18 px with the wheel.
+- At both menu sizes, check the wheel and practice captions, the four footer shortcuts and the pin. Aim across them with Soft and Instant feedback and check that the artwork stays in place.
+- In Project Library, open a saved project’s details. Check for one back arrow beside Library and a bin beside Delete. Choose Delete, cancel, then return to Library.
+- Lock a group, then a parent layer. Compare each inherited lock with a direct lock. Aim at the disabled lock and check that the hint identifies the parent to unlock first. With duplicate names, expect a general instruction.
 
 ## Session record
 

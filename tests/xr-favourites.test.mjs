@@ -84,7 +84,8 @@ test("A pinned layer keeps lock and visibility restrictions and a route back to 
   choose("favourite:open");
   assert.match(menu.content().subtitle, /Locked by parent/);
   assert(button("hier:rename").disabled);
-  assert.match(button("hier:rename").disabledReason, /Unlock the parent/);
+  assert.equal(button("hier:rename").disabledReason, "Unlock ‘Assembly’ first");
+  assert.equal(menu.content().footer, "Unlock ‘Assembly’ first");
   choose("hier:list");
   assert(button(`locked:${group}`));
   layers.setNodeFlag(group, "locked", false);

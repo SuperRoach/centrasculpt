@@ -831,9 +831,10 @@ test("VR flags and Options explain effective restrictions without changing local
     const lock = () => button(`locked:${a.id}`);
     l.setNodeFlag(g, "locked", true);
     assert.equal(lock().detail, "Locked by parent");
+    assert.equal(lock().inheritedLock, "group");
     for (const flag of [eye(), lock()]) {
       assert(flag.disabled);
-      assert.match(flag.disabledReason, /Unlock the parent/);
+      assert.equal(flag.disabledReason, "Unlock ‘Assembly’ first");
       menu.activate(flag.id);
     }
     assert(!a.localLocked && a.localVisible);
@@ -841,7 +842,7 @@ test("VR flags and Options explain effective restrictions without changing local
     assert.match(menu.content().subtitle, /Locked by parent/);
     for (const id of ["hier:rename", "hier:transform", "hier:duplicate"]) {
       assert(button(id).disabled);
-      assert.match(button(id).disabledReason, /Unlock the parent/);
+      assert.equal(button(id).disabledReason, "Unlock ‘Assembly’ first");
     }
     l.setNodeFlag(g, "locked", false);
     l.setNodeFlag(g, "visible", false);
@@ -852,6 +853,7 @@ test("VR flags and Options explain effective restrictions without changing local
     assert.equal(eye().detail, "Hidden by parent");
     assert(!eye().disabled);
     assert.equal(lock().detail, "Unlocked");
+    assert.equal(lock().inheritedLock, undefined);
     l.setNodeFlag(g, "visible", true);
     menu.activate(lock().id);
     assert.equal(lock().detail, "Locked");
@@ -861,6 +863,58 @@ test("VR flags and Options explain effective restrictions without changing local
     menu.activate("hier:list");
     menu.activate(lock().id);
     assert(a.editable);
+  } finally {
+    l.dispose();
+  }
+});
+
+test("VR identifies the outermost lock first and preserves a child's own lock", () => {
+  const { l, menu } = setup();
+  try {
+    const { a, g } = grouped(l);
+    const child = l.duplicate(a.id);
+    l.reparent(child.id, a.id);
+    l.renameNode(a.id, "Hinge");
+    l.setFlag(child.id, "locked", true);
+    l.setFlag(a.id, "locked", true);
+    l.setNodeFlag(g, "locked", true);
+    menu.setRequest("layers");
+    const lock = (id) => menu.content().buttons.find((b) => b.id === `locked:${id}`);
+
+    assert.equal(lock(child.id).inheritedLock, "group");
+    assert.equal(lock(child.id).disabledReason, "Unlock ‘Assembly’ first");
+    assert(lock(a.id).disabled);
+    assert(!lock(g).disabled);
+    menu.activate(lock(g).id);
+    assert.equal(lock(child.id).inheritedLock, "layer");
+    assert.equal(lock(child.id).disabledReason, "Unlock ‘Hinge’ first");
+    assert(!lock(a.id).disabled);
+    menu.activate(lock(a.id).id);
+    assert.equal(lock(child.id).inheritedLock, undefined);
+    assert.equal(lock(child.id).detail, "Locked");
+    assert(!lock(child.id).disabled);
+    assert(child.localLocked);
+    menu.activate(lock(child.id).id);
+    assert(child.editable);
+  } finally {
+    l.dispose();
+  }
+});
+
+test("VR keeps the inherited lock marker when the parent name could mislead or clip", () => {
+  const { l, menu } = setup();
+  try {
+    const { a, g } = grouped(l);
+    l.renameNode(a.id, "Hardware");
+    menu.setRequest("layers");
+    for (const name of ["Hardware", "Hardware\nleft", "W".repeat(128)]) {
+      l.renameNode(g, name);
+      l.setNodeFlag(g, "locked", true);
+      const lock = menu.content().buttons.find((b) => b.id === `locked:${a.id}`);
+      assert.equal(lock.inheritedLock, "group");
+      assert.equal(lock.disabledReason, "Unlock the parent in Layers");
+      l.setNodeFlag(g, "locked", false);
+    }
   } finally {
     l.dispose();
   }

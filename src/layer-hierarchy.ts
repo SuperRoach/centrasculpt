@@ -157,6 +157,12 @@ export class LayerHierarchy {
   parentsLocked(id: string) {
     return this.ancestors(id).some((g) => g.localLocked);
   }
+  /** A nearer lock cannot be released until every lock above it is open. */
+  outermostLockedParent(id: string) {
+    return this.ancestors(id)
+      .reverse()
+      .find((parent) => parent.localLocked);
+  }
   world(id: string): VolumeTransform {
     const node = this.get(id),
       ancestors = this.ancestors(id);

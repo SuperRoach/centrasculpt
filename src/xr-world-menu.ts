@@ -262,8 +262,6 @@ export class XRWorldMenu {
         "save-as": "＋",
         rename: "✎",
         duplicate: "⧉",
-        delete: "×",
-        clear: "‹",
       };
       // The browser's import and both .form download actions also end an XR session.
       const handoffs: Record<string, string> = {

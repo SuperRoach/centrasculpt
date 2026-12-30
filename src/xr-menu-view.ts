@@ -22,6 +22,7 @@ import { type MenuFeedbackOptions, wheelIdle, XRMenuFeedback } from "./xr-menu-f
 import type { MenuButton, MenuContent } from "./xr-menu-model";
 import { MENU_SIZE, WHEEL, type XRMenuModel } from "./xr-menu-model";
 import type { XRMenuRequest } from "./xr-support-shortcuts";
+import { drawVRToolIcon } from "./xr-tool-icons";
 import {
   drawVRCardText,
   drawVRIconLabel,
@@ -36,6 +37,12 @@ import {
 export const MENU_TEXTURE_SIZE = 2048;
 const iconSize = 50;
 const wheelCard = { width: 156, height: 118 };
+const actionIcons = new Map([
+  ["hier:duplicate", "duplicate"],
+  ["hier:delete-layer", "trash"],
+  ["library:delete", "trash"],
+  ["library:clear", "back"],
+]);
 function sectorCard(sector: number) {
   const angle = -Math.PI / 2 + (sector * Math.PI * 2) / VR_WHEEL_TOOLS.length;
   return {
@@ -900,6 +907,11 @@ export class XRMenuView implements XRMenuInteraction {
       ctx.lineWidth = 4;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
+      if (b.inheritedLock) {
+        this.inheritedLock(b.inheritedLock, colour, style.fill);
+        ctx.restore();
+        return;
+      }
       if (inherited) {
         // An upward hook points to the parent that controls this state.
         ctx.beginPath();
@@ -992,6 +1004,19 @@ export class XRMenuView implements XRMenuInteraction {
       ctx.stroke();
       return;
     }
+    const actionIcon = actionIcons.get(b.id);
+    if (actionIcon && !b.detail) {
+      drawVRInlineIconLabel(
+        ctx,
+        r,
+        b.label.replace(/^‹ /, ""),
+        style.text,
+        (x, y, size) => this.icon(actionIcon, x, y, style.text, size),
+        VR_UI.value,
+        48,
+      );
+      return;
+    }
     // Navigation chevrons get their own aligned column instead of font-glyph spacing.
     if (b.label.startsWith("‹ ")) {
       const cy = r.y + r.height / 2;
@@ -1018,20 +1043,6 @@ export class XRMenuView implements XRMenuInteraction {
         VR_UI.label,
         style.text,
         true,
-      );
-      return;
-    }
-    const layerActionIcon =
-      b.id === "hier:duplicate" ? "duplicate" : b.id === "hier:delete-layer" ? "trash" : null;
-    if (layerActionIcon && !b.detail) {
-      drawVRInlineIconLabel(
-        ctx,
-        r,
-        b.label,
-        style.text,
-        (x, y, size) => this.icon(layerActionIcon, x, y, style.text, size),
-        VR_UI.value,
-        48,
       );
       return;
     }
@@ -1109,6 +1120,60 @@ export class XRMenuView implements XRMenuInteraction {
       wide ? "middle" : "bottom",
     );
   }
+  /** The parent sits behind the lock. An inherited lock is disabled, so the fill is fixed. */
+  private inheritedLock(kind: "group" | "layer", colour: string, background: string) {
+    const c = this.ctx;
+    c.fillStyle = colour;
+    c.beginPath();
+    if (kind === "group") {
+      c.moveTo(-38, -29);
+      c.quadraticCurveTo(-38, -35, -32, -35);
+      c.lineTo(-13, -35);
+      c.lineTo(-4, -25);
+      c.lineTo(24, -25);
+      c.quadraticCurveTo(30, -25, 30, -19);
+      c.lineTo(30, 19);
+      c.lineTo(-32, 19);
+      c.quadraticCurveTo(-38, 19, -38, 13);
+      c.closePath();
+      c.fill();
+    } else {
+      c.moveTo(-38, -17);
+      c.lineTo(-6, -35);
+      c.lineTo(26, -17);
+      c.lineTo(-6, 1);
+      c.closePath();
+      c.fill();
+      c.beginPath();
+      c.moveTo(-38, -2);
+      c.lineTo(-6, 16);
+      c.lineTo(24, 0);
+      c.lineWidth = 6;
+      c.stroke();
+    }
+    // Separate the shackle from the parent even at the smaller menu size.
+    c.beginPath();
+    c.moveTo(3, 7);
+    c.lineTo(3, -3);
+    c.bezierCurveTo(3, -20, 29, -20, 29, -3);
+    c.lineTo(29, 7);
+    c.strokeStyle = background;
+    c.lineWidth = 17;
+    c.stroke();
+    c.strokeStyle = colour;
+    c.lineWidth = 6;
+    c.stroke();
+    roundedVRRect(c, -5, 6, 42, 32, 6);
+    c.strokeStyle = background;
+    c.lineWidth = 10;
+    c.stroke();
+    c.fill();
+    c.beginPath();
+    c.moveTo(16, 18);
+    c.lineTo(16, 26);
+    c.lineWidth = 5;
+    c.stroke();
+  }
   /** All paths share a 60 × 60 view box centred at the origin, including the stroke. */
   private icon(id: string, x: number, y: number, colour: string, size = iconSize): void {
     const c = this.ctx;
@@ -1120,8 +1185,17 @@ export class XRMenuView implements XRMenuInteraction {
     c.lineWidth = 4;
     c.lineCap = "round";
     c.lineJoin = "round";
+    if (drawVRToolIcon(c, id)) {
+      c.restore();
+      return;
+    }
     c.beginPath();
-    if (id === "duplicate") {
+    if (id === "back") {
+      c.lineWidth = 6;
+      c.moveTo(8, -16);
+      c.lineTo(-8, 0);
+      c.lineTo(8, 16);
+    } else if (id === "duplicate") {
       c.rect(-7, -7, 29, 29);
       c.moveTo(-22, 7);
       c.lineTo(-22, -22);
@@ -1236,19 +1310,6 @@ export class XRMenuView implements XRMenuInteraction {
         c.moveTo(x, -6);
         c.lineTo(x, 14);
       }
-    } else if (id === "clay" || id === "inflate") {
-      c.arc(0, 0, 14, 0, Math.PI * 2);
-      c.moveTo(-7, 0);
-      c.lineTo(7, 0);
-      if (id === "clay") {
-        c.moveTo(0, -7);
-        c.lineTo(0, 7);
-      } else {
-        c.moveTo(-20, 0);
-        c.lineTo(-26, 0);
-        c.moveTo(20, 0);
-        c.lineTo(26, 0);
-      }
     } else if (id === "paint") {
       c.moveTo(-6, 6);
       c.lineTo(12, -22);
@@ -1281,27 +1342,6 @@ export class XRMenuView implements XRMenuInteraction {
       c.closePath();
       c.moveTo(0, -23);
       c.lineTo(0, 21);
-    } else if (id === "cut") {
-      c.moveTo(-24, -16);
-      c.lineTo(-6, -16);
-      c.lineTo(-6, 16);
-      c.lineTo(-24, 16);
-      c.closePath();
-      c.moveTo(6, -16);
-      c.lineTo(24, -16);
-      c.lineTo(24, 16);
-      c.lineTo(6, 16);
-      c.closePath();
-      c.moveTo(0, -27);
-      c.lineTo(0, 27);
-    } else if (id === "smooth") {
-      c.moveTo(-24, 5);
-      c.bezierCurveTo(-12, -22, 5, 22, 24, -5);
-    } else if (id === "tube") {
-      for (const y of [-5, 5]) {
-        c.moveTo(-24, y + 12);
-        c.bezierCurveTo(-15, y - 24, 15, y + 24, 24, y - 12);
-      }
     } else if (id === "edit-spline") {
       c.moveTo(-24, 12);
       c.bezierCurveTo(-15, -24, 8, 24, 24, -12);
@@ -1312,36 +1352,6 @@ export class XRMenuView implements XRMenuInteraction {
       ]) {
         c.moveTo(p[0] + 5, p[1]);
         c.arc(p[0], p[1], 5, 0, Math.PI * 2);
-      }
-    } else if (id === "stamp") {
-      c.rect(-15, -12, 30, 26);
-      c.moveTo(-22, 21);
-      c.lineTo(22, 21);
-      c.moveTo(0, -12);
-      c.lineTo(0, -21);
-    } else if (id === "move") {
-      // A local patch pulled upward: deformation, distinct from whole-layer arrows.
-      c.moveTo(-26, 17);
-      c.bezierCurveTo(-12, 17, -12, -3, 0, -3);
-      c.bezierCurveTo(12, -3, 12, 17, 26, 17);
-      c.moveTo(-25, 23);
-      c.bezierCurveTo(-8, 23, -7, 7, 0, 7);
-      c.bezierCurveTo(7, 7, 8, 23, 25, 23);
-      c.moveTo(0, -8);
-      c.lineTo(0, -23);
-      c.moveTo(-7, -16);
-      c.lineTo(0, -23);
-      c.lineTo(7, -16);
-    } else if (id === "transform") {
-      c.rect(-6, -6, 12, 12);
-      for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-        const dx = Math.cos(a),
-          dy = Math.sin(a);
-        c.moveTo(dx * 9, dy * 9);
-        c.lineTo(dx * 24, dy * 24);
-        c.moveTo(dx * 17 - dy * 6, dy * 17 + dx * 6);
-        c.lineTo(dx * 24, dy * 24);
-        c.lineTo(dx * 17 + dy * 6, dy * 17 - dx * 6);
       }
     } else if (id === "pinch" || id === "crease") {
       c.moveTo(-25, -14);

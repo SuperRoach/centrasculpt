@@ -27,6 +27,7 @@ import {
 } from "../work/test-build/xr-menu-model.mjs";
 import { XRMenuView } from "../work/test-build/xr-menu-view.mjs";
 import { XRPerformancePanel } from "../work/test-build/xr-performance.mjs";
+import { drawVRToolIcon, vrToolTipIcon } from "../work/test-build/xr-tool-icons.mjs";
 import {
   drawVRCardText,
   drawVRIconLabel,
@@ -203,6 +204,50 @@ test("icon and caption stay centred as a unit when a label wraps", () => {
     assert(above >= 6 && Math.abs(above - below) < 0.01);
     assert(icon.size > 0 && icon.y + icon.size / 2 < rows[0].y);
   }
+});
+test("wheel silhouettes are distinct, fit the icon box and match the Controller tips paths", () => {
+  const silhouettes = new Set();
+  for (const { id } of VR_WHEEL_TOOLS) {
+    const paths = [];
+    let path = "",
+      extent = 0;
+    const command =
+      (letter) =>
+      (...values) => {
+        path += letter + values.join(" ");
+        for (const value of values) extent = Math.max(extent, Math.abs(value));
+      };
+    const ctx = canvasContext({
+      beginPath() {
+        path = "";
+        extent = 0;
+      },
+      moveTo: command("M"),
+      lineTo: command("L"),
+      quadraticCurveTo: command("Q"),
+      bezierCurveTo: command("C"),
+      closePath: command("Z"),
+      fill(rule) {
+        assert.equal(rule, "evenodd", id);
+        assert.match(path, /^M.+Z$/, id);
+        assert(extent <= 30, id);
+        silhouettes.add(path);
+        paths.push(path);
+      },
+      stroke() {
+        assert(extent + this.lineWidth / 2 <= 30, id);
+        paths.push(path);
+      },
+    });
+    assert(drawVRToolIcon(ctx, id), id);
+    const svg = vrToolTipIcon(id);
+    assert.deepEqual(
+      Array.from(svg.matchAll(/<path d="([^"]+)"/g), (match) => match[1]),
+      paths,
+      id,
+    );
+  }
+  assert.equal(silhouettes.size, VR_WHEEL_TOOLS.length);
 });
 test("wheel captions and labelled navigation icons stay centred as a unit", () => {
   const c = canvas(),

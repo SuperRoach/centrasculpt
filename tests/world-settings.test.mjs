@@ -419,6 +419,40 @@ test("Project marks every browser handoff, leaving the saved rows and footer cle
     f.dispose();
   }
 });
+test("VR project details use one Library chevron and the labelled bin before confirmation", async () => {
+  const browser = new ProjectBrowser({}, { key: () => "same", ready: () => true, changed() {} });
+  browser.records = [{ id: "saved", name: "Hinge", layers: 2, modified: Date.now() }];
+  const restore = canvas(),
+    f = fixture({ projectBrowser: browser }),
+    view = new XRMenuView(f.model);
+  try {
+    f.model.activate("tools");
+    f.model.activate("project");
+    browser.selected = "saved";
+    const { buttons } = f.model.content();
+    const back = buttons.find((b) => b.id === "library:clear");
+    const remove = buttons.find((b) => b.id === "library:delete");
+    const labels = [];
+    const icons = [];
+    view.ctx.fillText = (text) => labels.push(text);
+    view.icon = (id) => icons.push(id);
+    assert.equal(back.label, "‹ Library");
+    view.button(back);
+    view.button(remove);
+    assert.deepEqual(labels, ["Library", "Delete…"]);
+    assert.deepEqual(icons, ["back", "trash"]);
+    await browser.activate(remove.id);
+    assert(f.model.content().buttons.some((b) => b.id === "library:delete-confirm"));
+    await browser.activate("library:cancel");
+    assert.equal(browser.selected, "saved");
+    await browser.activate(back.id);
+    assert.equal(browser.selected, null);
+  } finally {
+    view.dispose();
+    f.dispose();
+    restore();
+  }
+});
 test("world sections and all hit targets have bounded, disjoint large controls for every active tool", () => {
   const f = fixture();
   try {

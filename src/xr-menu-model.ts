@@ -17,6 +17,8 @@ export type MenuButton = {
   /** Extra help shown in the hint area while aiming, never over the control. */
   hint?: string;
   disabledReason?: string;
+  /** A locked ancestor controls this item's lock, even if the item also has its own. */
+  inheritedLock?: "group" | "layer";
   colour?: string;
   thumbnail?: string;
   /** Borrowed from ReferenceView, which owns and releases the texture. */
