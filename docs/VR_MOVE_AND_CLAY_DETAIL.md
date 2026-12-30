@@ -2,7 +2,7 @@
 
 See [Quest sculpting switches](VR_FACE_PERFORMANCE.md#quest-sculpting-switches) for the editor URL, individual controls, how to turn them off and the sculptor’s hands-on feedback.
 
-The tested starting point is [1b7567d](https://github.com/SuperRoach/centrasculpt/commit/1b7567dade7f3caada4f69fd46bf7993146016d5). The [earlier Quest trial](VR_FACE_PERFORMANCE.md) covered broad shaping and controller use. The paired measurements below are local. A separate [Quest session and capacity study](#quest-session-and-capacity-study) covers the combined settings.
+The tested starting point is [1b7567d](https://github.com/SuperRoach/pliantsculpt/commit/1b7567dade7f3caada4f69fd46bf7993146016d5). The [earlier Quest trial](VR_FACE_PERFORMANCE.md) covered broad shaping and controller use. The paired measurements below are local. A separate [Quest session and capacity study](#quest-session-and-capacity-study) covers the combined settings.
 
 ## Sculpting workflow
 

@@ -18,7 +18,7 @@ New `tests/*.test.mjs` files automatically join a range. Assign any new suite th
 
 ### Timing comparison, 26 December 2026
 
-The [original GitHub build](https://github.com/SuperRoach/centrasculpt/actions/runs/51905349659/job/160478054404) spent 517 seconds in tests. Intelligent modelling accounted for about 277 seconds on one worker. Splitting the STL verification into a separate file lets it overlap the rest of that suite. `npm test -- intelligent-modelling` still runs both files.
+The [original GitHub build](https://github.com/SuperRoach/pliantsculpt/actions/runs/51905349659/job/160478054404) spent 517 seconds in tests. Intelligent modelling accounted for about 277 seconds on one worker. Splitting the STL verification into a separate file lets it overlap the rest of that suite. `npm test -- intelligent-modelling` still runs both files.
 
 In a local replay on an M5 Pro with Node 22.24.0 and Pliant 0.9.0, `npm run check` took 159 seconds. The five jobs together took about 77 seconds when launched concurrently in separate copies. Both runs started with clean builds and passed the same 2,356 tests across 213 files. These times exclude runner queues, checkout, dependency installation, artifact upload and deployment. The parallel workflow requires five installations per run.
 

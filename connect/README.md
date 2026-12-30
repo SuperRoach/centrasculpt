@@ -13,7 +13,7 @@ The preview and stable channels use separate tags. Publish a new signed release 
 ## Enable downloads for a stable release
 
 1. Test all three installers and their upgrades against the public editor and bundled editor. Check Mac signing and notarization, Windows signing and the Linux signature. Record the supported versions, the Linux signing key fingerprint and verification instructions in the release notes.
-2. After receiving publication approval, publish a stable release in `SuperRoach/centrasculpt`. Use a tag of the form `connector-vX.Y.Z`. Attach these seven files, using the same numeric version throughout.
+2. After receiving publication approval, publish a stable release in `SuperRoach/pliantsculpt`. Use a tag of the form `connector-vX.Y.Z`. Attach these seven files, using the same numeric version throughout.
    - `Pliant-Connector-X.Y.Z-mac-arm64.dmg` and its `.dmg.sha256` file.
    - `Pliant-Connector-X.Y.Z-win-x64.exe` and its `.exe.sha256` file.
    - `Pliant-Connector-X.Y.Z-linux-x64.deb`, its `.deb.sha256` file and its detached `.deb.asc` signature.

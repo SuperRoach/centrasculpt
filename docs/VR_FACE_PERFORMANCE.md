@@ -84,7 +84,7 @@ To reproduce the settings of the [earlier Quest recording](VR_MOVE_AND_CLAY_DETA
 
 The experimental resumable mesher needs non-indexed triangles. `?resumableLiveMesh=1` selects them automatically. Explicit `indexedLiveMesh=1` takes precedence and disables resumable extraction.
 
-See the [indexed geometry measurements](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md#quest-3), [Move, growth and batching measurements](VR_MOVE_AND_CLAY_DETAIL.md#compact-move-sparse-growth-and-xr-batching) and [tracked Quest procedure](#repeating-the-headset-test). The physical Quest results below cover indexing and row reuse separately at the [tested checkpoint](https://github.com/SuperRoach/centrasculpt/commit/1b7567dade7f3caada4f69fd46bf7993146016d5).
+See the [indexed geometry measurements](PHASE_10_3_10_4_INDEXED_LIVE_MESH.md#quest-3), [Move, growth and batching measurements](VR_MOVE_AND_CLAY_DETAIL.md#compact-move-sparse-growth-and-xr-batching) and [tracked Quest procedure](#repeating-the-headset-test). The physical Quest results below cover indexing and row reuse separately at the [tested checkpoint](https://github.com/SuperRoach/pliantsculpt/commit/1b7567dade7f3caada4f69fd46bf7993146016d5).
 
 ## Optional geometry paths
 

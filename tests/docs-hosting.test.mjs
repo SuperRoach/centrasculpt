@@ -45,7 +45,7 @@ test("Connector setup is reachable from About and keeps editor code off its land
     assert.equal((html.match(/aria-label="Download (macOS|Windows|Linux)/g) ?? []).length, 3);
     assert.doesNotMatch(html, /Public downloads aren’t available yet/);
     const version = tag.slice("connector-v".length).split("-")[0];
-    const releases = "https://github.com/SuperRoach/centrasculpt/releases";
+    const releases = "https://github.com/SuperRoach/pliantsculpt/releases";
     assert.ok(html.includes(`href="${releases}/tag/${tag}"`), "Missing pinned release notes");
     for (const suffix of ["mac-arm64.dmg", "win-x64.exe", "linux-x64.deb"]) {
       const url = `${releases}/download/${tag}/Pliant-Connector-${version}-${suffix}`;

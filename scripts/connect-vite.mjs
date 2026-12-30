@@ -1,7 +1,7 @@
 import { caseDrawing } from "./connector-case.mjs";
 import { socialHead } from "./social-head.mjs";
 
-const repository = "SuperRoach/centrasculpt";
+const repository = "SuperRoach/pliantsculpt";
 const platforms = [
   ["macOS", "Apple silicon · macOS 14+", "mac-arm64.dmg"],
   ["Windows", "Intel or AMD x64", "win-x64.exe"],

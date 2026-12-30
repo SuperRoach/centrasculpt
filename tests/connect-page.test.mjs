@@ -4,7 +4,7 @@ import { connectorDownloads } from "../scripts/connect-vite.mjs";
 
 const tag = "connector-v1.2.3";
 const previewTag = `${tag}-preview.12`;
-const downloads = "https://github.com/SuperRoach/centrasculpt/releases/download/";
+const downloads = "https://github.com/SuperRoach/pliantsculpt/releases/download/";
 const prefix = `${downloads}${tag}/`;
 const names = ["mac-arm64.dmg", "win-x64.exe", "linux-x64.deb"].map(
   (suffix) => `Pliant-Connector-1.2.3-${suffix}`,
@@ -51,7 +51,7 @@ test("no connector release tag means no requests, installers or inferred latest 
 
 test("connector builds use only the pinned public release and its three native packages", async () => {
   const result = await connectorDownloads(tag, async (url, options) => {
-    assert.equal(url, `https://api.github.com/repos/SuperRoach/centrasculpt/releases/tags/${tag}`);
+    assert.equal(url, `https://api.github.com/repos/SuperRoach/pliantsculpt/releases/tags/${tag}`);
     assert.equal(options.redirect, "error");
     return Response.json(sampleRelease());
   });
@@ -72,7 +72,7 @@ test("a pinned public preview offers all three installers and checksums without 
   const result = await connectorDownloads(previewTag, async (url) => {
     assert.equal(
       url,
-      `https://api.github.com/repos/SuperRoach/centrasculpt/releases/tags/${previewTag}`,
+      `https://api.github.com/repos/SuperRoach/pliantsculpt/releases/tags/${previewTag}`,
     );
     return Response.json(sampleRelease(previewTag));
   });
