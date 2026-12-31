@@ -6,12 +6,12 @@ import {
   selectedOverlayProject,
 } from "./boolean-export";
 import { describeSlots } from "./export-accuracy";
-import { ExportBudget, type ExportMemoryChoice } from "./export-budget";
+import { ExportBudget, type ExportMemoryChoice, prepareLargeHighSTL } from "./export-budget";
 import { exportGlbAsync } from "./export-client";
 import type { CurvedReductionOptions } from "./export-decimation";
 import { curvedReductionSummary } from "./export-decimation";
 import type { createExportFeedback } from "./export-feedback";
-import type { ExportQuality, ExportSource } from "./export-mesh";
+import type { ExportProgress, ExportQuality, ExportSource } from "./export-mesh";
 import { exportFailure } from "./export-outcome";
 import type { IndependentLayers } from "./independent-layers";
 import { exportSizing, physicalExportDimensionsMM, physicalGLBSources } from "./physical-units";
@@ -135,8 +135,25 @@ export async function exportSculpture(
               scope === "selected" ? "selected" : "visible",
               stlMM === undefined,
             );
-          // Both preparation paths already omit paint for STL. Keep the
-          // committed chunk indices that describe each triangle's corners.
+          const progress = (p: ExportProgress) => {
+            exportStage = p.stage;
+            exportFeedback.progress(p);
+            exportMessage(
+              `${p.stage} · ${Math.round((100 * p.completed) / Math.max(1, p.total))}% of stage · Cancel available`,
+            );
+          };
+          const compact =
+            !prepared && format === "stl" && quality === "high"
+              ? await prepareLargeHighSTL(
+                  sources,
+                  budget,
+                  () => layers.trackedBytes,
+                  signal,
+                  progress,
+                )
+              : undefined;
+          // Measure the surviving geometry, excluding empty or collapsed chunks.
+          if (compact) sources = compact.sources;
           const actualDimensions = physicalExportDimensionsMM(
             sources,
             display.precision.millimetresPerUnit,
@@ -144,6 +161,8 @@ export async function exportSculpture(
           const calibratedLongestMM = Math.max(...actualDimensions);
           const sizing = exportSizing(actualDimensions, actualSize ? "actual" : "target", targetMM);
           exportSummary.textContent = `${scope === "composite" && prepared ? "Unified evaluated SDF" : prepared ? `${scope} · evaluated SDF` : scope} · ${actualSize ? "Actual size (1:1)" : "Scale to target"} · Actual ${actualDimensions.map((n) => n.toFixed(3)).join(" × ")} mm → Export ${sizing.dimensionsMM.map((n) => n.toFixed(3)).join(" × ")} mm · ${sizing.scale.toFixed(6)}× · ${quality}${prepared ? ` · evaluated ${prepared.resolution}³ · max ${resolution}³${prepared.profile.evaluation.capped ? " · Warning: sample target capped at selected maximum; inspect spacing in print report" : ""}` : " · committed surface"}`;
+          if (compact)
+            exportSummary.textContent += ` · Removed ${compact.removedTriangles.toLocaleString()} triangles before encoding`;
           await paint();
           if (stlMM !== undefined) stlMM = sizing.longestMM;
           else
@@ -161,7 +180,8 @@ export async function exportSculpture(
           const maxBytes = budget.encoderBytes(
             sources,
             format,
-            prepared?.retainedBytes ?? (() => layers.trackedBytes + directPaintBytes),
+            prepared?.retainedBytes ??
+              (() => layers.trackedBytes + directPaintBytes + (compact?.bytes ?? 0)),
             prepared ? (shortfall) => layers.reclaimExportDisplayBytes(shortfall) : undefined,
             curvedReduction,
           );
@@ -171,13 +191,7 @@ export async function exportSculpture(
             stlMM,
             curvedReduction,
             maxBytes,
-            progress: (p) => {
-              exportStage = p.stage;
-              exportFeedback.progress(p);
-              exportMessage(
-                `${p.stage} · ${Math.round((100 * p.completed) / Math.max(1, p.total))}% of stage · Cancel available`,
-              );
-            },
+            progress,
           });
           const actualTriangles =
             result.report?.triangles ?? result.stats.reduce((n, stat) => n + stat.triangles, 0);
@@ -190,20 +204,27 @@ export async function exportSculpture(
                 slots,
                 prepared.sources[0].step * display.precision.millimetresPerUnit * sizing.scale,
               );
-          if (prepared && result.stats[0]) {
-            result.stats[0].inputTriangles += prepared.removedTriangles;
-            result.stats[0].planarRemoved += prepared.removedTriangles;
-            result.stats[0].maxPlanarDeviation = Math.max(
-              result.stats[0].maxPlanarDeviation,
-              prepared.maxPlanarDeviation,
+          for (const [index, stats] of result.stats.entries()) {
+            const reduction = compact?.reductions[index] ?? (index === 0 ? prepared : undefined);
+            if (!reduction) continue;
+            stats.inputTriangles += reduction.removedTriangles;
+            const { removedDegenerate = 0, removedDuplicate = 0 } =
+              compact?.reductions[index] ?? {};
+            stats.removedDuplicate += removedDuplicate;
+            stats.removedDegenerate += removedDegenerate;
+            stats.planarRemoved +=
+              reduction.removedTriangles - removedDuplicate - removedDegenerate;
+            stats.maxPlanarDeviation = Math.max(
+              stats.maxPlanarDeviation,
+              reduction.maxPlanarDeviation,
             );
-            if (result.report && stlMM !== undefined)
-              result.report.effectiveResolutionMM =
-                (Math.max(...prepared.sources.map((source) => source.step)) *
-                  stlMM *
-                  display.precision.millimetresPerUnit) /
-                calibratedLongestMM;
           }
+          if (prepared && result.report && stlMM !== undefined)
+            result.report.effectiveResolutionMM =
+              (Math.max(...prepared.sources.map((source) => source.step)) *
+                stlMM *
+                display.precision.millimetresPerUnit) /
+              calibratedLongestMM;
           if (signal.aborted) throw new Error("Export cancelled.");
           exportProfile.textContent = JSON.stringify(
             {

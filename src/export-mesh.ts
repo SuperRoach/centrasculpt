@@ -1,4 +1,5 @@
 import { Color } from "three";
+import { ExportEdges } from "./export-edges";
 import { edgeKey, simplifyPlanarPatches } from "./planar-patches";
 import type { VolumeTransform } from "./transform";
 import { MAX_PROJECT_TRIANGLES } from "./triangle-limits";
@@ -11,11 +12,18 @@ export const EXPORT_PRESETS = Object.freeze({
     // Charge the actual snapshot separately, including every index buffer.
     bytesPerCorner: 44,
   },
-  standard: { label: "Standard · welded and cleaned", maxTriangles: 600_000, bytesPerCorner: 288 },
+  standard: {
+    label: "Standard · welded and cleaned",
+    maxTriangles: 2_000_000,
+    // Welded attributes (48), indices and two hash tables (20), remap
+    // and output (44), typed edges (16), plus 24 bytes of headroom.
+    bytesPerCorner: 152,
+  },
   high: {
     label: "High · welded + planar optimisation",
-    maxTriangles: 500_000,
-    bytesPerCorner: 480,
+    maxTriangles: 1_200_000,
+    // Additional space for planar regions, incident lists and triangulation.
+    bytesPerCorner: 264,
   },
 });
 /** Includes coordinate copies, binary packing and bounded typed topology validation. */
@@ -25,12 +33,12 @@ export const STL_VALIDATION_BYTES_PER_CORNER = 128;
 const FAST_STL_BYTES_PER_CORNER = 48;
 export const EXPORT_MEMORY_LIMIT = 256 * 1024 * 1024;
 /** Temporary export workspace; editing and preview limits remain independent. */
-export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 768] as const;
-export const EXPORT_MEMORY_MAX_MIB = EXPORT_MEMORY_BUDGETS_MIB[2];
+export const EXPORT_MEMORY_BUDGETS_MIB = [256, 384, 768, 1024] as const;
+export const EXPORT_MEMORY_MAX_MIB = Math.max(...EXPORT_MEMORY_BUDGETS_MIB);
 export const EXPORT_MEMORY_MAX = EXPORT_MEMORY_MAX_MIB * 1024 * 1024;
 export function exportMemoryBudget(mib: number): number {
   if (!EXPORT_MEMORY_BUDGETS_MIB.some((choice) => choice === mib))
-    throw new Error("Choose an export memory budget of 256, 384 or 768 MiB.");
+    throw new Error("Choose an export memory budget of 256, 384, 768 or 1024 MiB.");
   return mib * 1024 * 1024;
 }
 export type ExportChunk = {
@@ -165,26 +173,31 @@ export function exportSourceEstimate(
   format: "glb" | "stl",
 ) {
   let corners = 0,
-    snapshotBytes = 0;
-  for (const source of sources)
+    snapshotBytes = 0,
+    indexedBytes = 0;
+  for (const source of sources) {
+    const vertexBytes = source.chunks.some((c) => c.colours) ? 36 : 24;
     for (const c of source.chunks) {
-      corners += exportCornerCount(c);
+      const count = exportCornerCount(c);
+      corners += count;
       // exportGlbAsync copies each view once, then transfers its buffer to
       // the worker. Include unused indexed vertices and chunk bookkeeping.
-      if (quality === "fast")
-        snapshotBytes +=
-          c.positions.byteLength +
-          c.normals.byteLength +
-          (c.colours?.byteLength ?? 0) +
-          (c.indices?.byteLength ?? 0) +
-          1024;
+      snapshotBytes +=
+        c.positions.byteLength +
+        c.normals.byteLength +
+        (c.colours?.byteLength ?? 0) +
+        (c.indices?.byteLength ?? 0) +
+        1024;
+      indexedBytes += count * 4 + Math.min(count, c.positions.length / 3) * vertexBytes;
     }
+  }
   const { meshBytes, estimatedBytes } = exportMemoryEstimate(
     corners,
     sources.length,
     quality,
     format,
     snapshotBytes,
+    indexedBytes,
   );
   return { corners, meshBytes, estimatedBytes };
 }
@@ -194,7 +207,8 @@ export function exportMemoryEstimate(
   quality: ExportQuality,
   format: "glb" | "stl",
   // Count-only callers assume full position, normal, colour and Uint32 index.
-  snapshotBytes = quality === "fast" ? corners * 40 : 0,
+  snapshotBytes = corners * 40,
+  indexedBytes = corners * 40,
 ) {
   if (!corners) throw new Error("No surface to export.");
   // Check the same peak before snapshotting and again in the encoder.
@@ -205,6 +219,9 @@ export function exportMemoryEstimate(
   const estimatedBytes = Math.max(
     meshBytes,
     format === "stl" ? corners * stlBytesPerCorner + overhead : 0,
+    // GLTFExporter retains attributes, buffer views and two Blob/read pairs.
+    // Fast writes directly into its final binary instead.
+    format === "glb" && quality !== "fast" ? indexedBytes * 6 + overhead : 0,
   );
   if (corners / 3 > EXPORT_PRESETS[quality].maxTriangles)
     throw new ExportAdmissionBudgetError(
@@ -242,6 +259,159 @@ const cross = (p: readonly number[] | Float32Array, a: number, b: number, c: num
     vz = p[c * 3 + 2] - p[a * 3 + 2];
   return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
 };
+
+// Both tables are at most two-thirds full. A slot holds an offset plus one,
+// leaving zero for an empty slot. Compare the full key on every collision.
+function weldTable(capacity: number) {
+  return new Uint32Array(2 ** Math.ceil(Math.log2(Math.max(1, capacity * 1.5))));
+}
+
+function bucket(hash: number, mask: number) {
+  const mixed = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
+  return (mixed ^ (mixed >>> 15)) & mask;
+}
+
+/** Attribute equality, accumulation order and the first face's winding are
+ * independent of hash order. Release the tables before orientation. */
+async function weldMesh(
+  source: ExportSource,
+  corners: number,
+  base: readonly number[],
+  painted: boolean,
+  stats: ExportMeshStats,
+  work: ExportWork,
+) {
+  const capacity = source.chunks.reduce(
+    (n, c) => n + Math.min(exportCornerCount(c), c.positions.length / 3),
+    0,
+  );
+  const positions = new Float32Array(capacity * 3),
+    normals = new Float64Array(capacity * 3),
+    colours = painted ? new Float32Array(capacity * 3) : undefined,
+    indices = new Uint32Array(corners),
+    vertices = weldTable(capacity),
+    faces = weldTable(corners / 3),
+    vertexMask = vertices.length - 1,
+    faceMask = faces.length - 1;
+  let cursor = 0,
+    vertexCount = 0,
+    used = 0;
+  const ids = [0, 0, 0];
+  for (const chunk of source.chunks) {
+    const bits = new Uint32Array(
+      chunk.positions.buffer,
+      chunk.positions.byteOffset,
+      chunk.positions.length,
+    );
+    for (let i = 0, count = exportCornerCount(chunk); i < count; i += 3) {
+      if (cursor % 1024 === 0) await work.pause("Welding / cleaning", cursor, corners / 3);
+      cursor++;
+      for (let k = 0; k < 3; k++) {
+        const offset = (chunk.indices?.[i + k] ?? i + k) * 3,
+          x = chunk.positions[offset],
+          y = chunk.positions[offset + 1],
+          z = chunk.positions[offset + 2],
+          nx = chunk.normals[offset],
+          ny = chunk.normals[offset + 1],
+          nz = chunk.normals[offset + 2];
+        if (
+          !Number.isFinite(x) ||
+          !Number.isFinite(y) ||
+          !Number.isFinite(z) ||
+          !Number.isFinite(nx) ||
+          !Number.isFinite(ny) ||
+          !Number.isFinite(nz)
+        )
+          throw new Error("Export source contains non-finite positions or normals.");
+        const r = chunk.colours?.[offset] ?? base[0],
+          g = chunk.colours?.[offset + 1] ?? base[1],
+          blue = chunk.colours?.[offset + 2] ?? base[2];
+        if (painted && !(r >= 0 && r <= 1 && g >= 0 && g <= 1 && blue >= 0 && blue <= 1))
+          throw new Error("Invalid export colour.");
+        // Signed zero must hash identically. Include paint in the bucket
+        // choice to keep many colour seams at one position inexpensive.
+        let hash =
+          Math.imul(x === 0 ? 0 : bits[offset], 73856093) ^
+          Math.imul(y === 0 ? 0 : bits[offset + 1], 19349663) ^
+          Math.imul(z === 0 ? 0 : bits[offset + 2], 83492791);
+        if (painted)
+          hash ^=
+            Math.imul(r * 0xffffff, 31) ^
+            Math.imul(g * 0xffffff, 131) ^
+            Math.imul(blue * 0xffffff, 8191);
+        let slot = bucket(hash, vertexMask);
+        while (vertices[slot]) {
+          const j = (vertices[slot] - 1) * 3;
+          if (
+            positions[j] === x &&
+            positions[j + 1] === y &&
+            positions[j + 2] === z &&
+            (!colours || (colours[j] === r && colours[j + 1] === g && colours[j + 2] === blue))
+          )
+            break;
+          slot = (slot + 1) & vertexMask;
+        }
+        if (!vertices[slot]) {
+          const j = vertexCount * 3;
+          vertices[slot] = ++vertexCount;
+          positions[j] = x;
+          positions[j + 1] = y;
+          positions[j + 2] = z;
+          if (colours) {
+            colours[j] = r;
+            colours[j + 1] = g;
+            colours[j + 2] = blue;
+          }
+          normals[j] = nx;
+          normals[j + 1] = ny;
+          normals[j + 2] = nz;
+        } else {
+          const j = (vertices[slot] - 1) * 3;
+          normals[j] += nx;
+          normals[j + 1] += ny;
+          normals[j + 2] += nz;
+        }
+        ids[k] = vertices[slot] - 1;
+      }
+      const [a, b, c] = ids,
+        n = cross(positions, a, b, c),
+        area = Math.hypot(...n);
+      if (a === b || b === c || c === a || area <= source.step * source.step * 1e-12) {
+        stats.removedDegenerate++;
+        continue;
+      }
+      const lo = Math.min(a, b, c),
+        hi = Math.max(a, b, c),
+        mid = a + b + c - lo - hi;
+      let slot = bucket(
+        Math.imul(lo, 73856093) ^ Math.imul(mid, 19349663) ^ Math.imul(hi, 83492791),
+        faceMask,
+      );
+      while (faces[slot]) {
+        const j = faces[slot] - 1,
+          u = indices[j],
+          v = indices[j + 1],
+          w = indices[j + 2];
+        if (Math.min(u, v, w) === lo && Math.max(u, v, w) === hi && u + v + w === a + b + c) break;
+        slot = (slot + 1) & faceMask;
+      }
+      if (faces[slot]) {
+        stats.removedDuplicate++;
+        continue;
+      }
+      faces[slot] = used + 1;
+      indices[used++] = a;
+      indices[used++] = b;
+      indices[used++] = c;
+    }
+  }
+  return {
+    positions: positions.subarray(0, vertexCount * 3),
+    normals: normals.subarray(0, vertexCount * 3),
+    colours: colours?.subarray(0, vertexCount * 3),
+    indices: indices.subarray(0, used),
+  };
+}
 /** Exact-position weld only. Never quantise nearby thin features or change source samples. */
 export async function optimiseExportMesh(
   source: ExportSource,
@@ -296,109 +466,18 @@ async function optimiseMesh(
       stats,
     };
   }
-  const colours: number[] = [];
-  const positions: number[] = [],
-    normals: number[] = [],
-    indices: number[] = [],
-    weld = new Map<number | string, number>(),
-    links = new Int32Array(corners),
-    faces = new Set<string | number>();
-  let cursor = 0;
-  const ids = [0, 0, 0];
-  for (const chunk of source.chunks) {
-    const bits = new Uint32Array(
-      chunk.positions.buffer,
-      chunk.positions.byteOffset,
-      chunk.positions.length,
-    );
-    for (let i = 0, count = exportCornerCount(chunk); i < count; i += 3) {
-      if (cursor % 1024 === 0) await work.pause("Welding / cleaning", cursor, corners / 3);
-      cursor++;
-      for (let k = 0; k < 3; k++) {
-        const offset = (chunk.indices?.[i + k] ?? i + k) * 3,
-          x = chunk.positions[offset],
-          y = chunk.positions[offset + 1],
-          z = chunk.positions[offset + 2],
-          nx = chunk.normals[offset],
-          ny = chunk.normals[offset + 1],
-          nz = chunk.normals[offset + 2];
-        if (
-          !Number.isFinite(x) ||
-          !Number.isFinite(y) ||
-          !Number.isFinite(z) ||
-          !Number.isFinite(nx) ||
-          !Number.isFinite(ny) ||
-          !Number.isFinite(nz)
-        )
-          throw new Error("Export source contains non-finite positions or normals.");
-        const r = chunk.colours?.[offset] ?? base[0],
-          g = chunk.colours?.[offset + 1] ?? base[1],
-          blue = chunk.colours?.[offset + 2] ?? base[2];
-        if (painted && !(r >= 0 && r <= 1 && g >= 0 && g <= 1 && blue >= 0 && blue <= 1))
-          throw new Error("Invalid export colour.");
-        // Hash only selects a short bucket. Compare all attributes exactly,
-        // including colour seams. Canonicalise signed zero as the old keys did.
-        let key: number | string =
-          Math.imul(x === 0 ? 0 : bits[offset], 73856093) ^
-          Math.imul(y === 0 ? 0 : bits[offset + 1], 19349663) ^
-          Math.imul(z === 0 ? 0 : bits[offset + 2], 83492791);
-        let id = weld.get(key);
-        for (let depth = 0; id !== undefined; depth++) {
-          const j = id * 3;
-          if (
-            positions[j] === x &&
-            positions[j + 1] === y &&
-            positions[j + 2] === z &&
-            (!painted || (colours[j] === r && colours[j + 1] === g && colours[j + 2] === blue))
-          )
-            break;
-          if (depth === 7) {
-            key = `${x},${y},${z},${r},${g},${blue}`;
-            id = weld.get(key);
-            break;
-          }
-          id = links[id] ? links[id] - 1 : undefined;
-        }
-        if (id === undefined) {
-          id = positions.length / 3;
-          positions.push(x, y, z);
-          normals.push(nx, ny, nz);
-          if (painted) colours.push(r, g, blue);
-          links[id] = (weld.get(key) ?? -1) + 1;
-          weld.set(key, id);
-        } else {
-          normals[id * 3] += nx;
-          normals[id * 3 + 1] += ny;
-          normals[id * 3 + 2] += nz;
-        }
-        ids[k] = id;
-      }
-      const [a, b, c] = ids,
-        n = cross(positions, a, b, c),
-        area = Math.hypot(...n);
-      if (a === b || b === c || c === a || area <= source.step * source.step * 1e-12) {
-        stats.removedDegenerate++;
-        continue;
-      }
-      const lo = Math.min(a, b, c),
-        hi = Math.max(a, b, c);
-      const mid = a + b + c - lo - hi;
-      // Three 17-bit vertex IDs fit exactly. Larger sources keep string keys.
-      const key = hi < 131072 ? (lo * 131072 + mid) * 131072 + hi : `${lo},${mid},${hi}`;
-      if (faces.has(key)) {
-        stats.removedDuplicate++;
-        continue;
-      }
-      faces.add(key);
-      indices.push(...ids);
-    }
-  }
-  weld.clear();
-  faces.clear();
+  const { positions, normals, colours, indices } = await weldMesh(
+    source,
+    corners,
+    base,
+    painted,
+    stats,
+    work,
+  );
   // A chunk is an open patch of a larger surface. Its gradient vote cannot choose
   // the sign of the whole surface: small seam patches can have opposing normals.
   // Boolean precompaction preserves the mesher's winding across chunk boundaries.
-  let triangles = options.preserveWinding
+  let triangles: Uint32Array | number[] = options.preserveWinding
     ? indices
     : await orientMesh(indices, positions, normals, stats, work);
   if (quality === "high" && !painted) {
@@ -422,48 +501,43 @@ async function optimiseMesh(
   // Compact unused vertices and normalise a single consistent normal per welded position.
   const remap = new Int32Array(positions.length / 3);
   remap.fill(-1);
-  const outP: number[] = [],
-    outN: number[] = [],
-    outC: number[] = [],
-    outI = new Uint32Array(triangles.length);
+  const outI = new Uint32Array(triangles.length);
+  let vertexCount = 0;
   for (let i = 0; i < triangles.length; i++) {
     if (i % 6144 === 0) await work.pause("Compacting mesh", i, triangles.length);
     const old = triangles[i];
-    let id = remap[old];
-    if (id < 0) {
-      id = outP.length / 3;
-      remap[old] = id;
-      if (painted) outC.push(colours[old * 3], colours[old * 3 + 1], colours[old * 3 + 2]);
-      outP.push(positions[old * 3], positions[old * 3 + 1], positions[old * 3 + 2]);
-      const length = Math.hypot(normals[old * 3], normals[old * 3 + 1], normals[old * 3 + 2]);
-      if (length < 1e-12) throw new Error("Export source has an undefined surface normal.");
-      outN.push(
-        normals[old * 3] / length,
-        normals[old * 3 + 1] / length,
-        normals[old * 3 + 2] / length,
-      );
-    }
-    outI[i] = id;
+    if (remap[old] < 0) remap[old] = vertexCount++;
+    outI[i] = remap[old];
   }
-  const edges = new Map<number, { count: number; direction: number }>();
-  for (let i = 0; !options.optimisedChunks && i < outI.length; i += 3) {
-    if (i % 6144 === 0) await work.pause("Checking continuity", i, outI.length);
+  const outP = new Float32Array(vertexCount * 3),
+    outN = new Float32Array(vertexCount * 3),
+    outC = colours ? new Float32Array(vertexCount * 3) : undefined;
+  for (let old = 0; old < remap.length; old++) {
+    if (old % 2048 === 0) await work.pause("Normalising welded vertices", old, remap.length);
+    if (remap[old] < 0) continue;
+    const from = old * 3,
+      to = remap[old] * 3;
+    const length = Math.hypot(normals[from], normals[from + 1], normals[from + 2]);
+    if (length < 1e-12) throw new Error("Export source has an undefined surface normal.");
     for (let k = 0; k < 3; k++) {
-      const a = outI[i + k],
-        b = outI[i + ((k + 1) % 3)],
-        key = edgeKey(a, b),
-        old = edges.get(key) ?? { count: 0, direction: 0 };
-      old.count++;
-      old.direction += a < b ? 1 : -1;
-      edges.set(key, old);
+      outP[to + k] = positions[from + k];
+      outN[to + k] = normals[from + k] / length;
+      if (colours && outC) outC[to + k] = colours[from + k];
     }
   }
-  for (const e of edges.values()) {
-    if (e.count === 1) stats.boundaryEdges++;
-    else if (e.count !== 2) stats.nonManifoldEdges++;
-    else if (e.direction !== 0) stats.inconsistentEdges++;
+  if (!options.optimisedChunks) {
+    const edges = new ExportEdges(outI);
+    for (let i = 0; i < outI.length; i++) {
+      if (i % 6144 === 0) await work.pause("Checking continuity", i, outI.length);
+      edges.add(i);
+    }
+    for (let i = 0; i < outI.length; i++) {
+      const other = edges.other[i];
+      if (other === ExportEdges.boundary) stats.boundaryEdges++;
+      else if (other === ExportEdges.nonManifold) stats.nonManifoldEdges++;
+      else if (other >= 0 && outI[i] === outI[other]) stats.inconsistentEdges++;
+    }
   }
-  edges.clear();
   stats.triangles = outI.length / 3;
   stats.vertices = outP.length / 3;
   work.check();
@@ -471,9 +545,9 @@ async function optimiseMesh(
     name: source.name,
     layerId: source.layerId,
     transform: source.transform,
-    positions: new Float32Array(outP),
-    normals: new Float32Array(outN),
-    colours: painted ? new Float32Array(outC) : undefined,
+    positions: outP,
+    normals: outN,
+    colours: outC,
     indices: quality === "high" && outP.length / 3 <= 65536 ? new Uint16Array(outI) : outI,
     stats,
   };
@@ -482,43 +556,29 @@ async function optimiseMesh(
  * outward sign from the SDF normals. A noisy gradient at one tiny apex triangle
  * must never flip that triangle away from its correctly oriented neighbours. */
 async function orientMesh(
-  tri: number[],
-  p: number[],
-  normals: number[],
+  tri: Uint32Array,
+  p: Float32Array,
+  normals: Float64Array,
   stats: ExportMeshStats,
   work: ExportWork,
-): Promise<number[]> {
+): Promise<Uint32Array> {
   const faces = tri.length / 3,
     neighbors = new Int32Array(tri.length);
   neighbors.fill(-1);
   const parity = new Int8Array(tri.length),
-    edges = new Map<number, { face: number; slot: number; sign: number; count: number }>();
-  for (let f = 0; f < faces; f++) {
-    if (f % 2048 === 0) await work.pause("Orienting connected surfaces", f, faces);
-    for (let k = 0; k < 3; k++) {
-      const a = tri[f * 3 + k],
-        b = tri[f * 3 + ((k + 1) % 3)],
-        key = edgeKey(a, b),
-        sign = a < b ? 1 : -1,
-        old = edges.get(key);
-      if (!old) {
-        edges.set(key, { face: f, slot: k, sign, count: 1 });
-        continue;
-      }
-      old.count++;
-      if (old.count === 2) {
-        const relation = old.sign === sign ? -1 : 1;
-        neighbors[f * 3 + k] = old.face;
-        neighbors[old.face * 3 + old.slot] = f;
-        parity[f * 3 + k] = relation;
-        parity[old.face * 3 + old.slot] = relation;
-      } else
-        throw new Error(
-          "Export surface has a non-manifold edge with more than two faces. Use Fast for the original geometry or repair the source.",
-        );
-    }
+    edges = new ExportEdges(tri);
+  for (let i = 0; i < tri.length; i++) {
+    if (i % 6144 === 0) await work.pause("Orienting connected surfaces", i / 3, faces);
+    const first = edges.add(i);
+    if (first === i) continue;
+    if (edges.other[first] === ExportEdges.nonManifold)
+      throw new Error(
+        "Export surface has a non-manifold edge with more than two faces. Use Fast for the original geometry or repair the source.",
+      );
+    neighbors[i] = Math.floor(first / 3);
+    neighbors[first] = Math.floor(i / 3);
+    parity[i] = parity[first] = tri[first] === tri[i] ? -1 : 1;
   }
-  edges.clear();
   const orientation = new Int8Array(faces),
     queue = new Int32Array(faces);
   for (let seed = 0; seed < faces; seed++)
@@ -571,9 +631,9 @@ async function orientMesh(
  * existing diagonals and boundary/crease vertices. No vertex displacement, no QEM
  * collapse of small curved features, no triangle-target-driven quality loss. */
 async function simplifyPlanar(
-  p: number[],
-  normals: number[],
-  tri: number[],
+  p: Float32Array,
+  normals: Float64Array,
+  tri: ArrayLike<number>,
   step: number,
   stats: ExportMeshStats,
   work: ExportWork,
@@ -769,15 +829,29 @@ export async function compactPlanarSources(
   maxBytes: number | ((required: number) => number),
   work = new ExportWork(),
   optimisedChunks = true,
-): Promise<{ sources: ExportSource[]; removedTriangles: number; maxPlanarDeviation: number }> {
+  onChunk?: () => void,
+) {
   const output: ExportSource[] = [];
+  const reductions: {
+    removedTriangles: number;
+    maxPlanarDeviation: number;
+    removedDuplicate: number;
+    removedDegenerate: number;
+  }[] = [];
   let bytes = 0,
     removedTriangles = 0,
     maxPlanarDeviation = 0;
   for (const source of sources) {
     const chunks: ExportChunk[] = [];
+    const reduction = {
+      removedTriangles: 0,
+      maxPlanarDeviation: 0,
+      removedDuplicate: 0,
+      removedDegenerate: 0,
+    };
     for (const original of source.chunks) {
-      if (!original.positions.length) continue;
+      onChunk?.();
+      if (!exportCornerCount(original)) continue;
       let chunk: ExportChunk = {
         positions: original.positions,
         normals: original.normals,
@@ -790,9 +864,16 @@ export async function compactPlanarSources(
             ? maxBytes
             : maxBytes(
                 bytes +
-                  exportMemoryEstimate(exportCornerCount(chunk), 1, "high", "stl").estimatedBytes,
+                  exportSourceEstimate([{ ...source, chunks: [chunk] }], "high", "stl")
+                    .estimatedBytes,
               );
-        exportAdmission([{ ...source, chunks: [chunk] }], "high", limit - bytes);
+        // An exhausted budget is a memory refusal, even when the editor alone fills it.
+        exportAdmission(
+          [{ ...source, chunks: [chunk] }],
+          "high",
+          Math.max(1, limit - bytes),
+          "stl",
+        );
         const mesh = await optimiseMesh({ ...source, chunks: [chunk] }, "high", work, {
             preserveWinding: true,
             optimisedChunks,
@@ -801,7 +882,7 @@ export async function compactPlanarSources(
           positions = new Float32Array(count * 3),
           normals = new Float32Array(count * 3);
         for (let i = 0; i < count; i++) {
-          if (i % 2048 === 0) await work.pause("Preparing compact Boolean surface", i, count);
+          if (i % 2048 === 0) await work.pause("Preparing compact surface", i, count);
           const index = (mesh.indices?.[i] ?? i) * 3;
           if (optimisedChunks) {
             for (let axis = 0; axis < 3; axis++) {
@@ -813,7 +894,6 @@ export async function compactPlanarSources(
           positions.set(mesh.positions.subarray(index, index + 3), i * 3);
           normals.set(mesh.normals.subarray(index, index + 3), i * 3);
         }
-        maxPlanarDeviation = Math.max(maxPlanarDeviation, mesh.stats.maxPlanarDeviation);
         let stable = true;
         for (let i = 0; i < positions.length; i += 9)
           if (
@@ -825,18 +905,28 @@ export async function compactPlanarSources(
           }
         // A new sliver could collapse after physical-unit Float32 conversion. Keep the last stable chunk.
         if (!stable) break;
+        reduction.removedDuplicate += mesh.stats.removedDuplicate;
+        reduction.removedDegenerate += mesh.stats.removedDegenerate;
+        reduction.maxPlanarDeviation = Math.max(
+          reduction.maxPlanarDeviation,
+          mesh.stats.maxPlanarDeviation,
+        );
         const unchanged = positions.length >= exportCornerCount(chunk) * 3;
         chunk = { positions, normals };
-        if (unchanged) break;
+        if (!count || unchanged) break;
       }
-      removedTriangles += (exportCornerCount(original) - exportCornerCount(chunk)) / 3;
+      reduction.removedTriangles += (exportCornerCount(original) - exportCornerCount(chunk)) / 3;
+      if (!exportCornerCount(chunk)) continue;
       bytes +=
         chunk.positions.byteLength + chunk.normals.byteLength + (chunk.indices?.byteLength ?? 0);
       if (bytes > (typeof maxBytes === "number" ? maxBytes : maxBytes(bytes)))
-        throw new Error("Compact Boolean export exceeds the memory budget. Export fewer parts.");
+        throw new Error("Compact surface exceeds the export memory budget. Export fewer parts.");
       chunks.push(chunk);
     }
+    reductions.push(reduction);
+    removedTriangles += reduction.removedTriangles;
+    maxPlanarDeviation = Math.max(maxPlanarDeviation, reduction.maxPlanarDeviation);
     output.push({ ...source, chunks });
   }
-  return { sources: output, removedTriangles, maxPlanarDeviation };
+  return { sources: output, removedTriangles, maxPlanarDeviation, reductions, bytes };
 }

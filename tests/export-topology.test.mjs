@@ -63,6 +63,11 @@ test("single-shell pass leaves paint, open surfaces, separate parts and other pr
   for (const quality of ["standard", "fast"]) {
     const file = await encodeSTL([s], quality, budget, 60);
     assert.equal(file.report.exactPlanarRemoved, undefined);
+    assert.equal(file.stats[0].planarRemoved, 0);
+    assert.equal(
+      file.report.triangles,
+      s.chunks.reduce((n, c) => n + c.indices.length / 3, 0),
+    );
   }
   s.chunks[0].colours = new Float32Array(s.chunks[0].positions.length).fill(1);
   assert.equal((await encodeSTL([s], "high", budget, 60)).report.exactPlanarRemoved, undefined);

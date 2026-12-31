@@ -162,7 +162,8 @@ test("critical topics, commands, format units and limitations are documented", (
       "All visible parts",
       "bed contact",
       "visible sculpt overlays",
-      "384 and 768 MiB",
+      "384, 768 and 1024 MiB",
+      "3,500,000 prepared triangles, Standard 2,000,000 and High 1,200,000",
       "Actual size (1:1)",
       "200 mm",
       "millimetres",
@@ -364,7 +365,7 @@ test("documentation source facts still match app bindings and limits", async () 
   assert.match(pages.find((p) => p.id === "brushes").body, /Refine a copy.*253³.*3,500,000/);
   assert.doesNotMatch(JSON.stringify(pages), /20-layer capacity|20-layer and sampling/);
   assert.doesNotMatch(JSON.stringify(pages), /World → Visual inspection|World Settings → (?:Measure|Project)/);
-  assert.match(await read("../src/export-mesh.ts"), /EXPORT_MEMORY_BUDGETS_MIB = \[256, 384, 768\]/);
+  assert.match(await read("../src/export-mesh.ts"), /EXPORT_MEMORY_BUDGETS_MIB = \[256, 384, 768, 1024\]/);
   assert.ok((await read("../src/export-dialog.ts")).includes("Actual size (1:1)"));
 });
 

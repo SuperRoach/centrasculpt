@@ -119,9 +119,11 @@ export function physicalExportDimensionsMM(
     point = new Vector3();
   for (const source of sources) {
     const matrix = transformMatrix(source.transform);
-    for (const chunk of source.chunks)
-      for (let i = 0; i < chunk.positions.length; i += 3) {
-        point.fromArray(chunk.positions, i).applyMatrix4(matrix);
+    // Indexed chunks can retain unused vertices. Measure only the corners
+    // the encoder will draw so spare positions cannot change the print scale.
+    for (const { positions, indices } of source.chunks)
+      for (let i = 0, count = indices?.length ?? positions.length / 3; i < count; i++) {
+        point.fromArray(positions, (indices?.[i] ?? i) * 3).applyMatrix4(matrix);
         if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z))
           throw new Error("Invalid physical export geometry.");
         min.min(point);

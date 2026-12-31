@@ -29,12 +29,17 @@ const source = (triangles) => ({
 test("Fast Auto uses exact byte boundaries, keeps the peak for one export and resets for the next", () => {
   const b = auto(),
     used = 31 * MiB;
-  for (const tier of [256, 384, 768]) {
+  for (const [tier, next] of [
+    [256, 384],
+    [384, 768],
+    [768, 1024],
+    [1024, 1024],
+  ]) {
     const bytes = exportMemoryBudget(tier);
     assert.equal(b.available(used, bytes - used), bytes - used);
     assert.equal(b.limit, bytes);
     b.available(used, bytes - used + 1);
-    assert.equal(b.limit, (tier === 256 ? 384 : 768) * MiB);
+    assert.equal(b.limit, next * MiB);
   }
   assert.equal(b.available(used, 1), EXPORT_MEMORY_MAX - used);
   assert.equal(auto().limit, 256 * MiB);
@@ -71,13 +76,14 @@ test("Fast budgets include retained editor data, selected indexed corners, per-l
 });
 
 for (const [quality, limit, perCorner] of [
-  ["standard", 600_000, 288],
-  ["high", 500_000, 480],
+  ["standard", 2_000_000, 152],
+  ["high", 1_200_000, 264],
 ]) {
   test(`${quality} Auto uses the smallest tier for each encoder and preserves the input ceiling`, () => {
     for (const format of ["stl", "glb"]) {
       const pair = [source(limit - 1), source(1)];
-      const estimated = limit * 3 * perCorner + 2 * 4096;
+      const snapshot = limit * 3 * 2 + 2 * (1024 + 2 * 9 * 4);
+      const estimated = limit * 3 * perCorner + 2 * 4096 + snapshot;
       const b = new ExportBudget(quality, "auto");
       assert(b.automatic);
       const maxBytes = b.encoderBytes(pair, format, () => EXPORT_MEMORY_MAX - estimated);
@@ -86,7 +92,7 @@ for (const [quality, limit, perCorner] of [
       assert.equal(exportAdmission(pair, quality, maxBytes, format).estimatedBytes, estimated);
       assert.throws(
         () => b.encoderBytes(pair, format, () => EXPORT_MEMORY_MAX - estimated + 1),
-        new RegExp(quality + " export needs more than 768 MiB"),
+        new RegExp(`${quality} export needs more than 1024 MiB`),
       );
       assert.throws(
         () => b.encoderBytes([...pair, source(1)], format, () => 0),
@@ -94,8 +100,9 @@ for (const [quality, limit, perCorner] of [
       );
       for (const [count, expected] of [
         [100_000, 256],
-        [quality === "high" ? 220_000 : 360_000, 384],
-        [limit, 768],
+        [quality === "high" ? 350_000 : 600_000, 384],
+        [quality === "high" ? 600_000 : 1_000_000, 768],
+        [limit, 1024],
       ]) {
         const session = new ExportBudget(quality, "auto");
         const mesh = [source(count)];
@@ -110,11 +117,11 @@ for (const [quality, limit, perCorner] of [
 test("Manual budgets never escalate for any preset", () => {
   for (const [quality, triangles] of [
     ["fast", 3_500_000],
-    ["standard", 600_000],
-    ["high", 500_000],
+    ["standard", 2_000_000],
+    ["high", 1_200_000],
   ]) {
     const sources = [source(triangles)];
-    for (const tier of [256, 384, 768]) {
+    for (const tier of [256, 384, 768, 1024]) {
       const b = new ExportBudget(quality, exportMemoryBudget(tier));
       assert.equal(b.automatic, false);
       const remaining = 8 * MiB;
@@ -125,21 +132,36 @@ test("Manual budgets never escalate for any preset", () => {
     }
   }
 });
-test("Fast counts snapshot bytes for unreferenced vertices before copying an indexed chunk", () => {
+test("Every preset counts snapshot bytes for unreferenced vertices before copying an indexed chunk", () => {
   const indexed = source(1);
   indexed.chunks[0].positions = new Float32Array(3_000);
   indexed.chunks[0].normals = new Float32Array(3_000);
-  for (const format of ["glb", "stl"]) {
-    const { estimatedBytes } = exportAdmission([indexed], "fast", EXPORT_MEMORY_MAX, format);
-    assert(estimatedBytes > 24_000);
-    const b = auto();
-    b.encoderBytes([indexed], format, () => 256 * MiB - estimatedBytes + 1);
-    assert.equal(b.limit, 384 * MiB);
-    assert.throws(
-      () => exportAdmission([indexed], "fast", estimatedBytes - 1, format),
-      /Not enough memory/,
-    );
-  }
+  for (const quality of ["fast", "standard", "high"])
+    for (const format of ["glb", "stl"]) {
+      const { estimatedBytes } = exportAdmission([indexed], quality, EXPORT_MEMORY_MAX, format);
+      assert(estimatedBytes > 24_000);
+      const b = new ExportBudget(quality, "auto");
+      b.encoderBytes([indexed], format, () => 256 * MiB - estimatedBytes + 1);
+      assert.equal(b.limit, 384 * MiB);
+      assert.throws(
+        () => exportAdmission([indexed], quality, estimatedBytes - 1, format),
+        /Not enough memory/,
+      );
+    }
+});
+test("Standard reserves GLB packing space for expanded painted geometry", () => {
+  const values = new Float32Array(10_000 * 9);
+  const chunks = Array.from({ length: 100 }, () => ({
+    positions: values,
+    normals: values,
+    colours: values,
+  }));
+  const mesh = [{ step: 0.1, chunks }];
+  const fixed = exportMemoryBudget(768);
+  const stl = exportAdmission(mesh, "standard", fixed, "stl");
+  const glb = exportAdmission(mesh, "standard", EXPORT_MEMORY_MAX, "glb");
+  assert.equal(glb.estimatedBytes - stl.estimatedBytes, 3_000_000 * (40 * 6 - 152));
+  assert.throws(() => exportAdmission(mesh, "standard", fixed, "glb"), /Not enough memory/);
 });
 test("Fast counts every painted snapshot copy and refuses oversized buffers within the triangle cap", () => {
   const values = new Float32Array(10_000 * 9);
@@ -159,18 +181,26 @@ test("Fast counts every painted snapshot copy and refuses oversized buffers with
     const remaining = auto().encoderBytes(mesh, format, () => EXPORT_MEMORY_MAX - estimated);
     assert.equal(remaining, estimated);
     assert.equal(exportAdmission(mesh, "fast", remaining, format).estimatedBytes, estimated);
-    assert.throws(() => auto().encoderBytes(mesh, format, () => 128 * MiB), /more than 768 MiB/);
-    // The full 3.5M non-indexed, painted input and required working space
-    // together exceed the top tier, even before adding the open editor.
+    assert.throws(
+      () => auto().encoderBytes(mesh, format, () => EXPORT_MEMORY_MAX - estimated + 1),
+      /more than 1024 MiB/,
+    );
+    // The full 3.5M painted snapshot and workspace need the 1 GiB tier.
     const full = [{ step: 0.1, chunks: [...chunks, ...chunks.slice(0, 50)] }];
-    assert.throws(() => auto().encoderBytes(full, format, () => 0), /more than 768 MiB/);
+    const b = auto();
+    assert.equal(
+      b.encoderBytes(full, format, () => 128 * MiB),
+      (1024 - 128) * MiB,
+    );
+    assert.equal(b.limit, 1024 * MiB);
+    assert.throws(() => auto().encoderBytes(full, format, () => 256 * MiB), /more than 1024 MiB/);
   }
 });
 test("Optional curved reduction is bounded independently of the preset", () => {
   for (const quality of ["fast", "standard", "high"]) {
     const b = new ExportBudget(quality, "auto");
     b.encoderBytes([source(200_000)], "stl", () => 0, undefined, { toleranceMM: 0.05 });
-    assert.equal(b.limit, { fast: 256, standard: 384, high: 768 }[quality] * MiB);
+    assert.equal(b.limit, { fast: 256, standard: 384, high: 384 }[quality] * MiB);
   }
   const ineligible = auto();
   ineligible.encoderBytes([source(300_001)], "stl", () => 0, undefined, { toleranceMM: 0.05 });
@@ -178,7 +208,7 @@ test("Optional curved reduction is bounded independently of the preset", () => {
 });
 
 test("Auto accounts for the smaller detail workspace and preserves fixed memory choices", () => {
-  const mesh = [source(160_000)];
+  const mesh = [source(225_000)];
   const detail = { method: "detail", toleranceMM: 0.025 };
   const legacy = { toleranceMM: 0.05 };
   for (const [options, tier] of [
@@ -196,7 +226,7 @@ test("Auto accounts for the smaller detail workspace and preserves fixed memory 
   );
 });
 
-test("Fast Auto stops above 768 MiB and 3.5M triangles, allowing only real reclaimed bytes", () => {
+test("Fast Auto stops above 1024 MiB and 3.5M triangles, allowing only real reclaimed bytes", () => {
   const mesh = [source(3_500_000)];
   const overhead = EXPORT_MEMORY_MAX - 3_500_000 * 3 * (48 + 2) - (4096 + 1024 + 2 * 9 * 4);
   assert(overhead > 100 * MiB);
@@ -213,7 +243,7 @@ test("Fast Auto stops above 768 MiB and 3.5M triangles, allowing only real recla
         () => overhead + 1,
         () => {},
       ),
-    /more than 768 MiB/,
+    /more than 1024 MiB/,
   );
   let used = overhead + 10;
   assert.equal(

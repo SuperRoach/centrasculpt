@@ -1,4 +1,5 @@
 import { ShapeUtils, Vector2 } from "three";
+import { ExportEdges } from "./export-edges";
 import type { ExportWork } from "./export-mesh";
 import { transformMatrix, type VolumeTransform } from "./transform";
 
@@ -8,14 +9,13 @@ export const edgeKey = (a: number, b: number) => {
   const hi = Math.max(a, b);
   return (hi * (hi + 1)) / 2 + Math.min(a, b);
 };
-type Edge = { a: number; b: number; face: number; other: number; count: number };
 /** Retriangulate fixed-plane regions without moving vertices or seam boundaries.
  * Oblique candidates allow at most bounded Float32 round-off, never chained plane drift.
  * Unsupported/ambiguous regions and painted sources keep their original path. */
 export async function simplifyPlanarPatches(
-  p: readonly number[],
-  normals: readonly number[],
-  tri: readonly number[],
+  p: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  tri: ArrayLike<number>,
   work: ExportWork,
   options: { step?: number; transform?: VolumeTransform } = {},
 ): Promise<{ triangles: number[]; removed: number; maxDeviation: number }> {
@@ -25,7 +25,7 @@ export async function simplifyPlanarPatches(
     definitions: { axis: number; sign: number; exact: boolean }[] = [],
     weights = new Float64Array(count),
     planeIds = new Map<string, number>(),
-    edges = new Map<number, Edge>();
+    edges = new ExportEdges(tri);
   const root = (id: number): number => {
     while (parent[id] !== id) {
       parent[id] = parent[parent[id]];
@@ -95,30 +95,17 @@ export async function simplifyPlanarPatches(
         planes[f] = id;
       }
     }
-    for (let k = 0; k < 3; k++) {
-      const a = tri[f * 3 + k],
-        b = tri[f * 3 + ((k + 1) % 3)],
-        key = edgeKey(a, b),
-        old = edges.get(key);
-      if (old) {
-        old.count++;
-        old.other = f;
-      } else edges.set(key, { a, b, face: f, other: -1, count: 1 });
-    }
+    for (let k = 0; k < 3; k++) edges.add(f * 3 + k);
   }
-  if (!definitions.length) {
-    edges.clear();
-    return { triangles: Array.from(tri), removed: 0, maxDeviation: 0 };
-  }
-  let visited = 0;
-  for (const edge of edges.values()) {
-    if (++visited % 2048 === 0) await work.pause("Connecting planar regions", visited, edges.size);
-    if (edge.count === 2 && planes[edge.face] >= 0 && planes[edge.face] === planes[edge.other]) {
-      // Only consistently oriented shared edges join a patch.
-      const other = edge.other * 3;
-      if ([0, 1, 2].some((k) => tri[other + k] === edge.b && tri[other + ((k + 1) % 3)] === edge.a))
-        parent[root(edge.other)] = root(edge.face);
-    }
+  if (!definitions.length) return { triangles: Array.from(tri), removed: 0, maxDeviation: 0 };
+  for (let i = 0; i < tri.length; i++) {
+    if (i % 6144 === 0) await work.pause("Connecting planar regions", i, tri.length);
+    const opposite = edges.other[i];
+    // Join only oppositely directed pairs, in first-occurrence order.
+    if (opposite < 0 || tri[i] === tri[opposite]) continue;
+    const face = Math.floor(i / 3),
+      other = Math.floor(opposite / 3);
+    if (planes[face] >= 0 && planes[face] === planes[other]) parent[root(other)] = root(face);
   }
   const heads = new Int32Array(count).fill(-1),
     next = new Int32Array(count).fill(-1),
@@ -222,12 +209,18 @@ export async function simplifyPlanarPatches(
       for (let k = 0; k < 3; k++) {
         const a = tri[f * 3 + k],
           b = tri[f * 3 + ((k + 1) % 3)],
-          edge = edges.get(edgeKey(a, b));
-        if (!edge || edge.count > 2) {
+          edge = edges.first(a, b),
+          opposite = edges.other[edge];
+        if (edge < 0 || opposite === ExportEdges.nonManifold) {
           valid = false;
           break;
         }
-        if (edge.count === 2 && root(edge.face) === r && root(edge.other) === r) continue;
+        if (
+          opposite >= 0 &&
+          root(Math.floor(edge / 3)) === r &&
+          root(Math.floor(opposite / 3)) === r
+        )
+          continue;
         if (boundary.has(a) || incoming.has(b)) {
           valid = false;
           break;
@@ -414,11 +407,11 @@ export async function simplifyPlanarPatches(
         old.count++;
         old.direction += a < b ? 1 : -1;
         counts.set(key, old);
-        const existing = edges.get(key);
+        const existing = edges.first(a, b);
         if (
-          existing &&
-          root(existing.face) !== r &&
-          (existing.other < 0 || root(existing.other) !== r)
+          existing >= 0 &&
+          root(Math.floor(existing / 3)) !== r &&
+          (edges.other[existing] < 0 || root(Math.floor(edges.other[existing] / 3)) !== r)
         )
           valid = false;
       }
@@ -449,7 +442,6 @@ export async function simplifyPlanarPatches(
     maxDeviation = Math.max(maxDeviation, (2 * patchDeviation) / Math.abs(fixed[axis]));
     for (const face of final) added.push(...face);
   }
-  edges.clear();
   const output: number[] = [];
   for (let f = 0; f < count; f++) {
     if (f % 2048 === 0) await work.pause("Publishing planar patches", f, count);

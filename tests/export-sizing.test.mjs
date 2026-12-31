@@ -12,6 +12,31 @@ import { encodeSTL } from "../work/test-build/stl-export.mjs";
 import { identityTransform } from "../work/test-build/transform.mjs";
 
 installFileReader();
+test("unused indexed vertices cannot enlarge an actual-size print", async () => {
+  const box = new BoxGeometry(2, 1, 0.5);
+  const positions = Float32Array.from([...box.attributes.position.array, 100, -100, 20]);
+  const normals = Float32Array.from([...box.attributes.normal.array, 1, 0, 0]);
+  const sources = [
+    {
+      name: "indexed box",
+      step: 0.1,
+      transform: identityTransform(),
+      chunks: [{ positions, normals, indices: box.index.array }],
+    },
+  ];
+  const dimensions = physicalExportDimensionsMM(sources, 100);
+  assert.deepEqual(dimensions, [200, 100, 50]);
+  const { report } = await encodeSTL(
+    sources,
+    "high",
+    256 * 1024 ** 2,
+    exportSizing(dimensions).longestMM,
+  );
+  assert.deepEqual(report.dimensions, dimensions);
+  assert.deepEqual(report.blocking, []);
+  box.dispose();
+});
+
 test("443 mm fixture retains 1:1 and explicit 200/100 targets agree in actual STL/GLB files", async () => {
   const geometry = new BoxGeometry(4.43, 1, 0.5).toNonIndexed();
   const sources = [

@@ -241,7 +241,11 @@ export function mountExportDialog(
       "Also simplify flat regions, preserving holes and sharp edges.",
     ][quality.selectedIndex];
     const preset = EXPORT_PRESETS[quality.value as keyof typeof EXPORT_PRESETS];
-    qualityNote.textContent = `${description} Up to ${preset.maxTriangles.toLocaleString()} input triangles. ${memoryNote}`;
+    const limit =
+      quality.value === "high" && format.value !== "glb"
+        ? `Large meshes are simplified in sections first. Up to ${preset.maxTriangles.toLocaleString()} prepared triangles.`
+        : `Up to ${preset.maxTriangles.toLocaleString()} input triangles.`;
+    qualityNote.textContent = `${description} ${limit} ${memoryNote}`;
     slotControl.disabled = format.disabled || quality.disabled;
     if (!slotControl.checked) faceControl.checked = false;
     faceControl.disabled = slotControl.disabled || !slotControl.checked;

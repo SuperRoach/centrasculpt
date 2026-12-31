@@ -6,8 +6,8 @@ import type { ExportProgress } from "./export-mesh";
 import {
   compactPlanarSources,
   EXPORT_MEMORY_LIMIT,
-  EXPORT_PRESETS,
   ExportWork,
+  exportSourceEstimate,
 } from "./export-mesh";
 import type { RefinementOptions, RefinementStats } from "./export-refinement";
 import type { IndependentLayers } from "./independent-layers";
@@ -174,18 +174,18 @@ export async function prepareBooleanExport(
           n + s.chunks.reduce((n, c) => n + c.positions.byteLength + c.normals.byteLength, 0),
         0,
       );
-      // New rounded prisms already fitting the strictest final admission can skip
-      // redundant chunk-local compaction. Final quality optimisation/topology still run.
+      // Keep the rounded-prism shortcut at its original size when encoder limits grow.
       const retained = editorBytes();
       const direct =
         project.layerStack.layers.some(
           (l) => l.primitive?.kind === "box" && l.primitive.cornerRadius !== undefined,
         ) &&
-        corners / 3 <= EXPORT_PRESETS.high.maxTriangles &&
-        corners * EXPORT_PRESETS.high.bytesPerCorner + buffers + sources.length * 4096 <
+        corners > 0 &&
+        corners / 3 <= 600_000 &&
+        exportSourceEstimate(sources, "high", "stl").estimatedBytes + buffers <
           budget.available(retained);
       const compact = direct
-        ? { sources, removedTriangles: 0, maxPlanarDeviation: 0 }
+        ? { sources, removedTriangles: 0, maxPlanarDeviation: 0, bytes: buffers }
         : await compactPlanarSources(
             sources,
             (required) => budget.available(retained + derivedBytes, required),
@@ -195,15 +195,7 @@ export async function prepareBooleanExport(
       sources = compact.sources.map((source) => ({ ...source, current }));
       removedTriangles = compact.removedTriangles;
       maxPlanarDeviation = compact.maxPlanarDeviation;
-      ownedBytes = sources.reduce(
-        (sum, source) =>
-          sum +
-          source.chunks.reduce(
-            (bytes, chunk) => bytes + chunk.positions.byteLength + chunk.normals.byteLength,
-            0,
-          ),
-        0,
-      );
+      ownedBytes = compact.bytes;
       composite.dispose();
     }
     const retainedBytes = () => editorBytes() + composite.trackedBytes + ownedBytes;

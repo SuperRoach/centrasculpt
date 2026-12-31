@@ -14,6 +14,7 @@ import {
   EXPORT_PRESETS,
   exportCornerCount,
   exportMemoryBudget,
+  exportSourceEstimate,
   STL_VALIDATION_BYTES_PER_CORNER,
 } from "../work/test-build/export-mesh.mjs";
 import { IndependentLayers } from "../work/test-build/independent-layers.mjs";
@@ -111,26 +112,31 @@ test("house unified STL preserves winding when admitted or refuses denser output
         assert.equal(result.report.degenerateTriangles, 0);
         assert.equal(Math.max(...result.report.dimensions), mm);
       }
-      if (triangles > EXPORT_PRESETS.standard.maxTriangles) {
-        for (const quality of ["standard", "high"])
-          await assert.rejects(
-            encodeSTL(prepared.sources, quality, prepared.availableBytes(), 100),
-            /Too many triangles/,
-          );
-        assert.deepEqual(saveSculptProject(editor.project), before);
-        assert.equal(editor.undoCount, history);
-        return;
-      }
       const defaultAvailable = prepared.availableBytes() - (512 * 1024 ** 2 - EXPORT_MEMORY_LIMIT);
-      for (const quality of ["standard", "high"])
-        await assert.rejects(
-          encodeSTL(prepared.sources, quality, defaultAvailable, 100),
-          /Not enough memory/,
-        );
       const worker = globalThis.Worker;
       globalThis.Worker = ExportBrowserWorker;
       try {
         for (const quality of ["standard", "high"]) {
+          if (triangles > EXPORT_PRESETS[quality].maxTriangles) {
+            await assert.rejects(
+              encodeSTL(prepared.sources, quality, prepared.availableBytes(), 100),
+              /Too many triangles/,
+            );
+            continue;
+          }
+          const { estimatedBytes } = exportSourceEstimate(prepared.sources, quality, "stl");
+          if (estimatedBytes > defaultAvailable)
+            await assert.rejects(
+              encodeSTL(prepared.sources, quality, defaultAvailable, 100),
+              /Not enough memory/,
+            );
+          if (estimatedBytes > prepared.availableBytes()) {
+            await assert.rejects(
+              encodeSTL(prepared.sources, quality, prepared.availableBytes(), 100),
+              /Not enough memory/,
+            );
+            continue;
+          }
           const result = await exportGlbAsync(prepared.sources, quality, {
             maxBytes: prepared.availableBytes(),
             stlMM: 100,
@@ -233,7 +239,7 @@ test("twelve-source unified export keeps 192 resolution, reports stages and chan
     count = editor.undoCount,
     progress = [];
   try {
-    for (const limit of [NaN, Infinity, 0, -1, exportMemoryBudget(768) + 1])
+    for (const limit of [NaN, Infinity, 0, -1, exportMemoryBudget(1024) + 1])
       await assert.rejects(
         prepareBooleanExport(editor, editor.project, undefined, true, undefined, limit),
         /memory budget/,

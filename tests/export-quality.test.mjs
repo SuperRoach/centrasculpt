@@ -177,26 +177,36 @@ test("larger export budgets are opt-in, bounded and retain triangle safety limit
   assert.equal(exportMemoryBudget(256), EXPORT_MEMORY_LIMIT);
   assert.equal(exportMemoryBudget(384), 384 * 1024 ** 2);
   assert.equal(exportMemoryBudget(768), 768 * 1024 ** 2);
-  for (const mib of [0, -1, NaN, Infinity, 512, 1024, 257])
+  assert.equal(exportMemoryBudget(1024), 1024 ** 3);
+  for (const mib of [0, -1, NaN, Infinity, 512, 1025, 257])
     assert.throws(() => exportMemoryBudget(mib), /budget/);
-  const s = source(new Float32Array(220_000 * 9), new Float32Array(220_000 * 9));
+  const s = source(new Float32Array(340_000 * 9), new Float32Array(340_000 * 9));
   assert.throws(() => exportAdmission([s], "high"), /Increase export memory/);
   assert(
     exportAdmission([s], "high", exportMemoryBudget(384)).estimatedBytes > EXPORT_MEMORY_LIMIT,
   );
   const reportedCase = source(new Float32Array(9), new Float32Array(9));
-  reportedCase.chunks[0].indices = new Uint32Array(384_406 * 3);
+  reportedCase.chunks[0].indices = new Uint32Array(700_000 * 3);
   assert.throws(
     () => exportAdmission([reportedCase], "high", 512 * 1024 ** 2),
     /Increase export memory/,
   );
   assert.equal(
     exportAdmission([reportedCase], "high", exportMemoryBudget(768)).corners / 3,
-    384_406,
+    700_000,
   );
-  reportedCase.chunks[0].indices = new Uint32Array(500_001 * 3);
+  reportedCase.chunks[0].indices = new Uint32Array(1_200_000 * 3);
   assert.throws(
     () => exportAdmission([reportedCase], "high", exportMemoryBudget(768)),
+    /Increase export memory/,
+  );
+  assert.equal(
+    exportAdmission([reportedCase], "high", exportMemoryBudget(1024)).corners / 3,
+    1_200_000,
+  );
+  reportedCase.chunks[0].indices = new Uint32Array(1_200_001 * 3);
+  assert.throws(
+    () => exportAdmission([reportedCase], "high", exportMemoryBudget(1024)),
     /Too many triangles/,
   );
 });
@@ -248,6 +258,29 @@ const area = (r) => {
   }
   return sum;
 };
+test("Welding treats signed zero as equal and preserves exact paint seams on collisions", async () => {
+  const mesh = source(triangle, up);
+  const first = mesh.chunks[0];
+  first.colours = new Float32Array(9);
+  const reversed = structuredClone(first);
+  reversed.positions[0] = -0;
+  reversed.indices = new Uint16Array([2, 1, 0]);
+  mesh.chunks.push(reversed);
+  // These colours fall in the same hash bucket but are distinct Float32 values.
+  for (let i = 1; i <= 12; i++) {
+    mesh.chunks.push({ ...first, colours: new Float32Array(9).fill(i * 1e-10) });
+  }
+  for (const quality of ["standard", "high"]) {
+    const result = await optimiseExportMesh(mesh, quality);
+    assert.equal(result.stats.removedDuplicate, 1);
+    assert.equal(result.stats.triangles, 13);
+    assert.equal(result.stats.vertices, 39);
+    assert.deepEqual(
+      result.colours,
+      new Float32Array(mesh.chunks.filter((c) => c !== reversed).flatMap((c) => [...c.colours])),
+    );
+  }
+});
 test("Standard welds exact chunk positions, removes duplicate/degenerate faces and repairs reversed winding", async () => {
   const s = source(
     [...triangle, ...triangle, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0],

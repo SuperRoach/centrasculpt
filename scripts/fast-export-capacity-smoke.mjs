@@ -212,7 +212,7 @@ try {
     assert.equal(await quality.inputValue(), "high");
     await quality.selectOption("fast");
     assert.equal(await memory.inputValue(), "auto");
-    assert.match(await loc("#export-quality-note").textContent(), /3,500,000.*Auto.*768 MiB/);
+    assert.match(await loc("#export-quality-note").textContent(), /3,500,000.*Auto.*1024 MiB/);
     const run = () => loc("#export-selected").click();
     const link = loc("#export-download");
     const downloadBytes = async () => {
@@ -221,25 +221,23 @@ try {
       await download.delete();
       return bytes;
     };
-    if (medium) {
-      for (const [preset, cap] of [
-        ["standard", 600000],
-        ["high", 500000],
-      ]) {
-        await quality.selectOption(preset);
-        assert.equal(await memory.inputValue(), "auto");
-        await run();
-        await loc("#export-result [role=alert]")
-          .filter({ hasText: `limit ${cap}` })
-          .waitFor();
-        assert(!(await link.getAttribute("href")));
-      }
+    if (!comparePresets && !medium) {
+      // Check the prepared input ceiling in GLB. High STL can first simplify flat regions.
+      await loc("#export-format").selectOption("glb");
+      const [preset, cap] = adaptive ? ["high", 1_200_000] : ["standard", 2_000_000];
+      await quality.selectOption(preset);
+      assert.equal(await memory.inputValue(), "auto");
+      await run();
+      await loc("#export-result [role=alert]")
+        .filter({ hasText: `limit ${cap}` })
+        .waitFor();
+      assert(!(await link.getAttribute("href")));
       await quality.selectOption("fast");
     }
     // Use the same mesh for all presets. A fixed limit must survive a quality change.
     for (const preset of comparePresets ? ["standard", "high", "fast"] : ["fast"]) {
       await quality.selectOption(preset);
-      const cap = { fast: "3,500,000", standard: "600,000", high: "500,000" }[preset];
+      const cap = { fast: "3,500,000", standard: "2,000,000", high: "1,200,000" }[preset];
       assert((await loc("#export-quality-note").textContent()).includes(cap));
       for (const format of ["stl", "glb"]) {
         await loc("#export-format").selectOption(format);
@@ -247,14 +245,16 @@ try {
         await quality.selectOption(preset);
         assert.equal(await memory.inputValue(), "auto");
         const expectedMiB = comparePresets
-          ? { fast: 256, standard: 384, high: 768 }[preset]
+          ? { fast: 256, standard: 256, high: 384 }[preset]
           : medium
             ? 256
             : adaptive
               ? 384
               : 768;
         const low = comparePresets
-          ? { standard: "256", high: "384" }[preset]
+          ? preset === "high"
+            ? "256"
+            : undefined
           : medium
             ? undefined
             : adaptive
@@ -308,6 +308,7 @@ try {
             `${preset} ${format} output differs with Auto`,
           );
           assert((await loc("#export-summary").textContent()).includes("Memory 768 MiB"));
+          await memory.selectOption("auto");
         }
         console.log({
           preset,
